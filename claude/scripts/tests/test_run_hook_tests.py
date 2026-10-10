@@ -180,6 +180,135 @@ def test_classify_per_case_skip_is_not_a_whole_file_skip():
     assert mod.classify_result(0, out + "\nSKIP: scan: workspace junctions") == "skip"
 
 
+def test_case_skips_reads_the_files_own_summary_line():
+    assert mod.case_skips("Tests: 25 passed, 1 skipped, 0 failed") == 1
+    assert mod.case_skips("noise\n\nTests: 62 passed, 3 skipped, 0 failed (0.4s)\n") == 3
+    assert mod.case_skips("Tests: 5 passed, 0 skipped, 0 failed") == 0
+    # The LAST summary line wins (a file that prints a sub-summary first).
+    assert mod.case_skips("Tests: 1 passed, 9 skipped, 0 failed\nTests: 2 passed, 4 skipped, 0 failed") == 4
+
+
+def test_case_skips_is_zero_without_a_skipped_figure():
+    # Bash gates print "Tests: N passed, N failed" (no skipped figure); empty / None
+    # output and an indented or mid-line "Tests:" must not be misread either.
+    assert mod.case_skips("Tests: 3 passed, 0 failed") == 0
+    assert mod.case_skips("") == 0
+    assert mod.case_skips(None) == 0
+    assert mod.case_skips("  Tests: 1 passed, 7 skipped, 0 failed") == 0
+
+
+def test_result_block_tags_a_passing_file_with_its_case_skips():
+    # dev-env#1728: a degraded-but-passing file must not print the same line as a full one.
+    tagged = mod.result_block("t.py", "pass", 1.0, "Tests: 4 passed, 2 skipped, 0 failed", 0)
+    assert tagged == f"PASS  {'t.py':<42}  (  1.0s)  [2 case(s) skipped]"
+    plain = mod.result_block("t.py", "pass", 1.0, "Tests: 4 passed, 0 skipped, 0 failed", 0)
+    assert plain == f"PASS  {'t.py':<42}  (  1.0s)"
+
+
+def _colon_skip_literals(path):
+    """Line numbers of string literals in ``path`` the runner would read as ``SKIP:``.
+
+    AST-based so a comment that quotes the marker, like ``# Not "SKIP:" --``, is
+    ignored, and reuses the runner's own regex so the two cannot drift apart. A
+    whole-file skip is allowed: a statement printing the marker that is followed
+    at once by ``sys.exit(0)`` (or ``exit(0)`` / ``raise SystemExit(0)``), as
+    ``test_cloud_setup.py`` does off Linux.
+    """
+    import ast
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"), str(path))
+
+    def _exits_zero(stmt):
+        if isinstance(stmt, ast.Raise):
+            call = stmt.exc
+        elif isinstance(stmt, ast.Expr):
+            call = stmt.value
+        else:
+            return False
+        if not isinstance(call, ast.Call):
+            return False
+        func = call.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        args = call.args
+        return name in ("exit", "SystemExit") and (
+            not args or (isinstance(args[0], ast.Constant) and args[0].value == 0)
+        )
+
+    whole_file = set()
+    for node in ast.walk(tree):
+        for field in ("body", "orelse", "finalbody"):
+            stmts = getattr(node, field, None)
+            if not isinstance(stmts, list):
+                continue
+            for stmt, nxt in zip(stmts, stmts[1:]):
+                if _exits_zero(nxt):
+                    whole_file.update(id(n) for n in ast.walk(stmt))
+    return [
+        n.lineno
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Constant) and isinstance(n.value, str)
+        and mod._SELF_SKIP_RE.search(n.value)
+        and id(n) not in whole_file
+    ]
+
+
+def test_colon_skip_lint_flags_a_known_bad_producer_and_passes_a_known_good_one():
+    # The lint is only meaningful if it can fail: known-bad = the exact line PR
+    # #1219 removed from test_worktree_npm_install.py; known-good = its replacement
+    # plus the explanatory comment that quotes the marker.
+    with tempfile.TemporaryDirectory() as d:
+        bad = Path(d) / "test_bad.py"
+        bad.write_text('print(f"SKIP: {name}")\n', encoding="utf-8")
+        good = Path(d) / "test_good.py"
+        good.write_text(
+            '# Not "SKIP:" -- the runner reads that as a whole-file skip.\n'
+            'print(f"skipped: {name}")\n',
+            encoding="utf-8",
+        )
+        # A whole-file skip (marker, then exit 0) is the runner's real signal.
+        whole = Path(d) / "test_whole.py"
+        whole.write_text(
+            'import sys\n'
+            'if True:\n'
+            '    print("SKIP: needs Linux")\n'
+            '    sys.exit(0)\n',
+            encoding="utf-8",
+        )
+        # ...but the marker followed by more work is still a per-case skip.
+        per_case = Path(d) / "test_per_case.py"
+        per_case.write_text(
+            'import sys\n'
+            'print("SKIP: one case")\n'
+            'run_the_rest()\n'
+            'sys.exit(0)\n',
+            encoding="utf-8",
+        )
+        assert _colon_skip_literals(bad) == [1]
+        assert _colon_skip_literals(good) == []
+        assert _colon_skip_literals(whole) == []
+        assert _colon_skip_literals(per_case) == [2]
+
+
+def test_no_python_test_prints_a_per_case_colon_skip_marker():
+    # dev-env#1138: two files in a row (test_scratch_rm_allow.py, then
+    # test_worktree_npm_install.py) printed a per-case "SKIP:" and silently turned
+    # a passing file into a whole-file skip. A whole-file skip (the marker, then
+    # exit 0) is allowed; any other "SKIP:" literal is flagged -- except in this
+    # file, whose fixtures spell it out on purpose.
+    files = mod.discover_python_tests(mod.TESTS_DIRS)
+    assert files, "discovered 0 Python tests -- the scan below would pass vacuously"
+    offenders = {
+        p.name: lines
+        for p in files
+        if p.name != Path(__file__).name
+        for lines in [_colon_skip_literals(p)]
+        if lines
+    }
+    assert not offenders, (
+        f"per-case skips must not start a line with 'SKIP:' (the runner reads it as "
+        f"a whole-file skip; print 'skipped: <name>' instead): {offenders}"
+    )
+
+
 def test_classify_nonzero_exit_beats_skip_marker():
     # A test that printed SKIP: but still exited non-zero is a real failure.
     assert mod.classify_result(2, "SKIP: something\nthen it crashed") == "fail"
