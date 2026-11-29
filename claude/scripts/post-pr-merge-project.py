@@ -57,6 +57,7 @@ from _hookio import (
     read_cwd,
     SHELL_TOOLS,
 )
+import _gh_rest
 import _hookutil
 from _repo_target import (
     merge_args,
@@ -309,6 +310,9 @@ def resolve_command_pr_number(command: str, output: str) -> int | None:
 
 
 def get_pr_body(pr_number: int, repo: str) -> str | None:
+    if _gh_rest.is_cloud():  # gh pr is rejected in cloud (dev-env#1410)
+        pr = _gh_rest.pr_view(str(pr_number), repo, None, set())
+        return None if pr is None else pr["body"]
     try:
         result = subprocess.run(
             ["gh", "pr", "view", str(pr_number), "--json", "body", "--repo", repo],

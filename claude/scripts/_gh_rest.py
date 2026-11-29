@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Cloud-session REST replacements for `gh pr view` / `gh pr list` (dev-env#1410).
+
+Purpose: In a cloud session (CLAUDE_CODE_REMOTE=true) gh's proxy rejects GraphQL subcommands
+such as `gh pr` and `gh issue`; only `gh api` REST calls work. This module returns the same
+fields the hooks read from `gh pr view --json`, via REST. Import-only, no main().
+"""
+from __future__ import annotations
+
+import _winsubp  # noqa: F401  -- suppress console windows + default UTF-8 decoding on Windows
+import json
+import os
+import re
+import subprocess
+
+CLOUD_SKIP_NOTE = "[cloud] skipped: CLAUDE_CODE_REMOTE=true (gh pr/issue are unavailable in cloud sessions)"
+_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+_PR_URL_RE = re.compile(r"github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/pull/(\d+)")
+_REMOTE_RE = re.compile(r"github\.com[:/]([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$")
+
+
+def is_cloud() -> bool:
+    return os.environ.get("CLAUDE_CODE_REMOTE", "").lower() == "true"
+
+
+def _api(path: str, cwd: str | None, paginate: bool = False):
+    cmd = ["gh", "api"] + (["--paginate", "--slurp"] if paginate else []) + [path]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=20)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "gh api failed")
+    data = json.loads(r.stdout)
+    if paginate:  # --slurp wraps each page in an outer array
+        return [x for page in data for x in page]
+    return data
+
+
+def _git(args: list[str], cwd: str | None) -> str:
+    r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd, timeout=5)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def repo_from_cwd(cwd: str | None) -> str | None:
+    m = _REMOTE_RE.search(_git(["remote", "get-url", "origin"], cwd))
+    return m.group(1) if m else None
+
+
+def resolve_pr(ref: str | None, repo: str | None, cwd: str | None) -> tuple[str, int] | None:
+    """(owner/repo, number) for a PR number, PR URL, or (None) the cwd branch's open PR."""
+    ref = (ref or "").strip()
+    m = _PR_URL_RE.search(ref)
+    if m:
+        return m.group(1), int(m.group(2))
+    repo = repo or repo_from_cwd(cwd)
+    if not repo or not _REPO_RE.match(repo):
+        return None
+    if ref.isdigit():
+        return repo, int(ref)
+    branch = ref or _git(["branch", "--show-current"], cwd)
+    if not branch:
+        return None
+    rows = _api(f"repos/{repo}/pulls?state=all&head={repo.split('/')[0]}:{branch}&per_page=1", cwd)
+    return (repo, rows[0]["number"]) if rows else None
+
+
+def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
+    """REST form of `gh pr list --head <branch> --state open --limit 1` -> {number,url,title}."""
+    repo = repo_from_cwd(cwd)
+    if not repo:
+        return None
+    rows = _api(f"repos/{repo}/pulls?state=open&head={repo.split('/')[0]}:{branch}&per_page=1", cwd)
+    return {"number": rows[0]["number"], "url": rows[0]["html_url"], "title": rows[0]["title"]} if rows else None
+
+
+def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]) -> dict | None:
+    """REST equivalent of `gh pr view --json <fields>`; None on any failure.
+
+    Supports number, url, state, body, comments (body/createdAt), commits (committedDate).
+    """
+    try:
+        found = resolve_pr(ref, repo, cwd)
+        if found is None:
+            return None
+        repo, num = found
+        pr = _api(f"repos/{repo}/pulls/{num}", cwd)
+        out: dict = {"number": pr["number"], "url": pr["html_url"], "body": pr.get("body") or "",
+                     "state": "MERGED" if pr.get("merged_at") else pr["state"].upper()}
+        if "comments" in fields:
+            rows = _api(f"repos/{repo}/issues/{num}/comments?per_page=100", cwd, paginate=True)
+            out["comments"] = [{"body": c.get("body") or "", "createdAt": c.get("created_at")} for c in rows]
+        if "commits" in fields:
+            rows = _api(f"repos/{repo}/pulls/{num}/commits?per_page=100", cwd, paginate=True)
+            out["commits"] = [{"committedDate": (c.get("commit", {}).get("committer") or {}).get("date")}
+                              for c in rows]
+        return out
+    except Exception:
+        return None
+
+
+def pr_view_from_cmd(view_cmd: list[str], cwd: str | None) -> dict | None:
+    """Run a `["gh","pr","view",[ref],["--repo",R],"--json",F]` command via REST."""
+    rest = view_cmd[3:]
+    ref = rest[0] if rest and not rest[0].startswith("--") else None
+    repo = rest[rest.index("--repo") + 1] if "--repo" in rest else None
+    fields = set(rest[rest.index("--json") + 1].split(",")) if "--json" in rest else set()
+    return pr_view(ref, repo, cwd, fields)
