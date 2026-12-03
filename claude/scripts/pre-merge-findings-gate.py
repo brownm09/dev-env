@@ -64,6 +64,7 @@ Exit 2 — block the merge (stderr shown to Claude).
 Exit 0 — allow (clean review, no review marker, disposition present, or hook error).
 """
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
+import _gh_rest
 import json
 import os
 import re
@@ -184,6 +185,8 @@ def _fetch_pr_json(view_cmd, cwd):
                 return json.load(f)
         except Exception:
             return None
+    if _gh_rest.is_cloud():
+        return _gh_rest.pr_view_from_cmd(view_cmd, cwd)  # gh pr is rejected in cloud (dev-env#1410)
     try:
         result = subprocess.run(
             view_cmd, capture_output=True, text=True, cwd=cwd, timeout=20

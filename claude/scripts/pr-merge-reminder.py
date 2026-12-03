@@ -53,6 +53,7 @@ from _hookio import (
     scan_top_level,
     SHELL_TOOLS,
 )
+import _gh_rest
 import _hookutil
 from _repo_target import create_args, merge_args, repo_from_flag
 
@@ -114,6 +115,8 @@ def _open_pr_for_cwd(cwd: str) -> dict | None:
         branch = branch_result.stdout.strip()
         if not branch:
             return None
+        if _gh_rest.is_cloud():  # gh pr is rejected in cloud (dev-env#1410)
+            return _gh_rest.open_pr_for_branch(branch, cwd)
         pr_result = subprocess.run(
             ["gh", "pr", "list", "--head", branch,
              "--json", "number,url,title", "--state", "open", "--limit", "1"],

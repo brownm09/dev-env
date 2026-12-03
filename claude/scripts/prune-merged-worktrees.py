@@ -97,6 +97,7 @@ import sys
 import traceback
 from pathlib import Path
 
+import _gh_rest
 from _default_branch import FAILED, TIMED_OUT, fetch_default_branch
 from _last_run import STATE_DIR, LastRun
 from _repo_scan import find_git_repos
@@ -653,6 +654,9 @@ def main() -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
     args = _parse_args(sys.argv[1:])
+    if _gh_rest.is_cloud():  # gh pr is rejected in cloud (dev-env#1410)
+        print(_gh_rest.CLOUD_SKIP_NOTE, file=sys.stderr)
+        return
     dry_run = args.dry_run
     scan_dir = str(Path(args.scan_dir).resolve()) if args.scan_dir is not None else None
     liveness_window_seconds = args.liveness_window_seconds

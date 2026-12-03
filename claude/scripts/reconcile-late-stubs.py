@@ -28,6 +28,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 
+import _gh_rest
 from _journal_late import BEGINNING, DRAFT_BRANCH, RECONCILED_TAG_PREFIX, late_commits
 
 JOURNAL_REPO = Path.home() / "Git" / "engineering-journal"
@@ -292,6 +293,10 @@ def main() -> None:
         print(f"Error: {source_branch} is not draft/YYYY-MM-DD[-suffix].", file=sys.stderr)
         sys.exit(1)
     source_date = branch_name[1]
+    if _gh_rest.is_cloud():  # gh pr is rejected in cloud (dev-env#1410)
+        # Exit 1, not 0: a caller must not take a skipped reconcile for a finished one.
+        print(_gh_rest.CLOUD_SKIP_NOTE, file=sys.stderr)
+        sys.exit(1)
 
     print(f"Reconciling late stubs from {source_branch}...")
 

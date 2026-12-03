@@ -376,6 +376,11 @@ def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | No
     names no PR), `gh pr view` with no argument infers the PR from *cwd*'s
     checked-out branch, and the returned number comes from that same call.
     """
+    import _gh_rest  # lazy, like _winsubp below
+
+    if _gh_rest.is_cloud():
+        pr = _gh_rest.pr_view(None if pr_number is None else str(pr_number), repo, cwd, set())  # gh pr is rejected in cloud (dev-env#1410)
+        return pr.get("number", pr_number) if pr and pr.get("state") == "MERGED" else None
     args = ["gh", "pr", "view"]
     if pr_number is not None:
         args.append(str(pr_number))
