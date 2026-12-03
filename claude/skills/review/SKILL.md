@@ -60,14 +60,23 @@ equal OWNER/REPO; on a fork PR they do not, and using OWNER/REPO there would 404
 misread as "file absent." If either is null (rare — a deleted fork), fall back to OWNER/REPO and
 note that Steps 2b/2c may be unable to read the head ref.
 
-**Duplicate-review guard:** If `reviewed-by-claude` appears in LABELS, ask through `AskUserQuestion` (single-select):
+**Duplicate-review guard:** If `reviewed-by-claude` appears in LABELS, first decide whether the review is stale:
 
-> "⚠️ <PR_URL> already has the `reviewed-by-claude` label — it appears to have been reviewed.
-> Re-review it anyway?"
+```bash
+gh pr view "<PR_URL>" --json commits,comments --jq '{commits: (.commits | length), head: (.commits[-1].committedDate), review: ([.comments[] | select(.body | contains("<!-- review-findings:")) | .createdAt] | max)}'
+```
 
-Options, in this order: **Stop (Recommended)**, **Re-review anyway**.
+This is the staleness test `pre-auto-merge-checkpoint-gate.py` applies in `_is_stale` ([ADR-083](../../../docs/adr/083-auto-merge-checkpoint-gate.md)), so keep the two in step. As there, with 100 or more commits `commits[-1]` may come from a truncated page, so treat the review as not stale and ask.
 
-If the user picks **Re-review anyway**, continue. Otherwise (a declined answer, no response, or non-interactive context, including a session without `AskUserQuestion`), stop and say the PR already has the label.
+- **Head commit newer than the latest `review-findings` comment (stale review):** don't ask. A repo's review gate blocks the merge until a newer review exists, so this re-review is required, not a duplicate. Print one line, `Review is stale (head commit <date> is newer than the last review <date>); re-reviewing.`, and continue. The user's rule is to re-review as often as needed without asking permission ([#1368](https://github.com/brownm09/dev-env/issues/1368)).
+- **Latest `review-findings` comment newer than the head commit (real duplicate), or no `review-findings` comment to compare:** ask through `AskUserQuestion` (single-select):
+
+  > "⚠️ <PR_URL> already has the `reviewed-by-claude` label — it appears to have been reviewed.
+  > Re-review it anyway?"
+
+  Options, in this order: **Stop (Recommended)**, **Re-review anyway**.
+
+  If the user picks **Re-review anyway**, continue. Otherwise (a declined answer, no response, or non-interactive context, including a session without `AskUserQuestion`), stop and say the PR already has the label.
 
 Then fetch the diff:
 
