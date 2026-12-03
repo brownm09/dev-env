@@ -94,6 +94,7 @@ import os
 import subprocess
 import sys
 
+import _gh_rest
 from _gh_project import add_to_project, write_item_cache_entries
 from _last_run import STATE_DIR, LastRun
 from _repo_scan import find_git_repos
@@ -902,6 +903,9 @@ def main() -> int:
         help="with --scan-dir: where the last run's findings are stored",
     )
     args = parser.parse_args()
+    if _gh_rest.is_cloud():  # gh issue/project are rejected in cloud (dev-env#1410)
+        print(_gh_rest.CLOUD_SKIP_NOTE, file=sys.stderr)
+        return 0
 
     if args.scan_dir:
         last_run = None if args.full else LastRun(args.state_file)

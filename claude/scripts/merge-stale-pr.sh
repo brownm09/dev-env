@@ -23,6 +23,12 @@ if [[ -z "$PR_NUMBER" ]]; then
   exit 1
 fi
 
+# Exit 1, not 0: a caller must not take a skipped merge for a finished one.
+if [[ "${CLAUDE_CODE_REMOTE:-}" == [Tt][Rr][Uu][Ee] ]]; then  # gh pr is rejected in cloud (dev-env#1410)
+  echo "[cloud] skipped: CLAUDE_CODE_REMOTE=true (gh pr/issue are unavailable in cloud sessions)" >&2
+  exit 1
+fi
+
 JOURNAL_REPO="${JOURNAL_REPO:-$HOME/Git/engineering-journal}"
 
 if [[ ! -d "$JOURNAL_REPO/.git" ]]; then

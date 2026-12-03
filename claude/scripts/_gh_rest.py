@@ -12,6 +12,7 @@ import json
 import os
 import re
 import subprocess
+from urllib.parse import quote
 
 CLOUD_SKIP_NOTE = "[cloud] skipped: CLAUDE_CODE_REMOTE=true (gh pr/issue are unavailable in cloud sessions)"
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
@@ -58,8 +59,15 @@ def resolve_pr(ref: str | None, repo: str | None, cwd: str | None) -> tuple[str,
     branch = ref or _git(["branch", "--show-current"], cwd)
     if not branch:
         return None
-    rows = _api(f"repos/{repo}/pulls?state=all&head={repo.split('/')[0]}:{branch}&per_page=1", cwd)
+    # Like `gh pr view <branch>`: prefer the open PR, so a reused branch name can't pick an old one.
+    rows = _pulls_for_head(repo, branch, "open", cwd) or _pulls_for_head(repo, branch, "all", cwd)
     return (repo, rows[0]["number"]) if rows else None
+
+
+def _pulls_for_head(repo: str, branch: str, state: str, cwd: str | None) -> list:
+    # Git allows # & + % in branch names; unencoded, they would corrupt the query string.
+    head = quote(f"{repo.split('/')[0]}:{branch}", safe=":")
+    return _api(f"repos/{repo}/pulls?state={state}&head={head}&per_page=1", cwd)
 
 
 def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
@@ -67,7 +75,7 @@ def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
     repo = repo_from_cwd(cwd)
     if not repo:
         return None
-    rows = _api(f"repos/{repo}/pulls?state=open&head={repo.split('/')[0]}:{branch}&per_page=1", cwd)
+    rows = _pulls_for_head(repo, branch, "open", cwd)
     return {"number": rows[0]["number"], "url": rows[0]["html_url"], "title": rows[0]["title"]} if rows else None
 
 

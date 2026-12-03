@@ -4,6 +4,11 @@
 # Requires: gh (authenticated), node. jq is intentionally NOT used (unavailable in this env).
 set -euo pipefail
 
+if [[ "${CLAUDE_CODE_REMOTE:-}" == [Tt][Rr][Uu][Ee] ]]; then  # gh pr is rejected in cloud (dev-env#1410)
+  echo "[cloud] skipped: CLAUDE_CODE_REMOTE=true (gh pr/issue are unavailable in cloud sessions)" >&2
+  exit 0
+fi
+
 REPOS=("$@")
 if [ ${#REPOS[@]} -eq 0 ]; then
   REPOS=("brownm09/lifting-logbook")
