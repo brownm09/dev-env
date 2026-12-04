@@ -126,6 +126,11 @@ Layer 4 is the forcing function at authoring time; Layer 3 is the automated back
   — how a single global hooks directory applies across all repos (see [ADR-005](005-global-core-hooks-path.md)).
 - [lifting-logbook#523 / PR #524](https://github.com/merickvaughn/lifting-logbook/pull/524) — the
   precedent that scoped a Layer-2 CI sync gate to `pull_request` (see Addendum).
+- [lifting-logbook#572](https://github.com/merickvaughn/lifting-logbook/issues/572) /
+  [PR #573](https://github.com/merickvaughn/lifting-logbook/pull/573) — the precedent that
+  exact-pinned the direct `@clerk/*` caret deps to end a recurring float (see Addendum 2).
+- [package.json — `overrides`](https://docs.npmjs.com/cli/v10/configuring-npm/package-json#overrides)
+  — official docs for the `overrides` field that Addendum 2 advises against as a float fix.
 
 ---
 
@@ -159,3 +164,51 @@ live-registry time, so any upstream in-range publish reddens `main` with no cont
 already runs the drift check only when a pushed `package.json` is in the push range — i.e. only on a
 real authored change, never on registry time. Precedent: lifting-logbook
 [#523 / PR #524](https://github.com/merickvaughn/lifting-logbook/pull/524) (`ci.yml`).
+
+---
+
+## Addendum 2 (2026-12-03) — eliminate a chronic float by exact-pinning the direct caret dep
+
+The first addendum says how to *respond* to upstream float. The `@clerk/*` float recurred a seventh
+time in lifting-logbook ([#572](https://github.com/merickvaughn/lifting-logbook/issues/572) /
+[PR #573](https://github.com/merickvaughn/lifting-logbook/pull/573), after #432/#433/#501/#516/#520/#570),
+so repeating the response was the wrong lever. Resolving it corrected the mechanism the first
+addendum implies and showed that the obvious fix does not work.
+
+**1. Corrected mechanism: the direct caret drives the float.** The first addendum reads as if a
+transitive such as `@clerk/shared` floats on its own. It is pulled. `@clerk/backend@3.8.0` declares
+`@clerk/shared: ^4.19.0` and `3.8.1` declares `^4.19.1`. The repo's direct `^3.4.x` caret on
+`@clerk/backend` re-resolves to the newest 3.x patch on every regeneration, and a newer backend
+raises the *floor* of its own `^@clerk/shared` range, dragging the transitive up. Freeze the direct
+version and the whole transitive chain is frozen.
+
+**2. Source-level elimination: exact-pin the direct dep.** When an upstream float recurs (about 3 or
+more times) for the same dependency, exact-pin the **direct** caret dependency (`@clerk/backend`,
+`@clerk/testing`) instead of applying the discard/regenerate response again. Pin to the version
+already resolved in the lockfile, so the installed tree does not change and the lockfile delta is
+spec-only. The sync gate then becomes deterministic. Scope the pin to the proven offender chain and
+leave unaffected caret deps alone. Record the reason next to the pin (lifting-logbook used a
+`//clerk-pins` comment key in root `package.json`) so a later deliberate bump is a conscious edit.
+
+**3. Caveat: a scoped `overrides` pin on the transitive is not the fix.** Verified on lifting-logbook:
+
+- `npm install --package-lock-only` (the Layer-2 sync gate command) is lazy. It preserves an in-range
+  *locked* transitive rather than re-resolving it. Flipping a scoped `@clerk/testing` →
+  `@clerk/shared` override to a real, in-range, different version did not move the locked version.
+- npm 10.2.4 does not persist an `overrides` block into `package-lock.json` (it reads it from
+  `package.json` at install time), so the gate has nothing to enforce.
+- A scoped override can also conflict with a later deliberate backend bump by forcing a `shared`
+  floor the new backend cannot accept.
+
+The first addendum's example of the transitive "pinned under its own `^` range" should be read
+through this correction: do not reach for `overrides` as the float fix.
+
+The lazy-gate finding also narrows the first addendum's statement that the sync check "rebuilds the
+ideal tree from the *current* registry". The gate keeps a locked version that still satisfies its
+range, so float enters only when a regeneration re-resolves the direct caret and the newer direct
+version raises the transitive's floor, as in point 1. The lifting-logbook incidents did not isolate
+which regeneration did that each time. The exact pin removes the float either way, because a pinned
+direct dependency has nothing in range to re-resolve to.
+
+Layers 1 to 4 and the first addendum detect, prevent and respond to drift and float. This addendum
+removes a chronic offender at its source.
