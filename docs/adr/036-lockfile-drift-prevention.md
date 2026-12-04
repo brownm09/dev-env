@@ -203,5 +203,12 @@ leave unaffected caret deps alone. Record the reason next to the pin (lifting-lo
 The first addendum's example of the transitive "pinned under its own `^` range" should be read
 through this correction: do not reach for `overrides` as the float fix.
 
+The lazy-gate finding also narrows the first addendum's statement that the sync check "rebuilds the
+ideal tree from the *current* registry". The gate keeps a locked version that still satisfies its
+range, so float enters only when a regeneration re-resolves the direct caret and the newer direct
+version raises the transitive's floor, as in point 1. The lifting-logbook incidents did not isolate
+which regeneration did that each time. The exact pin removes the float either way, because a pinned
+direct dependency has nothing in range to re-resolve to.
+
 Layers 1 to 4 and the first addendum detect, prevent and respond to drift and float. This addendum
 removes a chronic offender at its source.
