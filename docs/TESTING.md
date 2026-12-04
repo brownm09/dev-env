@@ -371,7 +371,9 @@ For a one-line navigational map of the older tests, see
     `is_issue_create_help_only()` / `is_pr_create_help_only()`, is covered in item 12 above). `_hookio` is
     imported by all five PostToolUse Bash hooks plus `pr-merge-reminder.py`
     ([ADR-050](adr/050-shared-hookio-sibling-hook-fixes.md)). `confirm_merge_via_gh()`
-    itself is not covered (it shells out to `gh pr view`). Also exercises `is_absolute_path()`
+    itself is not covered here (it shells out to `gh pr view`); its rate-limit fallback to REST is
+    covered offline by `claude/scripts/tests/test_confirm_merge_rate_limit.py` (dev-env#999,
+    ADR-050 Amendment 33). Also exercises `is_absolute_path()`
     ([ADR-050 Amendment 22](adr/050-shared-hookio-sibling-hook-fixes.md); dev-env#732 — the
     Python 3.13 `ntpath.isabs` regression, where a driveless-rooted path like `/Git/dev-env` now
     reads as non-absolute): forward-slash / backslash / UNC rooted, drive-absolute, and

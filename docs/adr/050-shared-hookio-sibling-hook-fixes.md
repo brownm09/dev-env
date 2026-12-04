@@ -2,7 +2,7 @@
 
 **Date:** 2026-06-21
 **Status:** Accepted
-**Amended:** 2026-07-01, 2026-07-02, 2026-07-04, 2026-07-08, 2026-07-09, 2026-07-11, 2026-08-15, 2026-08-16, 2026-08-20, 2026-10-30, 2026-11-02 (thirty amendments — see Amendment sections below)
+**Amended:** 2026-07-01, 2026-07-02, 2026-07-04, 2026-07-08, 2026-07-09, 2026-07-11, 2026-08-15, 2026-08-16, 2026-08-20, 2026-10-30, 2026-11-02, 2026-11-05, 2026-11-28, 2026-12-04 (thirty-three amendments — see Amendment sections below)
 **Tags:** hooks, post-tool-use, tool_response, payload, github-project, automation, reliability, dry, usage-snapshot, pr-merge-reminder, gh-pr-view, api-fallback, message-dispatch, top-level-statement-scan, issue-create, false-positive, command-parsing, heredoc, regex, quote-tracking, canonical-mutate-guard, pre-tool-use, ast, regression-test, allowlist, gh-pr-merge-help, misattribution, live-confirmation-fallback, repo-flag-shorthand, quote-masking, gh-create-help, prose-flag-masking, pr-create, bare-number-masking, args-boundary, truncation, rest-merge-fallback, gh-api, graphql-rate-limit, stop-hook-parity, stop-tile-enumeration-gate, convergence, observability, trace-logging, forensic-debugging, silent-failure, defense-in-depth, null-payload, dispatch, settings-walker, transcript-scan
 
 ---
@@ -2813,4 +2813,27 @@ Nothing here blocks a tool call.
 keep a branch that reads a key no payload has. Keeping `read_exit_code` for a future payload change would
 leave seven callers whose comments describe exit codes they never see. Reading an exit code from the
 transcript doesn't work, as Amendment 31 found.
+
+## Amendment 33 (2026-12-04) — confirm a merge through REST when GraphQL is rate-limited (dev-env#999)
+
+**What happened.** `confirm_merge_via_gh` asks `gh pr view`, which uses GraphQL. When a session has spent
+its GraphQL budget, `gh pr view` exits non-zero with `GraphQL: API rate limit already exceeded`, and the
+function returned `None`, the same answer as a merge that didn't happen. Since Amendment 32, every merge
+hook calls it whenever gh's merge line is missing, which is every merge, so a rate-limited session
+silently lost its usage snapshot, board move, fast-forward and tile checkpoint (dev-env#999, observed
+live on 2026-08-16).
+
+**The decision.** When `gh pr view` fails and its stderr contains `api rate limit` (case-insensitive),
+`confirm_merge_via_gh` runs the same lookup through `_gh_rest.pr_view`, the REST reader ADR-166 added for
+cloud sessions. `gh api` REST draws on the separate `core` budget. For the bare form it resolves the repo
+from `origin` and the PR from the current branch with `pulls?head=`, as `gh pr view` does. Any other
+error still returns `None` with no REST call. The fallback lives in `confirm_merge_via_gh`, so all six
+callers get it with no change at their call sites. `claude/scripts/tests/test_confirm_merge_rate_limit.py`
+covers it offline with an injected `subprocess.run`, and fails with the change reverted.
+
+**Alternatives considered.** Checking `gh api rate_limit` before or after the failure would cost a call
+on every merge, and that counter can't say which budget the failed call hit (global `claude/CLAUDE.md` →
+GraphQL rate limits). Falling back to REST on any `gh pr view` error would turn auth and network
+failures, and a PR that doesn't exist, into extra calls that fail the same way. Wiring the fallback into
+each hook, as dev-env#999 first suggested, would repeat it six times.
 

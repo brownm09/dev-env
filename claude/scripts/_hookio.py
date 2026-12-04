@@ -375,12 +375,19 @@ def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | No
     lookup. When absent (the bare `gh pr merge --squash --delete-branch` form
     names no PR), `gh pr view` with no argument infers the PR from *cwd*'s
     checked-out branch, and the returned number comes from that same call.
+
+    When `gh pr view` fails with GitHub's "API rate limit" message, the same
+    lookup is retried through `_gh_rest.pr_view` (REST), so an exhausted
+    GraphQL budget no longer reads as an unconfirmed merge (dev-env#999).
     """
     import _gh_rest  # lazy, like _winsubp below
 
-    if _gh_rest.is_cloud():
-        pr = _gh_rest.pr_view(None if pr_number is None else str(pr_number), repo, cwd, set())  # gh pr is rejected in cloud (dev-env#1410)
+    def via_rest() -> int | None:
+        pr = _gh_rest.pr_view(None if pr_number is None else str(pr_number), repo, cwd, set())
         return pr.get("number", pr_number) if pr and pr.get("state") == "MERGED" else None
+
+    if _gh_rest.is_cloud():
+        return via_rest()  # gh pr is rejected in cloud (dev-env#1410)
     args = ["gh", "pr", "view"]
     if pr_number is not None:
         args.append(str(pr_number))
@@ -396,7 +403,8 @@ def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | No
         # _winsubp patch imported just above — dev-env#503.
         result = subprocess.run(args, capture_output=True, text=True, timeout=15, cwd=cwd)
         if result.returncode != 0:
-            return None
+            # GraphQL budget spent: `gh api` REST uses the separate core bucket (dev-env#999).
+            return via_rest() if "api rate limit" in (result.stderr or "").lower() else None
         data = json.loads(result.stdout)
         if data.get("state") != "MERGED":
             return None
