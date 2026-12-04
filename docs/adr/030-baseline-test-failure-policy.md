@@ -116,3 +116,7 @@ Two further, Windows-specific defects surfaced while extending the test suite to
 See `CLAUDE.md` → Testing, item 72 for the specific regression tests each fix added (`test_kept_branch_with_slash_in_name`, `test_snapshot_with_slashed_branch_name_survives_its_own_gc`, `test_branch_exists_remotely_suffix_sibling_not_false_positive`, `test_branch_exists_remotely_prefix_sibling_not_false_positive`).
 
 See [dev-env#778](https://github.com/brownm09/dev-env/issues/778).
+
+## Amendment (2026-12-03) — Untouched-File Failures Cite an Open Issue (dev-env#281)
+
+Rule 3's `preexisting-untouched` group is no longer "note only". [ADR-167](167-test-failures-tracked-by-open-issue.md) requires every failing test reported in a PR, in any repo, to have a fix in the PR or a PR-body line citing the open issue that tracks it. These failures still don't block the PR, but each one cites its tracking issue. `baseline-tests diff` prints the group as "cite open tracking issue in PR body".
