@@ -396,8 +396,10 @@ Inspect the DIFF, PR_BODY, and any test config files in the diff:
    shows a non-zero failed count, collect the issue references in PR_BODY: `#N`,
    `owner/repo#N` and `…/issues/N` URLs, leaving out the ones after a closing keyword
    (`Closes`, `Fixes`, `Resolves` and their tenses), which name the PR's own issue, not a
-   tracking one. The check fails when no reference remains, or when the body names the
-   failing tests one per line or bullet and any of those lines has none. For each remaining
+   tracking one. Skip the check when the body shows the failures were fixed in this PR: a
+   later run of the failing tests with `0 failed`, or a final `Tests:` line with none. The
+   check fails when no reference remains, or when the body names the failing tests one per
+   line or bullet and any of those lines has none. For each remaining
    reference, run `gh issue view <N> --json state` (add `--repo owner/repo` when it names
    another repo): a closed issue doesn't track a failure that still happens.
 

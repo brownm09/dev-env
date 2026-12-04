@@ -11,6 +11,7 @@ Pure functions, no gh, no git.
 Exit 0 = all pass.
 """
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -67,14 +68,36 @@ check("cited", tb.cited_issues("Closes #1. See #2, brownm09/dev-env#3 and "
                                "https://github.com/brownm09/dev-env/issues/4"), {2, 3, 4})
 check("closing", tb.closing_issues("Closes #1, fixes owner/r#5, resolved #6"), {1, 5, 6})
 
-# 7. Jest parser: failed assertions, plus a suite that failed to load.
-jest = {"testResults": [
-    {"name": "C:\\r\\x.test.ts", "status": "failed",
-     "assertionResults": [{"fullName": "x one", "status": "failed"}, {"fullName": "x two", "status": "passed"}]},
-    {"name": "C:\\r\\y.test.ts", "status": "failed", "assertionResults": []},
-    {"name": "C:\\r\\z.test.ts", "status": "passed", "assertionResults": [{"fullName": "z", "status": "passed"}]},
-]}
-check("jest", tb.failures_from_jest(jest), {"C:/r/x.test.ts::x one", "C:/r/y.test.ts::<suite failed to run>"})
+# 6b. A closing reference by URL counts as closing, so removing its entry passes.
+check("closing by URL", tb.closing_issues("Closes https://github.com/brownm09/dev-env/issues/7"), {7})
+check("removed, PR closes it by URL",
+      run(baseline((A, 10)), baseline(), [], "Closes https://github.com/o/r/issues/10"), [])
+
+# 6c. With a repo given, a reference qualified with another repo does not count.
+check("other repo ignored", tb.cited_issues("o/other#2, o/r#3, #4, https://github.com/o/other/issues/5", "o/r"),
+      {3, 4})
+check("added, cited only in another repo",
+      [(b, k) for b, k, *_ in tb.diff(baseline(), baseline((B, 12)), {B}, "x/y#12", STATES.get, "o/r")],
+      [(True, "added-entry")])
+
+# 6d. A removed entry that listed no issue blocks with a message naming no issue.
+removed = tb.diff(baseline((A, None)), baseline(), set(), "", STATES.get)
+check("removed, no issue", [(b, k) for b, k, *_ in removed], [(True, "removed-entry")])
+check("removed, no issue message", "#None" in removed[0][3], False)
+
+# 7. Jest parser: failed assertions, plus a suite that failed to load. Jest reports absolute
+# paths; ids are relative to the root, so two checkouts at different paths agree.
+ids_by_root = []
+for root in (os.path.abspath("checkout-one"), os.path.abspath("elsewhere/checkout-two")):
+    jest = {"testResults": [
+        {"name": os.path.join(root, "src", "x.test.ts"), "status": "failed",
+         "assertionResults": [{"fullName": "x one", "status": "failed"}, {"fullName": "x two", "status": "passed"}]},
+        {"name": os.path.join(root, "src", "y.test.ts"), "status": "failed", "assertionResults": []},
+        {"name": os.path.join(root, "z.test.ts"), "status": "passed", "assertionResults": [{"fullName": "z", "status": "passed"}]},
+    ]}
+    ids_by_root.append(tb.failures_from_jest(jest, root))
+check("jest", ids_by_root[0], {"src/x.test.ts::x one", "src/y.test.ts::<suite failed to run>"})
+check("jest ids independent of checkout path", ids_by_root[0], ids_by_root[1])
 
 # 8. JUnit parser: failure and error count, passing and skipped cases do not.
 junit = """<testsuites><testsuite>

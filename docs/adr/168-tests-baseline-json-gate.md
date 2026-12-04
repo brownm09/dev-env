@@ -31,8 +31,8 @@ A repo that adopts the gate commits `tests-baseline.json` at its root:
 }
 ```
 
-- `id` is `<test file>::<test name>`, with forward slashes. It has no error text in it, unlike ADR-030's fingerprint, because an entry has to keep pointing at the same issue while its error message changes. A Jest suite that fails to load has no test names, so its id ends in `<suite failed to run>`.
-- `issue` is the number of the open issue that tracks the failure, in the same repo. Several entries may share one issue.
+- `id` is `<test file>::<test name>`, with the file relative to the repo root and forward slashes, so two checkouts at different paths produce the same ids. It has no error text in it, unlike ADR-030's fingerprint, because an entry has to keep pointing at the same issue while its error message changes. A Jest suite that fails to load has no test names, so its id ends in `<suite failed to run>`.
+- `issue` is the number of the open issue that tracks the failure, in the same repo. Several entries may share one issue. A PR-body citation of another repo's issue with the same number doesn't count.
 - `runner` names the parser that produced the ids: `jest` (`jest --json`) or `junit` (JUnit XML, which pytest `--junitxml`, Vitest's `junit` reporter and `gotestsum` all write). Any other runner needs a parser first.
 
 ### 2. Who generates it

@@ -23,6 +23,7 @@ Schema (tests-baseline.json):
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,17 +32,29 @@ import xml.etree.ElementTree as ET
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
 
 SCHEMA = 1
-ISSUE_REF = re.compile(r"(?<![\w/])(?:[\w.-]+/[\w.-]+)?#(\d+)\b|/issues/(\d+)\b")
-CLOSING_REF = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b",
-                         re.IGNORECASE)
+# An issue reference: #N, owner/repo#N, or https://github.com/owner/repo/issues/N.
+_REF = (r"(?:https?://github\.com/(?P<urepo>[\w.-]+/[\w.-]+)/issues/(?P<un>\d+)"
+        r"|(?<![\w/])(?P<repo>[\w.-]+/[\w.-]+)?#(?P<n>\d+))\b")
+ISSUE_REF = re.compile(_REF)
+CLOSING_REF = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+" + _REF, re.IGNORECASE)
 
 
-def failures_from_jest(data: dict) -> set:
-    """Failing test ids from `jest --json` output. A suite that fails to load has no
-    assertion results, so it is reported as `<file>::<suite failed to run>`."""
+def _relative(path: str, root: str) -> str:
+    """Jest reports absolute paths; an id must not depend on where the repo is checked out."""
+    if os.path.isabs(path):
+        try:
+            path = os.path.relpath(path, root)
+        except ValueError:  # on another drive than root (Windows)
+            pass
+    return path.replace("\\", "/")
+
+
+def failures_from_jest(data: dict, root: str = ".") -> set:
+    """Failing test ids from `jest --json` output, with paths relative to `root`. A suite
+    that fails to load has no assertion results, so it is `<file>::<suite failed to run>`."""
     ids = set()
     for suite in data.get("testResults", []):
-        path = suite.get("name", "").replace("\\", "/")
+        path = _relative(suite.get("name", ""), root)
         asserts = suite.get("assertionResults", [])
         for a in asserts:
             if a.get("status") == "failed":
@@ -61,15 +74,24 @@ def failures_from_junit(text: str) -> set:
     return ids
 
 
-def cited_issues(body: str) -> set:
+def _numbers(regex, body: str, repo) -> set:
+    """Issue numbers `regex` finds in `body`. A reference qualified with a repo other than
+    `repo` (owner/name) is skipped; with `repo` None, every reference counts."""
+    out = set()
+    for m in regex.finditer(body):
+        where = m.group("urepo") or m.group("repo")
+        if where is None or repo is None or where.lower() == repo.lower():
+            out.add(int(m.group("un") or m.group("n")))
+    return out
+
+
+def cited_issues(body: str, repo=None) -> set:
     """Issue numbers the PR body references, excluding the ones it closes."""
-    closing = closing_issues(body)
-    cited = {int(a or b) for a, b in ISSUE_REF.findall(body)}
-    return cited - closing
+    return _numbers(ISSUE_REF, body, repo) - closing_issues(body, repo)
 
 
-def closing_issues(body: str) -> set:
-    return {int(n) for n in CLOSING_REF.findall(body)}
+def closing_issues(body: str, repo=None) -> set:
+    return _numbers(CLOSING_REF, body, repo)
 
 
 def generate(current: set, old: dict, runner: str) -> dict:
@@ -79,19 +101,23 @@ def generate(current: set, old: dict, runner: str) -> dict:
             "failures": [{"id": i, "issue": known.get(i)} for i in sorted(current)]}
 
 
-def diff(base: dict, head: dict, current: set, body: str, issue_state) -> list:
+def diff(base: dict, head: dict, current: set, body: str, issue_state, repo=None) -> list:
     """Outcomes as (blocking, kind, test id, message). `issue_state(n)` returns
-    "OPEN", "CLOSED" or None when unknown."""
+    "OPEN", "CLOSED" or None when unknown. `repo` (owner/name) is where the baseline's
+    issues live; PR-body references to another repo don't count."""
     base_map = {f["id"]: f.get("issue") for f in base.get("failures", [])}
     head_map = {f["id"]: f.get("issue") for f in head.get("failures", [])}
-    cited, closing = cited_issues(body), closing_issues(body)
+    cited, closing = cited_issues(body, repo), closing_issues(body, repo)
     out = []
     for tid in sorted(current - head_map.keys()):
         out.append((True, "new-failure", tid,
                     "fails but is not in tests-baseline.json: fix it, or add it with its open tracking issue"))
     for tid in sorted(base_map.keys() - head_map.keys()):
         n = base_map[tid]
-        if n is None or (issue_state(n) != "CLOSED" and n not in closing):
+        if n is None:
+            out.append((True, "removed-entry", tid,
+                        "removed from the baseline, which listed no tracking issue for it"))
+        elif issue_state(n) != "CLOSED" and n not in closing:
             out.append((True, "removed-entry", tid,
                         f"removed from the baseline but its issue #{n} is not closed and this PR does not close it"))
     for tid in sorted(head_map.keys() - base_map.keys()):
@@ -121,9 +147,9 @@ def _read(path: str) -> str:
         return f.read()
 
 
-def _load_results(path: str, fmt: str) -> set:
+def _load_results(path: str, fmt: str, root: str) -> set:
     text = _read(path)
-    return failures_from_jest(json.loads(text)) if fmt == "jest" else failures_from_junit(text)
+    return failures_from_jest(json.loads(text), root) if fmt == "jest" else failures_from_junit(text)
 
 
 def main(argv=None) -> int:
@@ -134,14 +160,17 @@ def main(argv=None) -> int:
     for s in (g, d):
         s.add_argument("--results", required=True)
         s.add_argument("--format", choices=["jest", "junit"], required=True)
+        s.add_argument("--root", default=".", help="repo root that Jest's absolute paths are made relative to")
     g.add_argument("--baseline")
     d.add_argument("--base", required=True)
     d.add_argument("--head", required=True)
     d.add_argument("--pr-body", required=True)
     d.add_argument("--issue-states")
+    d.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"),
+                   help="owner/name the baseline's issues live in (default: $GITHUB_REPOSITORY)")
     a = p.parse_args(argv)
 
-    current = _load_results(a.results, a.format)
+    current = _load_results(a.results, a.format, a.root)
     if a.cmd == "generate":
         old = json.loads(_read(a.baseline)) if a.baseline else {}
         print(json.dumps(generate(current, old, a.format), indent=2))
@@ -155,7 +184,7 @@ def main(argv=None) -> int:
     else:
         lookup = gh_issue_state
     outcomes = diff(json.loads(_read(a.base)), json.loads(_read(a.head)), current,
-                    _read(a.pr_body), lookup)
+                    _read(a.pr_body), lookup, a.repo)
     for blocking, kind, tid, msg in outcomes:
         print(f"{'BLOCK' if blocking else 'note '} {kind}: {tid}: {msg}")
     if not outcomes:
