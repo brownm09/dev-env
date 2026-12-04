@@ -12,7 +12,7 @@
 
 The global "Test before PR" rule in `claude/CLAUDE.md` said tests must pass "or the failure be explained". An explanation written in a PR body goes nowhere: nobody owns it, and the next session re-reads the same failures and justifies them again from scratch.
 
-The motivating case is lifting-logbook [PR #355](https://github.com/brownm09/lifting-logbook/pull/355) (session 2026-05-27). Its test run reported four API suite-load failures and labelled them "pre-existing" without filing an issue. The cause was a missing Prisma `postinstall` step in worktrees, which was trivial to fix, but the rule never made anyone ask what it was.
+The motivating case is lifting-logbook [PR #355](https://github.com/merickvaughn/lifting-logbook/pull/355) (session 2026-05-27). Its test run reported four API suite-load failures and labelled them "pre-existing" without filing an issue. The cause was a missing Prisma `postinstall` step in worktrees, which was trivial to fix, but the rule never made anyone ask what it was.
 
 ADR-030's baseline policy covers part of this, but only in repos that opt in to `baseline_test_failure_tracking` (Jest only), and its Rule 2 still let failures in untouched files be "noted in the PR body".
 
@@ -30,10 +30,11 @@ The rule is phrased like ADR-026 and ADR-029: a concrete requirement that a revi
 1. **Keep "explained" and rely on judgment.** Rejected: that is the wording that let PR #355 ship four unexamined failures; an explanation has no owner and no state.
 2. **Amend ADR-030 instead of a new ADR.** Rejected: ADR-030 is the opt-in, Jest-only baseline mechanism. This rule applies to every repo and every test runner, and can be reversed independently of the baseline tooling.
 3. **Block every PR while any test fails.** Rejected for the reason ADR-030 gives: it punishes whoever branches next for someone else's failure. An open issue gives the failure an owner without stopping unrelated work.
-4. **Build the CI `tests-baseline.json` gate now.** Deferred: the issue lists it as optional. The rule works without it, and the tooling is a separate, larger change (proposed as a follow-up).
+4. **Build the CI `tests-baseline.json` gate now.** Deferred: the issue lists it as optional. The rule works without it, and the tooling is a separate, larger change, tracked in [dev-env#1445](https://github.com/brownm09/dev-env/issues/1445).
 
 ## Consequences
 
 - A failure cited by an open issue stays visible in the backlog, so "pre-existing" becomes a checkable claim rather than an assertion repeated each session.
 - Filing an issue costs a minute per new untracked failure; a failure already tracked costs only the citation.
-- Nothing enforces this mechanically yet. A reviewer or `/review` checks the PR body; a CI baseline diff (new failure blocks, a removed entry needs its issue closed, an added entry needs an open-issue link) would make it mechanical.
+- Nothing enforces this mechanically yet. Only a human reviewer checks the PR body: `/review` Step 2e checks that a `Tests:` summary line exists, not that each failure cites an issue. [dev-env#1445](https://github.com/brownm09/dev-env/issues/1445) tracks a `/review` check and a CI baseline diff (new failure blocks, a removed entry needs its issue closed, an added entry needs an open-issue link) that would make it mechanical.
+- `baseline-tests diff` and the `docs/REFERENCE.md` detail for ADR-030 now print and state the issue-citation requirement for failures in untouched files, and ADR-030 carries an amendment pointing here.

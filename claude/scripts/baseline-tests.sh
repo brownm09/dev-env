@@ -369,7 +369,7 @@ cmd_diff() {
     }
     block("NEW failures (block PR — must fix)", groups["new"]);
     block("PRE-EXISTING failures in touched files (fix-on-touch or file an issue)", groups["preexisting-touched"]);
-    block("PRE-EXISTING failures in untouched files (note in PR body)", groups["preexisting-untouched"]);
+    block("PRE-EXISTING failures in untouched files (cite open tracking issue in PR body)", groups["preexisting-untouched"]);
     if (fixed.length) block("Failures fixed since baseline (kudos)", fixed);
 
     console.log("\nSummary: " + groups["new"].length + " new, " +
