@@ -392,6 +392,15 @@ Inspect the DIFF, PR_BODY, and any test config files in the diff:
 6. For each pattern in (1)–(4), check PR_BODY for a justification that names the
    specific tests/thresholds and explains why removal or degradation is appropriate.
 
+7. **Failures without a tracking issue (ADR-167, ADR-168).** When the summary line from (5)
+   shows a non-zero failed count, collect the issue references in PR_BODY: `#N`,
+   `owner/repo#N` and `…/issues/N` URLs, leaving out the ones after a closing keyword
+   (`Closes`, `Fixes`, `Resolves` and their tenses), which name the PR's own issue, not a
+   tracking one. The check fails when no reference remains, or when the body names the
+   failing tests one per line or bullet and any of those lines has none. For each remaining
+   reference, run `gh issue view <N> --json state` (add `--repo owner/repo` when it names
+   another repo): a closed issue doesn't track a failure that still happens.
+
 Record findings:
 
 - **Blocking [correctness] — Test integrity violation** when a skip marker, deletion,
@@ -415,6 +424,13 @@ Record findings:
   project has no automated tests.
   **Fix:** Re-run the test command and paste the summary line into the PR body Testing
   section.
+
+- **Non-blocking [correctness] — Failing test without an open tracking issue** when (7)
+  fails or a cited issue is closed. Quote the `Tests:` line and name the uncited failure
+  lines or the closed issue. It stays non-blocking until a calibration corpus of cited and
+  uncited PR bodies is documented (ADR-144); dev-env#1448 tracks that corpus.
+  **Fix:** Fix the failure in this PR, or file an issue for it (or find the open one) and
+  cite it by number on the failure's line in the PR body.
 
 - **Non-blocking [maintainability] — Unexplained skipped tests** when the summary line
   shows a non-zero skipped count but the PR body does not justify each skip.

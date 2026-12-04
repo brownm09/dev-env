@@ -170,3 +170,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [164](164-notify-while-an-install-waits-on-a-dialog.md) | Notify the User From the Shell While an Install or Uninstall Waits on a Dialog | 2026-11-21 | Accepted | notifications, windows, installers, push-notification, idle-detection, claude-md |
 | [166](166-cloud-sessions-read-prs-through-rest.md) | In Cloud Sessions, Hooks Read Pull Requests Through REST and gh-Dependent Utilities Skip | 2026-12-03 | Accepted | cloud, hooks, gh, rest, graphql, merge-gate, utilities |
 | [167](167-test-failures-tracked-by-open-issue.md) | Every Test Failure in a PR Has a Fix or an Open Tracking Issue | 2026-12-03 | Accepted | testing, quality, pre-pr, test-before-pr, issues, claude-md |
+| [168](168-tests-baseline-json-gate.md) | A Committed tests-baseline.json Ties Each Known Failure to Its Tracking Issue | 2026-12-03 | Accepted | testing, quality, pre-pr, ci, baseline, issues, review, gate |
