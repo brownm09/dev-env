@@ -14,7 +14,7 @@ The global "Test before PR" rule in `claude/CLAUDE.md` said tests must pass "or 
 
 The motivating case is lifting-logbook [PR #355](https://github.com/merickvaughn/lifting-logbook/pull/355) (session 2026-05-27). Its test run reported four API suite-load failures and labelled them "pre-existing" without filing an issue. The cause was a missing Prisma `postinstall` step in worktrees, which was trivial to fix, but the rule never made anyone ask what it was.
 
-ADR-030's baseline policy covers part of this, but only in repos that opt in to `baseline_test_failure_tracking` (Jest only), and its Rule 2 still let failures in untouched files be "noted in the PR body".
+ADR-030's baseline policy covers part of this, but only in repos that opt in to `baseline_test_failure_tracking` (Jest only), and its Rule 3 (Rule 2 of the policy's `claude/CLAUDE.md` summary) still let failures in untouched files be "noted in the PR body".
 
 ## Decision
 
@@ -23,7 +23,7 @@ Every failing test reported in a PR has exactly one of:
 1. **A fix in the same PR.** This is the default.
 2. **A PR-body line citing the open GitHub issue that tracks it**, by number (`#N` or `owner/repo#N`). If no issue exists, file one; the issue holds the investigation. A prose explanation such as "pre-existing" or "flaky" without an issue number does not qualify.
 
-The rule is phrased like ADR-026 and ADR-029: a concrete requirement that a reviewer can check by matching each failure in the `Tests: N passed, N skipped, N failed` line against an issue number in the PR body. It applies whether or not a repo has opted in to ADR-030, and ADR-030's Rule 2 now requires the same issue citation for failures in untouched files (they still don't block).
+The rule is phrased like ADR-026 and ADR-029: a concrete requirement that a reviewer can check by matching each failure in the `Tests: N passed, N skipped, N failed` line against an issue number in the PR body. It applies whether or not a repo has opted in to ADR-030, and ADR-030's untouched-file group (Rule 3 there, Rule 2 in `claude/CLAUDE.md`) now requires the same issue citation for failures in untouched files (they still don't block).
 
 ## Alternatives considered
 
