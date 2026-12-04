@@ -126,6 +126,11 @@ Layer 4 is the forcing function at authoring time; Layer 3 is the automated back
   — how a single global hooks directory applies across all repos (see [ADR-005](005-global-core-hooks-path.md)).
 - [lifting-logbook#523 / PR #524](https://github.com/merickvaughn/lifting-logbook/pull/524) — the
   precedent that scoped a Layer-2 CI sync gate to `pull_request` (see Addendum).
+- [lifting-logbook#572](https://github.com/merickvaughn/lifting-logbook/issues/572) /
+  [PR #573](https://github.com/merickvaughn/lifting-logbook/pull/573) — the precedent that
+  exact-pinned the direct `@clerk/*` caret deps to end a recurring float (see Addendum 2).
+- [package.json — `overrides`](https://docs.npmjs.com/cli/v10/configuring-npm/package-json#overrides)
+  — official docs for the `overrides` field that Addendum 2 advises against as a float fix.
 
 ---
 
@@ -165,8 +170,8 @@ real authored change, never on registry time. Precedent: lifting-logbook
 ## Addendum 2 (2026-12-03) — eliminate a chronic float by exact-pinning the direct caret dep
 
 The first addendum says how to *respond* to upstream float. The `@clerk/*` float recurred a seventh
-time in lifting-logbook ([#572](https://github.com/brownm09/lifting-logbook/issues/572) /
-[PR #573](https://github.com/brownm09/lifting-logbook/pull/573), after #432/#433/#501/#516/#520/#570),
+time in lifting-logbook ([#572](https://github.com/merickvaughn/lifting-logbook/issues/572) /
+[PR #573](https://github.com/merickvaughn/lifting-logbook/pull/573), after #432/#433/#501/#516/#520/#570),
 so repeating the response was the wrong lever. Resolving it corrected the mechanism the first
 addendum implies and showed that the obvious fix does not work.
 
