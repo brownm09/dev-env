@@ -28,6 +28,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+import _winsubp  # noqa: F401  -- suppress console windows on Windows
+
 SCHEMA = 1
 ISSUE_REF = re.compile(r"(?<![\w/])(?:[\w.-]+/[\w.-]+)?#(\d+)\b|/issues/(\d+)\b")
 CLOSING_REF = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b",

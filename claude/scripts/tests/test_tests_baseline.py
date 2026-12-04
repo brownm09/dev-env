@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "tests-baseline.py"
+sys.path.insert(0, str(SCRIPT.parent))  # for the script's _winsubp import
 spec = importlib.util.spec_from_file_location("tb", SCRIPT)
 tb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tb)
