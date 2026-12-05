@@ -16,8 +16,11 @@ leaves the queue, and waiters are served first come, first served.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -132,9 +135,26 @@ def test_resolve_limit_bad_values_fall_back_to_default():
         assert ts.resolve_limit({}, cfg, 16, 1.0)[0] == 1
 
 
+def test_resolve_limit_warns_once_per_bad_setting():
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        for _ in range(3):  # the limit is re-read on every poll while waiting
+            ts.resolve_limit({ts.SLOTS_ENV: "warn-once"}, Path("missing.json"), 16, 64.0)
+    assert err.getvalue().count("ignoring") == 1, err.getvalue()
+
+
 # ---------------------------------------------------------------------------
 # Cross-process behaviour
 # ---------------------------------------------------------------------------
+
+def _queued(w):
+    """The waiter's first status line. Once it is printed the waiter's ticket
+    exists, so the next waiter started is behind it, however slow the host."""
+    line = _readline(w.stderr, 30)
+    assert "waiting for a test slot" in line, line
+    assert w.poll() is None, "run did not wait for a slot"
+    return line
+
 
 def test_n_plus_one_waits_and_reports_then_runs():
     with tempfile.TemporaryDirectory() as d:
@@ -142,16 +162,17 @@ def test_n_plus_one_waits_and_reports_then_runs():
         a, b = _holder(env), _holder(env)
         w = _waiter(env)
         try:
-            time.sleep(3)
-            assert w.poll() is None, "third run did not wait for a slot"
+            first = _queued(w)
+            assert re.search(r"2 run\(s\) ahead of you \(2 running, 0 queued\); waited \d+s; limit 2", first), first
+            assert first.count("holder (pid ") == 2, first
+            time.sleep(1.5)
+            assert w.poll() is None, "third run did not keep waiting"
             _release(a)
             out, err = w.communicate(timeout=30)
             assert w.returncode == 0, err
             assert out.strip() == "ran", out
-            assert "waiting for a test slot: 2 run(s) ahead of you (2 running, 0 queued); waited 0s" in err, err
-            assert "holder (pid " in err, err
             assert "got test slot 1 of 2 after" in err, err
-            assert err.count("waiting for a test slot") == 1, err
+            assert "waiting for a test slot" not in err, "more than one status line inside 60 s"
         finally:
             _cleanup(a, b, w)
 
@@ -162,8 +183,7 @@ def test_killed_holder_frees_its_slot():
         a = _holder(env)
         w = _waiter(env)
         try:
-            time.sleep(2)
-            assert w.poll() is None, "run did not wait for the held slot"
+            _queued(w)
             a.kill()  # TerminateProcess on Windows (taskkill /F), SIGKILL elsewhere
             out, err = w.communicate(timeout=30)
             assert (w.returncode, out.strip()) == (0, "ran"), (out, err)
@@ -178,9 +198,9 @@ def test_killed_waiter_leaves_the_queue():
         dead = _waiter(env)
         w = None
         try:
-            time.sleep(1.5)
+            _queued(dead)
             w = _waiter(env)
-            time.sleep(1.5)
+            _queued(w)
             dead.kill()
             dead.wait(timeout=20)
             _release(a)
@@ -196,14 +216,15 @@ def test_waiters_are_served_in_arrival_order():
         log = Path(d) / "order.txt"
         a = _holder(env)
         names = ("first", "second", "third")
-        waiters = []
+        waiters, lines = [], []
         try:
             for name in names:  # without the queue, all three race: 1 in 6 pass by luck
                 waiters.append(_waiter(env, f"open({str(log)!r}, 'a').write('{name}\\n')"))
-                time.sleep(1.5)
+                lines.append(_queued(waiters[-1]))
             _release(a)
-            errs = [w.communicate(timeout=30)[1] for w in waiters]
-            assert "3 run(s) ahead of you (1 running, 2 queued)" in errs[2], errs[2]
+            for w in waiters:
+                w.communicate(timeout=30)
+            assert "3 run(s) ahead of you (1 running, 2 queued)" in lines[2], lines[2]
             assert log.read_text(encoding="utf-8").split() == list(names)
         finally:
             _cleanup(a, *waiters)

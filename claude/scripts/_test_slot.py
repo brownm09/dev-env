@@ -113,6 +113,17 @@ def available_memory_gb():
     return None
 
 
+_warned = set()
+
+
+def _warn_once(message):
+    """Print ``message`` to stderr the first time only: the limit is re-read on
+    every one-second poll, and a bad setting should not repeat each time."""
+    if message not in _warned:
+        _warned.add(message)
+        print(f"[test-slot] {message}", file=sys.stderr, flush=True)
+
+
 def resolve_limit(env, config_path, cores, avail_gb):
     """Return ``(limit, source)``. ``limit == 0`` means no limit.
 
@@ -126,16 +137,16 @@ def resolve_limit(env, config_path, cores, avail_gb):
                 return value, f"{SLOTS_ENV}={value}"
         except ValueError:
             pass
-        print(f"[test-slot] ignoring {SLOTS_ENV}={raw!r}: not a whole number >= 0", file=sys.stderr)
+        _warn_once(f"ignoring {SLOTS_ENV}={raw!r}: not a whole number >= 0")
     try:
         value = json.loads(config_path.read_text(encoding="utf-8")).get("max_slots")
         if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
             return value, str(config_path)
-        print(f"[test-slot] ignoring {config_path}: max_slots is not a whole number >= 0", file=sys.stderr)
+        _warn_once(f"ignoring {config_path}: max_slots is not a whole number >= 0")
     except FileNotFoundError:
         pass
     except (OSError, ValueError, AttributeError) as exc:
-        print(f"[test-slot] ignoring {config_path}: {exc}", file=sys.stderr)
+        _warn_once(f"ignoring {config_path}: {exc}")
     mem = "free memory unknown" if avail_gb is None else f"{avail_gb:.1f} GB free"
     return default_slots(cores, avail_gb), f"default for {cores} cores, {mem}"
 
@@ -306,14 +317,15 @@ def main(argv=None):
     label = f"{Path.cwd().name}: {' '.join(argv)}"[:100]
     # CreateProcess does not search PATHEXT, so `npm` must resolve to npm.cmd here.
     argv[0] = shutil.which(argv[0]) or argv[0]
-    with hold_slot(label):
-        try:
-            return subprocess.call(argv)
-        except FileNotFoundError:
-            print(f"[test-slot] command not found: {argv[0]}", file=sys.stderr)
-            return 127
-        except KeyboardInterrupt:
-            return 130
+    try:
+        with hold_slot(label):
+            try:
+                return subprocess.call(argv)
+            except FileNotFoundError:
+                print(f"[test-slot] command not found: {argv[0]}", file=sys.stderr)
+                return 127
+    except KeyboardInterrupt:  # Ctrl-C while queued or while the command runs
+        return 130
 
 
 if __name__ == "__main__":
