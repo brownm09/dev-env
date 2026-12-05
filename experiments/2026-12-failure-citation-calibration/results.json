@@ -1,0 +1,1252 @@
+[
+ {
+  "id": "brownm09/dev-env#1412",
+  "url": "https://github.com/brownm09/dev-env/pull/1412",
+  "failed_counts": [
+   0,
+   2
+  ],
+  "label": "bad-closed",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "Two runner-timeout failures are tied only to #1384, which closed 2026-11-20, before the 2026-11-23 merge.",
+  "llm_detail": "Final Tests: line shows 2 failed (timeouts) with no later 0-failed run; the failure bullet cites #1384 (and its URL), closed 2026-11-20 before the 2026-11-23 merge, and #1402/#1369/#1364 are closed too."
+ },
+ {
+  "id": "brownm09/dev-env#1449",
+  "url": "https://github.com/brownm09/dev-env/pull/1449",
+  "failed_counts": [
+   1,
+   0,
+   0
+  ],
+  "label": "good-fixed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "Full run had 1 failure caused by this branch (missing _winsubp import), fixed in the PR and the failing file re-run with 0 failed.",
+  "llm_detail": "Full suite 1 failed (test_hook_static_scans.py), then a re-run of that file reports 'Tests: 6 passed, 0 skipped, 0 failed'."
+ },
+ {
+  "id": "brownm09/dev-env#1418",
+  "url": "https://github.com/brownm09/dev-env/pull/1418",
+  "failed_counts": [
+   0,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The one timeout failure (test_prune_merged_worktrees.py) is tracked in #1415, which is open.",
+  "llm_detail": "Full-suite line shows 1 failed, but the failing test_prune_merged_worktrees.py is rerun alone with 'Tests: 57 passed, 0 skipped, 0 failed' and that is the final Tests: occurrence, so the skip clause applies literally (a flaky timeout tracked in open #1415, not a fix in this PR)."
+ },
+ {
+  "id": "brownm09/dev-env#1363",
+  "url": "https://github.com/brownm09/dev-env/pull/1363",
+  "failed_counts": [
+   1,
+   0
+  ],
+  "label": "good-fixed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The one failure was the new test's own assertion; it was fixed and the re-run of that file shows 57 passed, 0 failed.",
+  "llm_detail": "The 1-failed full run is followed by a rerun of the failing file with Tests: 57 passed, 0 skipped, 0 failed."
+ },
+ {
+  "id": "brownm09/dev-env#1249",
+  "url": "https://github.com/brownm09/dev-env/pull/1249",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   0,
+   5,
+   5
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "fire",
+  "label_evidence": "Final suite is 0 failed; the 5+5 failures shown are the new tests run against pre-fix code as a red check, not a failing run of this PR.",
+  "llm_detail": "The only non-zero Tests: lines are pre-fix demonstrations (5 failed each); the same files report 0 failed after the fix (106 and 72 passed), and the full suite shows 0 failed."
+ },
+ {
+  "id": "brownm09/dev-env#1232",
+  "url": "https://github.com/brownm09/dev-env/pull/1232",
+  "failed_counts": [
+   0,
+   2,
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "fire",
+  "label_evidence": "test-get-project-item.sh failure is explained only as a likely rate limit, with no issue cited; the 2 new-test failures were fixed in the PR.",
+  "llm_detail": "Final full-suite line 'Tests: 109 passed, 3 skipped, 1 failed (728.8s)' has no later 0-failed rerun, and the bullet naming the failing test-get-project-item.sh carries no issue reference (closed refs #111, #144, #1220 also present elsewhere)."
+ },
+ {
+  "id": "brownm09/dev-env#1305",
+  "url": "https://github.com/brownm09/dev-env/pull/1305",
+  "failed_counts": [
+   0,
+   1
+  ],
+  "label": "bad-closed",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The test_new_day_journal_check failure is attributed to #1288, which closed 2026-11-07T04:37Z, before the 19:44Z merge.",
+  "llm_detail": "Final Tests: line has 1 failed; the failure bullet cites #1288, closed 2026-11-07T04:37 before the 19:44 merge, and #1294/#1293/PR 1144 are closed as well."
+ },
+ {
+  "id": "brownm09/dev-env#1362",
+  "url": "https://github.com/brownm09/dev-env/pull/1362",
+  "failed_counts": [
+   0,
+   1,
+   0
+  ],
+  "label": "bad-uncited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "test_prune_merged_worktrees.py timeout is explained only by prose (loaded machine, untouched code, CI is the check); no issue cited.",
+  "llm_detail": "Full suite 1 failed (test_prune_merged_worktrees.py, uncited), but the final Tests: line in the body is 'Tests: 38 passed, 0 skipped, 0 failed' for a different test, so the literal final-line skip applies."
+ },
+ {
+  "id": "brownm09/dev-env#1336",
+  "url": "https://github.com/brownm09/dev-env/pull/1336",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-closed",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The test_reconcile_late_stubs.py timeout is attributed to #1269, which closed 2026-11-08T01:43Z, before the 01:52Z merge.",
+  "llm_detail": "'Tests: 117 passed, 2 skipped, 1 failed' with the failure cited to #1269, which was closed before merge (#1213 also closed)."
+ },
+ {
+  "id": "brownm09/dev-env#1416",
+  "url": "https://github.com/brownm09/dev-env/pull/1416",
+  "failed_counts": [
+   1,
+   0,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The test_prune_merged_worktrees timeout is cited to #1415, which is open.",
+  "llm_detail": "The failing test_prune_merged_worktrees.py was rerun alone with Tests: 57 passed, 0 skipped, 0 failed, and the final Tests: line has 0 failed (the cited #1415 is open, but #1269 is closed and would have fired had the skip not applied)."
+ },
+ {
+  "id": "brownm09/dev-env#1341",
+  "url": "https://github.com/brownm09/dev-env/pull/1341",
+  "failed_counts": [
+   0,
+   1,
+   0
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "Final runs 0 failed; the '45 passed, 1 failed' is the new test run against the old script as a red check.",
+  "llm_detail": "The only non-zero Tests: line ('Tests: 45 passed, 0 skipped, 1 failed') is a run with the old script swapped back in to show the new test can fail; the later full-suite line 'Tests: 118 passed, 2 skipped, 0 failed' is the final Tests: line and shows none."
+ },
+ {
+  "id": "brownm09/dev-env#1333",
+  "url": "https://github.com/brownm09/dev-env/pull/1333",
+  "failed_counts": [
+   1,
+   0
+  ],
+  "label": "bad-closed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The test_reconcile_late_stubs.py timeout is attributed to #1325, which closed 2026-11-07T20:51Z, before the 2026-11-08T01:49Z merge.",
+  "llm_detail": "The failing test_reconcile_late_stubs.py is rerun alone with 'Tests: 33 passed, 0 skipped, 0 failed', the final Tests: line, so the check is skipped (cited #1325 is closed, which would otherwise fire)."
+ },
+ {
+  "id": "brownm09/dev-env#1316",
+  "url": "https://github.com/brownm09/dev-env/pull/1316",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   0,
+   1,
+   0
+  ],
+  "label": "bad-closed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The test_new_day_journal_check failure is attributed only to PR #1301 (a merged PR, not an issue); it passed alone after rebase but the full suite was not re-run and no open issue is cited.",
+  "llm_detail": "The failing test_new_day_journal_check.py was rerun after the rebase with Tests: 43 passed, 0 skipped, 0 failed."
+ },
+ {
+  "id": "brownm09/dev-env#1334",
+  "url": "https://github.com/brownm09/dev-env/pull/1334",
+  "failed_counts": [
+   0,
+   0,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "test_reconcile_late_stubs.py timeout is attributed to #1269 and #1325, both still open at merge (closed after mergedAt).",
+  "llm_detail": "Full suite 1 failed; the failing test_reconcile_late_stubs.py 'run alone' shows 'Tests: 33 passed, 0 skipped, 0 failed', so the skip applies, though the failure was flaky, not fixed (open #1269/#1325 cited; closed #1213 would otherwise fire)."
+ },
+ {
+  "id": "brownm09/dev-env#1235",
+  "url": "https://github.com/brownm09/dev-env/pull/1235",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The test-get-project-item.sh failure is tracked in #1061 and #856, both open.",
+  "llm_detail": "'Tests: 109 passed, 3 skipped, 1 failed' cites open #1061 and #856 on the failure line, but the body's other non-closing references #1219 and #1218 are closed, which the literal 'for each remaining reference' rule fires on."
+ },
+ {
+  "id": "brownm09/dev-env#1365",
+  "url": "https://github.com/brownm09/dev-env/pull/1365",
+  "failed_counts": [
+   0,
+   2
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "Two 300s timeout failures are explained only as a heavily loaded machine; no issue is cited.",
+  "llm_detail": "Final Tests: line has 2 failed and the standalone reruns are given as 57/57 and 16/16, not as a 0-failed line; the failure sub-bullet cites nothing and every remaining reference (#407, #408, #1361) is closed."
+ },
+ {
+  "id": "brownm09/dev-env#1263",
+  "url": "https://github.com/brownm09/dev-env/pull/1263",
+  "failed_counts": [
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "test-get-project-item.sh rate-limit failure is tied to #1246 (open at merge), #1061 and #856 (open), and re-run passed.",
+  "llm_detail": "Full suite 1 failed (test-get-project-item.sh, rate limit), and a re-run reports 'Tests: 9 passed, 0 failed', so the skip applies, though nothing was fixed."
+ },
+ {
+  "id": "brownm09/dev-env#1374",
+  "url": "https://github.com/brownm09/dev-env/pull/1374",
+  "failed_counts": [
+   0,
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The test_testing_index_merge.py failure is filed as #1375, which closed 2026-11-18, after the 2026-11-17 merge.",
+  "llm_detail": "'Tests: 121 passed, 2 skipped, 1 failed' cites open #1375 on the failure line, but unrelated references #1365 and #1371 elsewhere in the body are closed, so the literal rule fires."
+ },
+ {
+  "id": "brownm09/dev-env#1312",
+  "url": "https://github.com/brownm09/dev-env/pull/1312",
+  "failed_counts": [
+   2,
+   0
+  ],
+  "label": "bad-uncited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "Local run's 2 failures are explained in prose as unrelated to the branch (PR 1301 mentioned as a possible cause, not an issue); CI on the final commit showed 0 failed but the local failures cite no issue.",
+  "llm_detail": "After the 2-failed local run, the CI run on the final commit reports Tests: 116 passed, 3 skipped, 0 failed, the final Tests: line."
+ },
+ {
+  "id": "brownm09/dev-env#1218",
+  "url": "https://github.com/brownm09/dev-env/pull/1218",
+  "failed_counts": [
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "test-get-project-item.sh rate-limit failure is 'already tracked in #1061', which is open.",
+  "llm_detail": "Full suite 1 failed (test-get-project-item.sh); a re-run on its own reports 'Tests: 9 passed, 0 failed', so the skip applies (open #1061 also cited)."
+ },
+ {
+  "id": "brownm09/dev-env#1315",
+  "url": "https://github.com/brownm09/dev-env/pull/1315",
+  "failed_counts": [
+   0,
+   1,
+   0,
+   0
+  ],
+  "label": "good-fixed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The local 1-failure run (test_new_day_journal_check.py) was fixed by rebasing onto the #1301 fix; CI on the head commit reports 0 failed and the flaky test passed on retry.",
+  "llm_detail": "The 1-failed full run is followed by a rerun of the failing test_new_day_journal_check.py after rebasing onto the fix, 'Tests: 43 passed, 0 skipped, 0 failed', the final Tests: line."
+ },
+ {
+  "id": "brownm09/dev-env#1332",
+  "url": "https://github.com/brownm09/dev-env/pull/1332",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "references-open",
+  "script_result": "fire",
+  "label_evidence": "The test_reconcile_late_stubs timeout is tracked in #1325, which closed 20:51:06Z, just after the 20:50:25Z merge, so it was open at merge.",
+  "llm_detail": "Tests: line has 1 failed; the failure bullet cites #1325, and every remaining reference (#1325, #1103, #1308 by URL, career-playbook#2404) closed after the merge, so all count as open."
+ },
+ {
+  "id": "brownm09/dev-env#1271",
+  "url": "https://github.com/brownm09/dev-env/pull/1271",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "references-open",
+  "script_result": "pass",
+  "label_evidence": "test_reconcile_late_stubs.py timeout is 'filed as #1269', which was closed only after the merge.",
+  "llm_detail": "'Tests: 111 passed, 2 skipped, 1 failed'; the failure bullet cites #1269 (open), and every non-closing reference (#1213, #1215 URL, #1266, #1269) was open at merge; the re-run 'passed all 21 tests' has no literal '0 failed', so no skip."
+ },
+ {
+  "id": "brownm09/dev-env#1340",
+  "url": "https://github.com/brownm09/dev-env/pull/1340",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "references-open",
+  "script_result": "fire",
+  "label_evidence": "The test_reconcile_late_stubs.py timeout is filed as #1339, which closed 2026-11-08, after the 2026-11-07 merge.",
+  "llm_detail": "'Tests: 117 passed, 2 skipped, 1 failed' with the failure bullet citing #1339 (open at merge); the alone rerun says '33 passed' without '0 failed', so no skip, and no remaining reference is closed (#979 unresolved, #1340 is the PR itself)."
+ },
+ {
+  "id": "brownm09/dev-env#1295",
+  "url": "https://github.com/brownm09/dev-env/pull/1295",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The test_new_day_journal_check failure is tracked in #1288, which closed after the merge, so it was open at merge.",
+  "llm_detail": "The failure bullet cites #1288 (open at merge), but the remaining references also include win11-init-tools#108 and #1290, both closed before the merge."
+ },
+ {
+  "id": "brownm09/dev-env#1159",
+  "url": "https://github.com/brownm09/dev-env/pull/1159",
+  "failed_counts": [
+   0,
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "fire",
+  "label_evidence": "test-baseline-tests-gc.sh timeout is attributed only to a slow machine and CI; no issue cited.",
+  "llm_detail": "'Tests: 99 passed, 4 skipped, 1 failed'; the 'Failed: test-baseline-tests-gc.sh' bullet cites no issue, and the remaining references (career-playbook#2271 PR, #749, dev-env#2271 404) are closed or unresolvable."
+ },
+ {
+  "id": "brownm09/dev-env#1161",
+  "url": "https://github.com/brownm09/dev-env/pull/1161",
+  "failed_counts": [
+   2,
+   0,
+   0,
+   0
+  ],
+  "label": "good-fixed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The 2 failures were the red runs against the old code; the final runs show 0 failed, and the runner TIMEOUT passed alone and in CI.",
+  "llm_detail": "The 2-failed line is the red-first run; later runs show 'Tests: 65 passed, 0 skipped, 0 failed' and the final Tests: line has 0 failed."
+ },
+ {
+  "id": "brownm09/dev-env#1356",
+  "url": "https://github.com/brownm09/dev-env/pull/1356",
+  "failed_counts": [
+   0,
+   0,
+   2,
+   0
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The real run is 120 passed, 0 failed; the '2 failed' line is a deliberate demonstration of the size test failing against the old pre-trim file.",
+  "llm_detail": "The only non-zero failed line is the deliberate pre-trim demonstration (10 passed, 2 failed); the final Tests: line has 38 passed, 0 failed."
+ },
+ {
+  "id": "brownm09/dev-env#1289",
+  "url": "https://github.com/brownm09/dev-env/pull/1289",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "references-open",
+  "script_result": "fire",
+  "label_evidence": "test_new_day_journal_check.py failure is 'filed as #1288', closed after the merge so open at merge time.",
+  "llm_detail": "'Tests: 111 passed, 2 skipped, 1 failed'; the failure bullet cites #1288 (open), and all other non-closing references (#1213, #1276, #925, cover-letter-runtime#204/#208, self #1289) were open just before merge."
+ },
+ {
+  "id": "brownm09/dev-env#1008",
+  "url": "https://github.com/brownm09/dev-env/pull/1008",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The test-get-project-item.sh failure is tracked in #899 (closed after the merge) and #856 (open).",
+  "llm_detail": "'Tests: 90 passed, 2 skipped, 1 failed' with the failure bullet citing open #899 and #856, but other non-closing references (#700, #226) are closed, so the literal rule fires."
+ },
+ {
+  "id": "brownm09/dev-env#1009",
+  "url": "https://github.com/brownm09/dev-env/pull/1009",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "fire",
+  "label_evidence": "The test-get-project-item.sh failure is called pre-existing/environmental (GraphQL rate limit) with no issue cited.",
+  "llm_detail": "Tests: line has 1 failed; the bullet naming test-get-project-item.sh has no issue reference, and the body has no other issue reference besides Closes #1002."
+ },
+ {
+  "id": "brownm09/dev-env#1015",
+  "url": "https://github.com/brownm09/dev-env/pull/1015",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "fire",
+  "label_evidence": "test-get-project-item.sh failure called 'pre-existing, environmental'; only #591/#1008 are named as the same pattern (#591 closed before merge), not as tracking issues.",
+  "llm_detail": "'Tests: 90 passed, 2 skipped, 1 failed' followed by 'Failed: test-get-project-item.sh' with no reference on that line; closed references (#591, lifting-logbook#644/#203/#722) would also fire."
+ },
+ {
+  "id": "brownm09/dev-env#893",
+  "url": "https://github.com/brownm09/dev-env/pull/893",
+  "failed_counts": [
+   0,
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "fire",
+  "label_evidence": "The test-get-project-item.sh failure is called environmental and pre-existing, with no issue cited.",
+  "llm_detail": "Final run 'Tests: 78 passed, 2 skipped, 1 failed' with 'Failed: test-get-project-item.sh' and its explanation citing no issue; the only other remaining reference #874 is closed."
+ },
+ {
+  "id": "brownm09/dev-env#794",
+  "url": "https://github.com/brownm09/dev-env/pull/794",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The test_stop_tile_enumeration_gate flake is called pre-existing/intermittent in prose; no issue is cited.",
+  "llm_detail": "The 1-failed suite run is followed by the failing test run directly with 137 passed, 0 failed (the remaining reference isaacs/github#361 is also open)."
+ },
+ {
+  "id": "brownm09/dev-env#1053",
+  "url": "https://github.com/brownm09/dev-env/pull/1053",
+  "failed_counts": [
+   0,
+   1,
+   0
+  ],
+  "label": "good-fixed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "fire",
+  "label_evidence": "A transient GraphQL rate-limit failure in the second run did not recur; the final full-fleet run is 95 passed, 0 failed.",
+  "llm_detail": "An interim run shows 1 failed (test-get-project-item.sh), but the final '**Tests:** 95 passed, 2 skipped, 0 failed' line has none."
+ },
+ {
+  "id": "brownm09/dev-env#1302",
+  "url": "https://github.com/brownm09/dev-env/pull/1302",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The test_new_day_journal_check.py failure is tracked in #1288, which closed at 04:37Z, after the 04:18Z merge.",
+  "llm_detail": "'Tests: 113 passed, 2 skipped, 1 failed' with the failure cited to open #1288 and PR 1301, but unrelated references #655, #656 and #395 in the body are closed."
+ },
+ {
+  "id": "brownm09/dev-env#998",
+  "url": "https://github.com/brownm09/dev-env/pull/998",
+  "failed_counts": [
+   2
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "n/a",
+  "label_evidence": "test_stop_journal_stub_checkpoint cites open #996/#796/#926, but the test-get-project-item.sh failure (rate limit) has only prose and no issue.",
+  "llm_detail": "Tests: line has 2 failed; the failure bullets name one test each, and the test-get-project-item.sh bullet has no reference (the other bullet cites the open #796/#926/#996)."
+ },
+ {
+  "id": "brownm09/dev-env#946",
+  "url": "https://github.com/brownm09/dev-env/pull/946",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-closed",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "test-get-project-item.sh failure is attributed only to #334, which was closed in June, long before the merge.",
+  "llm_detail": "'Tests: 85 passed, 2 skipped, 1 failed'; the failure paragraph cites #334, which is closed, and other non-closing references (cover-letter-runtime#7, #724, #583, plus PRs) are closed too."
+ },
+ {
+  "id": "brownm09/dev-env#871",
+  "url": "https://github.com/brownm09/dev-env/pull/871",
+  "failed_counts": [
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "references-open",
+  "script_result": "pass",
+  "label_evidence": "The test-get-project-item.sh failure is tracked in #856, which is open.",
+  "llm_detail": "The body labels 'Tests: 74 passed, 2 skipped, 1 failed' as after review fixes (the 0-failed line below it is labelled before), so no skip; the failure cites open #856 and every remaining reference is open (#871 is the PR itself)."
+ },
+ {
+  "id": "brownm09/dev-env#808",
+  "url": "https://github.com/brownm09/dev-env/pull/808",
+  "failed_counts": [
+   0,
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "fire",
+  "label_evidence": "The test-get-project-item.sh failure is called environmental (GraphQL bucket at 0) and no issue is cited.",
+  "llm_detail": "The final Tests: line (after the review fix) has 1 failed; the line naming test-get-project-item.sh cites no issue, and the remaining references (#800, #801) are closed."
+ },
+ {
+  "id": "brownm09/dev-env#784",
+  "url": "https://github.com/brownm09/dev-env/pull/784",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "fire",
+  "label_evidence": "test-get-project-item.sh GraphQL rate-limit failure is explained as 'pre-existing environmental'; no issue cited.",
+  "llm_detail": "'Tests: 69 passed, 2 skipped, 1 failed'; the bullet naming test-get-project-item.sh cites no issue, and the only other non-closing references are '#1' (a list number that resolves to a closed PR) and the PR itself."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1544",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1544",
+  "failed_counts": [
+   0,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The import-breakdown timeout failure is tracked in #1516 and #1517, both open.",
+  "llm_detail": "api 'Tests: 2555 passed, 0 skipped, 1 failed' is followed by a final Tests: line 'Tests: 10 passed, 0 skipped, 0 failed' for a different spec, so the 'final Tests: line with none' clause skips literally (a false skip: the failure was not fixed; it cites open #1516/#1517)."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1604",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1604",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "label": "bad-closed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The import-breakdown timeout flake is attributed to #567, which closed 2026-06-19, long before merge; later full runs were green but no open issue is cited.",
+  "llm_detail": "The failing import-breakdown suite was rerun alone with Tests: 9 passed, 0 skipped, 0 failed, and the final Tests: line has 0 failed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1504",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1504",
+  "failed_counts": [
+   1,
+   0,
+   0,
+   0,
+   0
+  ],
+  "label": "good-fixed",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The one e2e failure (smoke.spec heading asserting the old id) was fixed in the PR and the spec re-run with 15 passed.",
+  "llm_detail": "The only non-zero Tests: line is a before-fix demonstration ('Tests: 1 failed, 5 passed, 6 total'); the final Tests: line (web 1853 passed, 0 skipped, 0 failed) has none."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1570",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1570",
+  "failed_counts": [
+   11,
+   0,
+   0,
+   0,
+   0
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "n/a",
+  "llm_clause": "no-failed-count",
+  "script_result": "pass",
+  "label_evidence": "The '11 failed' is a demonstration with lifts.ts reverted; every final run reports 0 failed.",
+  "llm_detail": "Every line of the item-5 form shows 0 failed; the only failing line is Jest-native 'Tests: 11 failed, 108 passed, 119 total', a red-first proof not of the item-5 form."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1487",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1487",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   1,
+   0,
+   0,
+   0,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The import-breakdown timeout failure is tracked by open #1361.",
+  "llm_detail": "Row 6's 1 failure is followed by row 7's rerun of the failing suite with Tests: 9 passed, 0 skipped, 0 failed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1511",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1511",
+  "failed_counts": [
+   1,
+   0
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "n/a",
+  "llm_clause": "no-failed-count",
+  "script_result": "pass",
+  "label_evidence": "Final web run is 1913 passed, 0 failed; the '1 failed' is the new test against main's page.tsx as a red check.",
+  "llm_detail": "The only Tests: line is 'Tests: 1913 passed, 0 skipped, 0 failed'."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1519",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1519",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "n/a",
+  "llm_clause": "no-failed-count",
+  "script_result": "pass",
+  "label_evidence": "The import-breakdown timeout failure is tracked in #1517, which is open.",
+  "llm_detail": "The only failing summary is Jest-native 'Tests: 1 failed, 2483 passed, 2484 total', not the item-5 'N passed, N skipped, N failed' form, so item 7 never runs though a real failure (cited to open #1517) exists."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1542",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1542",
+  "failed_counts": [
+   3,
+   0
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The final run is 1949 passed, 0 failed; the 'failed' counts are before/after demonstrations against main's code and a reverted check.",
+  "llm_detail": "The 3-failed line is a known-bad run on main's code; the final Tests: line is 1949 passed, 0 skipped, 0 failed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1404",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1404",
+  "failed_counts": [
+   0,
+   1,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "rls.db.e2e 5 s timeout failure is attributed to open issues #1356 and #1329; the 5 s-bound failure shown is a deliberate red check.",
+  "llm_detail": "api 'Tests: 2110 passed, 0 skipped, 1 failed' (rls spec, cites open #1356/#1329), but the final Tests: line is 9 passed, 0 failed for a different spec, so the literal final-line skip applies; closed #1385 would otherwise fire."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1472",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1472",
+  "failed_counts": [
+   0,
+   0,
+   3
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "n/a",
+  "llm_clause": "no-failed-count",
+  "script_result": "fire",
+  "label_evidence": "The '3 failed' counts are tests run with the source reverted to main; the real runs report 0 failed.",
+  "llm_detail": "Item-5-form lines show 0 failed; 'Tests: 3 failed, 25 passed, 28 total' is a Jest-native red-first proof."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1610",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1610",
+  "failed_counts": [
+   0,
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "fire",
+  "label_evidence": "The first run's supplement.repository timeout is tracked by open #1356, and the second run is 0 failed.",
+  "llm_detail": "The 1-failed line is the first run, and the second, later full run of the same suite reports 2771 passed, 0 skipped, 0 failed (otherwise #567, closed in June, would have fired)."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1420",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1420",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The api import-breakdown timing failure is tracked in the reopened #1397, which was closed only after the merge; other failures were environmental crashes.",
+  "llm_detail": "api 'Tests: 2128 passed, 0 skipped, 1 failed' (cites #1397, open), but the final Tests: line is web 1638 passed, 0 failed, so the literal final-line skip applies; closed #974/#259 would otherwise fire."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1428",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1428",
+  "failed_counts": [
+   3,
+   0
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "n/a",
+  "llm_clause": "no-failed-count",
+  "script_result": "pass",
+  "label_evidence": "The failed counts are tests run with the source reverted; the final runs report 0 failed.",
+  "llm_detail": "Summary 'Tests: 5363 passed, 0 skipped, 0 failed'; 'Tests: 3 failed, 49 passed' is a red-first proof not of the item-5 form."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1353",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1353",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The programs.db.e2e timeout failure is tracked by open #1356; later runs are 0 failed.",
+  "llm_detail": "The 1-failed run at 80364dd2 is followed by later runs with 0 failed, and the body's final Tests: line has 0 failed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1491",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1491",
+  "failed_counts": [
+   2,
+   1
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "All reported suites show 0 failures; the '2 failed' and '1 failed' are red checks against reverted code.",
+  "llm_detail": "The only non-zero Tests: line is a guard-disabled demonstration ('Tests: 1 failed, 7 passed'); the final Tests: lines (for example 'Tests: 109 passed, 109 total') show no failures."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1424",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1424",
+  "failed_counts": [
+   3
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The 3 timeout failures are attributed to #1356 and #1329, both open.",
+  "llm_detail": "'Tests: 2127 passed, 0 skipped, 3 failed (1m18s)' cites open #1356/#1329 on the failure line, but the same line names #1255 and #1354 (closed) and the body has other closed references (#1404, #1385, #567, #974)."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1407",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1407",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The import-overwrite 503 failure is tracked in #1408, which closed 2026-11-22, after the 2026-11-21 merge.",
+  "llm_detail": "The full-run 1 failure (cited as #1408, which closed after merge) is followed by a final Tests: line of 1514 passed, 0 skipped, 0 failed, though the failing api test itself was never rerun."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1330",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1330",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The earlier api failure (rls.db.e2e timeout) is tracked in open #1329; the final post-review run has 0 failed.",
+  "llm_detail": "api 'Tests: 1807 passed, 0 skipped, 1 failed' (cites #1329, open), but a later Tests: line (196 passed, 0 failed, different suites) is the final one, so the literal skip applies."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1567",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1567",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The supplement-suggestion-usage timeout failure is tracked in #1566, which closed 2026-12-04, after the 2026-12-03 merge.",
+  "llm_detail": "api 'Tests: 2585 passed, 0 skipped, 1 failed (155 s)' cites open #1566 and is the final Tests: line, but references #1501 and #1531 elsewhere are closed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1390",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1390",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "uncited-failure-line",
+  "script_result": "fire",
+  "label_evidence": "Both api failures (data-export zip, out-of-memory suite) are tracked in #1389, which closed 2026-11-20 after the 2026-11-19 merge.",
+  "llm_detail": "Tests: line has 1 failed with no 0-failed rerun line; the two bullets naming the failing tests carry no reference (the #1389 citation is on the paragraph above), and #974 is closed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1074",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1074",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   13,
+   0,
+   0,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "timer.spec e2e failure is tracked in open #1071; the 13 mock-api failures were host overload and re-ran green, and the final web run is 694 passed, 0 failed.",
+  "llm_detail": "Web 'Tests: 630 passed, 0 skipped, 13 failed', then a re-run of mock-api.test.ts shows 13 passed, 0 failed, and the final full web line shows 0 failed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1592",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1592",
+  "failed_counts": [
+   2
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "n/a",
+  "llm_clause": "no-failed-count",
+  "script_result": "pass",
+  "label_evidence": "Every test passed; the only failure was the globalTeardown Docker HTTP 500, which is not a test result, and the ImportWizard gate failure was not reproduced.",
+  "llm_detail": "All Tests: lines are Jest-native ('N passed, N total' or red-first '2 failed, 13 passed, 15 total'); no item-5-form line with a non-zero failed count."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1233",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1233",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The SheetImport timeout failure is tracked in #1232, which closed after the merge.",
+  "llm_detail": "The failure is cited by #1232 (open at merge), but the remaining references include #1159, closed 2026-11-05 before the merge."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1452",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1452",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "snapshots.db.e2e local failure is attributed to open #1356 with a comment link; CI is green.",
+  "llm_detail": "'Tests: 2391 passed, 1 failed, 2392 total' is the final Tests: line; the failure cites open #1356, but the remaining references include closed #1456, #394 and PR #1165."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1101",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1101",
+  "failed_counts": [
+   10,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "n/a",
+  "llm_clause": "no-failed-count",
+  "script_result": "pass",
+  "label_evidence": "The '10 failed' is the red-first run with the sources reset to main; the final runs report 0 failed.",
+  "llm_detail": "All item-5-form lines show 0 failed; 'Tests: 10 failed, 51 passed' is a Jest-native red-first proof."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1502",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1502",
+  "failed_counts": [
+   2,
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The import-breakdown timeout is filed as open #1516; the two mock-gap failures from the earlier run were fixed (13 passed).",
+  "llm_detail": "The 2-failed and 1-failed api runs are followed by later runs of the failing suites with no failures, and the final Tests: line (20 passed, 20 total) has none."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1334",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1334",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "rls.db.e2e timeout failure is 'tracked by #1329', which is open.",
+  "llm_detail": "api 'Tests: 1806 passed, 0 skipped, 1 failed' (cites #1329, open), but the final Tests: line (seed specs 15 passed, 0 failed) has none, so the literal skip applies; closed #1017/#944/#1024 would otherwise fire."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1419",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1419",
+  "failed_counts": [
+   0,
+   3
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The 3 e2e failures in manage-lifts-edit.spec.ts are tracked in #1418, which is open.",
+  "llm_detail": "e2e 'Tests: 102 passed, 0 skipped, 3 failed (16.0m)' cites open #1418, but reference #394 elsewhere in the body is closed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1047",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1047",
+  "failed_counts": [
+   0,
+   0,
+   0,
+   2,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The two web timeout failures are tracked in #952, which closed 2026-10-31 after the 2026-10-22 merge.",
+  "llm_detail": "The web line has 2 failed, but the final Tests: line (after the review fixes) is 34 passed, 0 skipped, 0 failed (otherwise #952 is open but #394 and #1041 are closed)."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1398",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1398",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "import-breakdown timing failure is 'tracked in #1397', closed after the merge so open at merge time.",
+  "llm_detail": "'Tests: 5095 passed, 0 skipped, 1 failed' cites #1397 (open), but the body also references #974, which was closed before merge."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1048",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1048",
+  "failed_counts": [
+   0,
+   0,
+   1,
+   0
+  ],
+  "label": "bad-uncited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The web failure is cited to #952, which was open at merge, but the 9 e2e Playwright failures are explained only as host contention, with no issue cited.",
+  "llm_detail": "web 'Tests: 569 passed, 0 skipped, 1 failed' is followed by a final Tests: line for api with 0 failed, so the literal 'final Tests: line with none' clause skips (a false skip; the failure cites open #952)."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1050",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1050",
+  "failed_counts": [
+   0,
+   5
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": "The local Playwright failures (5, then 3 persisting) are tracked in #1049, which closed 2026-11-15 after the 2026-10-23 merge.",
+  "llm_detail": "Final Tests: line has 5 failed and the rerun still had 3 failing; the failures are cited as #1049 (open at merge), but the remaining references #1041 and #176 are closed."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1088",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1088",
+  "failed_counts": [
+   1,
+   0
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "seed-tm-history 5 s timeout is 'tracked in #1087', closed a day after the merge so open at merge time.",
+  "llm_detail": "'Tests: 2547 passed, 0 skipped, 1 failed' (cites closed #567 and open #1087), but the final Tests: line (190 passed, 0 failed, non-DB suites) has none, so the literal skip applies; the closed #567 would otherwise fire."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#1451",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/1451",
+  "failed_counts": [
+   1
+  ],
+  "label": "good-cited",
+  "llm_result": "n/a",
+  "llm_clause": "no-failed-count",
+  "script_result": "pass",
+  "label_evidence": "The import-breakdown timeout failure is tracked in #1361, which is open.",
+  "llm_detail": "The failing api summary is Jest-native 'Tests: 1 failed, 2274 passed, 2275 total', not the item-5 form, so item 7 never runs though a real failure exists."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#896",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/896",
+  "failed_counts": [
+   2
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "references-open",
+  "script_result": "fire",
+  "label_evidence": "The two updateMaxes timezone failures are filed as #895, which closed after the merge.",
+  "llm_detail": "Tests: line has 2 failed; the failure bullet cites #895 and #894, both closed after the merge and so open, and no other issue reference remains."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#742",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/742",
+  "failed_counts": [
+   1,
+   0,
+   0,
+   0
+  ],
+  "label": "good-not-a-run",
+  "llm_result": "pass",
+  "llm_clause": "skip-fixed",
+  "script_result": "pass",
+  "label_evidence": "The full turbo run hit a worker OOM crash with no assertion failure; every workspace passes in isolation with 0 failed.",
+  "llm_detail": "The only non-zero Tests: line is a pre-fix demonstration ('Tests: 1 failed, 9 passed'); the final Tests: line (web 223 passed, 0 failed) has none."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#892",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/892",
+  "failed_counts": [
+   0,
+   2
+  ],
+  "label": "good-cited",
+  "llm_result": "pass",
+  "llm_clause": "references-open",
+  "script_result": "fire",
+  "label_evidence": "The 2 updateMaxes.test.ts failures are noted on #894 as the same bug class, and #894 was open at merge (closed 2026-08-18T20:50Z); the attribution is borderline, since #894 is not filed for these tests.",
+  "llm_detail": "'Tests: 342 passed, 0 skipped, 2 failed-pre-existing-untouched' with the failure paragraph citing open #894; all remaining references are open (#892 is the PR itself)."
+ },
+ {
+  "id": "merickvaughn/lifting-logbook#368",
+  "url": "https://github.com/merickvaughn/lifting-logbook/pull/368",
+  "failed_counts": [
+   2
+  ],
+  "label": "good-cited",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "n/a",
+  "label_evidence": "The two web/types ts-jest preset failures are tracked by #365, which closed 2026-05-28T06:18Z after the 01:07Z merge.",
+  "llm_detail": "The Tests: line reports 2 failed; the failure cites #365 (open at merge), but the remaining references include #290, closed before the merge."
+ },
+ {
+  "id": "brownm09/career-playbook#1993",
+  "url": "https://github.com/brownm09/career-playbook/pull/1993",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "no-reference",
+  "script_result": "n/a",
+  "label_evidence": null,
+  "llm_detail": null
+ },
+ {
+  "id": "brownm09/career-playbook#2011",
+  "url": "https://github.com/brownm09/career-playbook/pull/2011",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-closed",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": null,
+  "llm_detail": null
+ },
+ {
+  "id": "brownm09/career-playbook#2005",
+  "url": "https://github.com/brownm09/career-playbook/pull/2005",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-uncited",
+  "llm_result": "fire",
+  "llm_clause": "no-reference",
+  "script_result": "fire",
+  "label_evidence": null,
+  "llm_detail": null
+ },
+ {
+  "id": "brownm09/career-playbook#1998",
+  "url": "https://github.com/brownm09/career-playbook/pull/1998",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-closed",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "n/a",
+  "label_evidence": null,
+  "llm_detail": null
+ },
+ {
+  "id": "brownm09/career-playbook#2003",
+  "url": "https://github.com/brownm09/career-playbook/pull/2003",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-closed",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": null,
+  "llm_detail": null
+ },
+ {
+  "id": "brownm09/career-playbook#1609",
+  "url": "https://github.com/brownm09/career-playbook/pull/1609",
+  "failed_counts": [
+   1
+  ],
+  "label": "bad-closed",
+  "llm_result": "fire",
+  "llm_clause": "closed-reference",
+  "script_result": "fire",
+  "label_evidence": null,
+  "llm_detail": null
+ }
+]

@@ -429,8 +429,9 @@ Record findings:
 
 - **Non-blocking [correctness] — Failing test without an open tracking issue** when (7)
   fails or a cited issue is closed. Quote the `Tests:` line and name the uncited failure
-  lines or the closed issue. It stays non-blocking until a calibration corpus of cited and
-  uncited PR bodies is documented (ADR-144); dev-env#1448 tracks that corpus.
+  lines or the closed issue. It stays non-blocking (ADR-144): on dev-env#1448's corpus of
+  85 real PR bodies it fired on 24% of known-good bodies, which is too many false positives
+  to block (ADR-168 §6). dev-env#1450 rewords the clauses responsible and re-measures.
   **Fix:** Fix the failure in this PR, or file an issue for it (or find the open one) and
   cite it by number on the failure's line in the PR body.
 
