@@ -82,6 +82,8 @@ def _waiter(env, code="print('ran')"):
 
 def _cleanup(*procs):
     for p in procs:
+        if p is None:
+            continue
         if p.poll() is None:
             p.kill()
         p.wait(timeout=20)
@@ -174,6 +176,7 @@ def test_killed_waiter_leaves_the_queue():
         env = _env(d, 1)
         a = _holder(env)
         dead = _waiter(env)
+        w = None
         try:
             time.sleep(1.5)
             w = _waiter(env)
@@ -184,7 +187,7 @@ def test_killed_waiter_leaves_the_queue():
             out, err = w.communicate(timeout=30)
             assert (w.returncode, out.strip()) == (0, "ran"), (out, err)
         finally:
-            _cleanup(a, dead)
+            _cleanup(a, dead, w)
 
 
 def test_waiters_are_served_in_arrival_order():
@@ -192,48 +195,52 @@ def test_waiters_are_served_in_arrival_order():
         env = _env(d, 1)
         log = Path(d) / "order.txt"
         a = _holder(env)
-        first = _waiter(env, f"open({str(log)!r}, 'a').write('first\\n')")
+        names = ("first", "second", "third")
+        waiters = []
         try:
-            time.sleep(1.5)
-            second = _waiter(env, f"open({str(log)!r}, 'a').write('second\\n')")
-            time.sleep(1.5)
+            for name in names:  # without the queue, all three race: 1 in 6 pass by luck
+                waiters.append(_waiter(env, f"open({str(log)!r}, 'a').write('{name}\\n')"))
+                time.sleep(1.5)
             _release(a)
-            _, err2 = second.communicate(timeout=30)
-            first.communicate(timeout=30)
-            assert "2 run(s) ahead of you (1 running, 1 queued)" in err2, err2
-            assert log.read_text(encoding="utf-8") == "first\nsecond\n"
+            errs = [w.communicate(timeout=30)[1] for w in waiters]
+            assert "3 run(s) ahead of you (1 running, 2 queued)" in errs[2], errs[2]
+            assert log.read_text(encoding="utf-8").split() == list(names)
         finally:
-            _cleanup(a, first)
+            _cleanup(a, *waiters)
 
 
 def test_free_slot_runs_at_once_silently_and_passes_exit_code():
     with tempfile.TemporaryDirectory() as d:
         w = _waiter(_env(d, 1), "import sys; sys.exit(7)")
-        _, err = w.communicate(timeout=30)
-        assert w.returncode == 7
-        assert err == "", err
+        try:
+            _, err = w.communicate(timeout=30)
+            assert w.returncode == 7
+            assert err == "", err
+        finally:
+            _cleanup(w)
 
 
 def test_nested_run_under_a_holder_does_not_wait():
     with tempfile.TemporaryDirectory() as d:
         env = _env(d, 1)
         a = _holder(env)
+        w = _waiter(dict(env, **{ts.HELD_ENV: "0"}))
         try:
-            nested = dict(env, **{ts.HELD_ENV: "0"})
-            out, err = _waiter(nested).communicate(timeout=30)
+            out, err = w.communicate(timeout=30)
             assert out.strip() == "ran" and err == "", (out, err)
         finally:
-            _cleanup(a)
+            _cleanup(a, w)
 
 
 def test_limit_zero_does_not_wait():
     with tempfile.TemporaryDirectory() as d:
         a = _holder(_env(d, 1))
+        w = _waiter(_env(d, 0))
         try:
-            out, err = _waiter(_env(d, 0)).communicate(timeout=30)
+            out, err = w.communicate(timeout=30)
             assert out.strip() == "ran" and err == "", (out, err)
         finally:
-            _cleanup(a)
+            _cleanup(a, w)
 
 
 # ---------------------------------------------------------------------------
