@@ -2328,6 +2328,30 @@ A PR that adds new failures or lists no PR-body justification for outstanding `p
 
 **Scope note.** The first implementation supports Jest only. Pytest, Go `testing`, and Rust have different JSON output formats and each needs its own parser — a clean run in a non-Jest repo is not evidence the policy applies. The opt-in flag should stay off in repos whose test runners are not yet supported.
 
+### Detail: Machine-wide test slots
+
+**Why.** About half of the flaky-test incidents across these repos came from one Windows host running several sessions' full suites at once, and each repo's own worker caps, timeouts and retries were used up as more sessions started (engineering-journal `sessions/meta/reports/2026-12-05-flaky-tests-cross-repo.md`, [dev-env#1452](https://github.com/brownm09/dev-env/issues/1452), [ADR-169](adr/169-machine-wide-test-slot-limit.md)).
+
+**How it behaves.** `py -3 ~/.claude/scripts/test-slot.py -- <command>` runs the command once one of N slots is free and returns its exit code. With a slot free it starts at once and prints nothing. Otherwise it prints, on stderr, at once and then every 60 s, one line like:
+
+```
+[test-slot] waiting for a test slot: 2 run(s) ahead of you (1 running, 1 queued); waited 0s; limit 1 (default for 16 cores, 1.5 GB free). Running: lifting-logbook: npm test (pid 4120, 3m)
+```
+
+Waiters are served in arrival order. A crashed or killed holder's slot frees when its process exits, because the slot is an OS file lock. dev-env's `run-hook-tests.py` takes a slot itself (not for `--list`). A run started under one that holds a slot (`CLAUDE_TEST_SLOT_HELD` set) doesn't wait.
+
+**N.** In order: the `CLAUDE_TEST_SLOTS` environment variable; `max_slots` in `~/.claude/test-slots/config.json` (`{"max_slots": 2}`); otherwise one slot per 8 logical cores, capped at one per 6 GB of free memory, never below 1, recomputed while waiting. `0` turns the limit off. The constants' sources are in `claude/scripts/_test_slot.py`. An invalid value prints a warning and falls back to the next source.
+
+**Adopting it in another repo.**
+1. In the repo's `CLAUDE.md` `## Testing` section, wrap the full-suite command: `py -3 ~/.claude/scripts/test-slot.py -- npm test` (or the repo's command). Keep CI and any single-file command unwrapped: a CI runner hosts one suite, and the slot is for whole suites.
+2. If the repo has its own runner script, it may take the slot in-process instead, as `run-hook-tests.py` does with `_test_slot.hold_slot(label)`.
+3. Run it in the background (`run_in_background`), since a queued run can wait for several suites. A Bash call that times out while queued frees its ticket and loses nothing.
+4. A wrapped command whose stdout is parsed (`jest --json`) is unaffected: the helper writes only to stderr.
+
+Adoption issues: [lifting-logbook#1674](https://github.com/merickvaughn/lifting-logbook/issues/1674), [switchyard#231](https://github.com/brownm09/switchyard/issues/231), [career-playbook#2465](https://github.com/brownm09/career-playbook/issues/2465), [cover-letter-runtime#225](https://github.com/brownm09/cover-letter-runtime/issues/225).
+
+**Limits.** Killing only the wrapper (not its process tree) frees the slot while the command it started may still run; session teardown kills the tree. The default can hold a memory-starved host to one suite at a time, which is the intended trade of waiting over flaking.
+
 ### Detail: Privilege tests
 
 When a project enforces a security or isolation guarantee via a specific runtime identity distinct from the default/admin one — a restricted DB role, a scoped service account, a sandboxed permission set, a tenant-scoped API credential — test suites and local dev must default to that restricted identity. The privileged/bypass identity is the opt-in exception, not the default. A test that passes under an admin/superuser/root connection proves nothing about whether the boundary it's supposed to exercise actually enforces anything.
