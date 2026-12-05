@@ -1,15 +1,12 @@
 """Mechanical reading of /review Step 2e item 7 (dev-env SKILL.md at b6a64f7)."""
 import re
+from refs_util import REF
 
 # One summary = "Tests:" followed by a comma list of "<N> <word>" (any order: the
 # PR template's "N passed, N skipped, N failed" and Jest's "N failed, N passed, N total").
 SUMMARY = re.compile(r"\bTests:\s*((?:\d+\s+[a-z]+\s*,?\s*)+)", re.I)
 TESTS_LINE = re.compile(r"^.*\bTests:\s*\d+\s+[a-z]+.*$", re.I | re.M)
 FAILED = re.compile(r"(\d+)\s+failed", re.I)
-REF = re.compile(
-    r"(?:https://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+))"
-    r"|(?:\b([\w.-]+/[\w.-]+)#(\d+))"
-    r"|(?:(?<![\w/&])#(\d+))")
 CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*$", re.I)
 LIST_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 

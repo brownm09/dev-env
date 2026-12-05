@@ -35,7 +35,7 @@ Can item 7's finding block a merge? Under ADR-144 that needs the check's hit rat
 | 1 | Item 7, applied by `/review`'s model | **14 / 59 (24%)**, and 14 / 41 (34%) of `good-cited` | **19 / 26 (73%)** |
 | 2 | Literal regex reading | 22 / 59 (37%) | 16 / 26 (62%) |
 
-Per-body results: [`corpus.md`](corpus.md), and [`results.json`](results.json) with the labeler's and the applier's one-line evidence. career-playbook is private, so its rows give the PR number and results only.
+Per-body results: [`corpus.md`](corpus.md), and [`results.json`](results.json) with the labeler's and the applier's one-line evidence. career-playbook is private, so its rows give the PR link and results but no text quoted from the body.
 
 ### Why the primary instrument errs
 
@@ -62,4 +62,4 @@ Four known-bad labels are arguable as `good-fixed`, because a later green run ex
 
 ## Reproducing
 
-The raw bodies aren't committed, because career-playbook is private. To rebuild them, set `CAL_DATA` to a scratch directory and fetch the three lists there as `<owner>_<repo>.json` with `--json number,url,body,mergedAt`. Then run `filter.py`, `refs.py` and `chunks.py`. Labels (`labels{0,1,2}.json`) and applications (`apply{0,1,2}.json`) come from the agent prompts described above. After that, run `run_rule.py`, then `score.py -v` (printing each miss), then `make_corpus.py`.
+The raw bodies aren't committed, because career-playbook is private. To rebuild them, set `CAL_DATA` to a scratch directory and fetch the three lists there as `<owner>_<repo>.json` with `--json number,url,body,mergedAt`. Then run `filter.py`, `refs.py` and `chunks.py`. Labels (`labels{0,1,2}.json`) and applications (`apply{0,1,2}.json`) come from the exact agent prompts in [`prompts.md`](prompts.md), which also records the one re-prompt. After that, run `run_rule.py`, then `score.py -v` (printing each miss), then `make_corpus.py`.

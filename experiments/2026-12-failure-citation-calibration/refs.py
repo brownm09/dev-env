@@ -1,7 +1,7 @@
 """Resolve every issue reference in the candidate bodies to state + closedAt (cache)."""
-import json, os, re, subprocess
+import json, os, subprocess
+from refs_util import REF
 S = os.environ["CAL_DATA"]  # scratch dir holding the raw bodies (never committed)
-REF = re.compile(r"(?:https://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+))|(?:\b([\w.-]+/[\w.-]+)#(\d+))|(?:(?<![\w/&])#(\d+))")
 cands = json.load(open(os.path.join(S, "candidates.json"), encoding="utf-8"))
 cache_path = os.path.join(S, "issue_cache.json")
 cache = json.load(open(cache_path, encoding="utf-8")) if os.path.exists(cache_path) else {}
