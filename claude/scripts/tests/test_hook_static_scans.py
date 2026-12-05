@@ -72,12 +72,19 @@ def _is_winsubp_module(name: str) -> bool:
     return name == "_winsubp.py"
 
 
+# Scripts that run a caller's command in the caller's console, where _winsubp's
+# CREATE_NO_WINDOW would give the command a hidden console and lose its output
+# (measured in a Terminal tab on 2026-12-05, dev-env#1452). Never launched by a
+# pyw hook, so there is no window flash to suppress. Keyed by exact filename.
+_CONSOLE_COMMAND_RUNNERS = {"test-slot.py"}
+
+
 def scan_winsubp_imports(directory: Path) -> tuple[int, list[str]]:
     """Return (subprocess-using files checked, names missing `import _winsubp`)."""
     checked = 0
     missing: list[str] = []
     for path in sorted(directory.glob("*.py")):
-        if _is_winsubp_module(path.name):
+        if _is_winsubp_module(path.name) or path.name in _CONSOLE_COMMAND_RUNNERS:
             continue
         text = path.read_text(encoding="utf-8")
         if not _SUBPROCESS_USE_RE.search(text):
@@ -261,20 +268,23 @@ def test_winsubp_scan_flags_fixture_missing_import() -> str:
             "import subprocess\nsubprocess.Popen\nsubprocess.run(['x'])\n",
             encoding="utf-8",
         )
+        # The console-runner exemption is by exact name: a lookalike is scanned.
+        (d / "test-slot.py").write_text("import subprocess\nsubprocess.call(['x'])\n", encoding="utf-8")
+        (d / "test-slot2.py").write_text("import subprocess\nsubprocess.call(['x'])\n", encoding="utf-8")
         checked, missing = scan_winsubp_imports(d)
-    if sorted(missing) != ["bad_from_import.py", "bad_hook.py"]:
+    if sorted(missing) != ["bad_from_import.py", "bad_hook.py", "test-slot2.py"]:
         raise AssertionError(
-            f"expected exactly the two known-bad fixtures to be reported, got {missing}"
+            f"expected exactly the three known-bad fixtures to be reported, got {missing}"
         )
-    if checked != 3:
+    if checked != 4:
         raise AssertionError(
-            f"expected 3 subprocess-using fixtures checked (the two bad, the good; "
-            f"_winsubp.py exempt, no_subprocess.py skipped), got {checked}"
+            f"expected 4 subprocess-using fixtures checked (the three bad, the good; "
+            f"_winsubp.py and test-slot.py exempt, no_subprocess.py skipped), got {checked}"
         )
     for name in ("_hookio.py", "_gh_project.py", "_hookutil.py"):
         if _is_winsubp_module(name):
             raise AssertionError(f"_is_winsubp_module wrongly exempted {name!r}")
-    return "known-bad fixtures reported, known-good passes, only _winsubp.py exempt"
+    return "known-bad fixtures reported, known-good passes, only _winsubp.py and test-slot.py exempt"
 
 
 def test_py_launcher_scan_flags_fixture_offender() -> str:

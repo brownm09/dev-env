@@ -171,3 +171,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [166](166-cloud-sessions-read-prs-through-rest.md) | In Cloud Sessions, Hooks Read Pull Requests Through REST and gh-Dependent Utilities Skip | 2026-12-03 | Accepted | cloud, hooks, gh, rest, graphql, merge-gate, utilities |
 | [167](167-test-failures-tracked-by-open-issue.md) | Every Test Failure in a PR Has a Fix or an Open Tracking Issue | 2026-12-03 | Accepted | testing, quality, pre-pr, test-before-pr, issues, claude-md |
 | [168](168-tests-baseline-json-gate.md) | A Committed tests-baseline.json Ties Each Known Failure to Its Tracking Issue | 2026-12-03 | Accepted | testing, quality, pre-pr, ci, baseline, issues, review, gate |
+| [169](169-machine-wide-test-slot-limit.md) | A Machine-Wide Limit on Concurrent Full Test Suites | 2026-12-05 | Accepted | testing, flaky-tests, windows-host, concurrency, run-hook-tests, gate, workflow |

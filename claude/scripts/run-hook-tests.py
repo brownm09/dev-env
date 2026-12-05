@@ -44,6 +44,11 @@ re-attempts a ``"fail"`` status, by construction, never ``"pass"``/``"skip"``.
 Every attempt is printed (a ``RETRY`` line per re-attempt); an eventual pass is
 marked ``[retried Nx]`` and never silently folded into a plain ``PASS``.
 
+**Test slot**: before running anything, the suite waits for a machine-wide test
+slot (``_test_slot.py``, dev-env#1452, ADR-169), so several sessions on one host
+don't run full suites at once. ``--list`` never waits; ``CLAUDE_TEST_SLOTS=0``
+turns the limit off.
+
 Pure helpers (``discover_python_tests`` / ``discover_bash_tests`` /
 ``runner_skip_reason`` / ``classify_result`` / ``run_with_retries``) are
 unit-tested offline in ``tests/test_run_hook_tests.py``; the acceptance test for
@@ -52,6 +57,7 @@ the end-to-end runner is the first green CI run on the PR that adds it.
 from __future__ import annotations
 
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
+import _test_slot
 import argparse
 import functools
 import re
@@ -355,6 +361,14 @@ def main(argv=None) -> int:
             print(f"  skip  {p.name}  (runner: {runner_skip_reason(p)})")
         return 0
 
+    # Wait for a machine-wide test slot so concurrent sessions' suites don't
+    # overload the host (dev-env#1452, ADR-169).
+    with _test_slot.hold_slot(f"{REPO_ROOT.name}: run-hook-tests.py"):
+        return _run_suite(args, bash_bin, to_run, runner_skipped)
+
+
+def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
+    """Run every discovered test and print the summary; returns the exit code."""
     passed = failed = skipped = 0
     failures = []
     flaky = []               # [(name, retries_used)] -- passed only after >=1 retry
