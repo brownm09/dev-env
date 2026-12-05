@@ -85,4 +85,9 @@ more sessions started.
   That is the intended trade (wait rather than flake); `CLAUDE_TEST_SLOTS` or
   `config.json` overrides it.
 - Calibration (Pass 3 Gate calibration) is recorded on dev-env#1452: full-suite failure
-  counts with 3 concurrent runs, before and after, against a single-run baseline.
+  counts with 3 concurrent runs, before and after, against a single-run baseline. On
+  2026-12-05 it was inconclusive, confounded by other sessions' load. Load-type failures
+  (300 s timeouts) went from 4 alone, to 2 per run with three concurrent, to 0 with the
+  limit on, but the baseline ran under the heaviest load, so the registered win bar could
+  not attribute the drop. A clean re-measure needs the adoption issues landed, so other
+  sessions' suites also go through the slot.
