@@ -79,6 +79,19 @@ Both checks are uncalibrated, so under [ADR-144](144-gate-calibration-pass-3-dim
 - **The CI gate** blocks in a repo only after `diff` has been run against that repo's recent merged PRs (known-good) and against PRs seeded with each blocking outcome (known-bad), and both hit rates are recorded in that repo's `## Experiments` section.
 - **The `/review` finding** becomes blocking only after a corpus of PR bodies with failing tests, cited and uncited, is documented with its hit rates. [dev-env#1448](https://github.com/brownm09/dev-env/issues/1448) tracks that corpus.
 
+**Measured 2026-12-05 ([dev-env#1448](https://github.com/brownm09/dev-env/issues/1448)): it stays non-blocking.** The corpus is 85 merged PR bodies from dev-env, lifting-logbook and career-playbook whose `Tests:` line shows failures. 59 are known-good: failures cited to an open issue, fixed in the PR, or not real failures. 26 are known-bad: failures explained only in prose, or cited to a closed issue. Item 7, applied as written by the review model, gave:
+
+| # | Set | Fired |
+|---|---|---|
+| 1 | Known-good | 14 / 59 (24%); 14 / 41 (34%) of bodies citing an open issue |
+| 2 | Known-bad | 19 / 26 (73%) |
+
+The worst known-good case fires, so there is no margin, and the check can't block. Every error traces to a clause:
+- 13 of the 14 false positives come from checking every reference in the body for closed state, not just the failure's citation.
+- All 7 misses come from the skip clause accepting any final `0 failed` line, even one from a different suite or a flaky rerun.
+
+Corpus, method and per-body results: [`experiments/2026-12-failure-citation-calibration/`](../../experiments/2026-12-failure-citation-calibration/README.md). Rewording those clauses and re-measuring on PRs merged after this corpus is [dev-env#1450](https://github.com/brownm09/dev-env/issues/1450).
+
 ## Alternatives considered
 
 1. **Key entries by ADR-030's fingerprint (file, test name, first error line).** Rejected: an error message changes when someone works on the failure, and each change would drop the entry and fail the PR as a new failure plus a removed entry. A test's identity is its file and name.
