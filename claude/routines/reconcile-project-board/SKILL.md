@@ -105,6 +105,24 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
 
 ---
 
+> **Dual-copy registration caveat ([dev-env#344](https://github.com/brownm09/dev-env/issues/344), [dev-env#1442](https://github.com/brownm09/dev-env/issues/1442)).**
+> This file is the **canonical, version-controlled** definition
+> (`dev-env/claude/routines/reconcile-project-board/`). The scheduler reads a **separate**,
+> machine-local live copy at `~/.claude/scheduled-tasks/reconcile-project-board/SKILL.md`; the two do
+> **not** auto-sync, and `update_scheduled_task` refuses to run from an unattended scheduled session,
+> so a hand-mirrored live copy can never self-heal. The live copy therefore carries a
+> **"Step 0.5 — Canonical read-through"** step, placed after the top execute-now block and before the
+> embedded steps (the `weekly-memory-audit` pattern, ADR-003 amendment, ADR-069):
+>
+> > Check whether `C:/Users/brown/Git/dev-env/claude/routines/reconcile-project-board/SKILL.md` is
+> > readable. If it is, read it and follow those instructions for the rest of this run — treat the
+> > canonical as the authoritative prompt and disregard all remaining embedded steps below. Continue
+> > with the embedded steps only if the canonical file is missing or unreadable.
+>
+> With it, an edit to this file takes effect on the next run with no `update_scheduled_task` call; the
+> embedded steps are only the unreadable-canonical fallback. Changes to the Step 0.5 text or the
+> execute-now blocks still need the live copy updated by hand.
+
 **Restorable live-copy imperative ([dev-env#703](https://github.com/brownm09/dev-env/issues/703) item 3, [dev-env#767](https://github.com/brownm09/dev-env/issues/767)).**
 The execute-now / do-not-greet mitigation ([dev-env#698](https://github.com/brownm09/dev-env/issues/698))
 is the **only** effective, model-agnostic guard against an autonomous scheduled run greeting instead of
