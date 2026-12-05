@@ -6,11 +6,10 @@ About half of the flaky-test incidents across these repos came from one Windows
 host running several sessions' full suites at once (engineering-journal
 `sessions/meta/reports/2026-12-05-flaky-tests-cross-repo.md`). Each repo had capped
 its own workers and raised its own timeouts; nothing capped the number of suites.
-This module is that cap. Two entry points:
-
-- ``hold_slot(label)``: a context manager, used in-process by ``run-hook-tests.py``.
-- ``main(argv)``: the CLI behind ``test-slot.py``, which wraps any command:
-  ``py -3 ~/.claude/scripts/test-slot.py -- npm test``.
+This module is that cap: ``hold_slot(label)``, a context manager, used in-process
+by ``run-hook-tests.py`` and by ``test-slot.py``, the CLI that wraps any command
+(``py -3 ~/.claude/scripts/test-slot.py -- npm test``). This module spawns
+nothing; the CLI runs the command.
 
 **How a slot is held.** Slot ``i`` is the file ``<dir>/slot-<i>.lock``; a run holds
 it by taking an exclusive OS lock on its first byte (``msvcrt.locking`` on Windows,
@@ -41,8 +40,6 @@ from __future__ import annotations
 import ctypes
 import json
 import os
-import shutil
-import subprocess
 import sys
 import time
 from contextlib import contextmanager
@@ -298,35 +295,3 @@ def hold_slot(label, out=None):
     finally:
         os.environ.pop(HELD_ENV, None)
         _unlock(held)
-
-
-USAGE = """usage: test-slot.py [--] COMMAND [ARGS...]
-
-Run COMMAND once a machine-wide test slot is free, and return its exit code.
-N is CLAUDE_TEST_SLOTS, else max_slots in ~/.claude/test-slots/config.json, else
-a default from core count and free memory; 0 turns the limit off."""
-
-
-def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] == ["--"]:
-        argv = argv[1:]
-    if not argv or argv[0] in ("-h", "--help"):
-        print(USAGE, file=sys.stderr)
-        return 0 if argv else 2
-    label = f"{Path.cwd().name}: {' '.join(argv)}"[:100]
-    # CreateProcess does not search PATHEXT, so `npm` must resolve to npm.cmd here.
-    argv[0] = shutil.which(argv[0]) or argv[0]
-    try:
-        with hold_slot(label):
-            try:
-                return subprocess.call(argv)
-            except FileNotFoundError:
-                print(f"[test-slot] command not found: {argv[0]}", file=sys.stderr)
-                return 127
-    except KeyboardInterrupt:  # Ctrl-C while queued or while the command runs
-        return 130
-
-
-if __name__ == "__main__":
-    sys.exit(main())

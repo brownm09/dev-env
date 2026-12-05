@@ -28,7 +28,11 @@ more sessions started.
 1. **A shared helper holds each full suite until one of N machine-wide slots is free.**
    `claude/scripts/_test_slot.py` is the logic; `claude/scripts/test-slot.py` wraps any
    command (`py -3 ~/.claude/scripts/test-slot.py -- npm test`) and returns its exit
-   code; `run-hook-tests.py` takes a slot in-process.
+   code; `run-hook-tests.py` takes a slot in-process. `test-slot.py` does not import
+   `_winsubp` ([ADR-007](007-hook-command-invocation.md)): its `CREATE_NO_WINDOW` gives
+   the wrapped command a hidden console, and in a real console the command's output
+   vanished even with the caller's handles passed explicitly. It is the one named
+   exemption in `test_hook_static_scans.py`'s `_winsubp` scan, matched by exact name.
 2. **A slot is an OS file lock, so the kernel reclaims a dead holder's slot.** Slot `i`
    is an exclusive lock on the first byte of `~/.claude/test-slots/slot-<i>.lock`
    (`msvcrt.locking` on Windows, `fcntl.flock` elsewhere). The OS drops the lock when
