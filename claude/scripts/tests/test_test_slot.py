@@ -12,7 +12,9 @@ under ``run-hook-tests.py``, which holds a real slot and sets that variable.
 The process cases start real holders and waiters, because what they pin is
 cross-process behaviour: the (N+1)th run waits and says so, a holder killed with
 TerminateProcess (``taskkill /F``) or SIGKILL frees its slot, a killed waiter
-leaves the queue, and waiters are served first come, first served.
+leaves the queue, waiters are served first come, first served, a slot held above
+a lowered limit still counts, a holder marks its children so nested runs go
+through, and an unusable slot directory fails open.
 """
 from __future__ import annotations
 
@@ -65,8 +67,35 @@ def _holder(env):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, env=env,
     )
-    line = _readline(proc.stdout, 20)
-    assert line.startswith("held "), line
+    try:
+        line = _readline(proc.stdout, 20)
+        assert line.startswith("held "), line
+    except BaseException:
+        _cleanup(proc)
+        raise
+    return proc
+
+
+def _locker(path):
+    """A process that holds the OS lock on ``path`` (a slot or a queue ticket)
+    until released, standing in for a holder on a given slot or a stalled waiter."""
+    code = (
+        "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import _test_slot as t\n"
+        "p = pathlib.Path(sys.argv[2]); p.parent.mkdir(parents=True, exist_ok=True)\n"
+        "f = t._try_lock(p)\n"
+        "print('locked' if f else 'busy', flush=True)\n"
+        "sys.stdin.readline()\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, str(SCRIPTS), str(path)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        line = _readline(proc.stdout, 20)
+        assert line.strip() == "locked", line
+    except BaseException:
+        _cleanup(proc)
+        raise
     return proc
 
 
@@ -159,9 +188,10 @@ def _queued(w):
 def test_n_plus_one_waits_and_reports_then_runs():
     with tempfile.TemporaryDirectory() as d:
         env = _env(d, 2)
-        a, b = _holder(env), _holder(env)
-        w = _waiter(env)
+        a = b = w = None
         try:
+            a, b = _holder(env), _holder(env)
+            w = _waiter(env)
             first = _queued(w)
             assert re.search(r"2 run\(s\) ahead of you \(2 running, 0 queued\); waited \d+s; limit 2", first), first
             assert first.count("holder (pid ") == 2, first
@@ -180,9 +210,10 @@ def test_n_plus_one_waits_and_reports_then_runs():
 def test_killed_holder_frees_its_slot():
     with tempfile.TemporaryDirectory() as d:
         env = _env(d, 1)
-        a = _holder(env)
-        w = _waiter(env)
+        a = w = None
         try:
+            a = _holder(env)
+            w = _waiter(env)
             _queued(w)
             a.kill()  # TerminateProcess on Windows (taskkill /F), SIGKILL elsewhere
             out, err = w.communicate(timeout=30)
@@ -194,10 +225,10 @@ def test_killed_holder_frees_its_slot():
 def test_killed_waiter_leaves_the_queue():
     with tempfile.TemporaryDirectory() as d:
         env = _env(d, 1)
-        a = _holder(env)
-        dead = _waiter(env)
-        w = None
+        a = dead = w = None
         try:
+            a = _holder(env)
+            dead = _waiter(env)
             _queued(dead)
             w = _waiter(env)
             _queued(w)
@@ -214,10 +245,11 @@ def test_waiters_are_served_in_arrival_order():
     with tempfile.TemporaryDirectory() as d:
         env = _env(d, 1)
         log = Path(d) / "order.txt"
-        a = _holder(env)
+        a = None
         names = ("first", "second", "third")
         waiters, lines = [], []
         try:
+            a = _holder(env)
             for name in names:  # without the queue, all three race: 1 in 6 pass by luck
                 waiters.append(_waiter(env, f"open({str(log)!r}, 'a').write('{name}\\n')"))
                 lines.append(_queued(waiters[-1]))
@@ -244,24 +276,138 @@ def test_free_slot_runs_at_once_silently_and_passes_exit_code():
 def test_nested_run_under_a_holder_does_not_wait():
     with tempfile.TemporaryDirectory() as d:
         env = _env(d, 1)
-        a = _holder(env)
-        w = _waiter(dict(env, **{ts.HELD_ENV: "0"}))
+        a = w = None
         try:
+            a = _holder(env)
+            w = _waiter(dict(env, **{ts.HELD_ENV: "0"}))
             out, err = w.communicate(timeout=30)
             assert out.strip() == "ran" and err == "", (out, err)
         finally:
             _cleanup(a, w)
+
+
+def test_holder_marks_its_children_so_a_nested_run_goes_through():
+    # The nested run is not given CLAUDE_TEST_SLOT_HELD by the test: only the
+    # outer holder can set it. Without that, limit 1 deadlocks the nested run.
+    nested = (
+        "import subprocess, sys\n"
+        f"sys.exit(subprocess.call([sys.executable, {CLI!r}, '--', sys.executable, '-c', 'print(\"ran\")']))"
+    )
+    with tempfile.TemporaryDirectory() as d:
+        w = None
+        try:
+            w = _waiter(_env(d, 1), nested)
+            out, err = w.communicate(timeout=30)
+            assert (w.returncode, out.strip(), err) == (0, "ran", ""), (out, err)
+        finally:
+            _cleanup(w)
 
 
 def test_limit_zero_does_not_wait():
     with tempfile.TemporaryDirectory() as d:
-        a = _holder(_env(d, 1))
-        w = _waiter(_env(d, 0))
+        a = w = None
         try:
+            a = _holder(_env(d, 1))
+            w = _waiter(_env(d, 0))
             out, err = w.communicate(timeout=30)
             assert out.strip() == "ran" and err == "", (out, err)
         finally:
             _cleanup(a, w)
+
+
+def test_slot_held_above_a_lowered_limit_still_counts():
+    # A run on slot 1 started while N was 2; N is now 1, and slot 0 is free.
+    with tempfile.TemporaryDirectory() as d:
+        lock = w = None
+        try:
+            lock = _locker(Path(d) / "slot-1.lock")
+            w = _waiter(_env(d, 1))
+            line = _queued(w)
+            assert "(1 running, 0 queued)" in line, line
+            _release(lock)
+            out, err = w.communicate(timeout=30)
+            assert (w.returncode, out.strip()) == (0, "ran"), (out, err)
+        finally:
+            _cleanup(lock, w)
+
+
+def test_live_ticket_ahead_takes_the_only_free_slot_first():
+    # Deterministic queue check: an older live ticket, no holder, one slot.
+    with tempfile.TemporaryDirectory() as d:
+        ahead = w = None
+        try:
+            ahead = _locker(Path(d) / "queue" / f"{1:020d}-1.lock")
+            w = _waiter(_env(d, 1))
+            line = _queued(w)
+            assert "(0 running, 1 queued)" in line, line
+            _release(ahead)
+            out, err = w.communicate(timeout=30)
+            assert (w.returncode, out.strip()) == (0, "ran"), (out, err)
+        finally:
+            _cleanup(ahead, w)
+
+
+def test_stalled_waiter_ahead_does_not_block_a_second_free_slot():
+    with tempfile.TemporaryDirectory() as d:
+        ahead = w = None
+        try:
+            ahead = _locker(Path(d) / "queue" / f"{1:020d}-1.lock")
+            w = _waiter(_env(d, 2))
+            out, err = w.communicate(timeout=30)
+            assert (w.returncode, out.strip(), err) == (0, "ran", ""), (out, err)
+        finally:
+            _cleanup(ahead, w)
+
+
+def test_unusable_slot_directory_fails_open():
+    with tempfile.TemporaryDirectory() as d:
+        blocker = Path(d) / "not-a-directory"
+        blocker.write_text("", encoding="utf-8")
+        w = None
+        try:
+            w = _waiter(_env(blocker, 1))
+            out, err = w.communicate(timeout=30)
+            assert (w.returncode, out.strip()) == (0, "ran"), (out, err)
+            assert "running without one" in err, err
+        finally:
+            _cleanup(w)
+
+
+def test_status_label_names_the_program_not_its_arguments():
+    with tempfile.TemporaryDirectory() as d:
+        env = _env(d, 1)
+        holder = w = None
+        try:
+            holder = subprocess.Popen(
+                [sys.executable, CLI, "--", sys.executable, "-c",
+                 "import sys; print('in', flush=True); sys.stdin.readline()", "--token=SECRET"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env,
+            )
+            assert _readline(holder.stdout, 20).strip() == "in"
+            w = _waiter(env)
+            line = _queued(w)
+            assert f": {Path(sys.executable).name} (pid " in line, line
+            assert "SECRET" not in line, line
+        finally:
+            _cleanup(holder, w)
+
+
+def test_cmd_target_with_cmd_metacharacters_warns():
+    if os.name != "nt":
+        return  # .cmd files run through cmd.exe on Windows only
+    with tempfile.TemporaryDirectory() as d:
+        probe = Path(d) / "probe.cmd"
+        probe.write_text("@exit /b 0\r\n", encoding="ascii")
+        w = None
+        try:
+            w = subprocess.Popen(
+                [sys.executable, CLI, "--", str(probe), "a|b"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=_env(d, 0),
+            )
+            _, err = w.communicate(timeout=30)
+            assert "runs through cmd.exe" in err, err
+        finally:
+            _cleanup(w)
 
 
 # ---------------------------------------------------------------------------

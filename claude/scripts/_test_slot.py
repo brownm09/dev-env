@@ -21,8 +21,12 @@ only; liveness is never read from it, so a reused pid cannot hold a slot.
 
 **Waiting is first-come, first-served.** Each run that wants a slot first creates
 and locks a ticket in ``<dir>/queue/`` named by its arrival time. Only the oldest
-live ticket may take a free slot, so a long-waiting run is never overtaken. A
-ticket whose lock can be taken belongs to a dead process and is deleted.
+A run may take a free slot only when fewer live tickets are ahead of it than there
+are free slots, so a long-waiting run is never overtaken, and one stalled waiter
+at the front cannot hold back the others while more than one slot is free. A
+ticket whose lock can be taken belongs to a dead process and is deleted. Slots
+held are counted across every ``slot-*.lock``, not only those below N, so a
+falling N still caps the number running.
 
 **N.** ``CLAUDE_TEST_SLOTS`` (env), else ``max_slots`` in ``<dir>/config.json``,
 else ``default_slots()`` from core count and free memory, recomputed on every poll
@@ -218,15 +222,59 @@ def _running(slot_dir):
     return labels
 
 
-def _acquire(slot_dir, label, out):
+def _take_ticket(queue_dir):
+    """Create and lock this run's queue ticket. Returns ``(name, open_file)``.
+
+    Another waiter can probe a new ticket in the instant between its creation
+    and its lock, see it as dead, and lock it (Windows) or delete it (POSIX), so
+    a ticket that fails to lock, or is no longer the file at its path, is retried
+    under a new name."""
+    for _ in range(5):
+        name = f"{time.time_ns():020d}-{os.getpid()}.lock"
+        f = _try_lock(queue_dir / name)
+        if f is None:
+            continue
+        try:
+            if os.path.samestat(os.fstat(f.fileno()), os.stat(queue_dir / name)):
+                return name, f
+        except OSError:
+            pass
+        _unlock(f)
+    raise OSError(f"cannot create a test-slot ticket in {queue_dir}")
+
+
+def _free_slot(slot_dir, limit):
+    """Count the held slots and find a free one. Returns ``(held, (file, index))``
+    with the free slot locked, or ``(held, None)``.
+
+    Every existing ``slot-*.lock`` is counted, not only those below ``limit``: N
+    can change between runs (it follows free memory, or another session sets
+    ``CLAUDE_TEST_SLOTS``), and a run still holding slot 1 after N drops to 1
+    must count against the new limit."""
+    indexes = set(range(limit))
+    for path in slot_dir.glob("slot-*.lock"):
+        try:
+            indexes.add(int(path.stem.split("-", 1)[1]))
+        except ValueError:
+            pass
+    held, free = 0, None
+    for index in sorted(indexes):
+        f = _try_lock(slot_dir / f"slot-{index}.lock")
+        if f is None:
+            held += 1
+        elif free is None:
+            free = (f, index)
+        else:
+            _unlock(f)
+    return held, free
+
+
+def _acquire(slot_dir, label):
     """Wait for a slot. Returns ``(open_lock_file, index)``, or ``None`` when the
     limit is off."""
     queue_dir = slot_dir / "queue"
     queue_dir.mkdir(parents=True, exist_ok=True)
-    mine = f"{time.time_ns():020d}-{os.getpid()}.lock"
-    ticket = _try_lock(queue_dir / mine)
-    if ticket is None:
-        raise OSError(f"cannot create test-slot ticket {queue_dir / mine}")
+    mine, ticket = _take_ticket(queue_dir)
     start = time.monotonic()
     next_status = start
     waited = False
@@ -237,21 +285,26 @@ def _acquire(slot_dir, label, out):
             )
             if limit == 0:
                 return None
+            # Tickets first, then slots: a run locks its slot before dropping its
+            # ticket, so reading in this order can never miss it in both places.
             ahead = _live_tickets_before(queue_dir, mine)
-            if not ahead:
-                for index in range(limit):
-                    held = _try_lock(slot_dir / f"slot-{index}.lock")
-                    if held is None:
-                        continue
-                    record = {"pid": os.getpid(), "started": time.time(), "label": label}
+            held, free = _free_slot(slot_dir, limit)
+            if free is not None and len(ahead) < limit - held:
+                f, index = free
+                record = {"pid": os.getpid(), "started": time.time(), "label": label}
+                try:
                     (slot_dir / f"slot-{index}.json").write_text(json.dumps(record), encoding="utf-8")
-                    if waited:
-                        print(
-                            f"[test-slot] got test slot {index + 1} of {limit} after "
-                            f"{time.monotonic() - start:.0f}s",
-                            file=out, flush=True,
-                        )
-                    return held, index
+                except OSError:
+                    pass  # the record only feeds other runs' status lines
+                if waited:
+                    print(
+                        f"[test-slot] got test slot {index + 1} of {limit} after "
+                        f"{time.monotonic() - start:.0f}s",
+                        file=sys.stderr, flush=True,
+                    )
+                return f, index
+            if free is not None:
+                _unlock(free[0])
             now = time.monotonic()
             if now >= next_status:
                 running = _running(slot_dir)
@@ -260,7 +313,7 @@ def _acquire(slot_dir, label, out):
                     f"ahead of you ({len(running)} running, {len(ahead)} queued); "
                     f"waited {now - start:.0f}s; limit {limit} ({source}). "
                     f"Running: {'; '.join(running) or 'none'}",
-                    file=out, flush=True,
+                    file=sys.stderr, flush=True,
                 )
                 next_status = now + STATUS_EVERY_SECONDS
                 waited = True
@@ -274,17 +327,22 @@ def _acquire(slot_dir, label, out):
 
 
 @contextmanager
-def hold_slot(label, out=None):
+def hold_slot(label):
     """Hold a machine-wide test slot for the duration of the ``with`` block.
 
-    Yields the slot index, or ``None`` when a parent run already holds one or the
-    limit is off."""
-    out = out or sys.stderr
+    Yields the slot index, or ``None`` when a parent run already holds one, the
+    limit is off, or the slot files cannot be used. That last case fails open,
+    with one stderr line: the limit only ever delays a run, so a fault in its own
+    files must not fail the tests it wraps."""
     if os.environ.get(HELD_ENV):
         yield None
         return
     slot_dir = Path(os.environ.get(SLOT_DIR_ENV) or DEFAULT_DIR)
-    acquired = _acquire(slot_dir, label, out)
+    try:
+        acquired = _acquire(slot_dir, label)
+    except OSError as exc:
+        _warn_once(f"test slot unavailable ({exc}); running without one")
+        acquired = None
     if acquired is None:
         yield None
         return

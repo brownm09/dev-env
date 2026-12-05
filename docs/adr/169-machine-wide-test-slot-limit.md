@@ -33,14 +33,24 @@ more sessions started.
    the wrapped command a hidden console, and in a real console the command's output
    vanished even with the caller's handles passed explicitly. It is the one named
    exemption in `test_hook_static_scans.py`'s `_winsubp` scan, matched by exact name.
+   On Windows it joins a job object that kills its members when the wrapper's handle
+   closes, so the wrapped command dies with the wrapper: measured without it, killing
+   the wrapper alone freed the slot while the command ran on.
 2. **A slot is an OS file lock, so the kernel reclaims a dead holder's slot.** Slot `i`
    is an exclusive lock on the first byte of `~/.claude/test-slots/slot-<i>.lock`
-   (`msvcrt.locking` on Windows, `fcntl.flock` elsewhere). The OS drops the lock when
-   the process exits for any reason, including `taskkill /F` or SIGKILL. The holder's pid,
-   start time and label are written beside it for the status line only.
+   (`msvcrt.locking` on Windows, `fcntl.flock` elsewhere). The OS drops the lock soon
+   after the process exits for any reason, including `taskkill /F` or SIGKILL; on Windows
+   the delay "depends upon available system resources"
+   ([LockFileEx](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex)),
+   and waiters poll, so it only delays them. The holder's pid, start time and label
+   (repository and program, never arguments, which may carry a secret) are written
+   beside it for the status line only. Held slots are counted across every slot file,
+   so a run on slot 2 still counts after N falls to 1.
 3. **Waiters are served first come, first served.** Each waiter holds a locked ticket
-   in `queue/`; only the oldest live ticket may take a free slot. A ticket whose lock
-   can be taken belongs to a dead waiter and is deleted.
+   in `queue/`; a waiter takes a free slot only when fewer live tickets are ahead of it
+   than there are free slots, so with two or more free slots one stalled waiter at the
+   front cannot hold back the rest. A ticket whose lock can be taken belongs to a dead
+   waiter and is deleted.
 4. **A waiting run says so.** On stderr, at once and every 60 s: how many runs are ahead
    (running and queued), how long it has waited, the limit and where it came from, and
    what holds the slots. Stderr keeps a wrapped command's stdout (`jest --json`) clean.
@@ -53,8 +63,14 @@ more sessions started.
    under it goes straight through instead of deadlocking on its parent's slot.
 7. **Sessions run full suites through it.** A `claude/CLAUDE.md` rule says so; each
    repo's `## Testing` command is wrapped through an adoption issue per repo
-   (lifting-logbook, switchyard, career-playbook, cover-letter-runtime). CI runs stay
-   unwrapped: a runner hosts one suite.
+   (lifting-logbook, switchyard, career-playbook, cover-letter-runtime). CI commands
+   stay unwrapped, since a runner hosts one suite; dev-env's `run-hook-tests.py` takes a
+   slot there too, which a lone runner gets at once.
+8. **A fault in the slot files fails open.** If the slot directory or a ticket can't be
+   used, the run prints one line and goes ahead without a slot. The limit only ever
+   delays a run, and its calibration was inconclusive, so it must not fail one
+   ([ADR-144](144-gate-calibration-pass-3-dimension.md): an uncalibrated check may
+   report, not block).
 
 ## Alternatives considered
 
@@ -76,11 +92,16 @@ more sessions started.
 ## Consequences
 
 - Sessions wait instead of failing. A queued run can wait for several full suites, so a
-  session should run it in the background; a Bash tool call that times out while waiting
-  frees its ticket and loses nothing.
-- If the wrapper alone is killed (not its process tree), the slot frees while the test
-  command it started may run on. Tree kills, which is what session teardown does, free
-  both.
+  session should run it in the background. A foreground Bash call that passes its
+  timeout is moved to the background and keeps its place; stopping it kills the whole
+  tree (both measured 2026-12-05).
+- Outside Windows, if the wrapper alone is killed (not its process tree), the slot frees
+  while the test command it started may run on. Tree kills, which is what session
+  teardown does, free both.
+- A hung holder keeps its slot until someone ends it; the status line shows its pid and
+  age. With one slot, a waiter that is alive but not polling holds back those behind it.
+- On Windows a `.cmd` target (`npm`) runs through cmd.exe, which acts on `& | ^ % < >`
+  in its arguments; the wrapper warns, and `bash -c '...'` passes them unchanged.
 - The default can serialise everything on a host short of memory: at 1.5 GB free, N is 1.
   That is the intended trade (wait rather than flake); `CLAUDE_TEST_SLOTS` or
   `config.json` overrides it.
