@@ -20,13 +20,14 @@ the holder (pid, start time, label) goes to ``slot-<i>.json`` for the status lin
 only; liveness is never read from it, so a reused pid cannot hold a slot.
 
 **Waiting is first-come, first-served.** Each run that wants a slot first creates
-and locks a ticket in ``<dir>/queue/`` named by its arrival time. Only the oldest
-A run may take a free slot only when fewer live tickets are ahead of it than there
+and locks a ticket in ``<dir>/queue/`` named by its arrival time (wall clock, so a
+clock step can reorder two arrivals; it cannot admit too many). A run may take a free slot only when fewer live tickets are ahead of it than there
 are free slots, so a long-waiting run is never overtaken, and one stalled waiter
 at the front cannot hold back the others while more than one slot is free. A
 ticket whose lock can be taken belongs to a dead process and is deleted. Slots
 held are counted across every ``slot-*.lock``, not only those below N, so a
-falling N still caps the number running.
+falling N still caps the number running. When processes see different N (a
+per-session ``CLAUDE_TEST_SLOTS``), the cap is the largest N in use.
 
 **N.** ``CLAUDE_TEST_SLOTS`` (env), else ``max_slots`` in ``<dir>/config.json``,
 else ``default_slots()`` from core count and free memory, recomputed on every poll
@@ -288,7 +289,9 @@ def _acquire(slot_dir, label):
             # Tickets first, then slots: a run locks its slot before dropping its
             # ticket, so reading in this order can never miss it in both places.
             ahead = _live_tickets_before(queue_dir, mine)
-            held, free = _free_slot(slot_dir, limit)
+            # With N or more waiting ahead there is nothing to take; skipping the
+            # scan also spares the front waiters this run's probe locks.
+            held, free = _free_slot(slot_dir, limit) if len(ahead) < limit else (limit, None)
             if free is not None and len(ahead) < limit - held:
                 f, index = free
                 record = {"pid": os.getpid(), "started": time.time(), "label": label}

@@ -28,7 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from _test_slot import hold_slot
+from _test_slot import _warn_once, hold_slot
 
 USAGE = """usage: test-slot.py [--] COMMAND [ARGS...]
 
@@ -78,16 +78,33 @@ def _kill_children_with_me():
     kernel32.GetCurrentProcess.restype = ctypes.c_void_p
     kernel32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
     kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
     job = kernel32.CreateJobObjectW(None, None)
     if not job:
+        _warn_once(f"no job object (error {ctypes.get_last_error()}); the command may outlive this wrapper")
         return None
     info = _Extended()
-    info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
-        return None  # 9 = JobObjectExtendedLimitInformation
-    if not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
+    # KILL_ON_JOB_CLOSE (0x2000): the job's processes die when the wrapper's handle
+    # closes. BREAKAWAY_OK (0x800): a process created with CREATE_BREAKAWAY_FROM_JOB
+    # may still leave, so a tool that asks to outlive its parent keeps working.
+    info.BasicLimitInformation.LimitFlags = 0x2000 | 0x800
+    # 9 = JobObjectExtendedLimitInformation
+    if not (kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+            and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())):
+        _warn_once(f"no job object (error {ctypes.get_last_error()}); the command may outlive this wrapper")
+        kernel32.CloseHandle(job)
         return None
     return job  # kept open for this process's lifetime
+
+
+def _wait(proc):
+    """``proc.wait()`` in short steps: on Windows an untimed wait blocks in
+    ``WaitForSingleObject``, and Ctrl-C reaches Python only after the child exits."""
+    while True:
+        try:
+            return proc.wait(timeout=0.25)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def _run(argv):
@@ -95,10 +112,10 @@ def _run(argv):
     the command too, so let it clean up and exit; a second Ctrl-C kills it."""
     proc = subprocess.Popen(argv)
     try:
-        return proc.wait()
+        return _wait(proc)
     except KeyboardInterrupt:
         try:
-            proc.wait()
+            _wait(proc)
         except KeyboardInterrupt:
             proc.kill()
             proc.wait()
@@ -113,7 +130,7 @@ def main(argv=None):
         print(USAGE, file=sys.stderr)
         return 0 if argv else 2
     # Other sessions see this label in their status lines, so it names the
-    # repository and program only: arguments can carry a token or a password.
+    # directory and program only: arguments can carry a token or a password.
     label = f"{Path.cwd().name}: {Path(argv[0]).name}"[:100]
     # CreateProcess does not search PATHEXT, so `npm` must resolve to npm.cmd here.
     argv[0] = shutil.which(argv[0]) or argv[0]

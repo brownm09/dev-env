@@ -28,6 +28,7 @@ import sys
 import tempfile
 import threading
 import time
+import unittest
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -392,9 +393,63 @@ def test_status_label_names_the_program_not_its_arguments():
             _cleanup(holder, w)
 
 
+def test_ticket_that_loses_its_creation_race_is_retried():
+    real, calls = ts._try_lock, []
+
+    def lose_first(path):
+        calls.append(path.name)
+        return None if len(calls) == 1 else real(path)
+
+    with tempfile.TemporaryDirectory() as d:
+        ts._try_lock = lose_first
+        try:
+            name, f = ts._take_ticket(Path(d))
+        finally:
+            ts._try_lock = real
+        try:
+            assert len(calls) == 2 and name == calls[1], calls
+            assert (Path(d) / name).exists()
+        finally:
+            ts._unlock(f)
+
+
+def test_killing_the_wrapper_alone_ends_its_command():
+    if os.name != "nt":
+        raise unittest.SkipTest("the job object is Windows only")
+    import ctypes
+    with tempfile.TemporaryDirectory() as d:
+        pid_file = Path(d) / "pid.txt"
+        code = (
+            "import os, time\n"
+            f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+            "time.sleep(60)\n"
+        )
+        w = None
+        try:
+            w = _waiter(_env(d, 1), code)
+            deadline = time.monotonic() + 20
+            while not (pid_file.exists() and pid_file.read_text()):
+                assert time.monotonic() < deadline, "command did not start"
+                time.sleep(0.1)
+            child = int(pid_file.read_text())
+            w.kill()  # TerminateProcess on the wrapper only
+            w.wait(timeout=20)
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.OpenProcess.restype = ctypes.c_void_p
+            handle = kernel32.OpenProcess(0x100000, False, child)  # SYNCHRONIZE
+            if handle:
+                try:
+                    gone = kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 10000) == 0
+                finally:
+                    kernel32.CloseHandle(ctypes.c_void_p(handle))
+                assert gone, "command outlived its wrapper"
+        finally:
+            _cleanup(w)
+
+
 def test_cmd_target_with_cmd_metacharacters_warns():
     if os.name != "nt":
-        return  # .cmd files run through cmd.exe on Windows only
+        raise unittest.SkipTest(".cmd files run through cmd.exe on Windows only")
     with tempfile.TemporaryDirectory() as d:
         probe = Path(d) / "probe.cmd"
         probe.write_text("@exit /b 0\r\n", encoding="ascii")
@@ -416,14 +471,17 @@ def test_cmd_target_with_cmd_metacharacters_warns():
 
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    passed = failed = 0
+    passed = skipped = failed = 0
     for t in tests:
         try:
             t()
             print(f"  PASS  {t.__name__}")
             passed += 1
+        except unittest.SkipTest as e:
+            print(f"  SKIP  {t.__name__}: {e}")
+            skipped += 1
         except Exception as e:  # noqa: BLE001
             print(f"  FAIL  {t.__name__}: {e}")
             failed += 1
-    print(f"\nTests: {passed} passed, 0 skipped, {failed} failed")
+    print(f"\nTests: {passed} passed, {skipped} skipped, {failed} failed")
     sys.exit(1 if failed else 0)

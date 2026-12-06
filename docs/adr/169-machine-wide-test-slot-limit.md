@@ -35,7 +35,9 @@ more sessions started.
    exemption in `test_hook_static_scans.py`'s `_winsubp` scan, matched by exact name.
    On Windows it joins a job object that kills its members when the wrapper's handle
    closes, so the wrapped command dies with the wrapper: measured without it, killing
-   the wrapper alone freed the slot while the command ran on.
+   the wrapper alone freed the slot while the command ran on. A background process the
+   command leaves running ends with the wrapper too, unless it was created with
+   `CREATE_BREAKAWAY_FROM_JOB`, which the job allows.
 2. **A slot is an OS file lock, so the kernel reclaims a dead holder's slot.** Slot `i`
    is an exclusive lock on the first byte of `~/.claude/test-slots/slot-<i>.lock`
    (`msvcrt.locking` on Windows, `fcntl.flock` elsewhere). The OS drops the lock soon
@@ -43,9 +45,10 @@ more sessions started.
    the delay "depends upon available system resources"
    ([LockFileEx](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex)),
    and waiters poll, so it only delays them. The holder's pid, start time and label
-   (repository and program, never arguments, which may carry a secret) are written
-   beside it for the status line only. Held slots are counted across every slot file,
-   so a run on slot 2 still counts after N falls to 1.
+   (working directory's name and program, never arguments, which may carry a secret)
+   are written beside it for the status line only. Held slots are counted across every
+   slot file, so a run on slot 2 still counts after N falls to 1; when sessions set
+   different N, the cap is the largest N in use.
 3. **Waiters are served first come, first served.** Each waiter holds a locked ticket
    in `queue/`; a waiter takes a free slot only when fewer live tickets are ahead of it
    than there are free slots, so with two or more free slots one stalled waiter at the
