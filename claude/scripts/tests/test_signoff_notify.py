@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Tests for signoff-notify.py, the design sign-off reminder (dev-env#1459, ADR-170).
+
+Required when changing `signoff-notify.py`, or `toast_xml`/`show_toast` in `deploy-approval-notifier.py`.
+Run: `py -3 claude/scripts/tests/test_signoff_notify.py`
+
+The toaster, idle reader, sleep and clock are injected, so no toast is shown and no time passes.
+A live check (`py -3 claude/scripts/signoff-notify.py --url <PR URL> --once`) is a manual step.
+"""
+import importlib.util
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.dirname(HERE)
+sys.path.insert(0, SCRIPTS)
+
+_spec = importlib.util.spec_from_file_location("signoff_notify", os.path.join(SCRIPTS, "signoff-notify.py"))
+sn = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sn)
+
+URL = "https://github.com/o/r/pull/7"
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class Watch(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ[sn.DIR_OVERRIDE_ENV] = self.tmp.name
+        self.clock = Clock()
+        self.toasts = []
+
+    def tearDown(self):
+        os.environ.pop(sn.DIR_OVERRIDE_ENV, None)
+        self.tmp.cleanup()
+
+    def toaster(self, title, url):
+        self.toasts.append(self.clock.t)
+        return True
+
+    def run_watch(self, idle, **kw):
+        return sn.watch(URL, "t", toaster=self.toaster, idle=idle, sleep=self.clock.sleep,
+                        clock=self.clock.now, interval=120, max_minutes=10, **kw)
+
+    def test_once_shows_one(self):
+        self.assertEqual(self.run_watch(lambda: 0, once=True), 1)
+
+    def test_repeats_every_interval_while_active(self):
+        # 10 minutes, active throughout: the first toast at 0, then one at each of 2, 4, 6, 8, 10.
+        self.assertEqual(self.run_watch(lambda: 1.0), 6)
+        gaps = [b - a for a, b in zip(self.toasts, self.toasts[1:])]
+        self.assertTrue(all(g >= 120 for g in gaps), gaps)
+
+    def test_no_repeat_while_away(self):
+        self.assertEqual(self.run_watch(lambda: 600.0), 1)
+
+    def test_no_repeat_when_idle_unknown(self):
+        self.assertEqual(self.run_watch(lambda: None), 1)
+
+    def test_stop_file_ends_the_loop(self):
+        # The user answers right after the second reminder: no third one.
+        def toaster(title, url):
+            self.toasts.append(self.clock.t)
+            if len(self.toasts) == 2:
+                sn.stop_dir().mkdir(parents=True, exist_ok=True)
+                sn.stop_file(URL).write_text("stop", encoding="utf-8")
+            return True
+        shown = sn.watch(URL, "t", toaster=toaster, idle=lambda: 1.0, sleep=self.clock.sleep,
+                         clock=self.clock.now, interval=120, max_minutes=10)
+        self.assertEqual(shown, 2)
+        self.assertLess(self.clock.t, 130)
+
+    def test_stop_cli_writes_the_file(self):
+        self.assertEqual(sn.main(["--stop", URL]), 0)
+        self.assertTrue(sn.stop_file(URL).exists())
+
+
+class Toast(unittest.TestCase):
+    def test_click_opens_claude_and_github_is_a_button(self):
+        xml = sn.toast_for(sn._notifier(), "o/r#7: t", URL)
+        self.assertIn('launch="claude:"', xml)
+        self.assertIn(f'content="Read on GitHub" activationType="protocol" arguments="{URL}"', xml)
+        self.assertIn('content="Open Claude"', xml)
+        self.assertIn('scenario="reminder"', xml)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

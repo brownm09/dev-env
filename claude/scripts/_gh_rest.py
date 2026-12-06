@@ -82,7 +82,8 @@ def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
 def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]) -> dict | None:
     """REST equivalent of `gh pr view --json <fields>`; None on any failure.
 
-    Supports number, url, state, body, comments (body/createdAt), commits (committedDate).
+    Supports number, url, state, body, headRefOid, labels (name), comments (body/createdAt),
+    commits (committedDate).
     """
     try:
         found = resolve_pr(ref, repo, cwd)
@@ -92,6 +93,10 @@ def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]
         pr = _api(f"repos/{repo}/pulls/{num}", cwd)
         out: dict = {"number": pr["number"], "url": pr["html_url"], "body": pr.get("body") or "",
                      "state": "MERGED" if pr.get("merged_at") else pr["state"].upper()}
+        if "headRefOid" in fields:
+            out["headRefOid"] = (pr.get("head") or {}).get("sha") or ""
+        if "labels" in fields:
+            out["labels"] = [{"name": lb.get("name", "")} for lb in pr.get("labels") or []]
         if "comments" in fields:
             rows = _api(f"repos/{repo}/issues/{num}/comments?per_page=100", cwd, paginate=True)
             out["comments"] = [{"body": c.get("body") or "", "createdAt": c.get("created_at")} for c in rows]

@@ -172,3 +172,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [167](167-test-failures-tracked-by-open-issue.md) | Every Test Failure in a PR Has a Fix or an Open Tracking Issue | 2026-12-03 | Accepted | testing, quality, pre-pr, test-before-pr, issues, claude-md |
 | [168](168-tests-baseline-json-gate.md) | A Committed tests-baseline.json Ties Each Known Failure to Its Tracking Issue | 2026-12-03 | Accepted | testing, quality, pre-pr, ci, baseline, issues, review, gate |
 | [169](169-machine-wide-test-slot-limit.md) | A Machine-Wide Limit on Concurrent Full Test Suites | 2026-12-05 | Accepted | testing, flaky-tests, windows-host, concurrency, run-hook-tests, gate, workflow |
+| [170](170-design-sign-off-before-merge.md) | Design and UI/UX PRs Wait for the User's Sign-Off Before Merge | 2026-12-06 | Accepted | review, merge-gate, sign-off, ux, design, notifications, workflow, claude-md |
