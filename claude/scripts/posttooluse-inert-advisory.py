@@ -307,7 +307,9 @@ def should_emit(records: list[dict], bash_state_mtime: float | None = None) -> l
     """Return the dev-env board actions whose PostToolUse automation may be
     missing, else None.
 
-    Any PostToolUse attachment short-circuits to None, as before. Otherwise a
+    A PostToolUse attachment proves dispatch for the calls that succeeded, but not
+    for a call marked ``is_error``: PostToolUse never runs for one (dev-env#1349), so
+    with an attachment present only errored calls are considered. Otherwise a
     detected action is kept when (dev-env#1331):
       * its call is marked ``is_error``: PostToolUse never runs for a failed call,
         so a create that printed its URL inside a chain that exited non-zero
@@ -317,10 +319,11 @@ def should_emit(records: list[dict], bash_state_mtime: float | None = None) -> l
     A successful call followed by a `bash_state` write means the hooks ran and
     stayed silent, which is what most past firings were.
     """
-    if posttooluse_attachment_present(records):
-        return None
+    attached = posttooluse_attachment_present(records)
     actions: list[dict] = []
     for command, output, cwd, is_error, started in iter_bash_call_details(records):
+        if attached and not is_error:
+            continue
         found = detect_board_actions([(command, output, cwd)])
         if not found:
             continue
@@ -443,12 +446,9 @@ def main() -> None:
         # next fresh (stop_hook_active=false) Stop; only a session that ends
         # immediately after such a continuation loses it — a narrow window, and still
         # strictly better than the pre-migration always-invisible exit-0 print.
-    elif posttooluse_attachment_present(records):
-        # PostToolUse dispatch works this session (a session-level property; ADR-053),
-        # so it can never be inert — resolve it so later Stops skip the full re-scan.
-        # A session with no board action *and* no PostToolUse attachment stays
-        # unresolved, so a board action later in the session is still caught.
-        mark_resolved(session_id)
+    # No resolve-on-attachment here: a PostToolUse attachment no longer proves the
+    # session clean, because a failed create/merge later in it still skipped its hooks
+    # (dev-env#1349). A session with no firing stays unresolved and is re-scanned.
     sys.exit(0)
 
 

@@ -540,6 +540,44 @@ def test_should_emit_healthy_create_silent() -> str:
     return "dev-env create + PostToolUse attachment present -> silent (healthy session)"
 
 
+def test_should_emit_attached_session_errored_create_fires() -> str:
+    # dev-env#1349: an attachment proves PostToolUse ran for the calls that
+    # succeeded, not for one marked is_error (it never runs for those), so a failed
+    # chain that printed its create URL is a real skipped board add even here.
+    recs = [
+        bash_use("t0", "echo hi"),
+        tool_result("t0", "hi"),
+        attachment("hook_blocking_error", "PostToolUse"),
+        bash_use("t1", "gh pr create --fill && false"),
+        tool_result("t1", f"{DEVENV_PR_URL}\nExit code 1", is_error=True),
+    ]
+    actions = should_emit(recs)
+    assert actions and len(actions) == 1 and DEVENV_PR_URL in actions[0]["label"], actions
+    return "PostToolUse attachment + errored create -> fires"
+
+
+def test_should_emit_attached_session_errored_merge_fires() -> str:
+    recs = [
+        attachment("hook_success", "PostToolUse"),
+        bash_use("t1", f"gh pr merge {DEVENV_PR_URL} --squash"),
+        tool_result("t1", "Exit code 1", is_error=True),
+    ]
+    actions = should_emit(recs)
+    assert actions and actions[0]["action"] == "merge", actions
+    return "PostToolUse attachment + errored merge -> fires"
+
+
+def test_should_emit_attached_session_successful_create_silent() -> str:
+    # The attachment still vouches for calls that did not error.
+    recs = [
+        bash_use("t1", "gh issue create --repo brownm09/dev-env --title x"),
+        tool_result("t1", DEVENV_ISSUE_URL),
+        attachment("hook_blocking_error", "PostToolUse"),
+    ]
+    assert should_emit(recs) is None
+    return "PostToolUse attachment + successful create -> silent"
+
+
 def test_should_emit_no_action_silent() -> str:
     # No board action -> nothing to advise, even with zero PostToolUse attachments.
     recs = [bash_use("t1", "git status"), tool_result("t1", "clean")]
@@ -748,6 +786,22 @@ def test_e2e_healthy_session_silent() -> str:
     return "e2e healthy (PostToolUse attachment present) -> exit 0, silent"
 
 
+def test_e2e_attached_session_still_fires_for_later_failed_create() -> str:
+    # A first Stop sees an attachment and no action; it must not mark the session
+    # resolved, or the failed create that follows would be hidden (dev-env#1349).
+    first = HEALTHY_RECORDS
+    later = first + [
+        bash_use("t2", "gh pr create --fill && false"),
+        tool_result("t2", f"{DEVENV_PR_URL}\nExit code 1", is_error=True),
+    ]
+    with tempfile.TemporaryDirectory() as home:
+        rc1, _o1, err1 = _run_hook(home, first)
+        rc2, _o2, err2 = _run_hook(home, later)
+    assert rc1 == 0 and "[posttooluse-inert]" not in err1, (rc1, err1)
+    assert rc2 == 2 and DEVENV_PR_URL in err2, (rc2, err2)
+    return "e2e attachment-resolved-looking session still fires for a later failed create"
+
+
 def test_e2e_sentinel_suppresses_second_fire() -> str:
     # First Stop blocks (exit 2) and mark_resolved writes the sentinel AFTER the
     # emission; a second Stop in the same session finds the sentinel and exits 0 --
@@ -804,6 +858,10 @@ def test_devenv_merge_pr_repo_on_continued_line() -> str:
 
 def main() -> int:
     tests = [
+        ("attached session, errored create fires", test_should_emit_attached_session_errored_create_fires),
+        ("attached session, errored merge fires", test_should_emit_attached_session_errored_merge_fires),
+        ("attached session, successful create silent", test_should_emit_attached_session_successful_create_silent),
+        ("e2e attached session fires for later failed create", test_e2e_attached_session_still_fires_for_later_failed_create),
         ("attachment present: hook_success/PostToolUse", test_attachment_present_hook_success),
         ("attachment present: hook_blocking_error/PostToolUse", test_attachment_present_blocking_error),
         ("attachment absent: only Stop/UserPromptSubmit", test_attachment_absent_other_events),
