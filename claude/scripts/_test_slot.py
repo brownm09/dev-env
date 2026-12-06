@@ -21,8 +21,8 @@ only; liveness is never read from it, so a reused pid cannot hold a slot.
 
 **Waiting is first-come, first-served.** Each run that wants a slot first creates
 and locks a ticket in ``<dir>/queue/`` named by its arrival time (wall clock, so a
-clock step can reorder two arrivals; it cannot admit too many). A run may take a free slot only when fewer live tickets are ahead of it than there
-are free slots, so a long-waiting run is never overtaken, and one stalled waiter
+clock step can reorder two arrivals; it cannot admit too many). A run may take a
+free slot only when fewer live tickets are ahead of it than there are free slots, so a long-waiting run is never overtaken, and one stalled waiter
 at the front cannot hold back the others while more than one slot is free. A
 ticket whose lock can be taken belongs to a dead process and is deleted. Slots
 held are counted across every ``slot-*.lock``, not only those below N, so a
