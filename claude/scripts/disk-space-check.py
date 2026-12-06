@@ -3,9 +3,9 @@
 net for the C: drive.
 
 Background: Claude-managed worktrees each carry a full node_modules; dozens of
-stale worktrees can fill C: to saturation between the weekly prune runs
+stale worktrees can fill C: to saturation between the daily prune runs
 (dev-env#306). reclaim-worktree-disk.py strips those regenerable artifacts, but
-a weekly/6-hourly cadence can still be outrun by a burst of worktree creation.
+a daily/6-hourly cadence can still be outrun by a burst of worktree creation.
 This hook is the between-runs safety net: it watches free space and, when
 space gets low, triggers reclamation before the disk saturates.
 

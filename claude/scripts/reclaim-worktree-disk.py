@@ -3,7 +3,7 @@
 
 Claude-managed worktrees each carry a full copy of the project's node_modules.
 On a large monorepo that is 1-2 GB per worktree; with dozens of stale worktrees
-accumulating between weekly prune runs, C: can fill to saturation (dev-env#306:
+accumulating between daily prune runs, C: can fill to saturation (dev-env#306:
 476G used, 0 bytes free — ENOSPC blocked npm install, builds, git, even writing a
 plan file).
 
