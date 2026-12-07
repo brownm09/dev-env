@@ -19,8 +19,8 @@ and it counts only the exact box line this skill writes, naming the head commit.
 
 An approval covers later commits that change no design decision, no format other tools read and
 nothing a person sees: Step 1b carries it forward with a comment saying what changed, and asks
-nothing (the user's decision, dev-env#1494). Only a substantial change is put to the user again, and that readout opens with what
-changed since their approval.
+nothing (the user's decision, dev-env#1494). Only a substantial change is put to the user again,
+and that readout opens with what changed since their approval.
 
 ## Step 1 — Read the PR
 
@@ -45,7 +45,8 @@ blocks again: the user answers now. Then take the first of these that matches:
   an earlier run already carried the approval to this commit. Do the same as for a ticked readout,
   unless the user asked to see the whole readout again (a reply on that comment, or in the
   session): then store APPROVED and the rest from that `from` readout, as in the last bullet, and
-  go to Step 1b, taking its **Substantial** branch whatever the change.
+  go to Step 1b, taking its **Substantial** branch whatever the change (a DELTA bullet whose change
+  fits none of the kinds is led by **No design change**).
 - A comment carrying `<!-- design-signoff-readout: sha=<HEAD> -->` whose first box line is not
   ticked: this commit is already before the user. Don't carry an approval forward or post another
   readout; store that comment's URL as **READOUT_URL** and go to Step 4.
