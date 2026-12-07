@@ -532,7 +532,7 @@ class CommandLine(unittest.TestCase):
                     mock.patch.object(sq.ThreadingHTTPServer, "serve_forever", lambda self: None), \
                     redirect_stdout(out):
                 self.assertEqual(sq.main(argv, gh=world()), 0)
-            url = re.search(r"Sign-off queue: (http://127\.0\.0\.1:\d+/\w+/)", out.getvalue()).group(1)
+            url = re.search(r"Sign-off queue: (http://127\.0\.0\.1:\d+/[^/\s]+/)", out.getvalue()).group(1)
             self.assertEqual(browser.call_args_list, [mock.call(url)] if opened else [])
 
     def test_empty_queue_says_so(self):

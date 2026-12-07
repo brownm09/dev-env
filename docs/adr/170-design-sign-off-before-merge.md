@@ -140,8 +140,9 @@ As an interim fix for in-session merges, the user decided:
 page that lists every PR awaiting sign-off across `brownm09/*` and `merickvaughn/lifting-logbook`
 (open `Required: yes` PRs without an approval, and `signoff-pending` PRs) and shows each readout as
 GitHub renders it, with Approve merge, Request changes and Hold. It writes only the records `/signoff`
-writes: Approve ticks the readout's box (re-read first, then checked with this gate's own
-`_signoff_gate` reading) and removes the label; Request changes posts the user's words; Hold writes
+writes: Approve re-reads the PR and the readout, writes nothing if a new commit was pushed or the
+box is already ticked, otherwise ticks the box and removes the label, then checks the result with
+this gate's own `_signoff_gate` reading; Request changes posts the user's words; Hold writes
 nothing. Each approval is a click on the page, so it is the user's, not Claude's.
 
 Chosen over a terminal interface (long readouts don't fit one screen as raw Markdown), an Artifact

@@ -37,7 +37,6 @@ import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import argparse
 import html
 import json
-import re
 import secrets
 import subprocess
 import sys
