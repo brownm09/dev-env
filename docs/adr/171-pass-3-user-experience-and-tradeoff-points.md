@@ -51,7 +51,8 @@ principles those decisions are judged against, at plan time.
    source per factor, the gap table, Saltzer and Schroeder's eight security principles for dimension
    3, recurring tension examples, and a sources table saying what was read for each. For ISO
    9241-11 and 9241-110 only the catalogue abstracts could be read (the preview needs its terms of
-   use accepted), so their definitions are marked unverified and nothing quotes them; ISO/IEC
+   use accepted), so their definitions were marked unverified and nothing quoted them (since read:
+   see Consequences); ISO/IEC
    25010:2023's characteristic names come from a named secondary source, and ISO's abstract
    confirms there are nine.
 
@@ -87,8 +88,12 @@ onto the ticket, and a presence check for that record, are
 - The tradeoff answers feed `/review`'s Design decisions section and `/signoff`'s readout
   ([ADR-170](170-design-sign-off-before-merge.md)), so the user sees the same tradeoffs the plan
   named.
-- The ISO 9241-11 and 9241-110 definitions stay unverified until someone reads them in ISO's
-  preview, tracked by [dev-env#1471](https://github.com/brownm09/dev-env/issues/1471).
+- The ISO 9241-11 and 9241-110 entries were verified on 2026-12-07 in ISO's preview, once the user
+  agreed to its terms of use ([dev-env#1471](https://github.com/brownm09/dev-env/issues/1471)).
+  Factors 1 and 2 now follow ISO 9241-11's definitions of context of use, effectiveness and
+  efficiency, and factors 2 to 6 cite the ISO 9241-110 principle whose name matches. The preview
+  gives those principles' names but not the clauses defining them, so the match is by name; the
+  sources table says so.
 
 ## References
 
