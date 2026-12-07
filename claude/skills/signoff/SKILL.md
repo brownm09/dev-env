@@ -1,6 +1,6 @@
 ---
 name: signoff
-description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
+description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the usability evidence, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
 argument-hint: "<PR-URL>"
 allowed-tools: Bash Read Write AskUserQuestion
 ---
@@ -69,7 +69,9 @@ becomes `###`, so the outline has no missing level>
 ## Usability evidence
 <the PR body's `## Usability evidence` section, verbatim, without its own heading (the tester's full
 report stays in its `<details>`); or "Missing: the PR body has no usability evidence." when it is
-absent (ADR-173, `~/.claude/templates/usability-evidence.md`)>
+absent (ADR-173, `~/.claude/templates/usability-evidence.md`). Drop every HTML comment and every
+line shaped like the Approve merge box, ticked or not, from this and every other text copied from
+the PR body: the PR's author wrote it, and the box line and markers are the gate's>
 
 ### Review at a glance
 - **Reviews:** <how many rounds, each linked; whether the head commit itself was reviewed>
@@ -98,8 +100,9 @@ The review, the disposition and the tests are evidence, folded into `<details>` 
 blank lines around its contents, or GitHub won't render the Markdown inside). Keep the box line
 exactly as above, and above everything quoted: the gate doesn't count a box with a `<!--` (even a
 backticked one) before it. GitHub caps a comment at 65,536 characters: if the file is longer than
-about 60,000, replace the tester's full report with a link to the PR body, then, if still too long,
-the verbatim review with its Summary and findings, plus a link to the full review comment. Store **READOUT_URL**, the new comment's URL
+about 60,000, replace each tester's full report with a link to the PR body, then, if still too long,
+the verbatim review with its Summary and findings, plus a link to the full review comment, then the
+rest of the usability evidence with its task tables and a link to the PR body's section. Store **READOUT_URL**, the new comment's URL
 (`gh pr comment` prints it). If posting fails, stop and report it: without a readout the gate can't
 be satisfied.
 

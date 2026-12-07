@@ -106,7 +106,7 @@ the rule makes checking each report part of the record.
 **Ending: signal — escalate to Tier 1.** This shows the form is feasible and surfaced something; it
 does not show the method finds more than another method, how often it misses, or how many of its
 reports are false in general. That needs a calibration run against a page with planted defects
-(known-bad) and a page with none found by people (known-good), filed as a follow-up.
+(known-bad) and a page with none found by people (known-good), filed as [dev-env#1481](https://github.com/brownm09/dev-env/issues/1481).
 
 ## 5. Recommendation: adopt a rule
 

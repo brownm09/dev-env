@@ -71,6 +71,9 @@ _BOX_LINE = r"^- \[%s\] \*\*Approve merge\*\* for `([0-9a-fA-F]{7,40})`[ \t]*\r?
 _BOX_RE = re.compile(_BOX_LINE % "[xX]", re.MULTILINE)
 # The same line unticked, as posted; `signoff-queue.py` ticks it.
 UNTICKED_BOX_RE = re.compile(_BOX_LINE % " ", re.MULTILINE)
+# Either state. Only a readout's first box line counts: text the readout copies from the PR body
+# (the usability evidence, a tester's quotes) could carry a ticked box line below it (dev-env#1478).
+_ANY_BOX_RE = re.compile(_BOX_LINE % "[ xX]", re.MULTILINE)
 _PENDING_RE = re.compile(r"<!--\s*design-signoff:\s*sha=([0-9a-fA-F]{7,40})\s+outcome=pending\s*-->")
 # An opener left unclosed: GitHub runs the fence to the end of the text.
 _OPEN_FENCE_RE = re.compile(r"^ {0,3}(?:`{3,}[^`\n]*|~{3,}[^\n]*)$.*", re.MULTILINE | re.DOTALL)
@@ -210,14 +213,19 @@ def _is_readout_for(markers, head_sha):
     return any(_same_commit(sha, head_sha) for m in markers for sha in _READOUT_RE.findall(m))
 
 
+def _first_box_ticked_for(text, head_sha):
+    """True when the first Approve merge box line in `text`, ticked or not, is ticked for head_sha."""
+    m = _ANY_BOX_RE.search(text)
+    return bool(m) and _BOX_RE.match(m.group(0)) is not None and _same_commit(m.group(1), head_sha)
+
+
 def approved(bodies, head_sha):
     """True when the viewer's readout for head_sha has its Approve merge box ticked, shown in both
-    readings."""
+    readings. Only the first box line counts, so a ticked one further down can't approve."""
     for visible, markers, naive in bodies:
         if not _is_readout_for(markers, head_sha):
             continue
-        if (any(_same_commit(sha, head_sha) for sha in _BOX_RE.findall(visible))
-                and any(_same_commit(sha, head_sha) for sha in _BOX_RE.findall(naive))):
+        if _first_box_ticked_for(visible, head_sha) and _first_box_ticked_for(naive, head_sha):
             return True
     return False
 

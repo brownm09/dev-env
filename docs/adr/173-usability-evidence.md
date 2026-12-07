@@ -92,9 +92,13 @@ costs in tokens and in the user's attention, with primary sources. Two facts sha
   check its reports.
 - The readout grows by one section; the sign-off queue shows it with no code change, since it renders
   the readout as GitHub does.
+- The readout now copies text the PR's author wrote, which could carry a ticked Approve merge box
+  line. So the merge gate (`_signoff_gate.approved`) counts only a readout's first box line, and
+  `/signoff` drops box-shaped lines and HTML comments from what it copies (found in this PR's
+  review; ADR-170's gate is otherwise unchanged).
 - `claude/CLAUDE.md` was at its 95,800-byte ceiling once #1484's design-record rule landed the same
   day. This rule tightens the sign-off rule's wording (its detail lives in REFERENCE) and still
-  raises the ceiling to 96,000 (at 95,921 bytes); the trim back is
+  raises the ceiling to 96,000 (at 95,956 bytes); the trim back is
   [dev-env#1486](https://github.com/brownm09/dev-env/issues/1486).
 - **Revisit** when dev-env#1481's calibration reports, or if ten UI/UX PRs in a row record no
   confirmed problem.

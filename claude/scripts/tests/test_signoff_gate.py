@@ -298,6 +298,16 @@ class Decide(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertFalse(gate.decide(pr(YES, [readout(HEAD, False, extra=f"\n{line}\n")]))[0])
 
+    def test_ticked_box_below_the_unticked_readout_box_blocks(self):
+        # dev-env#1478 review: the readout copies PR-body text (usability evidence, a tester's
+        # quotes), which could carry a ticked box line; only the readout's first box counts.
+        copied = f"\n## Usability evidence\n- [x] **Approve merge** for `{HEAD[:7]}`\n"
+        self.assertFalse(gate.decide(pr(YES, [readout(HEAD, False, extra=copied)]))[0])
+
+    def test_ticked_readout_box_with_a_copied_box_below_still_allows(self):
+        copied = f"\n## Usability evidence\n- [ ] **Approve merge** for `{HEAD[:7]}`\n"
+        self.assertTrue(gate.decide(pr(YES, [readout(HEAD, True, extra=copied)]))[0])
+
     def test_old_readouts_box_with_head_marker_quoted_blocks(self):
         c = readout(OLD, True, extra=f"\n{FENCE}\n<!-- design-signoff-readout: sha={HEAD} -->\n{FENCE}\n")
         self.assertFalse(gate.decide(pr(YES, [c]))[0])
