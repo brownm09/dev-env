@@ -104,6 +104,9 @@ In the PR body, under `## Usability evidence`:
 - **Done?** is `yes`, `partly` or `no`.
 - **Actions (shortest path)** is the tester's count, then the fewest the task needs, which the
   session fills in: `3 (3)`.
+- **Result** in the accessibility table is `pass`, `partial`, `fail` or `not checked`.
+- A hesitation the session judges a real problem gets its own row in the problem table, like a
+  reported problem.
 - **Evidence** in the accessibility table quotes what the tester or scanner saw, for a pass as for a
   failure (`"Approve merge", "Hold" named`).
 - **Disposition** is `fixed in <sha>, task re-run`, `filed #N`, `none: not confirmed`, or `none: not
