@@ -195,3 +195,17 @@ ever reports: exit 0 on stdout. The constants aren't configurable, because nothi
 - **Last turn minus first turn.** A compaction would silence the warning until the session climbed back
   to its old peak, and it would be a second growth figure for the same pass to compute. Rejected for
   the reasons Decision 2 gives.
+
+## Amendment 2 (2026-12-07) — the nudge never names a stub from another day
+
+**Context.** `find_session_stub` returns the session's newest stub whatever its date. After a
+midnight rollover or a resume days later, the nudge told the session to edit the previous day's stub
+in place, which would commit a date-mismatched stub to `draft/<today>`
+([ADR-119](119-day-rollover-draft-branch-and-orphaned-shard-deletions.md)), where
+`/journal-compose <today>` never globs it
+([dev-env#1202](https://github.com/brownm09/dev-env/issues/1202)).
+
+**Decision.** The nudge compares the stub filename's `YYYY-MM-DD_` date with today's local date.
+Equal: update in place, as before. Different: say the last stub is dated another day and to create
+a new stub for today on `draft/<today>`, without naming the old path. No parseable date: the same
+instruction as a session with no stub.
