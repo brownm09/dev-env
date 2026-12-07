@@ -110,20 +110,29 @@ class Required(unittest.TestCase):
         body = NO + "\n<!--\n## Design sign-off\nRequired: yes — architecture\n-->\n"
         self.assertIs(gate.required(body), True)
 
-    def test_midline_opener_and_backticked_closer_cannot_hide_the_section(self):
+    def test_scan_keeps_text_after_a_midline_opener_visible(self):
         # Review 4: a literal mid-line `<!--` plus a later backticked `-->` hid the section.
-        body = "Note: a <!-- here.\n\n" + YES + "\nUse `-->` to close.\n"
-        self.assertIs(gate.required(body), True)
+        visible, _ = gate.split_comments("Note: a <!-- here.\n\n" + YES + "\nUse `-->` to close.\n")
+        self.assertIn("Required: yes", visible)
 
-    def test_short_empty_comments_cannot_hide_the_section(self):
+    def test_scan_reads_short_empty_comments(self):
         for opener in ("<!-->", "<!--->"):
             with self.subTest(opener=opener):
-                self.assertIs(gate.required(f"x {opener}\n\n" + YES + "\n-->\n"), True)
+                visible, comments = gate.split_comments(f"x {opener}\n\n" + YES + "\n-->\n")
+                self.assertEqual(comments, [opener])
+                self.assertIn("Required: yes", visible)
 
-    def test_inline_code_that_looks_like_a_fence_does_not_hide_the_section(self):
+    def test_inline_code_that_looks_like_a_fence_is_not_stripped(self):
         # A backtick fence's info string can't contain a backtick, so this line is inline code.
-        body = "```foo``` bar\n\n" + YES + "\n```\n"
-        self.assertIs(gate.required(body), True)
+        self.assertIn("Required: yes", gate.strip_fences("```foo``` bar\n\n" + YES))
+
+    def test_fence_misread_cannot_hide_the_section(self):
+        # Review 5: GitHub shows these sections, but the fence pattern strips them; the body as
+        # written still counts.
+        for body in ("<!--\n```\n-->\n## Design sign-off\nRequired: yes\n```\n",
+                     "- item\n  ```\n\n## Design sign-off\nRequired: yes\n\n```\n"):
+            with self.subTest(body=body):
+                self.assertIs(gate.required(body), True)
 
     def test_scan_keeps_an_inline_opener_inside_its_paragraph(self):
         # A mid-line `<!--` with no `-->` in its paragraph is plain text, as GitHub shows it.
@@ -135,8 +144,8 @@ class Required(unittest.TestCase):
         self.assertEqual(visible, "x  y\n\nz")
         self.assertEqual(comments, ["<!-->", "<!--\n\nhidden\n\n-->"])
 
-    def test_fenced_yes_with_a_real_no_is_no(self):
-        self.assertIs(gate.required(f"{FENCE}\n## Design sign-off\nRequired: yes\n{FENCE}\n\n" + NO), False)
+    def test_fenced_yes_with_a_real_no_still_requires_sign_off(self):
+        self.assertIs(gate.required(f"{FENCE}\n## Design sign-off\nRequired: yes\n{FENCE}\n\n" + NO), True)
 
 
 class Decide(unittest.TestCase):
@@ -221,6 +230,19 @@ class Decide(unittest.TestCase):
         # box as code-span text.
         hidden = f"\nA stray ` here\n<!--\n- [x] **Approve merge** for `{HEAD[:7]}`\n-->\n"
         self.assertFalse(gate.decide(pr(YES, [readout(HEAD, False, extra=hidden)]))[0])
+
+    def test_box_in_an_unclosed_fence_blocks(self):
+        # Review 5: GitHub runs an unclosed fence to the end, so the box shows as code.
+        for fence in ("```", "~~~"):
+            with self.subTest(fence=fence):
+                hidden = f"\n{fence}\n- [x] **Approve merge** for `{HEAD[:7]}`\n"
+                self.assertFalse(gate.decide(pr(YES, [readout(HEAD, False, extra=hidden)]))[0])
+
+    def test_yes_only_in_hidden_text_blocks_with_the_body_fix(self):
+        # `/signoff` reads the visible `no` and stops, so the message must say to fix the body.
+        body = NO + "\n<!--\n## Design sign-off\nRequired: yes\n-->\n"
+        self.assertEqual(gate.decide(pr(body)), (False, gate.HIDDEN_YES_REASON))
+        self.assertIn("edit the PR body", gate.block_message("u", gate.HIDDEN_YES_REASON))
 
     def test_box_in_an_unclosed_block_comment_blocks(self):
         # An unclosed `<!--` at the start of a line hides the rest of the comment on GitHub.
@@ -455,6 +477,33 @@ class MergeDir(unittest.TestCase):
                     "cd /c/no/such/dir\ngh pr merge 5",
                     # A real directory, but the `cd` may or may not enclose the merge.
                     f'(cd "{self.other}" && ls) && gh pr merge 5'):
+            with self.subTest(cmd=cmd):
+                self.assertIs(self.mod._merge_dir(cmd, self.session, False), self.mod.UNRESOLVED_DIR)
+
+    def test_chained_directory_changes_apply_in_order(self):
+        # Review 5: a relative cd after another resolved against the session directory.
+        parent, name = os.path.split(self.other)
+        for cmd in (f'cd "{parent}" && cd {name} && gh pr merge 5',
+                    f'cd "$X"; cd "{self.other}" && gh pr merge 5'):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(os.path.normcase(self.mod._merge_dir(cmd, self.session, False)),
+                                 os.path.normcase(self.other))
+
+    def test_other_directory_commands_are_followed(self):
+        # Review 5: these were ignored, so the session repo's PR was read.
+        for cmd in (f'Set-Location "{self.other}"; gh pr merge 5',
+                    f'pushd "{self.other}" && gh pr merge 5',
+                    f'builtin cd "{self.other}" && gh pr merge 5',
+                    f'cd "{self.other}" 2>/dev/null && gh pr merge 5',
+                    f'cd -P "{self.other}" && gh pr merge 5'):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(os.path.normcase(self.mod._merge_dir(cmd, self.session, False)),
+                                 os.path.normcase(self.other))
+
+    def test_directory_commands_this_hook_cant_follow_are_unresolved(self):
+        for cmd in (f'cd "{self.other}" && popd && gh pr merge 5',
+                    "pushd && gh pr merge 5",
+                    f'Set-Location -Path "{self.other}"; gh pr merge 5'):
             with self.subTest(cmd=cmd):
                 self.assertIs(self.mod._merge_dir(cmd, self.session, False), self.mod.UNRESOLVED_DIR)
 

@@ -198,7 +198,15 @@ READ_BUDGET_SECONDS = 24
 UNRESOLVED_DIR = object()
 
 _PR_URL_REF_RE = re.compile(r"github\.com/[^/\s]+/[^/\s]+/pull/\d+")
-_CD_RE = re.compile(r"^\s*(\(\s*)?cd(?:\s+(.*?))?\s*$", re.DOTALL)
+# A statement that changes directory: bash `cd`/`pushd`/`popd` (optionally after `builtin` or
+# `command`), and the PowerShell forms. Group 1 is a leading `(`, group 2 the command, group 3 the
+# rest.
+_CD_RE = re.compile(r"^\s*(\(\s*)?(?:(?:builtin|command)\s+)?"
+                    r"(cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)\b(?:\s+(.*?))?\s*$",
+                    re.DOTALL | re.IGNORECASE)
+# Trailing redirections (`2>/dev/null`, `>nul`, `&>x`) and leading `cd` options (`-P`, `-L`, `--`).
+_REDIRECT_RE = re.compile(r"\s+(?:\d*>>?|&>>?|\d*>&)\s*\S+\s*$")
+_CD_OPTION_RE = re.compile(r"^(?:-[PLe@]+|--)(?:\s+|$)")
 
 
 def _names_its_repo(command, rest_merge):
@@ -210,8 +218,15 @@ def _names_its_repo(command, rest_merge):
     return bool(repo) or bool(ref and _PR_URL_REF_RE.search(ref))
 
 
-def _cd_path(target, session_cwd):
-    """The directory a literal `cd <target>` changes to, or None when it can't be known here."""
+def _cd_path(target, cwd):
+    """The directory a literal `cd <target>` run in `cwd` changes to, or None when it can't be
+    known here (`cwd` None means the directory before it is already unknown)."""
+    while True:
+        stripped = _REDIRECT_RE.sub("", target)
+        stripped = _CD_OPTION_RE.sub("", stripped)
+        if stripped == target:
+            break
+        target = stripped
     if not target:
         return os.path.expanduser("~")
     quoted = len(target) > 1 and target[0] == target[-1] and target[0] in "\"'"
@@ -224,9 +239,9 @@ def _cd_path(target, session_cwd):
     if drive and os.name == "nt":
         path = f"{drive.group(1).upper()}:/{drive.group(2) or ''}"  # Git Bash /c/... form
     if not is_absolute_path(path):
-        if not session_cwd:
+        if not cwd:
             return None
-        path = os.path.join(session_cwd, path)
+        path = os.path.join(cwd, path)
     path = os.path.normpath(path)
     return path if os.path.isdir(path) else None
 
@@ -235,35 +250,40 @@ def _merge_dir(command, session_cwd, rest_merge):
     """The directory the merge runs in: `cd <repo> && gh pr merge 5` merges <repo>'s PR 5.
 
     Only top-level statements count (`_hookio.split_top_level`), so a `cd` inside quotes, a heredoc
-    or `$()` is ignored; the last `cd` statement before the merge statement governs it. When the
-    merge names its repo, the directory doesn't matter and the session directory is returned.
-    Otherwise a `cd` this hook can't follow (a variable, `cd -`, a path it can't find, or a `cd`
-    inside a `( ... )` subshell, which may or may not enclose the merge) returns UNRESOLVED_DIR:
-    reading the session repo instead could check an unrelated PR with the same number.
+    or `$()` is ignored. Each directory change before the merge statement is applied in order, a
+    relative one against the one before. When the merge names its repo, the directory doesn't
+    matter and the session directory is returned. Otherwise a change this hook can't follow (a
+    variable, `cd -`, `popd`, a path it can't find, a form it doesn't parse, or a change inside a
+    `( ... )` subshell, which may or may not enclose the merge) returns UNRESOLVED_DIR, unless a
+    later absolute one replaces it: reading the session repo instead could check an unrelated PR
+    with the same number.
     """
     if _names_its_repo(command, rest_merge):
         return session_cwd
     is_merge = is_rest_merge_command if rest_merge else is_pr_merge_command
-    last_cd = None
+    cwd = session_cwd
     for stmt in split_top_level(command):
         if is_merge(stmt):
             break
         m = _CD_RE.match(stmt)
-        if m:
-            last_cd = m
-    if last_cd is None:
-        return session_cwd
-    if last_cd.group(1):
-        return UNRESOLVED_DIR
-    path = _cd_path((last_cd.group(2) or "").strip(), session_cwd)
-    return UNRESOLVED_DIR if path is None else path
+        if not m:
+            continue
+        verb, rest = m.group(2).lower(), (m.group(3) or "").strip()
+        if m.group(1) or verb in ("popd", "pop-location") or (verb == "pushd" and not rest):
+            cwd = None
+        elif verb in ("cd", "chdir", "pushd"):
+            cwd = _cd_path(rest, cwd)
+        else:  # PowerShell: only a plain path argument is followed
+            cwd = None if (not rest or rest.startswith("-")) else _cd_path(rest, cwd)
+    return UNRESOLVED_DIR if cwd is None else cwd
 
 
 def unresolved_dir_message():
     """Block text for UNRESOLVED_DIR, shared with the `--auto` gate."""
     return (
-        "[merge-gate] BLOCKED: this merge runs after a `cd` this hook can't follow (a variable, "
-        "`cd -`, a path it can't find, or a `cd` inside `( ... )`), and it doesn't name its repo, "
+        "[merge-gate] BLOCKED: this merge runs after a directory change this hook can't follow (a "
+        "variable, `cd -`, `popd`, a path it can't find, a `cd` inside `( ... )`, or a form it "
+        "doesn't parse), and it doesn't name its repo, "
         "so the hook can't tell which PR it merges or check its /review findings (ADR-028) and "
         "design sign-off (ADR-170).\n\n"
         "To proceed: name the PR by URL, `gh pr merge https://github.com/<owner>/<repo>/pull/<N> "

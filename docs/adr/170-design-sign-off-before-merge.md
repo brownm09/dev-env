@@ -73,10 +73,12 @@ As an interim fix for in-session merges, the user decided:
    account `gh` runs as) and nobody else's, so on a public repo a stranger's comment can't approve.
    Ticking the box edits the user's own comment, so it keeps counting. Code fences are removed, and
    the gate reads HTML comments two ways (a left-to-right scan with code spans, and a plain cut of
-   every `<!-- ... -->`), leaning the safe way where they differ: a `Required: yes` in any reading
-   counts, and the box counts only when both readings show it. A quoted review or an example can't
-   approve, hidden text can't turn the check off, and the box must be the exact line `/signoff`
-   writes, naming the head commit.
+   every `<!-- ... -->`), leaning the safe way where they differ: a `Required: yes` in any reading,
+   or in the body as written, counts, and the box counts only when both readings show it (an
+   unclosed fence hides the rest). A quoted review or an example can't approve, hidden text can't
+   turn the check off, and the box must be the exact line `/signoff` writes, naming the head
+   commit. A yes that only hidden text carries blocks with a message to fix the body, since
+   `/signoff` would read the section as `no`.
 
 ## Alternatives considered
 

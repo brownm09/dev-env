@@ -859,10 +859,11 @@ and fail-closed calculus unchanged. Closes [dev-env#831](https://github.com/brow
 Decision point 4 says both gates resolve "which PR" the same way. Before this, the sibling gate
 followed a `cd <repo> &&` before the merge and this gate didn't, so for `cd <other repo> && gh pr
 merge 5 --auto` the two read different PRs. This gate now also imports the sibling's `_merge_dir`,
-`UNRESOLVED_DIR` and `unresolved_dir_message`. `_merge_dir` takes the last top-level `cd` statement
-before the merge (`_hookio.split_top_level`, so a `cd` inside quotes or a heredoc doesn't count).
-When the merge names no repo (no PR URL or `--repo`) and that `cd` can't be followed (a variable,
-`cd -`, a missing path, or a `cd` inside `( ... )`), both gates block and say to name the PR by
+`UNRESOLVED_DIR` and `unresolved_dir_message`. `_merge_dir` applies each top-level directory change
+before the merge in order (`cd`, `pushd`, `Set-Location` and the like; `_hookio.split_top_level`,
+so one inside quotes or a heredoc doesn't count). When the merge names no repo (no PR URL or
+`--repo`) and a change can't be followed (a variable, `cd -`, `popd`, a missing path, a `cd` inside
+`( ... )`, or a form it doesn't parse), both gates block and say to name the PR by
 URL; reading the session repo instead could check an unrelated PR with the same number. Marker
 text, pass/fail logic and the fail-closed calculus are unchanged. From
 [dev-env#1459](https://github.com/brownm09/dev-env/issues/1459) (PR

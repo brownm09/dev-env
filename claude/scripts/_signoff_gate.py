@@ -21,11 +21,13 @@ merge. Ticking the box edits the user's own comment, so it keeps counting. The b
 exact line `/signoff` writes and name the head commit.
 
 Reading Markdown as GitHub renders it is approximate here, so each check leans the safe way when
-two readings disagree. Code fences are removed first. `split_comments` reads the rest left to right
-(inline code spans, inline and block HTML comments); `_naive_visible` just cuts every
-`<!-- ... -->`. The classification is `yes` when either reading, or the text with no comments
-removed, says yes, so hiding text can't turn a sign-off off. The box counts only when both readings
-show it, so revealing text can't approve. Markers count only inside comments the scan finds.
+two readings disagree. Code fences are removed first (an unclosed one to the end). `split_comments`
+reads the rest left to right (inline code spans, inline and block HTML comments); `_naive_visible`
+just cuts every `<!-- ... -->`. The classification is `yes` when either reading, or the body as
+written (fences and comments left in), says yes, so hiding text can't turn a sign-off off; a yes
+that only hidden text carries blocks with a message to fix the body, since `/signoff` would read
+`no`. The box counts only when both readings show it, so revealing text can't approve. Markers count
+only inside comments the scan finds.
 
 How it decides, in `decide()`:
   1. No `## Design sign-off` section with a `Required:` line in any reading -> allow. `/review`
@@ -47,6 +49,8 @@ PENDING_LABEL = "signoff-pending"
 PENDING_REASON = "unattended merge, flagged for sign-off"
 VIEWER_UNKNOWN_REASON = ("no way to tell which comments are the user's: GitHub refused to say "
                          "which account `gh` runs as")
+HIDDEN_YES_REASON = ("a `Required: yes` only in text GitHub may not show (a code fence or HTML "
+                     "comment), so `/signoff` would read the section as `no`")
 
 # A fence opens with 3+ backticks (whose info string has no backtick) or tildes, indented at most
 # 3 spaces, and closes with a run of the same character at least as long.
@@ -58,18 +62,22 @@ _REQUIRED_RE = re.compile(r"^\s*[-*]?\s*\**required\**\s*:\s*\**\s*`?(yes|no)\b"
 _READOUT_RE = re.compile(r"<!--\s*design-signoff-readout:\s*sha=([0-9a-fA-F]{7,40})\s*-->")
 _BOX_RE = re.compile(r"^- \[[xX]\] \*\*Approve merge\*\* for `([0-9a-fA-F]{7,40})`[ \t]*$", re.MULTILINE)
 _PENDING_RE = re.compile(r"<!--\s*design-signoff:\s*sha=([0-9a-fA-F]{7,40})\s+outcome=pending\s*-->")
+# An opener left unclosed: GitHub runs the fence to the end of the text.
+_OPEN_FENCE_RE = re.compile(r"^ {0,3}(?:`{3,}[^`\n]*|~{3,}[^\n]*)$.*", re.MULTILINE | re.DOTALL)
 _NAIVE_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _PARA_END_RE = re.compile(r"\n[ \t]*\n")
 _closers = {}
 
 
-def strip_fences(text):
-    """Normalize line endings and remove fenced code blocks (``` or ~~~).
+def _lf(text):
+    # GitHub can store an edited comment with CRLF line endings, which `$` wouldn't match.
+    return (text or "").replace("\r\n", "\n")
 
-    GitHub can store an edited comment with CRLF line endings, which `$` wouldn't match, and a
-    fenced example is never content.
-    """
-    return _FENCE_RE.sub("", (text or "").replace("\r\n", "\n"))
+
+def strip_fences(text):
+    """Normalize line endings and remove fenced code blocks (``` or ~~~), an unclosed one to the
+    end of the text: a fenced example is never content."""
+    return _OPEN_FENCE_RE.sub("", _FENCE_RE.sub("", _lf(text)))
 
 
 def _para_end(text, i):
@@ -151,14 +159,24 @@ def _required_values(text):
 
 def required(body):
     """True if any reading of the body says `Required: yes`, False if the readings that classify
-    all say no, None if none does."""
+    all say no, None if none does.
+
+    The readings: the body as written (fences and comments left in, since this module's fence
+    parsing can be wrong too), with fences removed, the left-to-right scan, and the plain cut.
+    """
     text = strip_fences(body)
     values = []
-    for view in (text, split_comments(text)[0], _naive_visible(text)):
+    for view in (_lf(body), text, split_comments(text)[0], _naive_visible(text)):
         values += _required_values(view)
     if not values:
         return None
     return any(values)
+
+
+def _yes_is_hidden(body):
+    """True when no `Required: yes` shows in the scanned reading, i.e. the only yes is in text
+    GitHub may not show. `/signoff` then reads the section as `no` and stops."""
+    return True not in _required_values(split_comments(strip_fences(body))[0])
 
 
 def _signoff_bodies(comments):
@@ -208,6 +226,8 @@ def decide(pr):
     labels = {(lb or {}).get("name", "") for lb in (pr.get("labels") or [])}
     if approved(bodies, head):
         return True, "signed off"
+    if _yes_is_hidden(pr.get("body")):
+        return False, HIDDEN_YES_REASON
     if pending(bodies, head):
         if PENDING_LABEL in labels:
             return True, PENDING_REASON
@@ -219,6 +239,10 @@ def block_message(url, reason):
     if reason == VIEWER_UNKNOWN_REASON:
         fix = (f"To proceed: merge from a session whose `gh` token can read `GET /user` (a local "
                f"session signed in as the user), or have the user merge {url} on GitHub.")
+    elif reason == HIDDEN_YES_REASON:
+        fix = (f"To proceed: edit the PR body. If the PR needs sign-off, make the visible "
+               f"`## Design sign-off` section say `Required: yes` and run `/signoff {url}`; if it "
+               f"doesn't, remove the hidden `Required: yes`. Then re-run the merge.")
     else:
         fix = (f"To proceed: run `/signoff {url}`. It posts the readout for the head commit, "
                f"notifies the user, and asks them to approve in the session or by ticking the "
