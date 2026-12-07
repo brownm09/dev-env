@@ -100,7 +100,7 @@ Otherwise, or if that call fails, set LINKED_ISSUE="none" and judge scope from P
 PR_BODY alone.
 
 Store **DESIGN_SIGNOFF** from PR_BODY's `## Design sign-off` section: `yes` or `no` from its
-`Required:` line, or `missing` (ADR-170). Step 2h checks it, and Step 8 uses it.
+`Required:` line, or `missing` (ADR-170). Step 2i checks it, and Step 8 uses it.
 
 **If DIFF_MODE is true:**
 
@@ -605,7 +605,46 @@ Proceed to Step 2h.
 
 ---
 
-## Step 2h — Design sign-off classification
+## Step 2h — Competing-PR check
+
+Applies to PR_URL mode only. Skip it if DIFF_MODE is true: a pasted diff has no linked issue.
+Note "DIFF_MODE: competing PRs not checked."
+
+A PR that another PR already superseded is not worth reviewing, and merging it can silently
+revert the other PR's decision. Look before analysis, not after.
+
+1. **Other PRs on the same issue.** For each issue number N in `closingIssuesReferences`
+   (fetched in Step 2g), list every PR that references it, open or merged:
+
+   ```bash
+   gh pr list --repo <OWNER>/<REPO> --search "<N>" --state all --json number,title,state,mergedAt
+   ```
+
+   Drop this PR and any result that doesn't actually reference issue N (the search also matches
+   the number as plain text). Closed, unmerged PRs are not competitors.
+2. **ADR number collisions.** For each ADR file the diff adds (CHANGED_FILE_LIST entries with
+   `changeType` `ADDED` under `docs/adr/`), compare its number with the ADR directory listing on
+   the default branch,
+   `gh api "repos/<OWNER>/<REPO>/contents/docs/adr?ref=<baseRefName>" --jq '.[].name'`, and with
+   the files each other open PR adds, `gh pr diff <N> --name-only`. ADRs are numbered by hand,
+   and two with the same number only fail validation once both are on one ref.
+
+**On a hit, stop before Step 3:**
+
+- **A merged competitor** (or an ADR number already taken on the default branch): end the
+  review. Say which PR it is, that it merged, and whether its diff overlaps this one. Post no
+  review comment.
+- **An open competitor** (or an ADR number another open PR claims): put it to the user through
+  `AskUserQuestion`, as [ADR-125](../../../docs/adr/125-check-open-pr-before-implementing-issue.md)
+  describes, naming the PR and its overlap. Options, in this order: **Stop (Recommended)**,
+  **Review anyway**. Continue only on **Review anyway**; a declined answer, no response, or a
+  non-interactive session (including one without `AskUserQuestion`) stops.
+
+No hit: proceed to Step 2i.
+
+---
+
+## Step 2i — Design sign-off classification
 
 Applies to PR_URL mode only; skip it in DIFF_MODE. It runs here, once, for both analysis paths.
 
@@ -795,7 +834,7 @@ is appropriately scoped or should be split.>
 ---
 
 ### Design decisions
-<Include when DESIGN_SIGNOFF is `yes`, or when Step 2h found that it should be. Written for the
+<Include when DESIGN_SIGNOFF is `yes`, or when Step 2i found that it should be. Written for the
 user, who signs off with `/signoff` (ADR-170): plain words, no jargon they'd need to look up.>
 
 **Driving attributes:** <the 2-3 qualities this change is mainly about, e.g. usability of the
@@ -981,6 +1020,9 @@ If POST_COMMENT is false (i.e., `--no-comment` was passed), or DIFF_MODE is true
   `MSYS_NO_PATHCONV=1 git show origin/<headRefName>:<path>` (see the next note for why the
   prefix is not optional). The local tree may be stale or on a different branch, producing
   false "still outstanding" results.
+  Before recommending merge, compare the PR head with the current default branch
+  (`git fetch origin <default-branch>`, then `git log <head>..origin/<default-branch>`): a
+  branch cut before a related merge can revert that merged work without a conflict.
 - **Remote reads on Windows — `git show <ref>:<path>` mangles, silently.** Git-Bash/MSYS path
   conversion rewrites a `<ref>:<path>` argument into a single Windows-style token —
   `origin/main:.github/workflows/x.yml` becomes `origin\main;.github\workflows\x.yml` — and git

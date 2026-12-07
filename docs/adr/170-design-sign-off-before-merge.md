@@ -269,7 +269,7 @@ approved. Rejected in the same dialog:
 - Verified on a public repo (lifting-logbook, 2026-12-09): the blob URL with `?raw=true` returns
   `200 image/png` and the rendered comment has one `<img` per file. On a private repo GitHub serves
   the same URL only to signed-in readers of the repo, which is the user; not yet tried there.
-- `/review` Step 2h reports a non-blocking finding when the readout for a UI change has no
+- `/review` Step 2i reports a non-blocking finding when the readout for a UI change has no
   Screenshots section. Like the usability-evidence checks, it is a model's judgement of whether a
   diff changes a screen, uncalibrated (ADR-144), so it never blocks.
 - **GIFs for motion or a sequence** (added the same day, [dev-env#1527](https://github.com/brownm09/dev-env/issues/1527)):

@@ -2,7 +2,7 @@
 
 The single definition of the usability evidence every sign-off PR carries (global `claude/CLAUDE.md`
 → Git Workflow; [ADR-173](../../docs/adr/173-usability-evidence.md)). Three places use it and none
-redefines it: the session that opens the PR (collects and records it), `/review` Step 2h (checks the
+redefines it: the session that opens the PR (collects and records it), `/review` Step 2i (checks the
 record), and `/signoff` Step 3 (carries it into the readout). Available at run time as
 `~/.claude/templates/usability-evidence.md`.
 
@@ -183,7 +183,7 @@ In the PR body, under `## Usability evidence`:
 
 ## 4. What reads it
 
-- **`/review` Step 2h** checks the section against sections 1-3 for a `Required: yes` PR and reports
+- **`/review` Step 2i** checks the section against sections 1-3 for a `Required: yes` PR and reports
   each gap as a non-blocking finding; the list of gaps it checks is in that step, not here.
   Non-blocking: whether a PR changes UI/UX is a model's judgement with no calibration corpus
   (ADR-144).
