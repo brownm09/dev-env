@@ -94,14 +94,16 @@ def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
     return {"number": rows[0]["number"], "url": rows[0]["html_url"], "title": rows[0]["title"]} if rows else None
 
 
-_REFUSED_RE = re.compile(r"HTTP 40[134]|not accessible", re.IGNORECASE)
+# GitHub's refusal for a token that may not read the endpoint (an app installation token, as cloud
+# sessions use). A rate-limit 403, a 404 or a 401 is a failed read, not an answer.
+_REFUSED_RE = re.compile(r"Resource not accessible", re.IGNORECASE)
 
 
 def _viewer_login(cwd: str | None, deadline: float | None) -> str | None:
     """The account `gh` runs as, or None when the token may not read `GET /user`.
 
-    Only a refusal means "unknown viewer"; a timeout or any other failure propagates, so the read
-    fails and the caller reports it rather than treating every comment as a stranger's.
+    Only that refusal means "unknown viewer"; a timeout, rate limit or any other failure
+    propagates, so the read fails and the caller reports it rather than guessing.
     """
     try:
         return (_api("user", cwd, deadline=deadline) or {}).get("login") or None

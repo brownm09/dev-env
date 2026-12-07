@@ -68,7 +68,8 @@ A new commit needs a new readout.
 <the PR body's `Tests: N passed, N skipped, N failed` line>
 ```
 
-Keep the box line exactly as above. GitHub caps a comment at 65,536 characters: if the file is
+Keep the box line exactly as above, and above everything quoted: the gate doesn't count a box with
+a `<!--` (even a backticked one) before it. GitHub caps a comment at 65,536 characters: if the file is
 longer than about 60,000, replace the verbatim review with its Summary, For the approver section and
 findings, plus a link to the full review comment. Store **READOUT_URL**, the new comment's URL
 (`gh pr comment` prints it). If posting fails, stop and report it: without a readout the gate can't

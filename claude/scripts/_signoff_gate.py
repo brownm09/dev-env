@@ -17,17 +17,22 @@ label ("merge, then flag").
 
 Only comments the viewer wrote count (`viewerDidAuthor`, the account `gh` runs as, which is the
 user's): on a public repo anyone can comment, and a stranger's ticked box must not release the
-merge. Ticking the box edits the user's own comment, so it keeps counting. Code fences and HTML
-comments are removed before anything is matched, so a review quoted in the readout, or an example
-in the PR body, can't approve or classify. The box must be the exact line `/signoff` writes and
-name the head commit.
+merge. Ticking the box edits the user's own comment, so it keeps counting. The box must be the
+exact line `/signoff` writes and name the head commit.
+
+Reading Markdown as GitHub renders it is approximate here, so each check leans the safe way when
+two readings disagree. Code fences are removed first. `split_comments` reads the rest left to right
+(inline code spans, inline and block HTML comments); `_naive_visible` just cuts every
+`<!-- ... -->`. The classification is `yes` when either reading, or the text with no comments
+removed, says yes, so hiding text can't turn a sign-off off. The box counts only when both readings
+show it, so revealing text can't approve. Markers count only inside comments the scan finds.
 
 How it decides, in `decide()`:
-  1. No `## Design sign-off` section, or no `Required:` line in it -> allow. `/review` reports a
-     missing classification; a failed extraction must never hold up a merge.
-  2. `Required: no` -> allow.
-  3. `Required: yes`, but the viewer couldn't be read (`viewerUnknown`, a token without
-     `GET /user`) -> allow; the gate prints a note that the sign-off wasn't verified.
+  1. No `## Design sign-off` section with a `Required:` line in any reading -> allow. `/review`
+     reports a missing classification; a failed extraction must never hold up a merge.
+  2. `Required: no` in every reading that has one -> allow.
+  3. `Required: yes`, but the viewer couldn't be read (`viewerUnknown`, a token refused
+     `GET /user`) -> block: no comment can be shown to be the user's.
   4. `Required: yes` -> allow when the viewer's readout for the head commit has its box ticked, or
      the viewer's pending marker for the head commit exists and the PR carries the
      `signoff-pending` label. Otherwise block.
@@ -40,14 +45,22 @@ import re
 PENDING_LABEL = "signoff-pending"
 
 PENDING_REASON = "unattended merge, flagged for sign-off"
-VIEWER_UNKNOWN_REASON = "the account gh runs as couldn't be read, so the sign-off wasn't verified"
+VIEWER_UNKNOWN_REASON = ("no way to tell which comments are the user's: GitHub refused to say "
+                         "which account `gh` runs as")
 
-_FENCE_RE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.MULTILINE | re.DOTALL)
+# A fence opens with 3+ backticks (whose info string has no backtick) or tildes, indented at most
+# 3 spaces, and closes with a run of the same character at least as long.
+_FENCE_RE = re.compile(
+    r"^ {0,3}(`{3,})[^`\n]*\n.*?^ {0,3}\1`*[ \t]*$|^ {0,3}(~{3,})[^\n]*\n.*?^ {0,3}\2~*[ \t]*$",
+    re.MULTILINE | re.DOTALL)
 _SECTION_RE = re.compile(r"^(#{2,3})\s+design sign-off\b.*$", re.IGNORECASE | re.MULTILINE)
 _REQUIRED_RE = re.compile(r"^\s*[-*]?\s*\**required\**\s*:\s*\**\s*`?(yes|no)\b", re.IGNORECASE | re.MULTILINE)
 _READOUT_RE = re.compile(r"<!--\s*design-signoff-readout:\s*sha=([0-9a-fA-F]{7,40})\s*-->")
 _BOX_RE = re.compile(r"^- \[[xX]\] \*\*Approve merge\*\* for `([0-9a-fA-F]{7,40})`[ \t]*$", re.MULTILINE)
 _PENDING_RE = re.compile(r"<!--\s*design-signoff:\s*sha=([0-9a-fA-F]{7,40})\s+outcome=pending\s*-->")
+_NAIVE_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_PARA_END_RE = re.compile(r"\n[ \t]*\n")
+_closers = {}
 
 
 def strip_fences(text):
@@ -59,29 +72,47 @@ def strip_fences(text):
     return _FENCE_RE.sub("", (text or "").replace("\r\n", "\n"))
 
 
+def _para_end(text, i):
+    m = _PARA_END_RE.search(text, i)
+    return m.start() if m else len(text)
+
+
+def _closer(run):
+    if run not in _closers:
+        _closers[run] = re.compile(r"(?<!`)%s(?!`)" % re.escape(run))
+    return _closers[run]
+
+
 def split_comments(text):
     """Return (visible text, list of HTML comments), reading left to right as GitHub renders.
 
-    Whichever starts first wins: an inline code span (a backtick run up to the same run, within
-    its paragraph) is visible text, so a backticked `<!--` hides nothing and a marker quoted in
-    backticks is not a comment; `<!--` starts a comment that ends at the first `-->`, so a
-    backtick inside a comment doesn't reach past it. An unclosed `<!--` is plain text.
+    Whichever starts first wins. An inline code span (a backtick run up to the same run, within
+    its paragraph) is visible text, so a backticked `<!--` hides nothing and a quoted marker is not
+    a comment. `<!-->` and `<!--->` are empty comments. A `<!--` that starts a line (indented at
+    most 3 spaces) opens a block comment, which runs to the first `-->` or, unclosed, to the end.
+    Any other `<!--` is inline: it needs a `-->` in the same paragraph, or it is plain text.
     """
     visible, comments, i, n = [], [], 0, len(text)
     while i < n:
         if text.startswith("<!--", i):
-            end = text.find("-->", i + 4)
-            if end != -1:
-                comments.append(text[i:end + 3])
-                i = end + 3
+            short = next((s for s in ("<!-->", "<!--->") if text.startswith(s, i)), None)
+            if short:
+                comments.append(short)
+                i += len(short)
+                continue
+            line = text[text.rfind("\n", 0, i) + 1:i]
+            block = len(line) <= 3 and not line.strip(" ")
+            end = text.find("-->", i + 4, n if block else _para_end(text, i))
+            if end != -1 or block:
+                stop = n if end == -1 else end + 3
+                comments.append(text[i:stop])
+                i = stop
                 continue
         elif text[i] == "`":
             k = i
             while k < n and text[k] == "`":
                 k += 1
-            para_end = text.find("\n\n", k)
-            closer = re.compile(r"(?<!`)%s(?!`)" % re.escape(text[i:k])).search(
-                text, k, n if para_end == -1 else para_end)
+            closer = _closer(text[i:k]).search(text, k, _para_end(text, k))
             if closer:
                 visible.append(text[i:closer.end()])
                 i = closer.end()
@@ -94,50 +125,74 @@ def split_comments(text):
     return "".join(visible), comments
 
 
+def _naive_visible(text):
+    """`text` with every `<!-- ... -->` cut, ignoring code spans: the second reading."""
+    return _NAIVE_COMMENT_RE.sub("", text)
+
+
 def _same_commit(sha, head):
     sha, head = sha.lower(), (head or "").lower()
     return bool(head) and (head.startswith(sha) or sha.startswith(head))
 
 
+def _required_values(text):
+    """The `Required:` value of every `## Design sign-off` section in `text`."""
+    values = []
+    for m in _SECTION_RE.finditer(text):
+        level = len(m.group(1))
+        rest = text[m.end():]
+        # The section runs until the next heading of the same or a higher level.
+        nxt = re.search(r"^#{1,%d}\s" % level, rest, re.MULTILINE)
+        r = _REQUIRED_RE.search(rest[: nxt.start()] if nxt else rest)
+        if r:
+            values.append(r.group(1).lower() == "yes")
+    return values
+
+
 def required(body):
-    """Return True/False from the `## Design sign-off` section's `Required:` line, or None."""
-    body = split_comments(strip_fences(body))[0]
-    m = _SECTION_RE.search(body)
-    if not m:
+    """True if any reading of the body says `Required: yes`, False if the readings that classify
+    all say no, None if none does."""
+    text = strip_fences(body)
+    values = []
+    for view in (text, split_comments(text)[0], _naive_visible(text)):
+        values += _required_values(view)
+    if not values:
         return None
-    level = len(m.group(1))
-    rest = body[m.end():]
-    # The section runs until the next heading of the same or a higher level.
-    nxt = re.search(r"^#{1,%d}\s" % level, rest, re.MULTILINE)
-    section = rest[: nxt.start()] if nxt else rest
-    r = _REQUIRED_RE.search(section)
-    if not r:
-        return None
-    return r.group(1).lower() == "yes"
+    return any(values)
 
 
-def _viewer_bodies(comments):
-    """Bodies of the comments the viewer wrote, with code fences removed."""
-    return [strip_fences((c or {}).get("body", "") or "")
-            for c in comments or [] if (c or {}).get("viewerDidAuthor") is True]
+def _signoff_bodies(comments):
+    """(visible, comments, naive visible) for each viewer comment carrying a sign-off marker.
+
+    Other comments (long `/review` bodies, chat) are skipped before any scan.
+    """
+    out = []
+    for c in comments or []:
+        c = c or {}
+        body = c.get("body", "") or ""
+        if c.get("viewerDidAuthor") is True and "design-signoff" in body:
+            text = strip_fences(body)
+            visible, markers = split_comments(text)
+            out.append((visible, markers, _naive_visible(text)))
+    return out
 
 
-def approved(comments, head_sha):
-    """True when the viewer's readout for head_sha has its Approve merge box ticked."""
-    for body in _viewer_bodies(comments):
-        visible, markers = split_comments(body)
+def approved(bodies, head_sha):
+    """True when the viewer's readout for head_sha has its Approve merge box ticked, shown in both
+    readings."""
+    for visible, markers, naive in bodies:
         if not any(_same_commit(sha, head_sha) for m in markers for sha in _READOUT_RE.findall(m)):
             continue
-        if any(_same_commit(sha, head_sha) for sha in _BOX_RE.findall(visible)):
+        if (any(_same_commit(sha, head_sha) for sha in _BOX_RE.findall(visible))
+                and any(_same_commit(sha, head_sha) for sha in _BOX_RE.findall(naive))):
             return True
     return False
 
 
-def pending(comments, head_sha):
+def pending(bodies, head_sha):
     """True when the viewer's pending marker for head_sha exists."""
     return any(_same_commit(sha, head_sha)
-               for body in _viewer_bodies(comments)
-               for m in split_comments(body)[1] for sha in _PENDING_RE.findall(m))
+               for _, markers, _ in bodies for m in markers for sha in _PENDING_RE.findall(m))
 
 
 def decide(pr):
@@ -148,14 +203,12 @@ def decide(pr):
     if not req:
         return True, "sign-off not required"
     if pr.get("viewerUnknown"):
-        # A token that can't read GET /user: no comment can be shown to be the user's, so the
-        # check can't run. Allow with a note, as for any other read failure.
-        return True, VIEWER_UNKNOWN_REASON
-    comments, head = pr.get("comments"), pr.get("headRefOid")
+        return False, VIEWER_UNKNOWN_REASON
+    bodies, head = _signoff_bodies(pr.get("comments")), pr.get("headRefOid")
     labels = {(lb or {}).get("name", "") for lb in (pr.get("labels") or [])}
-    if approved(comments, head):
+    if approved(bodies, head):
         return True, "signed off"
-    if pending(comments, head):
+    if pending(bodies, head):
         if PENDING_LABEL in labels:
             return True, PENDING_REASON
         return False, f"a pending sign-off marker without the `{PENDING_LABEL}` label"
@@ -163,14 +216,20 @@ def decide(pr):
 
 
 def block_message(url, reason):
+    if reason == VIEWER_UNKNOWN_REASON:
+        fix = (f"To proceed: merge from a session whose `gh` token can read `GET /user` (a local "
+               f"session signed in as the user), or have the user merge {url} on GitHub.")
+    else:
+        fix = (f"To proceed: run `/signoff {url}`. It posts the readout for the head commit, "
+               f"notifies the user, and asks them to approve in the session or by ticking the "
+               f"readout's Approve merge box on GitHub. Then re-run the merge. Only a scheduled "
+               f"routine or headless run, with no one to answer, records a pending sign-off and "
+               f"adds the `{PENDING_LABEL}` label instead.")
     return (
         f"[signoff-gate] BLOCKED: {url} says `Required: yes` under Design sign-off, and there is "
         f"{reason}.\n\n"
         f"Design and UI/UX PRs wait for the user's sign-off (ADR-170).\n\n"
-        f"To proceed: run `/signoff {url}`. It posts the readout for the head commit, notifies the "
-        f"user, and asks them to approve in the session or by ticking the readout's Approve merge "
-        f"box on GitHub. Then re-run the merge. Only a scheduled routine or headless run, with no "
-        f"one to answer, records a pending sign-off and adds the `{PENDING_LABEL}` label instead."
+        f"{fix}"
     )
 
 

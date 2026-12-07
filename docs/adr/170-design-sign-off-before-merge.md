@@ -63,14 +63,20 @@ As an interim fix for in-session merges, the user decided:
    PR it already reads for the findings check, Bash and PowerShell. It blocks a `Required: yes` PR
    unless the head commit's readout has its box ticked, or a pending marker for the head commit plus
    the label exists. It covers the REST merge fallback (`gh api -X PUT .../pulls/<N>/merge`), follows
-   a `cd <repo> &&` prefix, and retries a failed GraphQL read over REST. It fails open when the PR
-   can't be read or the check errors (with a message), and treats a missing or unparseable section
-   as `no`, so a failed extraction never holds up a merge.
+   a top-level `cd <repo>` before the merge, and retries a failed GraphQL read over REST. It fails
+   open when the PR can't be read or the check errors (with a message), and treats a missing or
+   unparseable section as `no`, so a failed extraction never holds up a merge. It blocks, with the
+   fix, in two cases where it can't run the check: a merge that names no repo after a `cd` it can't
+   follow (name the PR by URL), and a token GitHub refuses `GET /user` (no comment can be shown to
+   be the user's).
 8. **Only the user's own record counts.** The gate reads comments with `viewerDidAuthor` (the
    account `gh` runs as) and nobody else's, so on a public repo a stranger's comment can't approve.
-   Ticking the box edits the user's own comment, so it keeps counting. Code fences and HTML comments
-   are removed before matching, so a quoted review or an example can't approve or classify, and the
-   box must be the exact line `/signoff` writes, naming the head commit.
+   Ticking the box edits the user's own comment, so it keeps counting. Code fences are removed, and
+   the gate reads HTML comments two ways (a left-to-right scan with code spans, and a plain cut of
+   every `<!-- ... -->`), leaning the safe way where they differ: a `Required: yes` in any reading
+   counts, and the box counts only when both readings show it. A quoted review or an example can't
+   approve, hidden text can't turn the check off, and the box must be the exact line `/signoff`
+   writes, naming the head commit.
 
 ## Alternatives considered
 

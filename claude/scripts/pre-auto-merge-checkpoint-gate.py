@@ -25,9 +25,11 @@ this gate does not touch at all.
 
 Takes `is_pr_merge_command` from `_hookio` (dev-env#1168) and reuses `pre-merge-findings-gate.py`'s
 `_parse_merge_target`, `_MARKER_RE`,
-`_DISPOSED_RE`, and `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test seam, retries
+`_DISPOSED_RE`, `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test seam, retries
 a failed GraphQL read over REST, and ends within the hook's timeout, so a hung read still blocks
-here rather than getting the hook killed) via
+here rather than getting the hook killed), `_merge_dir`, `UNRESOLVED_DIR` and
+`unresolved_dir_message` (so both gates read the same PR after a `cd`, and both block a merge
+that names no repo after a `cd` they can't follow) via
 `importlib.util.spec_from_file_location` — the same dynamic-load trick
 `test_pre_merge_findings_gate.py` and `test-merge-findings-gate.sh` already use, since a hyphenated
 filename isn't a valid Python import name. No `sys.path.insert` is needed here (unlike those two
@@ -313,12 +315,7 @@ def main() -> None:
 
     cwd = _merge_dir(command, read_cwd(data) or None, False)
     if cwd is UNRESOLVED_DIR:
-        _advisory(
-            "[auto-merge-gate] BLOCKED: the `cd` before this merge names a directory this hook "
-            "can't find, so it can't tell which PR is being merged. This gate fails closed for "
-            "--auto (ADR-083). To proceed: use a Windows path in the `cd` (C:/...), or drop --auto "
-            "and run a plain `gh pr merge` after CI is green."
-        )
+        _advisory(_pmfg.unresolved_dir_message().replace("[merge-gate]", "[auto-merge-gate]"))
     ref, repo = _parse_merge_target(command)
 
     view_cmd = ["gh", "pr", "view"]

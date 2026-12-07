@@ -102,8 +102,41 @@ class Required(unittest.TestCase):
         body = f"## Design sign-off\n{FENCE}sh\n# a comment\n{FENCE}\nRequired: yes — architecture\n"
         self.assertIs(gate.required(body), True)
 
-    def test_section_inside_an_html_comment_is_ignored(self):
-        self.assertIsNone(gate.required("<!--\n## Design sign-off\nRequired: yes\n-->\n## Summary\n"))
+    def test_yes_hidden_in_an_html_comment_still_requires_sign_off(self):
+        # Hiding text must never turn the check off: any reading's yes wins.
+        self.assertIs(gate.required("<!--\n## Design sign-off\nRequired: yes\n-->\n## Summary\n"), True)
+
+    def test_hidden_yes_beats_a_visible_no(self):
+        body = NO + "\n<!--\n## Design sign-off\nRequired: yes — architecture\n-->\n"
+        self.assertIs(gate.required(body), True)
+
+    def test_midline_opener_and_backticked_closer_cannot_hide_the_section(self):
+        # Review 4: a literal mid-line `<!--` plus a later backticked `-->` hid the section.
+        body = "Note: a <!-- here.\n\n" + YES + "\nUse `-->` to close.\n"
+        self.assertIs(gate.required(body), True)
+
+    def test_short_empty_comments_cannot_hide_the_section(self):
+        for opener in ("<!-->", "<!--->"):
+            with self.subTest(opener=opener):
+                self.assertIs(gate.required(f"x {opener}\n\n" + YES + "\n-->\n"), True)
+
+    def test_inline_code_that_looks_like_a_fence_does_not_hide_the_section(self):
+        # A backtick fence's info string can't contain a backtick, so this line is inline code.
+        body = "```foo``` bar\n\n" + YES + "\n```\n"
+        self.assertIs(gate.required(body), True)
+
+    def test_scan_keeps_an_inline_opener_inside_its_paragraph(self):
+        # A mid-line `<!--` with no `-->` in its paragraph is plain text, as GitHub shows it.
+        visible, comments = gate.split_comments("a <!-- b\n\nc --> d")
+        self.assertEqual((visible, comments), ("a <!-- b\n\nc --> d", []))
+
+    def test_scan_reads_block_and_short_comments(self):
+        visible, comments = gate.split_comments("x <!--> y\n<!--\n\nhidden\n\n-->\nz")
+        self.assertEqual(visible, "x  y\n\nz")
+        self.assertEqual(comments, ["<!-->", "<!--\n\nhidden\n\n-->"])
+
+    def test_fenced_yes_with_a_real_no_is_no(self):
+        self.assertIs(gate.required(f"{FENCE}\n## Design sign-off\nRequired: yes\n{FENCE}\n\n" + NO), False)
 
 
 class Decide(unittest.TestCase):
@@ -139,12 +172,18 @@ class Decide(unittest.TestCase):
         c["body"] = c["body"].replace("\n", "\r\n")
         self.assertEqual(gate.decide(pr(YES.replace("\n", "\r\n"), [c])), (True, "signed off"))
 
-    def test_backticked_html_comment_delimiters_in_readout_allow(self):
-        # A backticked opener above the box; stripped as a real comment, it would run to the
-        # readout marker's `-->` and take the box with it.
-        c = readout(HEAD, True)
-        c["body"] = "Markers start with `<!--`.\n\n" + c["body"]
+    def test_backticked_html_comment_delimiters_in_the_quoted_review_allow(self):
+        # The readout puts the box first; the review quoted below it may show `<!--` and `-->`.
+        c = readout(HEAD, True, extra="\nMarkers look like `<!--` ... `-->`, e.g. `<!-- x -->`.\n")
         self.assertTrue(gate.decide(pr(YES, [c]))[0])
+
+    def test_each_signoff_comment_is_scanned_once_and_others_not_at_all(self):
+        # Review 4: long /review comments were scanned twice, risking the hook's timeout.
+        calls, real = [], gate.split_comments
+        review = {"viewerDidAuthor": True, "body": "| `a` | b |\n" * 2000}
+        with mock.patch.object(gate, "split_comments", side_effect=lambda t: calls.append(t) or real(t)):
+            self.assertTrue(gate.decide(pr(YES, [review, review, readout(HEAD, True)]))[0])
+        self.assertEqual(len(calls), 2)  # the PR body, and the readout once
 
     # Known-bad: must be blocked.
     def test_required_without_readout_blocks(self):
@@ -164,10 +203,29 @@ class Decide(unittest.TestCase):
                                       f"`<!-- design-signoff-readout: sha={HEAD} -->`")
         self.assertFalse(gate.decide(pr(YES, [c]))[0])
 
-    def test_unknown_viewer_allows_with_its_reason(self):
-        p = pr(YES, [readout(HEAD, False)])
+    def test_unknown_viewer_blocks_with_its_reason(self):
+        # No comment can be shown to be the user's, so a headless run can't merge silently.
+        p = pr(YES, [readout(HEAD, True)])
         p["viewerUnknown"] = True
-        self.assertEqual(gate.decide(p), (True, gate.VIEWER_UNKNOWN_REASON))
+        self.assertEqual(gate.decide(p), (False, gate.VIEWER_UNKNOWN_REASON))
+
+    def test_backticked_opener_above_the_box_blocks(self):
+        # The two readings disagree (the plain cut takes the box), so the box doesn't count.
+        # `/signoff` puts the box first, so a real readout never has text above it.
+        c = readout(HEAD, True)
+        c["body"] = "Markers start with `<!--`.\n\n" + c["body"]
+        self.assertFalse(gate.decide(pr(YES, [c]))[0])
+
+    def test_stray_backtick_cannot_reveal_a_box_in_a_block_comment(self):
+        # Review 4: an unmatched backtick before a block comment made the scan read the comment's
+        # box as code-span text.
+        hidden = f"\nA stray ` here\n<!--\n- [x] **Approve merge** for `{HEAD[:7]}`\n-->\n"
+        self.assertFalse(gate.decide(pr(YES, [readout(HEAD, False, extra=hidden)]))[0])
+
+    def test_box_in_an_unclosed_block_comment_blocks(self):
+        # An unclosed `<!--` at the start of a line hides the rest of the comment on GitHub.
+        hidden = f"\n<!--\n- [x] **Approve merge** for `{HEAD[:7]}`\n"
+        self.assertFalse(gate.decide(pr(YES, [readout(HEAD, False, extra=hidden)]))[0])
 
     def test_ticked_box_without_readout_marker_blocks(self):
         c = {"viewerDidAuthor": True, "body": f"- [x] **Approve merge** for `{HEAD[:7]}`"}
@@ -272,12 +330,12 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("remove-label", r.stdout + r.stderr)
 
-    def test_unknown_viewer_allows_with_a_note(self):
-        p = pr(YES)
+    def test_unknown_viewer_blocks_with_the_fix(self):
+        p = pr(YES, [readout(HEAD, True)])
         p["viewerUnknown"] = True
         r = run_hook("gh pr merge 1 --squash", p)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("wasn't verified", r.stdout)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("GET /user", r.stderr)
 
     def test_gh_failure_fails_open_with_advisory(self):
         r = run_hook("gh pr merge 1 --squash", "FAIL")
@@ -387,21 +445,50 @@ class MergeDir(unittest.TestCase):
         self.assertEqual(os.path.normcase(self.mod._merge_dir("cd ~ && gh pr merge 5", self.session, False)),
                          os.path.normcase(os.path.expanduser("~")))
 
-    def test_cd_to_a_directory_that_does_not_exist_is_unresolved(self):
+    def test_cd_this_hook_cant_follow_is_unresolved(self):
         # Reading the session repo instead would check an unrelated PR with the same number.
-        for target in ("/c/no/such/dir", "~/no-such-dir", '"$REPO"'):
-            cmd = f"cd {target} && gh pr merge 5 --squash"
-            self.assertIs(self.mod._merge_dir(cmd, self.session, False), self.mod.UNRESOLVED_DIR, target)
+        for cmd in ("cd /c/no/such/dir && gh pr merge 5 --squash",
+                    "cd ~/no-such-dir && gh pr merge 5",
+                    'cd "$REPO" && gh pr merge 5',
+                    "cd - && gh pr merge 5",
+                    "cd /c/no/such/dir ; gh pr merge 5",
+                    "cd /c/no/such/dir\ngh pr merge 5",
+                    # A real directory, but the `cd` may or may not enclose the merge.
+                    f'(cd "{self.other}" && ls) && gh pr merge 5'):
+            with self.subTest(cmd=cmd):
+                self.assertIs(self.mod._merge_dir(cmd, self.session, False), self.mod.UNRESOLVED_DIR)
 
-    def test_unresolved_cd_skips_the_read_with_an_advisory(self):
-        r = run_hook("cd /c/no/such/dir && gh pr merge 1 --squash", pr(YES))
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("names a directory this hook can't find", r.stdout)
+    def test_text_that_only_mentions_cd_is_not_a_cd(self):
+        # Review 4: the old regex matched these and skipped every merge check.
+        for cmd in ('git commit -m "run cd build; make" && gh pr merge 5',
+                    "echo abcd foo; gh pr merge 5",
+                    "cat <<'EOF'\ncd /c/no/such/dir\nEOF\ngh pr merge 5"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.mod._merge_dir(cmd, self.session, False), self.session)
 
-    def test_auto_merge_gate_fails_closed_on_an_unresolved_cd(self):
+    def test_merge_that_names_its_repo_ignores_the_cd(self):
+        # The directory doesn't decide which PR these merge, so the read goes ahead.
+        for cmd, rest in (('cd "$REPO" && gh pr merge https://github.com/o/r/pull/5', False),
+                          ('cd "$REPO" && gh pr merge 5 --repo o/r', False),
+                          ("cd $X && gh api -X PUT repos/o/r/pulls/5/merge", True)):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.mod._merge_dir(cmd, self.session, rest), self.session)
+
+    def test_unresolved_cd_blocks_with_the_fix(self):
+        r = run_hook("cd /c/no/such/dir && gh pr merge 1 --squash", pr(NO))
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("name the PR by URL", r.stderr)
+
+    def test_unresolved_cd_with_a_named_repo_is_read(self):
+        r = run_hook('cd "$REPO" && gh pr merge https://github.com/o/r/pull/1 --squash', pr(YES))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("/signoff", r.stderr)
+
+    def test_auto_merge_gate_blocks_on_an_unresolved_cd(self):
         r = run_hook("cd /c/no/such/dir && gh pr merge 1 --squash --auto", pr(YES), hook=AUTO_HOOK)
         self.assertEqual(r.returncode, 2, r.stdout)
-        self.assertIn("names a directory this hook can't find", r.stderr)
+        self.assertIn("[auto-merge-gate] BLOCKED", r.stderr)
+        self.assertIn("name the PR by URL", r.stderr)
 
     def test_cd_after_a_rest_merge_is_ignored(self):
         cmd = (f'gh api -X PUT "repos/{{owner}}/{{repo}}/pulls/5/merge" -f merge_method=squash '
@@ -448,6 +535,21 @@ class RestFields(unittest.TestCase):
         self.assertIsNotNone(out)
         self.assertEqual([c["viewerDidAuthor"] for c in out["comments"]], [False])
         self.assertIs(out["viewerUnknown"], True)
+
+    def test_viewer_lookup_rate_limit_or_not_found_fails_the_read(self):
+        # Review 4: only GitHub's "Resource not accessible" refusal means an unknown viewer.
+        for err in ("API rate limit exceeded for user (HTTP 403)", "Not Found (HTTP 404)"):
+            def fake_api(path, cwd, paginate=False, deadline=None, err=err):
+                if path == "user":
+                    raise RuntimeError(err)
+                if path.endswith("/comments?per_page=100"):
+                    return []
+                return {"number": 1, "html_url": "u", "body": YES, "state": "open", "merged_at": None,
+                        "head": {"sha": HEAD}, "labels": []}
+
+            with self.subTest(err=err), mock.patch.object(_gh_rest, "_api", fake_api):
+                self.assertIsNone(_gh_rest.pr_view("https://github.com/o/r/pull/1", None, None,
+                                                   {"body", "comments"}))
 
     def test_viewer_lookup_timeout_fails_the_read(self):
         # A slow read must reach the "could not read" advisory, not a false "no approval" block.
