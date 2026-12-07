@@ -390,7 +390,7 @@ class Approve(unittest.TestCase):
         self.g.comments[cid]["body"] = readout(HEAD) + "\nA design decision added later.\n"
         with self.assertRaises(sq.ActionError) as cm:
             sq.approve(self.g, self.viewer, item)
-        self.assertIn("edited on GitHub after this page showed it", str(cm.exception))
+        self.assertIn("changed on GitHub after this page showed it", str(cm.exception))
         self.assertEqual(self.g.writes, [])
         # Once the page shows the edited readout, Approve ticks it.
         fresh = sq.load(self.g, self.viewer, "brownm09/dev-env", 1)
@@ -567,7 +567,7 @@ class Page(unittest.TestCase):
         self.assertEqual(r.getheader("Location"), "/s3cret/item/0")
         self.assertEqual(self.g.writes, [])
         _, page = self.request("GET", "/s3cret/item/0")
-        self.assertIn("edited on GitHub after this page showed it", page)
+        self.assertIn("changed on GitHub after this page showed it", page)
         self.assertIn("A design decision added later.", page)
 
     def test_state_line_follows_the_gate(self):

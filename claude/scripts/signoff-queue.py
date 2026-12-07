@@ -256,7 +256,8 @@ def approve(gh, viewer, item, shown_digest=None):
         if _approves(live, item["head"]):
             notes.append("the box was already ticked on GitHub")
         elif digest(live) != (shown_digest or digest(shown["body"])):
-            raise ActionError("The readout was edited on GitHub after this page showed it, so nothing "
+            raise ActionError("The readout changed on GitHub after this page showed it (edited, or its box "
+                              "ticked or unticked), so nothing "
                               "was written. Read it again below, then answer.")
         else:
             new = tick(live, item["head"])
