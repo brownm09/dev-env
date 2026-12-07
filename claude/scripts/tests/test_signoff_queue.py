@@ -2,7 +2,8 @@
 """Tests for signoff-queue.py, the page for working through design sign-off readouts (dev-env#1462).
 
 Required when changing `signoff-queue.py`, or the parts of `_signoff_gate.py` it imports
-(`required`, `approved`, `decide`, `_signoff_bodies`, `_READOUT_RE`, `_same_commit`).
+(`required`, `decide`, `approved_in`, `readout_comment`, `UNTICKED_BOX_RE`, `PENDING_LABEL`, and the
+reason constants the page words its state line from).
 Run: `py -3 claude/scripts/tests/test_signoff_queue.py`
 
 `gh` is replaced by FakeGh, an in-memory GitHub holding PRs and comments, so nothing touches the
@@ -114,7 +115,9 @@ class FakeGh:
             if (kind == "--owner" and repo.split("/")[0] != scope) or (kind == "--repo" and repo != scope):
                 continue
             state = "open" if p["state"] == "open" else "closed"
-            if extra == ["--state", "open"] and state != "open":
+            if "--state" in extra and extra[extra.index("--state") + 1] != state:
+                continue
+            if "--merged" in extra and p["state"] != "merged":
                 continue
             if extra[0] == "--label" and extra[1] not in p["labels"]:
                 continue
@@ -204,6 +207,7 @@ def world():
     g.comment("brownm09/dev-env", 9, readout(OLD))
     g.add_pr("brownm09/dev-env", 10, YES)                                  # stranger ticked: in
     g.comment("brownm09/dev-env", 10, readout(HEAD, ticked=True), author=STRANGER)
+    g.add_pr("brownm09/dev-env", 11, YES, state="closed")                  # closed, no label: out
     return g
 
 
@@ -249,13 +253,17 @@ class BuildQueue(unittest.TestCase):
         it = by_name(build(g)[1])["brownm09/dev-env#8"]
         self.assertEqual((it["status"], it["error"]), ("error", "HTTP 502"))
 
-    def test_open_search_narrows_to_bodies_naming_the_section(self):
+    def test_searches_ask_github_only_for_what_can_wait(self):
         g = world()
         build(g)
-        opens = [a for a in g.searches if "--state" in a]
-        self.assertEqual(len(opens), 2)  # one per scope
-        for a in opens:
-            self.assertIn(["--match", "body", "Design sign-off"], [a[i:i + 3] for i in range(len(a))])
+        wanted = [["--state", "open", "--match", "body", "Required: yes"],
+                  ["--label", gate.PENDING_LABEL, "--state", "open"],
+                  ["--label", gate.PENDING_LABEL, "--merged"]]
+        got = [a[4:a.index("--limit")] for a in g.searches]
+        self.assertEqual(got, wanted * 2)  # each, in both scopes
+        urls = {r["url"] for r in sq.search(g, ["brownm09"], ["merickvaughn/lifting-logbook"])}
+        for n in (6, 11):  # closed and unmerged, with and without the label: never read
+            self.assertNotIn(f"https://github.com/brownm09/{'career-playbook' if n == 6 else 'dev-env'}/pull/{n}", urls)
 
     def test_search_cap_is_reported(self):
         logged = []
@@ -346,6 +354,39 @@ class Approve(unittest.TestCase):
             sq.approve(self.g, self.viewer, self.items["brownm09/dev-env#1"])
         self.assertIn("new commit", str(cm.exception))
         self.assertEqual(self.g.writes, [])
+
+    def test_unticked_on_github_meanwhile_keeps_the_label(self):
+        cid = self.items["brownm09/dev-env#7"]["readout"]["id"]
+        self.g.comments[cid]["body"] = readout(HEAD)
+        with self.assertRaises(sq.ActionError) as cm:
+            sq.approve(self.g, self.viewer, self.items["brownm09/dev-env#7"])
+        self.assertIn("unticked on GitHub", str(cm.exception))
+        self.assertEqual(self.g.writes, [])
+        self.assertIn(gate.PENDING_LABEL, self.g.prs[("brownm09/dev-env", 7)]["labels"])
+
+    def test_readout_edited_after_it_was_shown_is_not_approved(self):
+        item = self.items["brownm09/dev-env#1"]
+        cid = item["readout"]["id"]
+        self.g.comments[cid]["body"] = readout(HEAD) + "\nA design decision added later.\n"
+        with self.assertRaises(sq.ActionError) as cm:
+            sq.approve(self.g, self.viewer, item)
+        self.assertIn("edited on GitHub after this page showed it", str(cm.exception))
+        self.assertEqual(self.g.writes, [])
+        # Once the page shows the edited readout, Approve ticks it.
+        fresh = sq.load(self.g, self.viewer, "brownm09/dev-env", 1)
+        self.assertEqual(sq.approve(self.g, self.viewer, fresh)[0]["status"], "approved")
+
+    def test_crlf_readout_is_ticked_and_keeps_its_line_endings(self):
+        g = FakeGh()
+        g.add_pr("brownm09/dev-env", 22, YES)
+        cid = g.comment("brownm09/dev-env", 22, readout(HEAD).replace("\n", "\r\n"))
+        viewer, (item,) = build(g)
+        self.assertEqual(item["status"], "ready")
+        sq.approve(g, viewer, item)
+        body = g.comments[cid]["body"]
+        self.assertIn(f"- [x] **Approve merge** for `{HEAD[:7]}`\r\n", body)
+        self.assertEqual(body.count("\r\n"), body.count("\n"))
+        self.assertEqual(run_gate(g.gate_json("brownm09/dev-env", 22)).returncode, 0)
 
     def test_no_readout_refuses_and_writes_nothing(self):
         for name in ("brownm09/dev-env#8", "brownm09/dev-env#9", "brownm09/dev-env#10"):
@@ -497,15 +538,36 @@ class Page(unittest.TestCase):
     def test_state_line_follows_the_gate(self):
         _, page = self.request("GET", "/s3cret/")
         self.assertIn("the merge is blocked until you approve", page)
-        g = FakeGh()
-        g.add_pr("brownm09/dev-env", 21, YES, labels=[gate.PENDING_LABEL])
-        g.comment("brownm09/dev-env", 21, readout(HEAD))
-        g.comment("brownm09/dev-env", 21, f"<!-- design-signoff: sha={HEAD} outcome=pending -->")
-        viewer, items = build(g)
-        self.assertTrue(items[0]["allow"])
-        html_ = sq.render_item(sq.Queue(g, viewer, items, token="t"), 0)
-        self.assertIn("the merge gate allows it on a pending sign-off", html_)
-        self.assertNotIn("blocked until you approve", html_)
+        hidden = "Summary.\n\n<!--\n## Design sign-off\n\nRequired: yes\n-->\n"
+        cases = [  # (body, comments, gate's verdict, words the page must use)
+            (YES, [readout(HEAD), f"<!-- design-signoff: sha={HEAD} outcome=pending -->"],
+             (True, gate.PENDING_REASON), "the merge gate allows it on a pending sign-off"),
+            (YES, [readout(HEAD, ticked=True)], (True, "signed off"), "signed off; the merge gate allows it"),
+            (NO, [], (True, "sign-off not required"), "the merge gate allows it: sign-off not required"),
+            (hidden, [], (False, gate.HIDDEN_YES_REASON), "Edit the PR body"),
+        ]
+        for n, (body, comments, verdict, words) in enumerate(cases, 30):
+            g = FakeGh()
+            g.add_pr("brownm09/dev-env", n, body, labels=[gate.PENDING_LABEL])
+            for c in comments:
+                g.comment("brownm09/dev-env", n, c)
+            viewer, (item,) = build(g)
+            self.assertEqual((item["allow"], item["gate"]), verdict)
+            html_ = sq.render_item(sq.Queue(g, viewer, [item], token="t"), 0)
+            self.assertIn(words, html_)
+            if verdict[0]:
+                self.assertNotIn("blocked until you approve", html_)
+            if verdict[1] == gate.HIDDEN_YES_REASON:
+                self.assertNotIn("/signoff", html_)
+
+    def test_page_waits_for_an_action_in_progress(self):
+        conn = http.client.HTTPConnection(self.host, timeout=1)
+        self.addCleanup(conn.close)
+        with self.q.lock:  # as Queue.act holds it while it writes to GitHub
+            with self.assertRaises(OSError):  # the page isn't drawn from half-changed state
+                conn.request("GET", "/s3cret/", headers={"Host": self.host})
+                conn.getresponse()
+        self.assertEqual(self.request("GET", "/s3cret/")[0].status, 200)
 
     def test_accessible_controls(self):
         _, page = self.request("GET", "/s3cret/")

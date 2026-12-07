@@ -100,13 +100,15 @@ def run_gh(args, payload=None):
 
 
 def search(gh, owners, repos, log=lambda msg: None):
-    """Candidate PRs, in each scope: open PRs whose body mentions a Design sign-off section, and
-    every PR labelled signoff-pending. `is_candidate` then applies the exact check."""
+    """Candidate PRs, in each scope: open PRs whose body says `Required: yes`, and open or merged PRs
+    labelled signoff-pending (a closed, unmerged one never waits). `is_candidate` then applies the
+    exact check."""
     found = {}
     scopes = [["--owner", o] for o in owners] + [["--repo", r] for r in repos]
     for scope in scopes:
-        for extra in (["--state", "open", "--match", "body", "Design sign-off"],
-                      ["--label", sg.PENDING_LABEL]):
+        for extra in (["--state", "open", "--match", "body", "Required: yes"],
+                      ["--label", sg.PENDING_LABEL, "--state", "open"],
+                      ["--label", sg.PENDING_LABEL, "--merged"]):
             rows = gh(["search", "prs", *scope, *extra, "--limit", str(SEARCH_LIMIT),
                        "--json", SEARCH_FIELDS]) or []
             if len(rows) >= SEARCH_LIMIT:
@@ -220,8 +222,9 @@ def tick(body, head):
 
 def approve(gh, viewer, item):
     """Tick the readout's box (unless already ticked), drop the label, and confirm. Returns
-    (fresh item, notes). Re-reads the PR and the readout first, so nothing is written for a commit
-    that is no longer the head and a tick made on GitHub meanwhile is left alone."""
+    (fresh item, notes). Re-reads the PR and the readout before any write, so nothing is written for
+    a commit that is no longer the head, for a readout edited since the page showed it, or after the
+    box was unticked on GitHub; a tick made on GitHub meanwhile is left alone."""
     repo, num = item["repo"], item["number"]
     if item["status"] not in ("ready", "approved"):
         raise ActionError(f"There is no readout box for the head commit. Run /signoff {item['url']} first.")
@@ -230,17 +233,24 @@ def approve(gh, viewer, item):
         raise ActionError(f"A new commit was pushed after the queue read this PR, so this readout is "
                           f"out of date. Run /signoff {item['url']} for a readout of the new commit.")
     notes = []
-    if item["status"] == "ready":
-        cid = item["readout"]["id"]
-        live = (gh(["api", f"repos/{repo}/issues/comments/{cid}"]) or {}).get("body") or ""
+    shown = item["readout"]
+    live = (gh(["api", f"repos/{repo}/issues/comments/{shown['id']}"]) or {}).get("body") or ""
+    if item["status"] == "approved":
+        if not _approves(live, item["head"]):
+            raise ActionError("The Approve merge box was unticked on GitHub after the queue read this "
+                              "PR, so nothing was written. The page now shows the readout as it is.")
+    else:
         if _approves(live, item["head"]):
             notes.append("the box was already ticked on GitHub")
+        elif live != shown["body"]:
+            raise ActionError("The readout was edited on GitHub after this page showed it, so nothing "
+                              "was written. Read it again below, then answer.")
         else:
             new = tick(live, item["head"])
             if new is None:
                 raise ActionError("The readout's Approve merge box has changed since the queue read it. "
                                   f"Run /signoff {item['url']} for a fresh readout.")
-            gh(["api", "-X", "PATCH", f"repos/{repo}/issues/comments/{cid}", "--input", "-"],
+            gh(["api", "-X", "PATCH", f"repos/{repo}/issues/comments/{shown['id']}", "--input", "-"],
                payload={"body": new})
             notes.append("ticked Approve merge in the readout")
     # Labels as they are now: a session may have removed it since the queue was built.
@@ -290,11 +300,11 @@ class Queue:
 
     def act(self, i, action, text):
         """Run one action on item i. Returns True when the queue moves on."""
-        item = self.items[i]
-        name = f"{item['repo']}#{item['number']}"
         with self.lock:
             if i in self.done:
                 return True
+            item = self.items[i]
+            name = f"{item['repo']}#{item['number']}"
             try:
                 if action == "approve":
                     fresh, notes = approve(self.gh, self.viewer, item)
@@ -378,18 +388,34 @@ def _flash(q, i):
     return f'<p class="msg{" error" if is_error else ""}" role="{role}">{_e(text)}</p>'
 
 
+GATE_TEXT = {
+    "no approval recorded for the head commit": "the merge is blocked until you approve",
+    sg.PENDING_REASON: "the merge gate allows it on a pending sign-off; approve to clear it",
+    "signed off": "signed off; the merge gate allows it",
+    sg.HIDDEN_YES_REASON: ("the merge gate blocks it: the body hides `Required: yes` where GitHub may "
+                           "not show it. Edit the PR body so the visible Design sign-off section says "
+                           "`Required: yes`, or remove the hidden one"),
+}
+
+
+def state_line(it):
+    """The PR's state in the merge gate's own words (`sg.decide`'s reason), so the page can't
+    contradict the gate."""
+    if it["state"] == "merged":
+        flagged = f"flagged {sg.PENDING_LABEL}" if sg.PENDING_LABEL in it["labels"] else "not flagged"
+        return f"Merged before sign-off, {flagged}"
+    if it["state"] != "open":
+        return it["state"]
+    reason = it.get("gate") or ""
+    text = GATE_TEXT.get(reason) or f"the merge gate {'allows' if it.get('allow') else 'blocks'} it: {reason}"
+    return f"Open: {text}"
+
+
 def render_item(q, i):
     it = q.items[i]
     n = len(q.items)
     name = f"{it['repo']}#{it['number']}"
-    if it["state"] == "open":
-        # The gate's own answer: an unattended run's pending record can let the merge through.
-        state = ("Open: the merge gate allows it on a pending sign-off; approve to clear it"
-                 if it.get("allow") else "Open: the merge is blocked until you approve")
-    elif it["state"] == "merged":
-        state = f"Merged: flagged {sg.PENDING_LABEL}, waiting for your sign-off"
-    else:
-        state = it["state"]
+    state = state_line(it)
     readout = it.get("readout")
     head7 = it["head"][:7]
     facts = [state, f"head commit {head7}" if head7 else "",
@@ -417,8 +443,10 @@ def render_item(q, i):
         why = {"no-readout": f"There is no readout for the head commit {head7} yet.",
                "no-box": "The readout for the head commit has no unticked Approve merge box.",
                "error": f"The queue could not read this PR: {it.get('error', '')}"}[it["status"]]
-        actions = (f'<p>{_e(why)} Run <code>/signoff {_e(it["url"])}</code> in a session to post one; '
-                   f'it will be in the queue next time.</p>' + form +
+        fix = ("Fix the PR body first (see above)." if it.get("gate") == sg.HIDDEN_YES_REASON else
+               f'Run <code>/signoff {_e(it["url"])}</code> in a session to post one; it will be in the '
+               'queue next time.')
+        actions = (f'<p>{_e(why)} {fix}</p>' + form +
                    '<button name="action" value="hold" accesskey="s">Skip</button></form>')
         body = ""
     header = (_nav(q, i) + _flash(q, i) +
@@ -497,15 +525,18 @@ def make_handler(q):
             rest = self._route()
             if rest is None:
                 return
-            if not rest:
-                i = q.next_index()
-                self._send(200, render_item(q, i) if i is not None else render_summary(q))
-                return
-            i = self._index(rest)
-            if i is None:
+            # Render under the lock: an action on another request thread changes the same state.
+            with q.lock:
+                if not rest:
+                    i = q.next_index()
+                    page = render_item(q, i) if i is not None else render_summary(q)
+                else:
+                    i = self._index(rest)
+                    page = None if i is None else render_item(q, i)
+            if page is None:
                 self._send(404, "Not found.")
-                return
-            self._send(200, render_item(q, i))
+            else:
+                self._send(200, page)
 
         def do_POST(self):
             try:
