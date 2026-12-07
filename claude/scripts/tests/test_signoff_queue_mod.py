@@ -27,7 +27,9 @@ CLAUDE = shutil.which("claude")
 
 
 def claude(*args):
-    r = subprocess.run([CLAUDE, "plugin", *args], capture_output=True, timeout=600)
+    # Three calls of at most 90 seconds stay inside run-hook-tests.py's 300 seconds per file, so a
+    # hung engine fails here, by name, rather than as the runner's TIMEOUT.
+    r = subprocess.run([CLAUDE, "plugin", *args], capture_output=True, timeout=90)
     out = (r.stdout + r.stderr).decode("utf-8", "replace")
     return r.returncode, out
 

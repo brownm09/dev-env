@@ -711,7 +711,21 @@ class ModBackend(unittest.TestCase):
         self.assertEqual((code, out["ok"]), (1, False))
         self.assertIn("new commit", out["error"])
         self.assertEqual(self.g.writes, [])
+        self.assertIs(out["written"], False)  # the mod may say "Not written"
         self.assertEqual(out["item"]["head"], OLD)  # the mod redraws the PR as it is now
+
+    def test_a_failure_after_a_write_does_not_say_nothing_was_written(self):
+        real = self.g._api
+
+        def label_fails(method, path, payload):
+            if method == "DELETE":
+                raise sq.GhError("HTTP 502")
+            return real(method, path, payload)
+        self.g._api = label_fails
+        code, out = self.approve("merickvaughn/lifting-logbook#3")
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertIs(out["written"], True)
+        self.assertEqual(out["item"]["status"], "approved")  # read again: the tick landed
 
     def test_approve_writes_nothing_when_the_readout_changed_after_it_was_shown(self):
         cid = next(c for c, v in self.g.comments.items() if v["number"] == 1 and v["repo"] == "brownm09/dev-env")
@@ -731,7 +745,9 @@ class ModBackend(unittest.TestCase):
     def test_approve_refuses_bad_arguments_and_writes_nothing(self):
         for argv in (["--approve", "brownm09/dev-env#1", "--head", HEAD],               # no fingerprint
                      ["--approve", "brownm09/dev-env#1", "--head", HEAD[:7], "--shown", "0" * 64],
-                     ["--approve", "brownm09/dev-env/../x#1", "--head", HEAD, "--shown", "0" * 64]):
+                     ["--approve", "brownm09/dev-env/../x#1", "--head", HEAD, "--shown", "0" * 64],
+                     ["--approve", "brownm09/..#1", "--head", HEAD, "--shown", "0" * 64],
+                     ["--approve", "brown.m09/dev-env#1", "--head", HEAD, "--shown", "0" * 64]):
             g = world()
             code, out = run_main(argv, g)
             self.assertEqual((code, out["ok"]), (1, False), argv)
@@ -761,6 +777,32 @@ class ModBackend(unittest.TestCase):
         code, out = run_main(["--request-changes", "brownm09/dev-env#1", "--head", HEAD], self.g, b"  ")
         self.assertEqual((code, out["ok"]), (1, False))
         self.assertEqual(self.g.writes, [])
+
+    def test_request_changes_refuses_text_the_gate_would_read_as_approval(self):
+        # Pasted from a readout's source: the gate counts the user's comments with these as approval.
+        pasted = f"<!-- design-signoff-readout: sha={HEAD} -->\n- [x] **Approve merge** for `{HEAD[:7]}`"
+        for text in (pasted, pasted.splitlines()[1]):
+            g = world()
+            code, out = run_main(["--request-changes", "brownm09/dev-env#1", "--head", HEAD], g,
+                                 text.encode("utf-8"))
+            self.assertEqual((code, out["ok"], out["written"]), (1, False, False), text)
+            self.assertEqual(g.writes, [], text)
+            self.assertEqual(run_gate(g.gate_json("brownm09/dev-env", 1)).returncode, 2)
+
+    def test_json_keys_match_the_mods_types(self):
+        # CI has no `claude` to type-check the mod, so the contract it reads is pinned here.
+        types = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mods",
+                                  "signoff-queue", "types", "index.d.ts"), encoding="utf-8").read()
+
+        def keys(name):
+            body = re.search(r"export type %s = \{(.*?)\n?\}" % name, types, re.DOTALL)
+            self.assertIsNotNone(body, name)
+            found = set(re.findall(r"(\w+)\??:", body.group(1)))
+            self.assertTrue(found, name)
+            return found
+        it = self.items["brownm09/dev-env#1"]
+        self.assertEqual(set(it), keys("QueueItem"))
+        self.assertEqual(set(it["readout"]), keys("Readout"))
 
 
 # Roughly what GitHub's body_html looks like for a readout, so the demo reads like the real page.

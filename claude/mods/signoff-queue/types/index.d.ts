@@ -20,21 +20,24 @@ export type QueueItem = {
   readout: Readout | null
 }
 
-/** The queue as last built, shared across sessions through `$.store`. */
-export type Snapshot = { at: number; items: QueueItem[]; error?: string }
+/** The queue as last built, shared across sessions through `$.store`. `at`: when it was built;
+ * `claimedAt`: when a session claimed its rebuild, so others wait for it. */
+export type Snapshot = { at: number; items: QueueItem[]; error?: string; claimedAt?: number }
 
 /** What one answer wrote, for the line after it and the summary. */
 export type Answer = { name: string; decision: string; notes: string[]; link: string }
 
-/** The pane's passing state: work in progress, and the line saying what the last action did. */
-export type View = { busy: string; flash: { text: string; isError: boolean } | null }
+/** The pane's passing state: an answer being written (`busy`), the pane's own rebuild (`reading`),
+ * and the line saying what the last action did. */
+export type View = { busy: string; reading: boolean; flash: { text: string; isError: boolean } | null }
 
 declare module 'claude-code' {
   interface PluginState {
     'signoff-queue': {
+      latest: Shaped<Snapshot | null>
       snapshot: Shaped<Snapshot | null>
       answers: Shaped<Record<string, Answer>>
-      view: View
+      view: Shaped<View>
     }
   }
 }

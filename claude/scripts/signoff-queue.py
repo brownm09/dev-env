@@ -64,6 +64,7 @@ DEFAULT_OWNERS = ("brownm09",)
 DEFAULT_REPOS = ("merickvaughn/lifting-logbook",)
 IDLE_SECONDS = 30 * 60
 MAX_TEXT = 10000
+GATE_TEXT_RE = re.compile(r"design-signoff|\*\*Approve merge\*\*", re.IGNORECASE)
 MAX_FORM = 64 * 1024
 SEARCH_LIMIT = 1000  # GitHub search returns at most 1,000 results
 SEARCH_FIELDS = "number,repository,title,url,body,labels,state"
@@ -294,6 +295,10 @@ def request_changes(gh, item, text):
         raise ActionError("Say what to change, then press Post request.")
     if len(text) > MAX_TEXT:
         raise ActionError(f"Keep the request under {MAX_TEXT} characters.")
+    # The gate counts any comment of the user's with a readout marker and a ticked box as approval.
+    if GATE_TEXT_RE.search(text):
+        raise ActionError("Leave out the readout's marker and its Approve merge box line: the merge "
+                          "gate would read your request as a readout.")
     msg = f"**Changes requested** on `{item['head'][:7]}`, from the sign-off queue:\n\n{text}\n"
     if item["state"] == "merged":
         msg += ("\nThis PR has already merged, so the change needs a follow-up issue: run "
@@ -619,7 +624,8 @@ def _idle_watch(q, server, idle):
 # Command line
 
 
-PR_REF_RE = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]{1,9})")
+# GitHub's names: an owner of letters, digits and hyphens; a repo that is not `.` or `..`.
+PR_REF_RE = re.compile(r"([A-Za-z0-9-]+/(?!\.\.?#)[A-Za-z0-9_.-]+)#([0-9]{1,9})")
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 
@@ -635,17 +641,20 @@ def as_json(it):
             "readout": r and {"url": r["url"], "body": r["body"], "digest": digest(r["body"])}}
 
 
-def answer(gh, action, ref, head, shown=None, text=""):
+def answer(gh, action, ref, head, shown=None, text="", seen=None):
     """One action on one PR, for the mod: re-reads the PR, then writes exactly what the page's button
     would. `head` is the commit the user read; `shown` the fingerprint of the readout they read.
-    Returns the reply; raises ActionError or a read error, writing nothing, when refused."""
+    Returns the reply; raises ActionError or a read error when refused. `seen` receives the viewer
+    and the PR as loaded, so a refusal can show the PR without reading it again."""
+    seen = {} if seen is None else seen
     m = PR_REF_RE.fullmatch(ref or "")
     if not m or not SHA_RE.fullmatch(head or ""):
         raise ActionError("Name the PR as OWNER/REPO#N and its head commit as a full SHA.")
     viewer = (gh(["api", "user"]) or {}).get("login")
     if not viewer:
         raise GhError("GitHub did not say which account gh runs as, so no comment can be shown to be yours")
-    item = load(gh, viewer, m.group(1), int(m.group(2)))
+    seen["viewer"] = viewer
+    item = seen["item"] = load(gh, viewer, m.group(1), int(m.group(2)))
     if action == "approve":
         if not DIGEST_RE.fullmatch(shown or ""):
             raise ActionError("Approve needs the fingerprint of the readout that was shown.")
@@ -692,20 +701,33 @@ def main(argv=None, gh=run_gh):
     ref = args.approve or args.request_changes
     if ref:
         text = "" if args.approve else sys.stdin.buffer.read().decode("utf-8", "replace")
+        writes, seen = [], {}
+
+        def tracked(cmd, payload=None):
+            # A PATCH, DELETE or POST (`--input` sends a body), counted before it runs: once one
+            # starts, a failure can no longer say nothing was written.
+            if "-X" in cmd or "--input" in cmd:
+                writes.append(cmd[1:4])
+            return gh(cmd, payload=payload)
+
         try:
-            reply({"ok": True, **answer(gh, "approve" if args.approve else "changes", ref, args.head,
-                                         args.shown, text)})
+            reply({"ok": True, **answer(tracked, "approve" if args.approve else "changes", ref, args.head,
+                                         args.shown, text, seen)})
             return 0
         except (ActionError,) + READ_ERRORS as exc:
             msg = str(exc) or type(exc).__name__
             log(f"{ref}: {msg}")
             m = PR_REF_RE.fullmatch(ref)
-            try:  # so the mod shows the PR as GitHub has it now, as the page does after a refusal
-                viewer = (gh(["api", "user"]) or {}).get("login")
-                fresh = as_json(load(gh, viewer, m.group(1), int(m.group(2)))) if m and viewer else None
-            except READ_ERRORS:
-                fresh = None
-            reply({"ok": False, "error": msg, "item": fresh})
+            # So the mod shows the PR as GitHub has it now, as the page does after a refusal: as
+            # loaded when nothing was written since, else read again.
+            fresh = seen.get("item")
+            if writes or fresh is None:
+                try:
+                    viewer = seen.get("viewer") or (gh(["api", "user"]) or {}).get("login")
+                    fresh = load(gh, viewer, m.group(1), int(m.group(2))) if m and viewer else None
+                except READ_ERRORS:
+                    fresh = None
+            reply({"ok": False, "error": msg, "written": bool(writes), "item": fresh and as_json(fresh)})
             return 1
 
     try:
