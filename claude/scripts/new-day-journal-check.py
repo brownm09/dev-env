@@ -62,7 +62,8 @@ from pathlib import Path
 import _hookutil
 from _journal_late import CONTENT_PATHS, DRAFT_BRANCH, RECONCILED_TAG_PREFIX, late_commits
 
-JOURNAL_REPO = Path.home() / "Git" / "engineering-journal"
+import _journal_canon  # dev-env#1409: one journal-path resolver
+JOURNAL_REPO = Path(_journal_canon.resolve_journal_path(default=_journal_canon.home_journal_path()))
 SCRATCH = Path.home() / ".claude" / "scratch"
 TODAY = date.today().strftime("%Y-%m-%d")
 FLAG_MAX_AGE_HOURS = 24

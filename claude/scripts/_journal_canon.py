@@ -80,12 +80,18 @@ contract rather than forcing convergence) and its own local constant name/shape
 (`_REDIRECT_TARGET_ALLOWLIST` a frozenset, `JOURNAL_REPO` a `Path` in one hook and a str in
 another, `_JOURNAL_ROOT` a str), built by calling the two functions above.
 
-`DEFAULT_JOURNAL_PATH` converges `journal-canonical-guard.py`'s former
-`Path.home() / "Git" / "engineering-journal"` default onto the same hardcoded literal the
-other three hooks already used -- verified on the deployed machine to be a true no-op
-(`Path.home() / "Git" / "engineering-journal" == Path("C:/Users/brown/Git/engineering-journal")`
-is `True`; this is a single-user, machine-specific environment where this exact path is
-already hardcoded pervasively elsewhere in this codebase).
+`DEFAULT_JOURNAL_PATH` converges `journal-canonical-guard.py`'s former home-relative
+default (`~/Git/engineering-journal`) onto the same hardcoded literal the other three hooks
+already used -- verified on the deployed machine to be a true no-op.
+
+Every other script that needs the journal path (the session-lifecycle hooks and the
+reconcilers) takes it from `resolve_journal_path(default=home_journal_path())`, so their
+home-relative default is unchanged (dev-env#1409).
+
+`DEV_ENV_JOURNAL_PATH` is the one shared override, read by every caller: a cloud session's
+journal clone is not at `~/Git/engineering-journal`, and `claude/cloud/setup.sh` persists
+this variable for the session. A per-hook variable, when the caller names one, takes
+precedence over it, so the existing tests' per-hook overrides keep working (ADR-174).
 
 Pure -- no I/O, no subprocess -- exercised offline in `tests/test_journal_canon.py`.
 Imported the same way as `_hookio` / `_worktree_canon` / `_hookutil`: a sibling module in
@@ -98,16 +104,25 @@ See ADR-133.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 # The literal all four hooks hardcoded independently before this extraction. Single-sourced
 # here so no hook needs its own copy of the string; also the converged default for
-# journal-canonical-guard.py, whose former default was
-# `Path.home() / "Git" / "engineering-journal"` (see module docstring for why this is a
-# verified no-op, not a speculative harmonization).
+# journal-canonical-guard.py, whose former default was `~/Git/engineering-journal` (see
+# module docstring for why this is a verified no-op, not a speculative harmonization).
 DEFAULT_JOURNAL_PATH = "C:/Users/brown/Git/engineering-journal"
 
+# The one shared override every caller honors (dev-env#1409, ADR-174).
+SHARED_ENV_VAR = "DEV_ENV_JOURNAL_PATH"
 
-def resolve_journal_path(env_var: str, default: str = DEFAULT_JOURNAL_PATH) -> str:
+
+def home_journal_path() -> str:
+    """`~/Git/engineering-journal` for the current home, read at call time so a test's
+    HOME/USERPROFILE override applies."""
+    return str(Path.home().joinpath("Git", "engineering-journal"))
+
+
+def resolve_journal_path(env_var: str | None = None, default: str = DEFAULT_JOURNAL_PATH) -> str:
     """Env-override-or-default engineering-journal path, UNNORMALIZED -- raw,
     human-readable casing/separators preserved exactly as the environment or `default`
     provided them.
@@ -125,8 +140,11 @@ def resolve_journal_path(env_var: str, default: str = DEFAULT_JOURNAL_PATH) -> s
     not `os.environ.get(env_var, default)`. Two of the four consumers feed this straight
     into a blocking guard's exemption allowlist; a degenerate empty override should not
     silently produce a degenerate allowlist entry (dev-env#982 review).
+
+    Precedence: the per-hook `env_var` (when given), then `DEV_ENV_JOURNAL_PATH`, then
+    `default` (dev-env#1409). Empty values count as unset at every level.
     """
-    return os.environ.get(env_var) or default
+    return (env_var and os.environ.get(env_var)) or os.environ.get(SHARED_ENV_VAR) or default
 
 
 def normalize_journal_path(path: str | None) -> str:

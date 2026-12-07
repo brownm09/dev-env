@@ -230,6 +230,23 @@ sync now:
 
 Every shipped command runs through that launcher, which fails open on a missing script.
 
+**Amendment 1 (2026-12-07): the sync moves owned keys to this machine
+([ADR-174](174-cloud-sessions-run-global-config-from-attached-dev-env.md), dev-env#1409).** Owned
+keys were copied verbatim, so every hook command named `pyw -3 C:/Users/brown/...` and on any
+other home `hooks_guard` withheld them all. Before planning, the sync now passes the shared file
+through `relocate_owned`, which:
+
+1. Rewrites the author home `C:/Users/brown` to this machine's home (forward slashes) at every
+   occurrence in `hooks` and `permissions`, only at a path boundary, double-quoting a hook
+   argument that then holds a space.
+2. On Linux and macOS, rewrites each hook command's leading `pyw -3` to `python3`.
+3. Changes nothing on the author's own Windows home, and refuses (changes nothing) for a home
+   that is empty, a root, or holds a glob, bracket, parenthesis or quote character, since that
+   could widen a permission rule. Seed keys are never rewritten.
+
+The plan then compares the relocated value with the live file, so a relocated sync is a no-op
+the second time. `claude/settings.shared.json` itself is unchanged.
+
 ---
 
 [^1]: Claude Code settings reference — *Settings files and who they affect* and *Find or

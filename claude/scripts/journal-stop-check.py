@@ -78,7 +78,8 @@ from pathlib import Path
 # serve pending_task_count()'s TaskCreate tool_result parsing.
 from _hookutil import _content_items, _result_text, _user_message_texts, iter_tool_uses
 
-JOURNAL_REPO = Path.home() / "Git" / "engineering-journal"
+import _journal_canon  # dev-env#1409: one journal-path resolver
+JOURNAL_REPO = Path(_journal_canon.resolve_journal_path(default=_journal_canon.home_journal_path()))
 # Must match stub-push-archive-reminder.py's SENTINEL_PREFIX -- per-session
 # sentinel (dev-env#980, ADR-091 Amendment 2), duplicated as a literal in
 # both files like JOURNAL_REPO already is rather than shared via import.

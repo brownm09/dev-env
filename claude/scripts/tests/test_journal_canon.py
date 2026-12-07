@@ -115,6 +115,47 @@ def test_resolve_journal_path_is_unnormalized() -> str:
     return "resolve_journal_path returns the env value verbatim -- no case/separator normalization"
 
 
+# --- DEV_ENV_JOURNAL_PATH, the shared override (dev-env#1409, ADR-174) -------------------
+
+SHARED = _journal_canon.SHARED_ENV_VAR
+
+
+def test_shared_env_var_overrides_default() -> str:
+    assert SHARED == "DEV_ENV_JOURNAL_PATH"
+    got = _with_env(SHARED, "/cloud/journal", lambda: resolve_journal_path(UNSET_ENV_VAR))
+    assert got == "/cloud/journal", f"expected shared override, got {got!r}"
+    got = _with_env(SHARED, "/cloud/journal", lambda: resolve_journal_path(default="/x"))
+    assert got == "/cloud/journal", f"expected shared override with no per-hook var, got {got!r}"
+    return "DEV_ENV_JOURNAL_PATH overrides the default, with or without a per-hook var name"
+
+
+def test_per_hook_env_var_overrides_shared() -> str:
+    var = "CANONICAL_MUTATE_GUARD_JOURNAL_PATH"
+    got = _with_env(SHARED, "/cloud/journal",
+                    lambda: _with_env(var, "/per-hook", lambda: resolve_journal_path(var)))
+    assert got == "/per-hook", f"expected the per-hook var to win, got {got!r}"
+    got = _with_env(SHARED, "/cloud/journal",
+                    lambda: _with_env(var, "", lambda: resolve_journal_path(var)))
+    assert got == "/cloud/journal", f"an empty per-hook var must fall through, got {got!r}"
+    return "a per-hook var overrides DEV_ENV_JOURNAL_PATH; an empty one falls through to it"
+
+
+def test_home_journal_path_follows_home() -> str:
+    expected = str(Path.home().joinpath("Git", "engineering-journal"))
+    assert _journal_canon.home_journal_path() == expected
+    got = _with_env(SHARED, "", lambda: resolve_journal_path(default=_journal_canon.home_journal_path()))
+    assert got == expected, f"empty shared var must fall back to the home default, got {got!r}"
+    return "home_journal_path() is ~/Git/engineering-journal, the scripts' default"
+
+
+def test_no_script_hardcodes_the_home_journal_path() -> str:
+    literal = '"Git" / "' + "engineering-journal" + '"'
+    offenders = [p.name for p in sorted(SCRIPTS_DIR.glob("*.py"))
+                 if literal in p.read_text(encoding="utf-8")]
+    assert not offenders, f"build the journal path through _journal_canon instead: {offenders}"
+    return "no claude/scripts/*.py builds the journal path itself"
+
+
 # --- normalize_journal_path --------------------------------------------------------------
 
 
@@ -249,6 +290,10 @@ def main() -> int:
             "resolve_journal_path: unnormalized (raw casing/separators preserved)",
             test_resolve_journal_path_is_unnormalized,
         ),
+        ("DEV_ENV_JOURNAL_PATH overrides the default", test_shared_env_var_overrides_default),
+        ("per-hook var overrides DEV_ENV_JOURNAL_PATH", test_per_hook_env_var_overrides_shared),
+        ("home_journal_path follows the home", test_home_journal_path_follows_home),
+        ("no script hardcodes the journal path", test_no_script_hardcodes_the_home_journal_path),
         ("normalize_journal_path: case-insensitive", test_normalize_journal_path_case_insensitive),
         ("normalize_journal_path: trailing slash", test_normalize_journal_path_trailing_slash),
         ("normalize_journal_path: mixed separators", test_normalize_journal_path_mixed_separators),

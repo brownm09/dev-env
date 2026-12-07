@@ -16,7 +16,8 @@ from pathlib import Path
 
 import _hookutil
 
-JOURNAL_SESSIONS = Path.home() / "Git" / "engineering-journal" / "sessions"
+import _journal_canon  # dev-env#1409: one journal-path resolver
+JOURNAL_SESSIONS = Path(_journal_canon.resolve_journal_path(default=_journal_canon.home_journal_path())) / "sessions"
 SENTINEL_PREFIX = "journal_onboard_"
 
 

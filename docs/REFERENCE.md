@@ -353,7 +353,7 @@ The orphaned-worktree recovery recipe is `claude/scripts/_worktree_recovery.py` 
 
 #### Machine-local permissions
 
-The `permissions.allow` block **and every hook command** in `claude/settings.shared.json` contain paths with a hardcoded Windows username (`C:/Users/brown/...`). They are correct on a machine whose profile is `C:\Users\brown`. On any other, the hook commands name missing scripts and block every prompt — `dev-env-doctor.py` reports it, and [dev-env#1113](https://github.com/brownm09/dev-env/issues/1113) tracks rewriting the prefix per machine; see [Adding a Second Machine](#adding-a-second-machine). If scratch-dir writes or edits start prompting for permission after a re-bootstrap, update the username in every `allow` entry.
+The `permissions.allow` block **and every hook command** in `claude/settings.shared.json` contain paths with a hardcoded Windows username (`C:/Users/brown/...`). They are correct on a machine whose profile is `C:\Users\brown`. On any other, the hook commands name missing scripts and block every prompt — `dev-env-doctor.py` reports it, and since dev-env#1409 the settings sync rewrites the prefix (and, on Linux and macOS, `pyw -3`) to this machine's home ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)); see [Adding a Second Machine](#adding-a-second-machine). If scratch-dir writes or edits start prompting for permission after a re-bootstrap, update the username in every `allow` entry.
 
 **Known scope decisions:**
 
@@ -1158,7 +1158,8 @@ auto-memory, not session transcripts ([settings](https://code.claude.com/docs/en
 [sessions](https://code.claude.com/docs/en/sessions), [memory](https://code.claude.com/docs/en/memory)).
 Cloud sessions load only a repo's own `.claude/`, never user-scope config
 ([Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web)), so they are not a
-substitute for this setup. A *session* therefore can't move between machines; *work* crosses
+substitute for this setup; a cloud environment gets dev-env through its setup script instead
+([Cloud environment setup](#cloud-environment-setup)). A *session* therefore can't move between machines; *work* crosses
 through git and GitHub — branches, PRs, issues, journal stubs and tile shards. dev-env is how the
 tooling itself crosses: each machine gets its own clone and its own `~/.claude/` links. Umbrella
 issue: [dev-env#1107](https://github.com/brownm09/dev-env/issues/1107). A new machine also gets a
@@ -1170,9 +1171,10 @@ every machine know its name.
 - **Check the profile path.** In PowerShell: `echo $env:USERPROFILE`. Every hook command is
   written as `pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/...`
   ([ADR-148](adr/148-missing-hook-script-fails-open-via-launcher.md)), and a missing launcher
-  blocks every prompt. On a profile other than `C:\Users\brown` those files aren't there, so the
-  settings sync withholds the hooks, and sessions there run without dev-env's hooks until
-  [dev-env#1113](https://github.com/brownm09/dev-env/issues/1113) lands. Setup also refuses to run
+  blocks every prompt. On a profile other than `C:\Users\brown` the settings sync rewrites that
+  prefix to the profile path in the hooks and permissions it writes (dev-env#1409,
+  [ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)); scripts that
+  still hardcode it are [dev-env#1113](https://github.com/brownm09/dev-env/issues/1113). Setup also refuses to run
   when Git Bash's `HOME` isn't the profile (a Windows-level `HOME` variable), since Claude Code
   reads `~/.claude` from the profile, and it can't link under a path containing one of cmd.exe's
   special characters (`& ^ % ! , ; =`).
@@ -1286,6 +1288,29 @@ can't carry a folder. To start it there right away, on the user's word, pass the
 `initiation: "user_asked"` instead —
 [dev-env#1112](https://github.com/brownm09/dev-env/issues/1112) adds a helper that resolves `cwd`
 and checks whether the tile was already started elsewhere.
+
+### Cloud environment setup
+
+A cloud session runs on Linux and loads no user-scope `~/.claude/`, so dev-env installs itself
+there from an attached clone ([ADR-174](adr/174-cloud-sessions-run-global-config-from-attached-dev-env.md),
+dev-env#1409). Once per cloud environment:
+
+1. In the environment's settings, attach `brownm09/dev-env` and `brownm09/engineering-journal`
+   as well as the repo you work in.
+2. Paste the whole of [`claude/cloud/setup.sh`](../claude/cloud/setup.sh) into the
+   environment's **setup script** field. It finds both clones under `$HOME`, `/home/user`,
+   `/workspace`, `/workspaces` or `/code` (or under `DEV_ENV_CLONE_ROOTS`; `DEV_ENV_REPO` and
+   `DEV_ENV_JOURNAL_PATH` name a clone directly), runs `setup.sh`, and adds
+   `DEV_ENV_JOURNAL_PATH` to the `env` block of `~/.claude/settings.json`.
+3. Start a session and check the setup log: it ends with `DEV_ENV_JOURNAL_PATH=<path>`. A
+   missing dev-env clone stops the script with an error; a missing journal clone only warns,
+   and the journal hooks then look in `~/Git/engineering-journal`.
+
+The settings sync writes every hook as `python3 <home>/.claude/hook-launch.py
+<home>/.claude/scripts/<name>.py`, and every permission rule with `<home>` in place of
+`C:/Users/brown` ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)).
+Every script reads the journal path through `_journal_canon.resolve_journal_path`:
+a hook's own test variable first, then `DEV_ENV_JOURNAL_PATH`, then the default.
 
 ---
 
