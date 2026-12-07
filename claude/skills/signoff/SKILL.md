@@ -32,15 +32,16 @@ Store **HEAD** = `headRefOid` (the full SHA), **HEAD7** = its first 7 characters
 **LABELS**, and the `## Design sign-off` section's `Required:` line. If it says `no`, or the section is
 missing, tell the user the PR doesn't need sign-off and stop, unless they asked for it anyway.
 
-Look only at comments with `viewerDidAuthor: true`:
+Look only at comments with `viewerDidAuthor: true`, and take the first bullet that matches:
 
 - A comment carrying `<!-- design-signoff-readout: sha=<HEAD> -->` with the line
   ``- [x] **Approve merge** for `<HEAD7>` `` as its first box line (outside any code fence): the user has signed off on this
   commit. Remove the `signoff-pending` label if the PR carries it, say so, and stop.
 - A `<!-- design-signoff-carried: sha=<HEAD> from=<sha> -->` marker whose `from` readout is ticked:
   an earlier run already carried the approval to this commit. Do the same as for a ticked readout,
-  unless the user asked for a full sign-off (a reply on that comment, or in the session): then go
-  to Step 2, and Step 3's readout opens with what changed since the approval.
+  unless the user asked to see the whole readout again (a reply on that comment, or in the
+  session): then store APPROVED and the rest from that `from` readout, as in the last bullet, and
+  go to Step 1b, taking its **Substantial** branch whatever the change.
 - A `<!-- design-signoff: sha=<HEAD> outcome=pending -->` marker while **STATE** is `OPEN`: an
   earlier unattended run flagged the PR but its merge didn't happen. If this session is attended
   (Step 4), remove the label (`gh pr edit "<PR_URL>" --remove-label signoff-pending`) so the gate
@@ -83,24 +84,26 @@ When unsure, it is substantial.
   ```
   ## Sign-off carried forward to `<HEAD7>`
 
-  Your approval of `<APPROVED7>` carries forward: Claude judged that the commits since then change
-  no design decision, no format other tools read, and nothing a person sees.
+  Your approval of `<APPROVED7>` carries forward to `<HEAD7>`, the PR's latest commit: Claude judged
+  that the commits since then change no design decision, no format other tools read, and nothing a
+  person sees.
   [Your earlier approval](<APPROVED_URL>) · [The full change, to check](<CHANGE_URL>)
 
   **What changed:**
   <2-4 bullets in plain words, one per commit or group of commits, each saying why it leaves the
   design alone>
 
-  This PR merges right after this comment; it does not wait for you. If you disagree, tell the
-  Claude session that posted this (its chat shows this comment too): that session files a
-  follow-up issue, or reverts the change on `main` if you ask.
+  This PR merges right after this comment, without waiting for you, so it may already be merged
+  when you read this. If you disagree, tell the Claude session that posted this (its chat shows
+  this comment too): that session files a follow-up issue, or reverts the change on `main` if you
+  ask.
 
   <!-- design-signoff-carried: sha=<HEAD> from=<APPROVED> -->
   ```
 
 - **Substantial:** store **DELTA**, 2-5 bullets, each led by its kind in bold (**Design decision**, which
   includes a new hook, skill or routine; **Format other tools read**; or **What you see**), then what it was in
-  `<APPROVED7>` and what it is now. When the change couldn't be read, DELTA is one bullet saying so,
+  `<APPROVED7>` ("none" for something new) and what it is now. When the change couldn't be read, DELTA is one bullet saying so,
   with the errors, and that the whole readout needs reading again. Go to Step 2; Step 3 puts DELTA
   first in the readout.
 
@@ -121,7 +124,8 @@ file in `C:/Users/brown/.claude/scratch/`, then `gh pr comment "<PR_URL>" --body
 
 - [ ] **Approve merge** for `<HEAD7>`
 
-Tick the box to approve on GitHub, or answer in the Claude session. To request changes, reply below.
+Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.
+To request changes, reply below.
 A later commit that changes a design decision, a format other tools read, or what a person sees
 needs a new readout; any other change carries this approval forward, with a comment saying what
 changed.
@@ -131,8 +135,8 @@ changed.
 ### What changed since you approved `<APPROVED7>`
 <only when Step 1b found a substantial change: the line
 "[Your earlier approval](<APPROVED_URL>) · [The full change, to check](<CHANGE_URL>)", then DELTA,
-then the line "Everything below is updated for these changes; nothing else changed since your
-approval." Leave the section out otherwise>
+then the line "Everything below includes these changes, each changed decision with its tradeoff;
+nothing else changed since your approval." Leave the section out otherwise>
 
 ### What this PR does
 <the linked issue's URL, then 3-5 bullets in plain words>
