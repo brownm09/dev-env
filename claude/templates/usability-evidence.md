@@ -16,7 +16,9 @@ does differently: a page, a command's output, a dialog, a hook's message, a skil
 session follows. A PR that is `yes` only for architecture writes one line instead:
 `Not applicable — <what makes nothing anyone sees or does change>`. For example, a new hook that
 prints nothing to a person or a session: `Not applicable — the hook prints nothing; nothing anyone
-sees or does changes.` A hook that can print a message is UI/UX: its message is the UI.
+sees or does changes.` A hook that can print a message is UI/UX: its message is the UI. When the
+change is UI/UX but no browser can reach it (section 2 step 3), the section records `Not run` and
+why, in section 3's form: a disclosed gap, not a missing section.
 
 ## 2. Collecting it
 
@@ -34,16 +36,25 @@ re-run. Record the commit each re-run used (section 3).
 2. **Write 3-5 tasks as the user's goals, not as steps.** "Approve the first one", not "click
    Approve merge". Cover the main path, and at least one error or edge path the design claims to
    handle: the session takes those claims from the issue and the design it worked from, and gives
-   the tester only the goal. Name no control the tester has to find.
+   the tester only the goal. Name no control the tester has to find. Order the tasks so one's result
+   doesn't change what a later one refers to (approving "the first" may move "the second" up), or
+   name each item by something that stays put, such as its title. When the design claims more
+   edge paths than the tasks can cover, pick the ones a user is likeliest to meet and the ones that
+   write or lose something when they go wrong, and list the rest on the record's **Edge paths not
+   tested** line (section 3). A path the fixture or demo can't stage (a failure of a live service, a
+   PR merged mid-test) goes on that line too, with why.
 3. **Start a fresh subagent** (`general-purpose`; Sonnet unless the UI needs more) with only:
    - how to reach the UI: for a page, only its URL (the session's start command stays out); for a
      command-line tool, the command to start from; for session-facing output, the situation and the
      exact text a session would see. A page on `localhost` is reached with the built-in browser
      (the `mcp__Claude_Browser__*` tools), or the Chrome extension (`mcp__claude-in-chrome__*`)
-     where the session has no built-in browser. Either browser must run on the machine that serves
-     the page: the Chrome extension drives the user's own Chrome, which can't reach a server a cloud
-     session started. When no browser can reach it, the test can't run: record `Not run — <why>`
-     (section 3) and keep **Try it yourself**;
+     where the session has no built-in browser; the extension's tools may be deferred, so tell the
+     tester to load them with `ToolSearch` before its first action. Either browser must run on the
+     machine that serves the page: the Chrome extension drives the user's own Chrome, which can't
+     reach a server a cloud session started. When no browser can reach it, the session may ask the
+     user, if they are at their machine, to start the UI there (give the exact commands, checking
+     out the branch included) and point the tester at that. Otherwise the test can't run: start no
+     tester, record `Not run` (section 3), and keep the tester prompt you drafted for a later run;
    - a one-paragraph scenario: who they are and why they're here;
    - the tasks;
    - these rules: use only the UI itself (the browser tools for a page; for a command-line tool,
@@ -53,7 +64,8 @@ re-run. Record the commit each re-run used (section 3).
      link off it (the browser may carry the user's real sign-ins); read no repo
      file, design record, issue or PR; write one think-aloud line before and after each action; a
      task you can't finish is a valid result;
-   - for a web page with no scanner, the accessibility-tree check, with step 4's checks copied in;
+   - for a web page with no scanner, the accessibility-tree check, with step 4's checks and the
+     **Result** values (`pass`, `partial`, `fail`, `not checked`) copied in;
    - the report form: a task table with `# | Task | Done? (yes / partly / no) | Actions you took |
      Errors or wrong turns | Hesitations`, an accessibility table with `# | Check | Result |
      Evidence` (one row per check), the think-aloud lines, and "Anything confusing", quoting the
@@ -75,7 +87,10 @@ re-run. Record the commit each re-run used (section 3).
    failed accessibility check: a model tester reports some problems that aren't there. Each goes in
    the problem table as `confirmed`, `not confirmed: <why>`, or `not a UI problem: <why>`. Fix a
    confirmed one in the PR and re-run that task, or file it and link the issue. A confirmed problem,
-   accessibility included, needs a disposition like any other; none blocks the merge by itself.
+   accessibility included, needs a disposition like any other; none blocks the merge by itself. A
+   problem in content the page embeds from elsewhere (GitHub's rendered `body_html`, a third-party
+   widget) is in the UI the user sees: record it as `confirmed: <where that content comes from>`,
+   and file it where that content is written (`filed #N`), even when that is outside this PR's code.
 6. **Read a pass with care.** A model tester finishes tasks that people fail and reads text people
    skim, so a pass is weak evidence; a failure or a hesitation is a finding.
 
@@ -85,19 +100,23 @@ In the PR body, under `## Usability evidence`:
 
 ```
 - **Kind:** <one of the four lines listed below the form>
-- **UI tested:** <how it was opened: command, URL, fixture>, at `<sha7>`<; task N re-run at `<sha7>`, ...>
+- **UI tested:** <how it was opened: command, URL, fixture>, at `<sha7>`
 - **Tester:** <model> subagent, given only <what>, a scenario and the tasks below; never shown the code, design, issue or PR
 - **Cost:** <N> tokens (subscription | API), <M> tool calls
-- **Try it yourself:** `<the command or URL that opens the same UI>`
+- **Try it yourself:** `<the exact command, with absolute paths, or the URL that opens the same UI>`
+- **Edge paths not tested:** <claimed edge paths no task covered, or none>
 
 | # | Task (the goal as given) | Done? | Actions (shortest path) | First action right? | Errors or wrong turns | Hesitations |
 |---|---|---|---|---|---|---|
+| 1 | <the goal> | <yes, partly or no> | <the tester's count> (<the fewest needed>) | <yes, no, none needed or not known> | <what went wrong, or none> | <where it paused, or none> |
 
 | # | Accessibility check | Result | Evidence |
 |---|---|---|---|
+| 1 | <the check> | <pass, partial, fail or not checked> | <what the tester or scanner saw, quoted> |
 
 | # | Problem the tester reported | Checked against the code | Disposition |
 |---|---|---|---|
+| 1 | <the problem, as the tester put it> | <confirmed, not confirmed: why, or not a UI problem: why> | <one of the dispositions below> |
 
 <details>
 <summary>The tester's full report</summary>
@@ -107,24 +126,47 @@ In the PR body, under `## Usability evidence`:
 </details>
 ```
 
+- **Actions (shortest path)** is the tester's count, then in brackets the fewest the task needs,
+  which the session fills in: `3 (3)`. An action is a click, a typed entry, a key press or a
+  navigation; reading and scrolling are not. When the tester reported no count (a task it gave up
+  on), write `not reported (3)`.
 - **Kind** is one of: `fresh-agent task test, plus accessibility scan: <tool>`;
   `fresh-agent task test, plus accessibility-tree check`; `fresh-agent task test (not a web page:
-  <what it is>)`; or `Not run — <why the tester couldn't reach the UI>`, with **UI tested** and
-  **Try it yourself** and no tables. The section 1 `Not applicable` line replaces the whole form.
-- **UI tested** names one commit, then each task re-run at a later one. **Cost** is the tester's
-  tokens and tool calls across its first run and every re-run, not the session's own.
+  <what it is>)`; or `Not run — <why the test couldn't run>`. The section 1 `Not applicable` line
+  replaces the whole form.
+- A `Not run` record:
+  - keeps **UI tested**, as what would have been opened: `not opened: <command or URL>, at <sha7>`;
+  - keeps **Try it yourself**, and **Edge paths not tested**, which then lists every claimed edge
+    path;
+  - drops **Tester** and **Cost**, unless a tester was started;
+  - has no tables;
+  - puts the drafted tester prompt in a `<details>` block, for a later run.
+- **UI tested** names the commit the tester first used. When tasks were re-run at a later commit,
+  add each re-run after it, for example:
+
+  ```
+  `py -3 C:/Users/me/Git/app/demo.py --demo`, at `a1b2c3d`; tasks 2 and 3 re-run at `e4f5a6b`
+  ```
+
+- **Cost** is the tester's tokens and tool calls across its first run and every re-run, not the
+  session's own.
+- **Try it yourself** gives the exact command, with absolute paths, or the full URL, so the user can
+  run it as written (global `claude/CLAUDE.md` → User-Actionable References). When the UI isn't on
+  `main` yet, it names the branch or commit to check out first.
 - **Done?** is `yes`, `partly` or `no`.
-- **Actions (shortest path)** is the tester's count, then the fewest the task needs, which the
-  session fills in: `3 (3)`.
-- **Result** in the accessibility table is `pass`, `partial`, `fail` or `not checked`.
-- A hesitation the session judges a real problem gets its own row in the problem table, like a
-  reported problem.
+- A task re-run at a later commit shows its latest run in each cell, with the earlier result after
+  it: `yes (first run: partly)`, `1 (1) (first run: 2)`.
+- **Result** in the accessibility table is `pass`, `partial` (holds for some of the page, not all),
+  `fail` or `not checked`.
+- A hesitation or a wrong turn the session judges a real problem gets its own row in the problem
+  table, like a reported problem.
 - **Evidence** in the accessibility table quotes what the tester or scanner saw, for a pass as for a
   failure (`"Approve merge", "Hold" named`).
 - **Disposition** is `fixed in <sha>, task re-run`, `filed #N`, `none: not confirmed`, or `none: not
   a UI problem` (a real problem outside this UI, filed where it belongs, is `filed #N`).
 - **First action right?** is the session's call: `yes` when the tester's first action is on the
-  shortest path.
+  shortest path, `no` when it isn't, `none needed` for a task that needs no action (`0 (0)`), and
+  `not known` when the tester didn't say what it did first.
 - Leave out the accessibility table for anything that isn't a web page.
 - With no problems reported, the problem table has one row: `none reported`.
 
