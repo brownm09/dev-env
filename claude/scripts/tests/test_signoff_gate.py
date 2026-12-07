@@ -401,14 +401,14 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("[auto-merge-gate]", r.stderr)
 
     def test_findings_and_signoff_block_together(self):
-        p = pr(YES, [{"body": "<!-- review-findings: blocking=1 non_blocking=0 -->"}])
+        p = pr(YES, [{"viewerDidAuthor": True, "body": "<!-- review-findings: blocking=1 non_blocking=0 -->"}])
         r = run_hook("gh pr merge 1 --squash", p)
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("merge-gate", r.stderr)
         self.assertIn("signoff-gate", r.stderr)
 
     def test_blocked_unattended_merge_says_to_remove_the_pending_label(self):
-        p = pr(YES, [pending_marker(HEAD), {"body": "<!-- review-findings: blocking=1 non_blocking=0 -->"}],
+        p = pr(YES, [pending_marker(HEAD), {"viewerDidAuthor": True, "body": "<!-- review-findings: blocking=1 non_blocking=0 -->"}],
                ["signoff-pending"])
         r = run_hook("gh pr merge 1 --squash", p)
         self.assertEqual(r.returncode, 2, r.stderr)

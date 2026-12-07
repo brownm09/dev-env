@@ -9,6 +9,8 @@
 #   - --auto, clean review + complete checkpoints + fresh    -> allow  (exit 0)
 #   - --auto, open findings + disposition recorded           -> allow  (exit 0)
 #   - --auto, open findings + no disposition                 -> BLOCK  (exit 2)
+#   - --auto, passing markers but in a stranger's comment    -> BLOCK  (exit 2, dev-env#1464)
+#   - --auto, viewer unknown (GitHub refused GET /user)      -> BLOCK  (exit 2, dev-env#1464)
 #   - --auto, no comment carries the review-findings marker  -> BLOCK  (exit 2)
 #   - --auto, no comment carries the premerge-checkpoints marker -> BLOCK (exit 2)
 #   - --auto, checkpoints marker present but incomplete       -> BLOCK  (exit 2)
@@ -62,16 +64,20 @@ json_str() { $PY -c 'import json,sys; print(json.dumps(sys.stdin.read()), end=""
 
 # Write canned PR JSON (number/body/one comment/one commit) to a temp file; echo its path.
 # $1=pr_body  $2=comment_body  $3=comment_createdAt  $4=head_committedAt
+# $5=author: "mine" (default, viewerDidAuthor), "stranger", or "unknown" (viewerUnknown) -- dev-env#1464
 canned() {
   local f; f=$(mktemp)
   $PY -c 'import json,sys
-pr_body, comment_body, comment_created, head_committed = sys.argv[1:5]
-print(json.dumps({
+pr_body, comment_body, comment_created, head_committed, author = sys.argv[1:6]
+pr = {
     "number": 999,
     "body": pr_body,
-    "comments": [{"body": comment_body, "createdAt": comment_created}],
+    "comments": [{"body": comment_body, "createdAt": comment_created, "viewerDidAuthor": author == "mine"}],
     "commits": [{"committedDate": head_committed}],
-}))' "$1" "$2" "$3" "$4" > "$f"
+}
+if author == "unknown":
+    pr["viewerUnknown"] = True
+print(json.dumps(pr))' "$1" "$2" "$3" "$4" "${5:-mine}" > "$f"
   echo "$f"
 }
 
@@ -121,6 +127,14 @@ echo "[5] --auto, open findings + NO disposition -> BLOCK"
 J=$(canned "body with no disposition section" "$MARK_OPEN $CHECKPOINTS_OK" "$FRESH_CREATED" "$FRESH_HEAD")
 RC=$(run_gate "$AUTO_CMD" "$J"); [ "$RC" = "2" ] && ok "exit 2 (blocked)" || bad "expected 2, got $RC"; rm -f "$J"
 
+echo "[5b] --auto, clean + complete + fresh markers in a STRANGER's comment -> BLOCK (dev-env#1464)"
+J=$(canned "some body" "$MARK_CLEAN $CHECKPOINTS_OK" "$FRESH_CREATED" "$FRESH_HEAD" stranger)
+RC=$(run_gate "$AUTO_CMD" "$J"); [ "$RC" = "2" ] && ok "exit 2 (stranger's markers ignored)" || bad "expected 2, got $RC"; rm -f "$J"
+
+echo "[5c] --auto, GitHub won't say who the viewer is -> BLOCK (dev-env#1464)"
+J=$(canned "some body" "$MARK_CLEAN $CHECKPOINTS_OK" "$FRESH_CREATED" "$FRESH_HEAD" unknown)
+RC=$(run_gate "$AUTO_CMD" "$J"); [ "$RC" = "2" ] && ok "exit 2 (unknown viewer fails closed)" || bad "expected 2, got $RC"; rm -f "$J"
+
 echo "[6] --auto, no comment carries the review-findings marker -> BLOCK"
 J=$(canned "some body" "$NO_MARK" "$FRESH_CREATED" "$FRESH_HEAD")
 RC=$(run_gate "$AUTO_CMD" "$J"); [ "$RC" = "2" ] && ok "exit 2 (blocked)" || bad "expected 2, got $RC"; rm -f "$J"
@@ -151,7 +165,7 @@ J=$($PY -c 'import json,sys,tempfile
 data = {
     "number": 999,
     "body": "some body",
-    "comments": [{"body": sys.argv[1], "createdAt": sys.argv[2]}],
+    "comments": [{"body": sys.argv[1], "createdAt": sys.argv[2], "viewerDidAuthor": True}],
     "commits": [{"committedDate": sys.argv[3]} for _ in range(100)],
 }
 f = tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".json")
@@ -176,7 +190,7 @@ J=$($PY -c 'import json,sys,tempfile
 data = {
     "number": 999,
     "body": "some body",
-    "comments": [{"body": sys.argv[1], "createdAt": sys.argv[2]}],
+    "comments": [{"body": sys.argv[1], "createdAt": sys.argv[2], "viewerDidAuthor": True}],
     "commits": ["not-a-dict"],
 }
 f = tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".json")

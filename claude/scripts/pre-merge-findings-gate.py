@@ -11,8 +11,12 @@ mechanical gate, so a session cannot silently merge while leaving findings
 How it decides (mechanical, not a content judgment):
   1. Find the merge target PR (positional ref / --repo, else current branch).
   2. `gh pr view --json comments,body`.
-  3. Among comments, take the LAST one carrying the machine marker the /review
-     skill emits:  <!-- review-findings: blocking=N non_blocking=M -->
+  3. Among comments the user's own account wrote (`viewerDidAuthor`, dev-env#1464: on a public
+     repo anyone can comment, so a stranger's clean marker must not clear a real review), take
+     the LAST one carrying the machine marker the /review skill emits:
+         <!-- review-findings: blocking=N non_blocking=M -->
+     When GitHub refuses to say which account `gh` runs as (`viewerUnknown`, over REST), every
+     comment's marker counts and the one with the most findings decides, so nobody can hide one.
   4. If no such marker → exit 0 (PR not reviewed by /review; out of scope here).
      If N+M == 0 → exit 0 (clean review).
      If N+M > 0 and the PR body records a disposition (a "Review findings
@@ -66,7 +70,7 @@ every merge hook shares: top-level statements only, so a `gh pr merge` mentioned
 inside a heredoc body or `$()` subshell (dev-env#499) never pays this hook's live
 `gh pr view` call.
 
-`_parse_merge_target`, `_MARKER_RE`, `_DISPOSED_RE`, `_fetch_pr_json`, `_merge_dir`,
+`_parse_merge_target`, `_MARKER_RE`, `_DISPOSED_RE`, `_fetch_pr_json`, `_merge_dir`, `_own_comments`,
 `UNRESOLVED_DIR` and `unresolved_dir_message` are also imported by `pre-auto-merge-checkpoint-gate.py` (ADR-083) via a dynamic
 `importlib.util.spec_from_file_location` load, despite their leading underscore —
 do not rename, remove, or change the signature/regex-group shape of any of these
@@ -416,16 +420,30 @@ def main() -> None:
     sys.exit(0)
 
 
+def _own_comments(pr):
+    """The PR's comments written by the account `gh` runs as, which is the user's (dev-env#1464).
+
+    On a public repo anyone can comment, so only these may carry a marker the merge gates trust.
+    `viewerDidAuthor` comes from `gh pr view --json comments`, or from `_gh_rest.pr_view`, which
+    compares each author's login with `GET /user`. Shared with the `--auto` gate.
+    """
+    return [c for c in pr.get("comments", []) or [] if c.get("viewerDidAuthor") is True]
+
+
 def _findings_block(pr, ref):
     """The block message when the PR's latest /review has findings and no disposition, else None."""
-    # Last comment carrying the /review machine marker wins (handles re-reviews).
-    blocking = non_blocking = None
-    for c in pr.get("comments", []) or []:
+    unknown = bool(pr.get("viewerUnknown"))
+    counts = []
+    for c in (pr.get("comments", []) or []) if unknown else _own_comments(pr):
         mk = _MARKER_RE.search(c.get("body", "") or "")
         if mk:
-            blocking, non_blocking = int(mk.group(1)), int(mk.group(2))
-    if blocking is None:
-        return None  # no /review marker — not in scope for this check
+            counts.append((int(mk.group(1)), int(mk.group(2))))
+    if not counts:
+        return None  # no /review marker of the user's — not in scope for this check
+    # The user's last marker wins (handles re-reviews). When GitHub won't say which account `gh`
+    # runs as, any marker may be a stranger's, so the one with the most findings decides: a
+    # stranger can then add findings, which a disposition clears, but never hide them.
+    blocking, non_blocking = max(counts, key=sum) if unknown else counts[-1]
     if blocking + non_blocking == 0:
         return None  # clean review
     if _DISPOSED_RE.search(pr.get("body", "") or ""):
