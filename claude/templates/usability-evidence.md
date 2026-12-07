@@ -31,17 +31,20 @@ re-run. Record the commit each re-run used (section 3).
    or delete anything real.
 2. **Write 3-5 tasks as the user's goals, not as steps.** "Approve the first one", not "click
    Approve merge". Cover the main path, and at least one error or edge path the design claims to
-   handle. Name no control the tester has to find.
+   handle: the session takes those claims from the issue and the design it worked from, and gives
+   the tester only the goal. Name no control the tester has to find.
 3. **Start a fresh subagent** (`general-purpose`; Sonnet unless the UI needs more) with only:
-   - how to reach the UI: the URL, the command to run, or, for session-facing output, the situation
-     and the exact text a session would see;
+   - how to reach the UI: for a page, only its URL (the session's start command stays out); for a
+     command-line tool, the command to start from; for session-facing output, the situation and the
+     exact text a session would see. A page on `localhost` is reached with the built-in browser
+     (the `mcp__Claude_Browser__*` tools);
    - a one-paragraph scenario: who they are and why they're here;
    - the tasks;
    - these rules: use only the UI itself (the browser tools for a page; for a command-line tool,
      only that tool's own commands; for session-facing output, only the text given); read no repo
      file, design record, issue or PR; write one think-aloud line before and after each action; a
      task you can't finish is a valid result;
-   - for a web page with no scanner, the accessibility-tree check (step 4);
+   - for a web page with no scanner, the accessibility-tree check, with step 4's checks copied in;
    - the report form: a task table with `# | Task | Done? (yes / partly / no) | Actions you took |
      Errors or wrong turns | Hesitations`, an accessibility table with `# | Check | Result |
      Evidence` (one row per check), the think-aloud lines, and "Anything confusing", quoting the
@@ -96,11 +99,15 @@ In the PR body, under `## Usability evidence`:
 - **Kind** is one of: `fresh-agent task test, plus accessibility scan: <tool>`;
   `fresh-agent task test, plus accessibility-tree check`; `fresh-agent task test (not a web page:
   <what it is>)`; or the section 1 `Not applicable` line instead of the whole form.
-- **UI tested** names one commit, then each task re-run at a later one. Update **Cost** to the total.
+- **UI tested** names one commit, then each task re-run at a later one. **Cost** is the tester's
+  tokens and tool calls across its first run and every re-run, not the session's own.
 - **Done?** is `yes`, `partly` or `no`.
 - **Actions (shortest path)** is the tester's count, then the fewest the task needs, which the
   session fills in: `3 (3)`.
-- **Disposition** is `fixed in <sha>, task re-run`, `filed #N`, or `none: not confirmed`.
+- **Evidence** in the accessibility table quotes what the tester or scanner saw, for a pass as for a
+  failure (`"Approve merge", "Hold" named`).
+- **Disposition** is `fixed in <sha>, task re-run`, `filed #N`, `none: not confirmed`, or `none: not
+  a UI problem` (a real problem outside this UI, filed where it belongs, is `filed #N`).
 - **First action right?** is the session's call: `yes` when the tester's first action is on the
   shortest path.
 - Leave out the accessibility table for anything that isn't a web page.
