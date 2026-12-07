@@ -2480,7 +2480,7 @@ Raskin's point is why factor 3 reads "familiarity": an interface called intuitiv
 
 Considered and left out: sustainability (an AWS pillar), since nothing here has a material footprint; and safety (an ISO/IEC 25010:2023 characteristic) as its own dimension, since destructive actions are already covered by *Back up before you mutate* and dimension 6.
 
-**Security design principles (dimension 3).** Saltzer and Schroeder give eight: economy of mechanism, fail-safe defaults, complete mediation, open design, separation of privilege, least privilege, least common mechanism, and psychological acceptability. The Security answer names the ones the change leans on. Fail-safe defaults is the principle behind *blocking gates fail closed*; psychological acceptability is the one that meets dimension 9, since a protection people find awkward gets routed around.
+**Security design principles (dimension 3, which links here).** Saltzer and Schroeder give eight: economy of mechanism, fail-safe defaults, complete mediation, open design, separation of privilege, least privilege, least common mechanism, and psychological acceptability. The Security answer names the ones the change leans on. Fail-safe defaults is the principle behind *blocking gates fail closed*; psychological acceptability is the one that meets dimension 9, since a protection people find awkward gets routed around.
 
 **Tensions to look for.** Each row is a tradeoff point that recurs here.
 
@@ -2494,7 +2494,7 @@ Considered and left out: sustainability (an AWS pillar), since nothing here has 
 | 6 | Resilience | Cost | Retries and an LLM judge make a check sturdier and spend tokens on every run |
 | 7 | Portability | Simplicity | Handling both Git Bash and Linux paths doubles the cases a script and its tests carry |
 
-**Sources.** Read on 2026-12-07 for dev-env#1460. "Unverified" means the source could not be loaded, so nothing above quotes or paraphrases its wording beyond its title and number.
+**Sources.** Read on 2026-12-07 for dev-env#1460. "Unverified" means that part of the source could not be read, so nothing above quotes or paraphrases its wording beyond its title and number.
 
 | # | Source | URL | What was read |
 |---|---|---|---|
@@ -2502,9 +2502,9 @@ Considered and left out: sustainability (an AWS pillar), since nothing here has 
 | 2 | Nielsen Norman Group, "Usability 101: Introduction to Usability" (Budiu, 2026, replacing Nielsen's 2012 article) | https://www.nngroup.com/articles/usability-101-introduction-to-usability/ | Page loaded; the five components: learnability, efficiency, memorability, errors, satisfaction |
 | 3 | Raskin, "Intuitive Equals Familiar", Communications of the ACM 37(9), September 1994, p. 17 | https://asktog.com/papers/raskinintuit.html | Page loaded; the claim that "intuitive" here is a near synonym of "familiar" |
 | 4 | W3C, Web Content Accessibility Guidelines (WCAG) 2.2, W3C Recommendation | https://www.w3.org/TR/WCAG22/ | Page loaded; the four principles |
-| 5 | ISO 9241-11:2018, usability: definitions and concepts | https://www.iso.org/standard/63500.html | **Unverified**: the catalogue and preview pages returned HTTP 403 |
-| 6 | ISO 9241-110:2020, interaction principles | https://www.iso.org/standard/75258.html | **Unverified**: the catalogue and preview pages returned HTTP 403 |
-| 7 | ISO/IEC 25010:2023, product quality model | https://www.iso.org/standard/78176.html | ISO's page returned HTTP 403; the nine characteristics and the sub-characteristics of compatibility and flexibility were read from a secondary source, https://iso25000.com/index.php/en/iso-25000-standards/iso-25010 |
+| 5 | ISO 9241-11:2018, usability: definitions and concepts | https://www.iso.org/standard/63500.html | Catalogue abstract read in a browser: a framework for usability as an outcome of use, defining its key terms. The definitions themselves are **unverified**: the preview needs its terms of use accepted ([dev-env#1471](https://github.com/brownm09/dev-env/issues/1471)) |
+| 6 | ISO 9241-110:2020, interaction principles | https://www.iso.org/standard/75258.html | Catalogue abstract read in a browser: general interaction principles and a framework for applying them. The principle names are **unverified**, for the same reason ([dev-env#1471](https://github.com/brownm09/dev-env/issues/1471)) |
+| 7 | ISO/IEC 25010:2023, product quality model | https://www.iso.org/standard/78176.html | Catalogue abstract read in a browser: nine characteristics, subdivided into subcharacteristics. Their names, and the subcharacteristics of compatibility and flexibility, were read from a secondary source, https://iso25000.com/index.php/en/iso-25000-standards/iso-25010 |
 | 8 | Kazman, Klein and Clements, "ATAM: Method for Architecture Evaluation", CMU/SEI-2000-TR-004 (2000) | https://www.sei.cmu.edu/library/atam-method-for-architecture-evaluation/ | Report text, https://www.sei.cmu.edu/documents/629/2000_005_001_13706.pdf; the definitions of sensitivity point, tradeoff point and the utility tree step |
 | 9 | Parnas, "On the Criteria To Be Used in Decomposing Systems into Modules", Communications of the ACM 15(12), December 1972 | https://dl.acm.org/doi/10.1145/361598.361623 | Full text from a course copy, https://wstomv.win.tue.nl/edu/2ip30/references/criteria_for_modularization.pdf (the ACM page returned 403); each module is characterized by a design decision it hides from all others |
 | 10 | Saltzer and Schroeder, "The Protection of Information in Computer Systems" (manuscript revised 1975) | https://www.cs.virginia.edu/~evans/cs551/saltzer/ | Page loaded; the eight design principles, section I.A.3 |

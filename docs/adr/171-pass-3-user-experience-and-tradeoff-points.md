@@ -49,9 +49,11 @@ principles those decisions are judged against, at plan time.
 4. **The detail lives in `docs/REFERENCE.md` →
    [Detail: Design principles](../REFERENCE.md#detail-design-principles):** the factor table with a
    source per factor, the gap table, Saltzer and Schroeder's eight security principles for dimension
-   3, recurring tension examples, and a sources table saying what was read for each. Sources that
-   could not be loaded (ISO 9241-11 and 9241-110, behind HTTP 403) are marked unverified and are
-   cited by number only; ISO/IEC 25010:2023's characteristics come from a named secondary source.
+   3, recurring tension examples, and a sources table saying what was read for each. For ISO
+   9241-11 and 9241-110 only the catalogue abstracts could be read (the preview needs its terms of
+   use accepted), so their definitions are marked unverified and nothing quotes them; ISO/IEC
+   25010:2023's characteristic names come from a named secondary source, and ISO's abstract
+   confirms there are nine.
 
 Nothing checks these answers mechanically. They are judgements written at plan time. Writing them
 onto the ticket, and a presence check for that record, are
@@ -79,14 +81,14 @@ onto the ticket, and a presence check for that record, are
 
 - Every plan in every repo now answers fourteen dimensions, most in one line. The driving-attributes
   line keeps the depth where the change is.
-- `claude/CLAUDE.md` grew by about 1,100 bytes, to 95,425 of its 95,800 ceiling
+- `claude/CLAUDE.md` grew by about 1,300 bytes, to 95,575 of its 95,800 ceiling
   (`test_claude_md_size.py`, [ADR-159](159-instruction-files-hold-rules-not-stories.md)). The next
   rule added there will need a trim first.
 - The tradeoff answers feed `/review`'s Design decisions section and `/signoff`'s readout
   ([ADR-170](170-design-sign-off-before-merge.md)), so the user sees the same tradeoffs the plan
   named.
-- Two sources stay unverified until someone can read ISO 9241-11 and 9241-110. Replace the
-  "unverified" marks in REFERENCE when that happens.
+- The ISO 9241-11 and 9241-110 definitions stay unverified until someone reads them in ISO's
+  preview, tracked by [dev-env#1471](https://github.com/brownm09/dev-env/issues/1471).
 
 ## References
 
