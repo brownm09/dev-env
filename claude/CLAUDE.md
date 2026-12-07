@@ -396,7 +396,9 @@ Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handle
 - If the plan includes multiple PR merges, the stub-writing step appears once, after the last merge — not once per merge
 - The plan solves the request as stated. When the request has more than one reasonable reading, name the readings and say which one the plan follows, and ask only when the choice changes the result. When a simpler approach than the one requested exists, say so. A bug fix starts with a test that reproduces the bug. ([ADR-149](../docs/adr/149-scope-of-a-change-rules.md))
 
-**Pass 3 — Risk-dimension audit:** before acting, the plan must address each of these eight dimensions explicitly. For any that don't apply, state **`N/A — <reason>`** rather than omitting it. The bar is *stating the decision*, not adding work everywhere.
+**Pass 3 — Risk-dimension audit:** before acting, the plan must address each of these dimensions explicitly. For any that don't apply, state **`N/A — <reason>`** rather than omitting it. The bar is *stating the decision*, not adding work everywhere.
+
+**Name the plan's 2-3 driving attributes and answer those in depth; every other dimension gets one line or `N/A`. For each tradeoff point, state what improves, what degrades, and why that's acceptable** ([ADR-171](../docs/adr/171-pass-3-user-experience-and-tradeoff-points.md)). [Detail](../docs/REFERENCE.md#detail-design-principles)
 
 1. **Testing** — coverage for new behavior (defers to the project `## Testing` section).
 2. **Observability** — what is logged/traced at boundaries and on failure (defers to the project `## Observability` section).
@@ -406,8 +408,14 @@ Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handle
 6. **Data integrity & migrations** — schema changes, multi-tenant isolation, reversibility.
 7. **Experimental validity** — when the plan generates or interprets any comparative result (A/B, before/after, challenger vs. incumbent): declare the tier, confirm pre-registration precedes generation, instruments are calibrated, and arms are contamination-checked and stage-matched — run `/experiment-audit design` before generating and `/experiment-audit verdict` before concluding (defers to the project `## Experiments` section and the global `## Experimental Rigor`). Plans making no comparative claim: `N/A — no experiment`.
 8. **Gate calibration** — when the plan introduces or tightens an automated check over inputs it doesn't enumerate (a hook, CI guard, validator, linter rule, LLM judge, or threshold), state the **property it measures**, a **calibration corpus** of known-good *and* known-bad references with hit rates, **where each constant came from**, and the **margin** to the worst known-good case. **An uncalibrated check is a diagnostic: it may report, but not block, fail, or act destructively.** An *extracted* input (a regex, a section scan) also owes an assertion that the extraction is non-empty. Otherwise: `N/A — no gate introduced or tightened`. Worksheet: `/experiment-audit` Step D4 ([ADR-144](../docs/adr/144-gate-calibration-pass-3-dimension.md)). [Detail](../docs/REFERENCE.md#detail-gate-calibration)
+9. **User experience** — for whoever meets the change, a person or a session reading output: context of use, effectiveness and efficiency, intuitiveness as familiarity (which convention it reuses or breaks), learnability, feedback and control, errors, clarity, and accessibility (WCAG 2.2) when it touches UI.
+10. **Modularity** — what each module hides, and what crosses its boundary.
+11. **Compatibility and contracts** — every consumer of a changed interface, file format or output, and what breaks for each.
+12. **Decision reversibility** — whether the decision itself can be undone (published data, external state, formats others parse), not only the code.
+13. **Cost** — recurring tokens, CI minutes and human attention, and who pays them.
+14. **Portability** — the OS and runtime assumptions (Windows host, Linux CI and cloud sessions).
 
-**Accessibility** is audited whenever the change touches UI. Each project's CLAUDE.md may declare additional project-specific gates (e.g. lifting-logbook: OTel trace correlation, raw-SQL spans, LLM data scrubbing; career-playbook: `validate.sh`, briefing regeneration, artifact-schema parity) — the audit defers to those.
+Each project's CLAUDE.md may declare additional project-specific gates (e.g. lifting-logbook: OTel trace correlation, raw-SQL spans, LLM data scrubbing; career-playbook: `validate.sh`, briefing regeneration, artifact-schema parity) — the audit defers to those.
 
 ---
 

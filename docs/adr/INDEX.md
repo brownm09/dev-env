@@ -173,3 +173,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [168](168-tests-baseline-json-gate.md) | A Committed tests-baseline.json Ties Each Known Failure to Its Tracking Issue | 2026-12-03 | Accepted | testing, quality, pre-pr, ci, baseline, issues, review, gate |
 | [169](169-machine-wide-test-slot-limit.md) | A Machine-Wide Limit on Concurrent Full Test Suites | 2026-12-05 | Accepted | testing, flaky-tests, windows-host, concurrency, run-hook-tests, gate, workflow |
 | [170](170-design-sign-off-before-merge.md) | Design and UI/UX PRs Wait for the User's Sign-Off Before Merge | 2026-12-06 | Accepted | review, merge-gate, sign-off, ux, design, notifications, workflow, claude-md |
+| [171](171-pass-3-user-experience-and-tradeoff-points.md) | Pass 3 Covers User Experience and the Missing Design Principles, and Names Its Tradeoff Points | 2026-12-07 | Accepted | pass-3, design, ux, accessibility, architecture, tradeoffs, plan-first, claude-md |
