@@ -330,6 +330,26 @@ class Approve(unittest.TestCase):
         self.assertEqual(self.g.writes, [])
         self.assertIn("the box was already ticked on GitHub", notes)
 
+    def test_tick_on_github_meanwhile_still_removes_the_label(self):
+        item = self.items["merickvaughn/lifting-logbook#3"]
+        self.g.comments[item["readout"]["id"]]["body"] = readout(HEAD, ticked=True)
+        fresh, notes = sq.approve(self.g, self.viewer, item)
+        self.assertEqual([w[0] for w in self.g.writes], ["DELETE"])  # the comment is left alone
+        self.assertEqual(notes, ["the box was already ticked on GitHub", f"removed the {gate.PENDING_LABEL} label"])
+        self.assertEqual(fresh["status"], "approved")
+
+    def test_older_readout_ticked_newer_not_clears_the_label(self):
+        g = FakeGh()
+        g.add_pr("brownm09/dev-env", 23, YES, state="merged", labels=[gate.PENDING_LABEL])
+        older = g.comment("brownm09/dev-env", 23, readout(HEAD, ticked=True))  # ticked from the notification
+        g.comment("brownm09/dev-env", 23, readout(HEAD))                       # a later /signoff, held
+        viewer, (item,) = build(g)
+        self.assertEqual((item["status"], item["readout"]["id"]), ("approved", older))
+        q = sq.Queue(g, viewer, [item], token="t")
+        self.assertTrue(q.act(0, "approve", ""), q.flash)
+        self.assertEqual([w[0] for w in g.writes], ["DELETE"])
+        self.assertEqual(gate.decide(g.gate_json("brownm09/dev-env", 23)), (True, "signed off"))
+
     def test_tick_on_github_meanwhile_leaves_a_quoted_example_alone(self):
         g = FakeGh()
         g.add_pr("brownm09/dev-env", 20, YES)
@@ -534,6 +554,21 @@ class Page(unittest.TestCase):
         self.assertNotIn("<details", page)
         self.assertIn(f'<textarea id="text" name="text" maxlength="{sq.MAX_TEXT}" accesskey="r"', page)
         self.assertIn('value="changes">Post request</button>', page)
+
+    def test_approve_checks_the_readout_this_tab_showed(self):
+        _, page = self.request("GET", "/s3cret/item/0")
+        shown = re.search(r'name="shown" value="([0-9a-f]{64})"', page).group(1)
+        cid = self.q.items[0]["readout"]["id"]
+        self.g.comments[cid]["body"] += "\nA design decision added later.\n"
+        # Another tab's failed action makes the queue re-read the edited readout...
+        self.q.items[0] = sq.load(self.g, self.q.viewer, "brownm09/dev-env", 11)
+        # ...but this tab still shows the old one, so its Approve writes nothing.
+        r, _ = self.request("POST", "/s3cret/item/0", {"action": "approve", "shown": shown})
+        self.assertEqual(r.getheader("Location"), "/s3cret/item/0")
+        self.assertEqual(self.g.writes, [])
+        _, page = self.request("GET", "/s3cret/item/0")
+        self.assertIn("edited on GitHub after this page showed it", page)
+        self.assertIn("A design decision added later.", page)
 
     def test_state_line_follows_the_gate(self):
         _, page = self.request("GET", "/s3cret/")

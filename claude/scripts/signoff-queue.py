@@ -19,7 +19,8 @@ so the queue and the gate can't disagree.
 What each action writes, as `/signoff` Step 6 does:
   Approve merge   re-reads the PR and the readout first, and writes nothing if a new commit was
                   pushed, the readout was edited since the page showed it, or the box was
-                  unticked on GitHub (or is already ticked there); otherwise ticks the exact
+                  unticked on GitHub, and leaves the comment alone if the box is already ticked
+                  there; otherwise ticks the exact
                   `- [ ] **Approve merge** for `<head7>`` line in the user's readout for the head
                   commit. Then removes the `signoff-pending` label if the PR still carries it, and
                   re-reads the PR to check the gate's parser sees the approval.
@@ -36,6 +37,7 @@ summary page. Design record: dev-env#1462.
 """
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import argparse
+import hashlib
 import html
 import json
 import secrets
@@ -139,8 +141,11 @@ def _approves(body, head):
 
 
 def classify(item):
-    item["readout"] = sg.readout_comment(item["comments"], item["head"])
-    if sg.approved_in(item["comments"], item["head"]):
+    # The readout that approves, when one does (an older one may be ticked while a newer one isn't),
+    # so the page shows it and Approve re-checks it; otherwise the latest readout for the head.
+    approving = [c for c in item["comments"] if sg.approved_in([c], item["head"])]
+    item["readout"] = approving[-1] if approving else sg.readout_comment(item["comments"], item["head"])
+    if approving:
         status = "approved"
     elif item["readout"] is None:
         status = "no-readout"
@@ -207,6 +212,12 @@ def build_queue(gh, owners, repos, log=lambda msg: None):
 # Actions
 
 
+def digest(body):
+    """Fingerprint of a readout body, carried in the page's form so Approve can tell whether the
+    readout on GitHub is still the one that page showed."""
+    return hashlib.sha256((body or "").encode("utf-8")).hexdigest()
+
+
 def tick(body, head):
     """`body` with the head commit's Approve merge box ticked, or None when it already approves or
     no unticked box would then count. Each unticked line is tried in turn and kept only if the
@@ -221,11 +232,12 @@ def tick(body, head):
     return None
 
 
-def approve(gh, viewer, item):
+def approve(gh, viewer, item, shown_digest=None):
     """Tick the readout's box (unless already ticked), drop the label, and confirm. Returns
     (fresh item, notes). Re-reads the PR and the readout before any write, so nothing is written for
-    a commit that is no longer the head, for a readout edited since the page showed it, or after the
-    box was unticked on GitHub; a tick made on GitHub meanwhile is left alone."""
+    a commit that is no longer the head, for a readout edited since the page showed it (`shown_digest`,
+    from the page's form; else the body the queue read), or after the box was unticked on GitHub; a
+    tick made on GitHub meanwhile is left alone, and the label is still removed."""
     repo, num = item["repo"], item["number"]
     if item["status"] not in ("ready", "approved"):
         raise ActionError(f"There is no readout box for the head commit. Run /signoff {item['url']} first.")
@@ -243,7 +255,7 @@ def approve(gh, viewer, item):
     else:
         if _approves(live, item["head"]):
             notes.append("the box was already ticked on GitHub")
-        elif live != shown["body"]:
+        elif digest(live) != (shown_digest or digest(shown["body"])):
             raise ActionError("The readout was edited on GitHub after this page showed it, so nothing "
                               "was written. Read it again below, then answer.")
         else:
@@ -299,7 +311,7 @@ class Queue:
     def next_index(self):
         return next((i for i in range(len(self.items)) if i not in self.done), None)
 
-    def act(self, i, action, text):
+    def act(self, i, action, text, shown=None):
         """Run one action on item i. Returns True when the queue moves on."""
         with self.lock:
             if i in self.done:
@@ -308,7 +320,7 @@ class Queue:
             name = f"{item['repo']}#{item['number']}"
             try:
                 if action == "approve":
-                    fresh, notes = approve(self.gh, self.viewer, item)
+                    fresh, notes = approve(self.gh, self.viewer, item, shown)
                     self.items[i] = fresh
                     self.done[i] = ("Approved", notes, (fresh["readout"] or {}).get("url") or fresh["url"])
                 elif action == "changes":
@@ -390,9 +402,9 @@ def _flash(q, i):
 
 
 GATE_TEXT = {
-    "no approval recorded for the head commit": "the merge is blocked until you approve",
+    sg.NO_APPROVAL_REASON: "the merge is blocked until you approve",
     sg.PENDING_REASON: "the merge gate allows it on a pending sign-off; approve to clear it",
-    "signed off": "signed off; the merge gate allows it",
+    sg.SIGNED_OFF_REASON: "signed off; the merge gate allows it",
     sg.HIDDEN_YES_REASON: ("the merge gate blocks it: the body hides `Required: yes` where GitHub may "
                            "not show it. Edit the PR body so the visible Design sign-off section says "
                            "`Required: yes`, or remove the hidden one"),
@@ -428,7 +440,8 @@ def render_item(q, i):
         body = ""
     elif it["status"] in ("ready", "approved"):
         approve_label = "Approve merge" if it["status"] == "ready" else f"Remove the {sg.PENDING_LABEL} label"
-        actions = (form + f'<button class="primary" name="action" value="approve" accesskey="a">{approve_label}</button>'
+        actions = (form + f'<input type="hidden" name="shown" value="{digest(readout["body"])}">'
+                   f'<button class="primary" name="action" value="approve" accesskey="a">{approve_label}</button>'
                    '<button name="action" value="hold" accesskey="h">Hold</button>'
                    '<span class="changes"><label for="text">Request changes:</label>'
                    f'<textarea id="text" name="text" maxlength="{MAX_TEXT}" accesskey="r" '
@@ -570,7 +583,7 @@ def make_handler(q):
             if i is None:
                 self._send(404, "Not found.")
                 return
-            moved = q.act(i, action, (form.get("text") or [""])[0])
+            moved = q.act(i, action, (form.get("text") or [""])[0], (form.get("shown") or [None])[0])
             self._send(303, "", location=f"/{q.token}/" if moved else f"/{q.token}/item/{i}")
 
     return Handler

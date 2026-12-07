@@ -50,6 +50,8 @@ import re
 PENDING_LABEL = "signoff-pending"
 
 PENDING_REASON = "unattended merge, flagged for sign-off"
+SIGNED_OFF_REASON = "signed off"
+NO_APPROVAL_REASON = "no approval recorded for the head commit"
 VIEWER_UNKNOWN_REASON = ("no way to tell which comments are the user's: GitHub refused to say "
                          "which account `gh` runs as")
 HIDDEN_YES_REASON = ("a `Required: yes` only in text GitHub may not show (a code fence or HTML "
@@ -252,14 +254,14 @@ def decide(pr):
     bodies, head = _signoff_bodies(pr.get("comments")), pr.get("headRefOid")
     labels = {(lb or {}).get("name", "") for lb in (pr.get("labels") or [])}
     if approved(bodies, head):
-        return True, "signed off"
+        return True, SIGNED_OFF_REASON
     if _yes_is_hidden(pr.get("body")):
         return False, HIDDEN_YES_REASON
     if pending(bodies, head):
         if PENDING_LABEL in labels:
             return True, PENDING_REASON
         return False, f"a pending sign-off marker without the `{PENDING_LABEL}` label"
-    return False, "no approval recorded for the head commit"
+    return False, NO_APPROVAL_REASON
 
 
 def block_message(url, reason):
