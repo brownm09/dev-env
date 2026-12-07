@@ -9,9 +9,10 @@ emitted alongside the existing `<!-- review-findings: ... -->` marker in the sam
 
 This hook only acts when a `gh pr merge` command carries `--auto` (not an explicit
 `--auto=false/0/no`, a genuine no-op mirroring `is_mutating_gh_segment`'s `--delete-branch=false`
-handling). When active, it requires the PR's single most recent comment that carries BOTH markers
-together, with: the review-findings marker clean or disposed (identical condition to the sibling
-gate), both premerge-checkpoints fields holding one of their two valid values
+handling). When active, it requires the PR's single most recent comment of the user's
+(`viewerDidAuthor`, dev-env#1464: anyone can comment on a public repo; an unknown viewer blocks)
+that carries BOTH markers together, with: the review-findings marker clean or disposed
+(identical condition to the sibling gate), both premerge-checkpoints fields holding one of their two valid values
 (`written`/`not-warranted`, `updated`/`not-applicable` — a third literal `missing` exists for an
 unresolved gap and deliberately fails this check), and that comment's `createdAt` no older than
 the PR's current head commit's `committedDate`.
@@ -25,8 +26,8 @@ this gate does not touch at all.
 
 Takes `is_pr_merge_command` from `_hookio` (dev-env#1168) and reuses `pre-merge-findings-gate.py`'s
 `_parse_merge_target`, `_MARKER_RE`,
-`_DISPOSED_RE`, `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test seam, retries
-a failed GraphQL read over REST, and ends within the hook's timeout, so a hung read still blocks
+`_DISPOSED_RE`, `_own_comments`, `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test
+seam, retries a failed GraphQL read over REST, and ends within the hook's timeout, so a hung read still blocks
 here rather than getting the hook killed), `_merge_dir`, `UNRESOLVED_DIR` and
 `unresolved_dir_message` (so both gates read the same PR after a `cd`, and both block a merge
 that names no repo after a `cd` they can't follow) via
@@ -44,9 +45,9 @@ an equally sanctioned way to run `gh pr merge --auto` in this environment.
 
 Stdin JSON shape (PreToolUse): {"tool_name":"Bash" (or "PowerShell"),"tool_input":{"command":...},"cwd":...}
 
-Exit 2 — block (stderr shown to Claude), on any of: gh/network error, no comment carries both
-markers together, open findings with no recorded disposition, an incomplete checkpoints marker, or
-a stale marker.
+Exit 2 — block (stderr shown to Claude), on any of: gh/network error, an unknown viewer, no
+comment of the user's carries both markers together, open findings with no recorded disposition,
+an incomplete checkpoints marker, or a stale marker.
 Exit 0 — allow: not a `gh pr merge`, no `--auto` (or an explicit falsy value), a `--help`-only
 invocation, or all checks pass.
 """
@@ -110,6 +111,7 @@ try:
     _DISPOSED_RE = _pmfg._DISPOSED_RE
     _fetch_pr_json = _pmfg._fetch_pr_json  # carries the MERGE_GATE_TEST_JSON test seam
     _merge_dir = _pmfg._merge_dir  # so both gates read the same PR for a `cd <repo> &&` merge
+    _own_comments = _pmfg._own_comments  # only the user's comments count (dev-env#1464)
     UNRESOLVED_DIR = _pmfg.UNRESOLVED_DIR
 except Exception as exc:  # noqa: BLE001 -- fail CLOSED on ANY dependency-load failure (#717/#718)
     _fail_closed(
@@ -338,15 +340,24 @@ def main() -> None:
             "`gh pr merge` after CI is green (unaffected by this gate).\n"
         )
 
-    comments = pr.get("comments", []) or []
     body = pr.get("body", "") or ""
     commits = pr.get("commits", []) or []
     num = pr.get("number", ref or "current branch")
 
-    found = _qualifying_comment(comments)
+    if pr.get("viewerUnknown"):
+        _advisory(
+            f"[auto-merge-gate] BLOCKED: GitHub refused to say which account `gh` runs as, so no "
+            f"comment on PR #{num} can be shown to be the user's, and a stranger's markers must "
+            f"not pass this gate (dev-env#1464).\n\n"
+            f"To proceed: merge from a session whose `gh` token can read `GET /user`, or drop "
+            f"--auto and run a plain `gh pr merge` after CI is green.\n"
+        )
+    # Only the user's own comments count: on a public repo anyone can post the markers.
+    found = _qualifying_comment(_own_comments(pr))
     if found is None:
         _advisory(
-            f"[auto-merge-gate] BLOCKED: PR #{num} has no single comment carrying both the "
+            f"[auto-merge-gate] BLOCKED: PR #{num} has no single comment of the user's (written "
+            f"by the account `gh` runs as) carrying both the "
             f"`review-findings` and `premerge-checkpoints` markers together.\n\n"
             f"To proceed:\n"
             f"  1. Run `/review <PR-URL>` (emits both markers together), or\n"

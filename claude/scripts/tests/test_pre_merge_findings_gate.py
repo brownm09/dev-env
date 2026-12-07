@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for pre-merge-findings-gate.py's is_pr_merge_command pure helper.
+"""Tests for pre-merge-findings-gate.py's is_pr_merge_command pure helper, and for the
+author filter (dev-env#1464): `_own_comments` and `_findings_block` count a /review marker only
+from the user's own comment (`viewerDidAuthor`), and with an unknown viewer let the marker with
+the most findings decide.
 
 Exercises the command-detection predicate offline (no disk, no network, no
 gh). This is the file's *pure-helper* coverage layer, added alongside the
@@ -138,6 +141,56 @@ def test_unresolved_real_merge_command_is_not_help_only():
     assert is_pr_merge_command(command) is True
     assert is_merge_help_only(command) is False
     return "real merge command (no --help) -> is_merge_help_only False (findings evaluation unaffected)"
+
+
+# ---------------------------------------------------------------------------
+# Only the user's own /review markers count (dev-env#1464)
+# ---------------------------------------------------------------------------
+
+OPEN = "<!-- review-findings: blocking=1 non_blocking=0 -->"
+CLEAN = "<!-- review-findings: blocking=0 non_blocking=0 -->"
+
+
+def _pr(*comments, unknown=False):
+    p = {"number": 7, "body": "no disposition here",
+         "comments": [{"body": b, "viewerDidAuthor": mine} for b, mine in comments]}
+    if unknown:
+        p["viewerUnknown"] = True
+    return p
+
+
+def test_own_comments_keeps_only_viewer_authored():
+    p = {"comments": [{"body": "a", "viewerDidAuthor": True}, {"body": "b", "viewerDidAuthor": False},
+                      {"body": "c"}, {"body": "d", "viewerDidAuthor": "true"}]}
+    assert [c["body"] for c in mod._own_comments(p)] == ["a"]
+
+
+def test_known_good_own_clean_rereview_allows():
+    assert mod._findings_block(_pr((OPEN, True), (CLEAN, True)), "7") is None
+
+
+def test_known_bad_stranger_clean_marker_after_real_review_blocks():
+    msg = mod._findings_block(_pr((OPEN, True), (CLEAN, False)), "7")
+    assert msg and "1 blocking" in msg, msg
+
+
+def test_stranger_marker_alone_is_not_a_review():
+    assert mod._findings_block(_pr((OPEN, False)), "7") is None
+
+
+def test_unknown_viewer_most_findings_decides():
+    # Nobody can be shown to be the user, so a later clean marker can't hide the open one.
+    msg = mod._findings_block(_pr((OPEN, False), (CLEAN, False), unknown=True), "7")
+    assert msg and "1 blocking" in msg, msg
+    assert "may be a stranger's" in msg, msg  # says why an earlier review still counts
+    assert mod._findings_block(_pr((CLEAN, False), unknown=True), "7") is None
+    assert "stranger" not in mod._findings_block(_pr((OPEN, True)), "7")
+
+
+def test_disposition_still_clears_own_findings():
+    p = _pr((OPEN, True))
+    p["body"] = "## Review findings disposition\n- fixed"
+    assert mod._findings_block(p, "7") is None
 
 
 # ---------------------------------------------------------------------------

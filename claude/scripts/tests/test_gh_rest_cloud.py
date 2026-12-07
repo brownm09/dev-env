@@ -48,7 +48,7 @@ path = [x for x in a if x.startswith("repos/")][0]
 P = {"html_url": "https://github.com/o/r/pull/7", "number": 7, "state": "closed", "body": "Closes #3",
      "merged_at": "2026-01-01T00:00:00Z", "title": "T"}
 if "/comments" in path:
-    out = [[{"body": "<!-- review-findings: blocking=1 non_blocking=0 -->", "created_at": "2026-01-02T00:00:00Z"}]]
+    out = [[{"body": "<!-- review-findings: blocking=1 non_blocking=0 -->", "created_at": "2026-01-02T00:00:00Z", "user": {"login": "me"}}]]
 elif path.endswith("/commits?per_page=100"):
     out = [[{"commit": {"committer": {"date": "2026-01-01T00:00:00Z"}}}]]
 elif "/pulls?" in path:

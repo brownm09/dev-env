@@ -9,10 +9,21 @@ ADR-083's Follow-up item 3). `main()`'s stdin/exit-2 plumbing and the live `gh p
 (`_fetch_pr_json`, reused from `pre-merge-findings-gate.py` and already covered by that file's own
 test suite) are not covered here -- pure-helper convention, matching
 `test_pre_merge_findings_gate.py`'s own scope note.
+
+Exception: the author-filter cases (dev-env#1464) run the real hook through the
+MERGE_GATE_TEST_JSON seam, since the filter lives in `main()`; they isolate the heartbeat ledger.
 """
 import importlib.util
+import json
 import os
+import subprocess
 import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
+
+isolate_heartbeat()  # the author-filter cases below run the real hook (dev-env#1464)
 
 # ---------------------------------------------------------------------------
 # Load the module under test without executing main()
@@ -312,6 +323,48 @@ def test_qualifying_comment_last_match_wins_within_a_single_comment_body():
     _, mk, ck = found
     assert mk.groups() == ("0", "0")
     assert ck.groups() == ("written", "updated")
+
+
+# ---------------------------------------------------------------------------
+# Only the user's own markers count (dev-env#1464): the real hook, via MERGE_GATE_TEST_JSON
+# ---------------------------------------------------------------------------
+
+def _run_auto_gate(comments, unknown=False):
+    pr = {"number": 7, "body": "no disposition", "comments": comments,
+          "commits": [{"committedDate": "2026-07-05T09:00:00Z"}]}
+    if unknown:
+        pr["viewerUnknown"] = True
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "pr.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(pr, f)
+        payload = json.dumps({"tool_name": "Bash", "cwd": d,
+                              "tool_input": {"command": "gh pr merge 7 --repo o/r --auto --squash"}})
+        return subprocess.run([sys.executable, os.path.abspath(_SCRIPT)], input=payload, text=True,
+                              capture_output=True, env=dict(os.environ, MERGE_GATE_TEST_JSON=path))
+
+
+def _review(mine, findings=_FINDINGS_CLEAN):
+    return {"body": f"{findings}\n{_CHECKPOINTS_OK}", "createdAt": "2026-07-05T10:00:00Z",
+            "viewerDidAuthor": mine}
+
+
+def test_auto_gate_known_good_own_review_allows():
+    r = _run_auto_gate([_review(True)])
+    assert r.returncode == 0, r.stderr
+
+def test_auto_gate_known_bad_stranger_review_blocks():
+    r = _run_auto_gate([_review(True, "<!-- review-findings: blocking=1 non_blocking=0 -->"), _review(False)])
+    assert r.returncode == 2, r.stderr
+    assert "1 blocking" in r.stderr, r.stderr  # the user's own review decides, not the stranger's
+
+def test_auto_gate_stranger_review_alone_is_no_review():
+    r = _run_auto_gate([_review(False)])
+    assert r.returncode == 2 and "no single comment of the user's" in r.stderr, r.stderr
+
+def test_auto_gate_unknown_viewer_blocks():
+    r = _run_auto_gate([_review(True)], unknown=True)
+    assert r.returncode == 2 and "GET /user" in r.stderr, r.stderr
 
 
 # ---------------------------------------------------------------------------

@@ -7,6 +7,8 @@
 #   - clean review (0 findings)            -> allow  (exit 0)
 #   - open findings, no disposition        -> BLOCK  (exit 2)
 #   - open findings, disposition recorded  -> allow  (exit 0)
+#   - open findings, then a stranger's clean marker -> BLOCK (exit 2, dev-env#1464)
+#   - open findings, then the user's own clean re-review -> allow (exit 0)
 #   - no /review marker on the PR          -> allow  (exit 0)
 #   - gh failure                           -> allow  (exit 0, fail-open)
 #   - command is not `gh pr merge`         -> allow  (exit 0)
@@ -35,11 +37,14 @@ trap 'rm -rf "$HOOK_HEARTBEAT_DIR_OVERRIDE"' EXIT
 # Encode a string as a JSON string literal (handles quotes/backslashes).
 json_str() { $PY -c 'import json,sys; print(json.dumps(sys.stdin.read()), end="")'; }
 
-# Write canned PR JSON (number/body/one comment) to a temp file; echo its path.
-canned() { # body comment_body
+# Write canned PR JSON (number/body/comments) to a temp file; echo its path. Each comment is the
+# user's own (viewerDidAuthor) unless its body is prefixed "STRANGER:" (dev-env#1464).
+canned() { # body comment_body [comment_body ...]
   local f; f=$(mktemp)
-  $PY -c 'import json,sys; print(json.dumps({"number":999,"body":sys.argv[1],"comments":[{"body":sys.argv[2]}]}))' \
-    "$1" "$2" > "$f"
+  $PY -c 'import json,sys
+cs = [{"body": b[9:], "viewerDidAuthor": False} if b.startswith("STRANGER:") else {"body": b, "viewerDidAuthor": True}
+      for b in sys.argv[2:]]
+print(json.dumps({"number": 999, "body": sys.argv[1], "comments": cs}))' "$@" > "$f"
   echo "$f"
 }
 
@@ -79,6 +84,14 @@ RC=$(run_gate "$MERGE_CMD" "$J" "PowerShell"); [ "$RC" = "2" ] && ok "exit 2 (bl
 
 echo "[3] open findings, disposition recorded -> allow"
 J=$(canned "## Review findings disposition: all fixed" "$MARK_OPEN")
+RC=$(run_gate "$MERGE_CMD" "$J"); [ "$RC" = "0" ] && ok "exit 0" || bad "expected 0, got $RC"; rm -f "$J"
+
+echo "[3b] open findings, then a STRANGER's clean marker -> BLOCK (dev-env#1464)"
+J=$(canned "body with no disposition section" "$MARK_OPEN" "STRANGER:$MARK_CLEAN")
+RC=$(run_gate "$MERGE_CMD" "$J"); [ "$RC" = "2" ] && ok "exit 2 (stranger's marker ignored)" || bad "expected 2, got $RC"; rm -f "$J"
+
+echo "[3c] open findings, then the user's own clean re-review -> allow (dev-env#1464)"
+J=$(canned "body with no disposition section" "$MARK_OPEN" "$MARK_CLEAN")
 RC=$(run_gate "$MERGE_CMD" "$J"); [ "$RC" = "0" ] && ok "exit 0" || bad "expected 0, got $RC"; rm -f "$J"
 
 echo "[4] no /review marker -> allow"
