@@ -38,7 +38,9 @@ Look only at comments with `viewerDidAuthor: true`:
   ``- [x] **Approve merge** for `<HEAD7>` `` as its first box line (outside any code fence): the user has signed off on this
   commit. Remove the `signoff-pending` label if the PR carries it, say so, and stop.
 - A `<!-- design-signoff-carried: sha=<HEAD> from=<sha> -->` marker whose `from` readout is ticked:
-  an earlier run already carried the approval to this commit. Do the same as for a ticked readout.
+  an earlier run already carried the approval to this commit. Do the same as for a ticked readout,
+  unless the user asked for a full sign-off (a reply on that comment, or in the session): then go
+  to Step 2, and Step 3's readout opens with what changed since the approval.
 - A `<!-- design-signoff: sha=<HEAD> outcome=pending -->` marker while **STATE** is `OPEN`: an
   earlier unattended run flagged the PR but its merge didn't happen. If this session is attended
   (Step 4), remove the label (`gh pr edit "<PR_URL>" --remove-label signoff-pending`) so the gate
@@ -82,7 +84,9 @@ docs and a rebase are not. When unsure, it is substantial.
   <2-4 bullets in plain words, one per commit or group of commits, each saying why it leaves the
   design alone>
 
-  Disagree? Reply here, or ask for a full sign-off with `/signoff <PR_URL>`.
+  The PR can merge as soon as this is posted. Disagree? Reply here, or tell the Claude session:
+  before the merge, the PR gets a new readout to approve; after it, the change becomes a follow-up
+  issue.
 
   <!-- design-signoff-carried: sha=<HEAD> from=<APPROVED> -->
   ```
