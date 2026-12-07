@@ -626,7 +626,7 @@ though the diff changes what a person or session sees or does; it says `Not run`
 (a disclosed gap, not a malformed section); it has no task table; its tester was
 shown the code, design, issue or PR (for session-facing output, the text under test is the UI and
 doesn't count); its tasks name the controls to use instead of the user's goals;
-a reported problem, or a hesitation judged real, has no disposition; a web page has no
+a reported problem, or a hesitation or wrong turn judged real, has no disposition; a web page has no
 accessibility table; there is no **Try it yourself** line; or the commit it tested is older than a later change in the
 diff to what the user sees. Non-blocking for the same reason as above.
 
