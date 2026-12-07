@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for pre-merge-findings-gate.py's is_pr_merge_command pure helper.
+"""Tests for pre-merge-findings-gate.py's is_pr_merge_command pure helper, and for the
+author filter (dev-env#1464): `_own_comments` and `_findings_block` count a /review marker only
+from the user's own comment (`viewerDidAuthor`), and with an unknown viewer let the marker with
+the most findings decide.
 
 Exercises the command-detection predicate offline (no disk, no network, no
 gh). This is the file's *pure-helper* coverage layer, added alongside the
@@ -179,7 +182,9 @@ def test_unknown_viewer_most_findings_decides():
     # Nobody can be shown to be the user, so a later clean marker can't hide the open one.
     msg = mod._findings_block(_pr((OPEN, False), (CLEAN, False), unknown=True), "7")
     assert msg and "1 blocking" in msg, msg
+    assert "may be a stranger's" in msg, msg  # says why an earlier review still counts
     assert mod._findings_block(_pr((CLEAN, False), unknown=True), "7") is None
+    assert "stranger" not in mod._findings_block(_pr((OPEN, True)), "7")
 
 
 def test_disposition_still_clears_own_findings():

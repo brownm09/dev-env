@@ -9,6 +9,9 @@ ADR-083's Follow-up item 3). `main()`'s stdin/exit-2 plumbing and the live `gh p
 (`_fetch_pr_json`, reused from `pre-merge-findings-gate.py` and already covered by that file's own
 test suite) are not covered here -- pure-helper convention, matching
 `test_pre_merge_findings_gate.py`'s own scope note.
+
+Exception: the author-filter cases (dev-env#1464) run the real hook through the
+MERGE_GATE_TEST_JSON seam, since the filter lives in `main()`; they isolate the heartbeat ledger.
 """
 import importlib.util
 import json

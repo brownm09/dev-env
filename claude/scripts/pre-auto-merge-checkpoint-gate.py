@@ -11,8 +11,8 @@ This hook only acts when a `gh pr merge` command carries `--auto` (not an explic
 `--auto=false/0/no`, a genuine no-op mirroring `is_mutating_gh_segment`'s `--delete-branch=false`
 handling). When active, it requires the PR's single most recent comment of the user's
 (`viewerDidAuthor`, dev-env#1464: anyone can comment on a public repo; an unknown viewer blocks)
-that carries BOTH markers together, with: the review-findings marker clean or disposed (identical condition to the sibling
-gate), both premerge-checkpoints fields holding one of their two valid values
+that carries BOTH markers together, with: the review-findings marker clean or disposed
+(identical condition to the sibling gate), both premerge-checkpoints fields holding one of their two valid values
 (`written`/`not-warranted`, `updated`/`not-applicable` — a third literal `missing` exists for an
 unresolved gap and deliberately fails this check), and that comment's `createdAt` no older than
 the PR's current head commit's `committedDate`.
@@ -26,8 +26,8 @@ this gate does not touch at all.
 
 Takes `is_pr_merge_command` from `_hookio` (dev-env#1168) and reuses `pre-merge-findings-gate.py`'s
 `_parse_merge_target`, `_MARKER_RE`,
-`_DISPOSED_RE`, `_own_comments`, `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test seam, retries
-a failed GraphQL read over REST, and ends within the hook's timeout, so a hung read still blocks
+`_DISPOSED_RE`, `_own_comments`, `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test
+seam, retries a failed GraphQL read over REST, and ends within the hook's timeout, so a hung read still blocks
 here rather than getting the hook killed), `_merge_dir`, `UNRESOLVED_DIR` and
 `unresolved_dir_message` (so both gates read the same PR after a `cd`, and both block a merge
 that names no repo after a `cd` they can't follow) via
@@ -46,8 +46,8 @@ an equally sanctioned way to run `gh pr merge --auto` in this environment.
 Stdin JSON shape (PreToolUse): {"tool_name":"Bash" (or "PowerShell"),"tool_input":{"command":...},"cwd":...}
 
 Exit 2 — block (stderr shown to Claude), on any of: gh/network error, an unknown viewer, no
-comment of the user's carries both markers together, open findings with no recorded disposition, an incomplete checkpoints marker, or
-a stale marker.
+comment of the user's carries both markers together, open findings with no recorded disposition,
+an incomplete checkpoints marker, or a stale marker.
 Exit 0 — allow: not a `gh pr merge`, no `--auto` (or an explicit falsy value), a `--help`-only
 invocation, or all checks pass.
 """

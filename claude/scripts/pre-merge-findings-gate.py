@@ -70,8 +70,8 @@ every merge hook shares: top-level statements only, so a `gh pr merge` mentioned
 inside a heredoc body or `$()` subshell (dev-env#499) never pays this hook's live
 `gh pr view` call.
 
-`_parse_merge_target`, `_MARKER_RE`, `_DISPOSED_RE`, `_fetch_pr_json`, `_merge_dir`, `_own_comments`,
-`UNRESOLVED_DIR` and `unresolved_dir_message` are also imported by `pre-auto-merge-checkpoint-gate.py` (ADR-083) via a dynamic
+`_parse_merge_target`, `_MARKER_RE`, `_DISPOSED_RE`, `_fetch_pr_json`, `_merge_dir`,
+`_own_comments`, `UNRESOLVED_DIR` and `unresolved_dir_message` are also imported by `pre-auto-merge-checkpoint-gate.py` (ADR-083) via a dynamic
 `importlib.util.spec_from_file_location` load, despite their leading underscore —
 do not rename, remove, or change the signature/regex-group shape of any of these
 without updating that file too.
@@ -450,10 +450,15 @@ def _findings_block(pr, ref):
         return None  # author recorded a disposition section
 
     num = pr.get("number", ref or "current branch")
+    why_this_review = (
+        "GitHub wouldn't say which account `gh` runs as, so any comment may be a stranger's and "
+        "the review with the most findings counts, even if a later one is clean.\n\n"
+        if unknown else "")
     return (
         f"[merge-gate] BLOCKED: PR #{num} has an open /review with "
         f"{blocking} blocking + {non_blocking} non-blocking finding(s), and the PR "
         f"body records no disposition.\n\n"
+        f"{why_this_review}"
         f"Per ADR-028, every finding must be either FIXED in this PR or FILED as a "
         f"tracked issue and linked - none may be left \"as-is\".\n\n"
         f"To proceed:\n"
