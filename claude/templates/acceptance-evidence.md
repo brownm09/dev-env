@@ -205,6 +205,11 @@ expected result, a test, a file and what it contains, or an observable behaviour
 | 1 | The hook works. | `py -3 claude/scripts/tests/test_foo.py` passes, including a case for an empty transcript. |
 | 2 | Docs are updated. | `docs/REFERENCE.md` has a `foo-hook` row in the Hooks table. |
 | 3 | The page is clean. | The page renders with no console errors at 375 px width. |
+| 4 | The design is documented. | This issue has a `## Design record` with its driving attributes, tradeoff points, alternatives rejected and Pass 3, and links to its ADR, mockups, research and experiment pre-registration (or `none`) → `py -3 ~/.claude/scripts/design-record-check.py --repo <owner>/<repo> <N>` prints `complete`. |
+
+Every implementation issue carries row 4's criterion, or `Exempt: <reason>` in its design record
+when the work makes no design decision. The record's skeleton is
+[`claude/templates/design-record.md`](design-record.md).
 
 Keep each criterion to one top-level line (§1.3). Put detail in sub-items, since only the
 top-level line is copied into the table.

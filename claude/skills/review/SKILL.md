@@ -568,6 +568,31 @@ Decision record: [ADR-153](../../../docs/adr/153-acceptance-criteria-filing-and-
      issue, or an `Exempt: <reason>` line (global `claude/CLAUDE.md` → Git Workflow). If the PR
      has no linked issue, link it with `Closes #N`.
 6. **Emit** each issue's block in Step 8, whatever the outcome.
+7. **Design record** (global `claude/CLAUDE.md` → Git Workflow; skeleton and labels in
+   `~/.claude/templates/design-record.md`; [ADR-172](../../../docs/adr/172-design-record-on-the-ticket.md)).
+   For the same linked issues, run the presence check:
+
+   ```bash
+   py -3 ~/.claude/scripts/design-record-check.py --repo <owner>/<repo> <N> [<N>...]
+   ```
+
+   It prints one line per issue. Exit 1 is a failed read: report it as a tool error, as in step 1.
+   Then record findings for Step 6, all **non-blocking**, since the check is uncalibrated for
+   blocking (ADR-144) and drift is a model's judgement:
+   - **[documentation] — Design record missing or incomplete**, one per issue whose line reads
+     `none`, `empty` or `incomplete`, quoting the line. `exempt` and `complete` produce no finding.
+     **Suggestion:** add or complete the `## Design record` in the issue description from the plan,
+     or write `Exempt: <reason>` when the work makes no design decision.
+   - **[maintainability] — Design drift**, one per place where the diff contradicts a record that
+     exists (`complete` or `incomplete`): it builds an alternative the record rejected, drops or
+     reverses a stated tradeoff, or makes a design decision the record doesn't mention. Read the
+     record in full against DIFF and name the record line and the hunk. An `Amended` line that
+     covers the change is not drift.
+     **Suggestion:** if the design changed on purpose, amend the record (`Amended YYYY-MM-DD: <what
+     and why>`); otherwise change the code to match it.
+
+   Step 8's Design decisions section is built from the record, so read it once here and keep it for
+   Step 8.
 
 **Calibration.** The severity line above is `blocking` because blind scoring on known-good and
 known-bad merged PRs measured no false blocks after round 3 fixed the one found earlier. That fix
@@ -697,6 +722,7 @@ Assign each finding to one of four buckets:
 - Scope-of-change findings from Step 4 / Subagent B (out-of-scope hunks, speculative code)
 - Step 2c suggestion to create a README where none exists
 - Step 2g `not verifiable` rows with no stated verification path, and a missing or empty criteria section
+- Step 2g item 7: a missing or incomplete design record, and design drift
 
 **Questions for Author:**
 - Only for ambiguities where intent is genuinely unclear — frame as a question, not a criticism.
@@ -763,7 +789,9 @@ approval step, reliability of a gate.>
 - **What would make it wrong:** <the condition that would reverse it>
 
 <One numbered entry per decision the change makes in solving the problems the linked issue raises,
-taken from the PR body and the issue's design notes and checked against the diff. Every problem
+taken from the linked issue's `## Design record` (Step 2g item 7) and the PR body, and checked
+against the diff. Where Step 2g found drift, the entry describes what the diff does and says it
+departs from the record. Every problem
 the issue raises gets at least one entry. Link a primary source for the principle behind an entry
 where one exists. If the change makes no real design decision, say so in one line.>
 
