@@ -1,0 +1,11 @@
+{
+  "name": "dev-env-mods",
+  "owner": { "name": "brownm09" },
+  "plugins": [
+    {
+      "name": "signoff-queue",
+      "source": "./signoff-queue",
+      "description": "The design sign-off queue beside the chat (dev-env#1477)"
+    }
+  ]
+}

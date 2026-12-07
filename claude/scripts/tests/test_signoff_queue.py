@@ -639,6 +639,130 @@ class CommandLine(unittest.TestCase):
         self.assertIn("Nothing awaits your sign-off.", out.getvalue())
 
 
+def run_main(argv, g, stdin=b""):
+    """sq.main as the mod runs it: returns (exit code, the JSON object it printed)."""
+    out = io.StringIO()
+    with redirect_stdout(out), \
+            mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(stdin), encoding="utf-8")):
+        code = sq.main(argv, gh=g)
+    return code, json.loads(out.getvalue())
+
+
+class ModBackend(unittest.TestCase):
+    """The modes the sign-off queue mod (claude/mods/signoff-queue/, dev-env#1477) calls."""
+
+    def setUp(self):
+        self.g = world()
+        self.code, self.queue = run_main(["--json"], self.g)
+        self.items = {f"{it['repo']}#{it['number']}": it for it in self.queue["items"]}
+
+    def approve(self, ref, head=HEAD, shown=None):
+        shown = shown or self.items[ref]["readout"]["digest"]
+        return run_main(["--approve", ref, "--head", head, "--shown", shown], self.g)
+
+    def test_json_lists_what_list_lists(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            sq.main(["--list"], gh=world())
+        listed = re.findall(r"^\s+\d+\s+(\S+#\d+)", out.getvalue(), re.MULTILINE)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(list(self.items), listed)
+        self.assertEqual(len(listed), 6)
+
+    def test_json_item_carries_what_the_mod_draws(self):
+        it = self.items["merickvaughn/lifting-logbook#3"]
+        body = self.g.comments[min(c for c in self.g.comments
+                                   if self.g.comments[c]["number"] == 3)]["body"]
+        self.assertEqual(it["readout"]["body"], body)
+        self.assertEqual(it["readout"]["digest"], sq.digest(body))
+        self.assertEqual((it["status"], it["head"], it["state"]), ("ready", HEAD, "merged"))
+        self.assertEqual(it["stateLine"], f"Merged before sign-off, flagged {gate.PENDING_LABEL}")
+        self.assertIsNone(self.items["brownm09/dev-env#8"]["readout"])
+        self.assertEqual(self.items["brownm09/dev-env#1"]["stateLine"],
+                         "Open: the merge is blocked until you approve")
+
+    def test_json_says_why_the_queue_could_not_be_built(self):
+        g = world()
+        g.viewer = ""
+        code, out = run_main(["--json"], g)
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertIn("which account", out["error"])
+
+    def test_approve_ticks_the_box_and_the_real_gate_accepts(self):
+        self.assertEqual(run_gate(self.g.gate_json("brownm09/dev-env", 1)).returncode, 2)
+        code, out = self.approve("brownm09/dev-env#1")
+        self.assertEqual((code, out["ok"], out["decision"]), (0, True, "Approved"))
+        self.assertIn("ticked Approve merge in the readout", out["notes"])
+        self.assertEqual((out["item"]["status"], out["item"]["waiting"]), ("approved", False))
+        self.assertTrue(self.items["brownm09/dev-env#1"]["waiting"])
+        after = run_gate(self.g.gate_json("brownm09/dev-env", 1))
+        self.assertEqual(after.returncode, 0, after.stderr)
+        self.assertEqual(gate.decide(self.g.gate_json("brownm09/dev-env", 1)), (True, "signed off"))
+
+    def test_approve_removes_the_pending_label(self):
+        code, out = self.approve("merickvaughn/lifting-logbook#3")
+        self.assertEqual(code, 0)
+        self.assertNotIn(gate.PENDING_LABEL, self.g.prs[("merickvaughn/lifting-logbook", 3)]["labels"])
+
+    def test_approve_writes_nothing_when_the_head_commit_moved(self):
+        self.g.prs[("brownm09/dev-env", 1)]["head"] = OLD
+        self.g.comment("brownm09/dev-env", 1, readout(OLD))  # even with a readout for the new head
+        code, out = self.approve("brownm09/dev-env#1")
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertIn("new commit", out["error"])
+        self.assertEqual(self.g.writes, [])
+        self.assertEqual(out["item"]["head"], OLD)  # the mod redraws the PR as it is now
+
+    def test_approve_writes_nothing_when_the_readout_changed_after_it_was_shown(self):
+        cid = next(c for c, v in self.g.comments.items() if v["number"] == 1 and v["repo"] == "brownm09/dev-env")
+        self.g.comments[cid]["body"] = readout(HEAD).replace("No blocking findings.", "One blocking finding.")
+        code, out = self.approve("brownm09/dev-env#1")
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertIn("changed on GitHub after this page showed it", out["error"])
+        self.assertEqual(self.g.writes, [])
+        self.assertEqual(out["item"]["readout"]["digest"], sq.digest(self.g.comments[cid]["body"]))
+
+    def test_approve_writes_nothing_when_a_newer_readout_was_posted(self):
+        self.g.comment("brownm09/dev-env", 1, readout(HEAD) + "\nRevised.\n")
+        code, out = self.approve("brownm09/dev-env#1")
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertEqual(self.g.writes, [])
+
+    def test_approve_refuses_bad_arguments_and_writes_nothing(self):
+        for argv in (["--approve", "brownm09/dev-env#1", "--head", HEAD],               # no fingerprint
+                     ["--approve", "brownm09/dev-env#1", "--head", HEAD[:7], "--shown", "0" * 64],
+                     ["--approve", "brownm09/dev-env/../x#1", "--head", HEAD, "--shown", "0" * 64]):
+            g = world()
+            code, out = run_main(argv, g)
+            self.assertEqual((code, out["ok"]), (1, False), argv)
+            self.assertEqual(g.writes, [], argv)
+
+    def test_no_readout_offers_nothing_to_approve(self):
+        code, out = run_main(["--approve", "brownm09/dev-env#8", "--head", HEAD, "--shown", "0" * 64], self.g)
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertIn("/signoff", out["error"])
+        self.assertEqual(self.g.writes, [])
+
+    def test_request_changes_posts_the_users_words_from_stdin(self):
+        words = "Rename the button — and keep the émigré check.".encode("utf-8")
+        code, out = run_main(["--request-changes", "brownm09/dev-env#1", "--head", HEAD], self.g, words)
+        self.assertEqual((code, out["ok"], out["decision"]), (0, True, "Changes requested"))
+        (method, path, payload), = self.g.writes
+        self.assertEqual((method, path), ("POST", "repos/brownm09/dev-env/issues/1/comments"))
+        self.assertIn(words.decode("utf-8"), payload["body"])
+        self.assertIn(f"`{HEAD[:7]}`", payload["body"])
+
+    def test_request_changes_names_the_commit_the_user_read(self):
+        self.g.prs[("brownm09/dev-env", 1)]["head"] = OLD
+        run_main(["--request-changes", "brownm09/dev-env#1", "--head", HEAD], self.g, b"x")
+        self.assertIn(f"`{HEAD[:7]}`", self.g.writes[0][2]["body"])
+
+    def test_request_changes_refuses_empty_text(self):
+        code, out = run_main(["--request-changes", "brownm09/dev-env#1", "--head", HEAD], self.g, b"  ")
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertEqual(self.g.writes, [])
+
+
 # Roughly what GitHub's body_html looks like for a readout, so the demo reads like the real page.
 DEMO_HTML = """<h2>Sign-off readout for <code>{sha7}</code></h2>
 <ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled>
