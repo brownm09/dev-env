@@ -26,7 +26,8 @@ and one fetch serve both, since every shell call starts each wired hook (dev-env
 
 Merges covered: a top-level `gh pr merge`, and the REST merge fallback
 `gh api -X PUT repos/<o>/<r>/pulls/<N>/merge` (`is_rest_merge_command`, dev-env#986), which is read
-over REST. A `cd <path> &&` before the merge is followed (`_merge_dir`) when the directory exists.
+over REST. A `cd <path> &&` before the merge is followed (`_merge_dir`, Git Bash `~` and `/c/`
+forms included); a target it can't find skips the read with an advisory.
 A failed `gh pr view` is retried over REST before the gate gives up, since GraphQL exhaustion is
 the routine failure; a timed-out one isn't, and the whole read ends within READ_BUDGET_SECONDS,
 under the hook's 30 s timeout.
@@ -60,10 +61,10 @@ every merge hook shares: top-level statements only, so a `gh pr merge` mentioned
 inside a heredoc body or `$()` subshell (dev-env#499) never pays this hook's live
 `gh pr view` call.
 
-`_parse_merge_target`, `_MARKER_RE`, `_DISPOSED_RE`, and `_fetch_pr_json` are also
-imported by `pre-auto-merge-checkpoint-gate.py` (ADR-083) via a dynamic
+`_parse_merge_target`, `_MARKER_RE`, `_DISPOSED_RE`, `_fetch_pr_json`, `_merge_dir` and
+`UNRESOLVED_DIR` are also imported by `pre-auto-merge-checkpoint-gate.py` (ADR-083) via a dynamic
 `importlib.util.spec_from_file_location` load, despite their leading underscore —
-do not rename, remove, or change the signature/regex-group shape of any of these four
+do not rename, remove, or change the signature/regex-group shape of any of these
 without updating that file too.
 
 Also fires for the PowerShell tool (dev-env#620): registered under both the
@@ -87,8 +88,9 @@ import time
 from _closing_negation import accidental_closes
 import _hookout
 from _hookio import (
+    _BARE_MERGE_RE,
+    _MERGE_CD_CHAIN_RE,
     GH_PR_MERGE,
-    effective_merge_dir,
     is_merge_help_only,
     is_pr_merge_command,
     is_rest_merge_command,
@@ -191,20 +193,35 @@ _REST_MERGE_PATH_RE = re.compile(r"/pulls/\d+/merge\b")
 READ_BUDGET_SECONDS = 24
 
 
+# Returned by `_merge_dir` when a `cd` names a directory this process can't find.
+UNRESOLVED_DIR = object()
+
+
 def _merge_dir(command, session_cwd, rest_merge):
     """The directory the merge runs in: `cd <repo> && gh pr merge` merges <repo>'s PR.
 
-    For a REST merge only a `cd` before the merge call counts (`effective_merge_dir` stops at
-    `gh pr merge` only). A directory this process can't see (`/c/...`, `~`, `$VAR`) falls back to
-    the session directory, as before `cd` handling existed, rather than failing the read.
+    Only the last `cd` before the merge statement counts (for a REST merge, before its
+    `/pulls/<N>/merge` path). Git Bash forms are translated: `~` is expanded and `/c/...` becomes
+    `C:/...`. A target that still isn't a directory (`$VAR`, a typo) returns UNRESOLVED_DIR: reading
+    the session repo instead would check an unrelated PR with the same number.
     """
-    if not session_cwd:
-        return None
-    if rest_merge:
-        m = _REST_MERGE_PATH_RE.search(command)
-        command = command[: m.start()] if m else command
-    path = effective_merge_dir(command, session_cwd)
-    return path if os.path.isdir(path) else session_cwd
+    m = (_REST_MERGE_PATH_RE if rest_merge else _BARE_MERGE_RE).search(command)
+    region = command[: m.start()] if m else command
+    target = None
+    for cd in _MERGE_CD_CHAIN_RE.finditer(region):
+        target = cd.group(1).strip("\"'")
+    if not target:
+        return session_cwd
+    path = os.path.expanduser(target)
+    drive = re.match(r"^/([A-Za-z])(?:/(.*))?$", path)
+    if drive and os.name == "nt":
+        path = f"{drive.group(1).upper()}:/{drive.group(2) or ''}"
+    if not os.path.isabs(path):
+        if not session_cwd:
+            return UNRESOLVED_DIR
+        path = os.path.join(session_cwd, path)
+    path = os.path.normpath(path)
+    return path if os.path.isdir(path) else UNRESOLVED_DIR
 
 
 def _fetch_pr_json(view_cmd, cwd, rest=False):
@@ -288,6 +305,11 @@ def main() -> None:
         sys.exit(0)
 
     cwd = _merge_dir(command, read_cwd(data) or None, rest_merge)
+    if cwd is UNRESOLVED_DIR:
+        _advisory("[merge-gate] The `cd` before this merge names a directory this hook can't find, "
+                  "so it can't tell which PR is being merged. Merge allowed — manually confirm all "
+                  "/review findings are fixed-or-filed per ADR-028, and, if its body says "
+                  "`Required: yes` under Design sign-off, that the user signed off (ADR-170).")
     if rest_merge:
         # The documented REST merge (`gh api -X PUT repos/<o>/<r>/pulls/<N>/merge`, dev-env#986),
         # used when GraphQL is exhausted, so read the PR over REST too.
@@ -334,6 +356,9 @@ def main() -> None:
             blocks.append(_signoff_gate.block_message(url, reason))
         elif reason == _signoff_gate.PENDING_REASON and blocks:
             blocks.append(_signoff_gate.stale_pending_message(url))
+        elif reason == _signoff_gate.VIEWER_UNKNOWN_REASON:
+            notes.append(f"[signoff-gate] {url} needs design sign-off, but {reason}. Confirm the "
+                         f"user ticked Approve merge in the readout for the head commit (ADR-170).")
     except Exception as exc:
         notes.append(f"[signoff-gate] Internal error ({type(exc).__name__}); merge not checked for "
                      f"design sign-off. Confirm the user signed off if the body says `Required: yes`.")

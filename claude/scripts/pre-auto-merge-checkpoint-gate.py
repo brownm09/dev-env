@@ -107,6 +107,8 @@ try:
     _MARKER_RE = _pmfg._MARKER_RE
     _DISPOSED_RE = _pmfg._DISPOSED_RE
     _fetch_pr_json = _pmfg._fetch_pr_json  # carries the MERGE_GATE_TEST_JSON test seam
+    _merge_dir = _pmfg._merge_dir  # so both gates read the same PR for a `cd <repo> &&` merge
+    UNRESOLVED_DIR = _pmfg.UNRESOLVED_DIR
 except Exception as exc:  # noqa: BLE001 -- fail CLOSED on ANY dependency-load failure (#717/#718)
     _fail_closed(
         f"[auto-merge-gate] BLOCKED: the --auto checkpoint gate could not load its "
@@ -309,7 +311,14 @@ def main() -> None:
     if is_merge_help_only(command):
         sys.exit(0)
 
-    cwd = read_cwd(data) or None
+    cwd = _merge_dir(command, read_cwd(data) or None, False)
+    if cwd is UNRESOLVED_DIR:
+        _advisory(
+            "[auto-merge-gate] BLOCKED: the `cd` before this merge names a directory this hook "
+            "can't find, so it can't tell which PR is being merged. This gate fails closed for "
+            "--auto (ADR-083). To proceed: use a Windows path in the `cd` (C:/...), or drop --auto "
+            "and run a plain `gh pr merge` after CI is green."
+        )
     ref, repo = _parse_merge_target(command)
 
     view_cmd = ["gh", "pr", "view"]

@@ -32,6 +32,7 @@ import _gh_rest  # noqa: E402
 import _signoff_gate as gate  # noqa: E402
 
 HOOK = os.path.join(SCRIPTS, "pre-merge-findings-gate.py")
+AUTO_HOOK = os.path.join(SCRIPTS, "pre-auto-merge-checkpoint-gate.py")
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 OLD = "fedcba9876543210fedcba9876543210fedcba98"
 YES = "## Summary\nx\n\n## Design sign-off\n\nRequired: yes — architecture: new hook\n\n## Testing\nok\n"
@@ -68,6 +69,16 @@ class Required(unittest.TestCase):
 
     def test_backticked_value(self):
         self.assertIs(gate.required("## Design sign-off\nRequired: `yes` — ui-ux\n"), True)
+
+    def test_backtick_inside_a_real_comment_does_not_reach_past_it(self):
+        # GitHub ends the comment at its first `-->`; the section after it is shown.
+        body = ("<!-- template: wrap code in ` marks --> see `x`\n\n" + YES
+                + "\n<!-- findings-disposed -->\n")
+        self.assertIs(gate.required(body), True)
+
+    def test_code_span_across_a_line_break_does_not_hide_the_section(self):
+        body = "Intro `<!--\nopener` text.\n\n" + YES + "\n<!-- findings-disposed -->\n"
+        self.assertIs(gate.required(body), True)
 
     def test_backticked_comment_opener_does_not_hide_the_section(self):
         # GitHub shows both as text; stripped as a real comment they would hide the section.
@@ -146,6 +157,18 @@ class Decide(unittest.TestCase):
     def test_ticked_box_for_old_commit_blocks(self):
         self.assertFalse(gate.decide(pr(YES, [readout(OLD, True)]))[0])
 
+    def test_readout_marker_quoted_in_backticks_blocks(self):
+        # A marker shown as code is not a marker.
+        c = readout(HEAD, True)
+        c["body"] = c["body"].replace(f"<!-- design-signoff-readout: sha={HEAD} -->",
+                                      f"`<!-- design-signoff-readout: sha={HEAD} -->`")
+        self.assertFalse(gate.decide(pr(YES, [c]))[0])
+
+    def test_unknown_viewer_allows_with_its_reason(self):
+        p = pr(YES, [readout(HEAD, False)])
+        p["viewerUnknown"] = True
+        self.assertEqual(gate.decide(p), (True, gate.VIEWER_UNKNOWN_REASON))
+
     def test_ticked_box_without_readout_marker_blocks(self):
         c = {"viewerDidAuthor": True, "body": f"- [x] **Approve merge** for `{HEAD[:7]}`"}
         self.assertFalse(gate.decide(pr(YES, [c]))[0])
@@ -190,7 +213,17 @@ class Decide(unittest.TestCase):
         self.assertFalse(gate.decide(pr(YES, [c]))[0])
 
 
-def run_hook(command, pr_json, cwd=None):
+def _hook_timeouts(scripts):
+    """The `timeout` each named hook is wired with in claude/settings.shared.json."""
+    with open(os.path.join(SCRIPTS, "..", "settings.shared.json"), encoding="utf-8") as f:
+        settings = json.load(f)
+    found = [h.get("timeout") for groups in settings["hooks"].values() for g in groups
+             for h in g.get("hooks", []) if any(s in h.get("command", "") for s in scripts)]
+    assert found and all(isinstance(t, (int, float)) for t in found), found
+    return found
+
+
+def run_hook(command, pr_json, cwd=None, hook=None):
     with tempfile.TemporaryDirectory() as d:
         env = dict(os.environ)
         if pr_json == "FAIL":
@@ -201,7 +234,7 @@ def run_hook(command, pr_json, cwd=None):
                 json.dump(pr_json, f)
             env["MERGE_GATE_TEST_JSON"] = path
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd or d})
-        return subprocess.run([sys.executable, HOOK], input=payload, capture_output=True,
+        return subprocess.run([sys.executable, hook or HOOK], input=payload, capture_output=True,
                               text=True, encoding="utf-8", env=env, timeout=60)
 
 
@@ -238,6 +271,13 @@ class EndToEnd(unittest.TestCase):
         r = run_hook("gh pr merge 1 --squash", pr(YES, [pending_marker(HEAD)], ["signoff-pending"]))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("remove-label", r.stdout + r.stderr)
+
+    def test_unknown_viewer_allows_with_a_note(self):
+        p = pr(YES)
+        p["viewerUnknown"] = True
+        r = run_hook("gh pr merge 1 --squash", p)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("wasn't verified", r.stdout)
 
     def test_gh_failure_fails_open_with_advisory(self):
         r = run_hook("gh pr merge 1 --squash", "FAIL")
@@ -300,8 +340,9 @@ class Fetch(unittest.TestCase):
         start = time.monotonic()
         self.assertEqual(self.mod._fetch_pr_json(["gh", "pr", "view", "1"], None), {"number": 1})
         self.assertEqual(len(self.rest_calls), 1)
-        # The retry carries a deadline under the 30 s hook timeout.
-        self.assertLessEqual(self.rest_calls[0] - start, 30 - 5)
+        # The retry's deadline leaves room under each gate's hook timeout for interpreter start-up.
+        for timeout in _hook_timeouts(("pre-merge-findings-gate.py", "pre-auto-merge-checkpoint-gate.py")):
+            self.assertLessEqual(self.rest_calls[0] - start, timeout - 5)
 
     def test_graphql_timeout_is_not_retried(self):
         def slow(*a, **k):
@@ -311,8 +352,12 @@ class Fetch(unittest.TestCase):
         self.assertEqual(self.rest_calls, [])
 
     def test_rest_merge_reads_over_rest_only(self):
-        self.patch_run(lambda *a, **k: self.fail("gh pr view must not run for a REST merge"))
+        # A recorder, not self.fail: _fetch_pr_json catches every exception, which would hide it.
+        runs = []
+        self.patch_run(lambda *a, **k: runs.append(a) or subprocess.CompletedProcess(a, 0, "{}", ""))
         self.assertEqual(self.mod._fetch_pr_json(["gh", "pr", "view", "1"], None, rest=True), {"number": 1})
+        self.assertEqual(runs, [])
+        self.assertEqual(len(self.rest_calls), 1)
 
 
 class MergeDir(unittest.TestCase):
@@ -330,10 +375,33 @@ class MergeDir(unittest.TestCase):
         self.assertEqual(os.path.normcase(self.mod._merge_dir(cmd, self.session, False)),
                          os.path.normcase(self.other))
 
-    def test_cd_to_a_directory_that_does_not_exist_falls_back(self):
+    def test_git_bash_drive_path_is_translated(self):
+        drive, rest = os.path.splitdrive(self.other)
+        if not drive:
+            self.skipTest("Windows drive paths only")
+        cmd = f"cd /{drive[0].lower()}{rest.replace(os.sep, '/')} && gh pr merge 5 --squash"
+        self.assertEqual(os.path.normcase(self.mod._merge_dir(cmd, self.session, False)),
+                         os.path.normcase(self.other))
+
+    def test_home_is_expanded(self):
+        self.assertEqual(os.path.normcase(self.mod._merge_dir("cd ~ && gh pr merge 5", self.session, False)),
+                         os.path.normcase(os.path.expanduser("~")))
+
+    def test_cd_to_a_directory_that_does_not_exist_is_unresolved(self):
+        # Reading the session repo instead would check an unrelated PR with the same number.
         for target in ("/c/no/such/dir", "~/no-such-dir", '"$REPO"'):
-            cmd = f"cd {target} && gh pr merge --squash"
-            self.assertEqual(self.mod._merge_dir(cmd, self.session, False), self.session, target)
+            cmd = f"cd {target} && gh pr merge 5 --squash"
+            self.assertIs(self.mod._merge_dir(cmd, self.session, False), self.mod.UNRESOLVED_DIR, target)
+
+    def test_unresolved_cd_skips_the_read_with_an_advisory(self):
+        r = run_hook("cd /c/no/such/dir && gh pr merge 1 --squash", pr(YES))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("names a directory this hook can't find", r.stdout)
+
+    def test_auto_merge_gate_fails_closed_on_an_unresolved_cd(self):
+        r = run_hook("cd /c/no/such/dir && gh pr merge 1 --squash --auto", pr(YES), hook=AUTO_HOOK)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("names a directory this hook can't find", r.stderr)
 
     def test_cd_after_a_rest_merge_is_ignored(self):
         cmd = (f'gh api -X PUT "repos/{{owner}}/{{repo}}/pulls/5/merge" -f merge_method=squash '
@@ -379,11 +447,34 @@ class RestFields(unittest.TestCase):
             out = _gh_rest.pr_view("https://github.com/o/r/pull/1", None, None, {"body", "comments"})
         self.assertIsNotNone(out)
         self.assertEqual([c["viewerDidAuthor"] for c in out["comments"]], [False])
+        self.assertIs(out["viewerUnknown"], True)
+
+    def test_viewer_lookup_timeout_fails_the_read(self):
+        # A slow read must reach the "could not read" advisory, not a false "no approval" block.
+        def fake_api(path, cwd, paginate=False, deadline=None):
+            if path == "user":
+                raise TimeoutError("read deadline passed")
+            if path.endswith("/comments?per_page=100"):
+                return [readout(HEAD, True)]
+            return {"number": 1, "html_url": "u", "body": YES, "state": "open", "merged_at": None,
+                    "head": {"sha": HEAD}, "labels": []}
+
+        with mock.patch.object(_gh_rest, "_api", fake_api):
+            self.assertIsNone(_gh_rest.pr_view("https://github.com/o/r/pull/1", None, None, {"body", "comments"}))
 
     def test_passed_deadline_ends_the_read(self):
-        with mock.patch.object(_gh_rest.subprocess, "run", lambda *a, **k: self.fail("no call after the deadline")):
+        # A recorder, not self.fail: pr_view catches every exception, which would hide it.
+        runs = []
+
+        def fake(*a, **k):
+            runs.append(a[0])
+            return subprocess.CompletedProcess(a[0], 0, '{"number": 1}', "")
+        with mock.patch.object(_gh_rest.subprocess, "run", fake):
             self.assertIsNone(_gh_rest.pr_view("https://github.com/o/r/pull/1", None, None, {"body"},
                                                deadline=time.monotonic() - 1))
+            # The git calls for a branch ref honour the deadline too.
+            self.assertIsNone(_gh_rest.pr_view(None, None, None, {"body"}, deadline=time.monotonic() - 1))
+        self.assertEqual(runs, [])
 
 
 if __name__ == "__main__":

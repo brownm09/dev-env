@@ -42,13 +42,18 @@ def _api(path: str, cwd: str | None, paginate: bool = False, deadline: float | N
     return data
 
 
-def _git(args: list[str], cwd: str | None) -> str:
-    r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd, timeout=5)
+def _git(args: list[str], cwd: str | None, deadline: float | None = None) -> str:
+    timeout = 5.0
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout <= 0:
+            raise TimeoutError("read deadline passed")
+    r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd, timeout=timeout)
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
-def repo_from_cwd(cwd: str | None) -> str | None:
-    m = _REMOTE_RE.search(_git(["remote", "get-url", "origin"], cwd))
+def repo_from_cwd(cwd: str | None, deadline: float | None = None) -> str | None:
+    m = _REMOTE_RE.search(_git(["remote", "get-url", "origin"], cwd, deadline))
     return m.group(1) if m else None
 
 
@@ -59,12 +64,12 @@ def resolve_pr(ref: str | None, repo: str | None, cwd: str | None,
     m = _PR_URL_RE.search(ref)
     if m:
         return m.group(1), int(m.group(2))
-    repo = repo or repo_from_cwd(cwd)
+    repo = repo or repo_from_cwd(cwd, deadline)
     if not repo or not _REPO_RE.match(repo):
         return None
     if ref.isdigit():
         return repo, int(ref)
-    branch = ref or _git(["branch", "--show-current"], cwd)
+    branch = ref or _git(["branch", "--show-current"], cwd, deadline)
     if not branch:
         return None
     # Like `gh pr view <branch>`: prefer the open PR, so a reused branch name can't pick an old one.
@@ -89,12 +94,21 @@ def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
     return {"number": rows[0]["number"], "url": rows[0]["html_url"], "title": rows[0]["title"]} if rows else None
 
 
+_REFUSED_RE = re.compile(r"HTTP 40[134]|not accessible", re.IGNORECASE)
+
+
 def _viewer_login(cwd: str | None, deadline: float | None) -> str | None:
-    """The account `gh` runs as, or None when it can't be read (a token without `GET /user`)."""
+    """The account `gh` runs as, or None when the token may not read `GET /user`.
+
+    Only a refusal means "unknown viewer"; a timeout or any other failure propagates, so the read
+    fails and the caller reports it rather than treating every comment as a stranger's.
+    """
     try:
-        return (_api("user", cwd, deadline=deadline) or {}).get("login")
-    except Exception:
-        return None
+        return (_api("user", cwd, deadline=deadline) or {}).get("login") or None
+    except RuntimeError as exc:
+        if _REFUSED_RE.search(str(exc)):
+            return None
+        raise
 
 
 def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str],
@@ -102,8 +116,8 @@ def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]
     """REST equivalent of `gh pr view --json <fields>`; None on any failure.
 
     Supports number, url, state, body, headRefOid, labels (name), comments
-    (body/createdAt/viewerDidAuthor), commits (committedDate). If the viewer can't be read, no
-    comment counts as the viewer's, and the rest of the read still succeeds.
+    (body/createdAt/viewerDidAuthor), commits (committedDate). If the token may not read the
+    viewer, no comment counts as the viewer's, `viewerUnknown` is set, and the read still succeeds.
     """
     try:
         found = resolve_pr(ref, repo, cwd, deadline)
@@ -124,6 +138,8 @@ def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]
             out["comments"] = [{"body": c.get("body") or "", "createdAt": c.get("created_at"),
                                 "viewerDidAuthor": bool(viewer) and (c.get("user") or {}).get("login") == viewer}
                                for c in rows]
+            if viewer is None:
+                out["viewerUnknown"] = True
         if "commits" in fields:
             rows = _api(f"repos/{repo}/pulls/{num}/commits?per_page=100", cwd, paginate=True,
                         deadline=deadline)
