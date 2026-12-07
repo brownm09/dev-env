@@ -236,6 +236,22 @@ class BuildQueue(unittest.TestCase):
         # A stranger's ticked readout is neither an approval nor the user's readout.
         self.assertEqual(got["brownm09/dev-env#10"], "no-readout")
 
+    def test_approval_carried_forward_is_not_waiting(self):
+        # dev-env#1494: /signoff carried the approval of OLD forward to the head commit.
+        g = FakeGh()
+        carried = f"Carried forward.\n\n<!-- design-signoff-carried: sha={HEAD} from={OLD} -->"
+        g.add_pr("brownm09/dev-env", 12, YES)
+        g.comment("brownm09/dev-env", 12, readout(OLD, ticked=True))
+        g.comment("brownm09/dev-env", 12, carried)
+        g.add_pr("brownm09/dev-env", 13, YES)                  # the carried approval was never ticked
+        g.comment("brownm09/dev-env", 13, readout(OLD))
+        g.comment("brownm09/dev-env", 13, carried)
+        items = by_name(build(g)[1])
+        self.assertEqual(sorted(items), ["brownm09/dev-env#13"])
+        self.assertFalse(items["brownm09/dev-env#13"]["allow"])
+        twelve = sq.classify(sq.load(g, ME, "brownm09/dev-env", 12))
+        self.assertEqual((twelve["status"], twelve["allow"]), ("approved", True))
+
     def test_status_agrees_with_the_gate(self):
         for it in build(world())[1]:
             if it["state"] == "open":

@@ -119,8 +119,10 @@ As an interim fix for in-session merges, the user decided:
   `gh` with the user's token, so it could tick the box itself; only its instructions stop it, and
   GitHub's comment edit history shows when the box changed. It removes the silent autopilot merge, as
   ADR-039's findings gate does; it is not a proof of review.
-- A commit after the sign-off needs a new readout, since the readout names the head SHA.
+- A commit after the sign-off needs a new readout, since the readout names the head SHA. (Changed
+  by Amendment 3: only a substantial change does.)
 - The `claude:` link opens the app, not the session waiting for the answer; no session link is known.
+  (Changed by Amendment 3: it opens the session.)
 - Calibration (ADR-144): the gate's inputs are structures this workflow writes, covered by known-good
   and known-bad fixtures in `test_signoff_gate.py` (including each bypass PR #1463's review found:
   a stranger's comment, a box in a fence or HTML comment, look-alike lines, an old readout's box, a
@@ -187,6 +189,47 @@ Consequences:
   after the user's own answer. A background read updates the row above the prompt, never the PR
   under the user's finger: an approval always carries the head commit and the readout
   fingerprint of what was drawn, and the script refuses it if either has changed.
+
+## Amendment 3 (2026-12-07): an approval carries forward; the notification opens the session
+
+The user reported two problems with the flow as built.
+
+**A new commit meant a whole second sign-off**
+([dev-env#1494](https://github.com/brownm09/dev-env/issues/1494)). A fix for a review finding put
+the full readout to the user again, as if they had never seen the PR. The user decided that only a
+substantial change comes back to them, and that "substantial" means a design change: the commits
+since their approval add, drop or change a design decision in the readout, or change what a person
+or session sees or does. Review fixes, a rewording that keeps the meaning, tests, docs and rebases
+carry the approval forward. `/signoff` judges this from the change since the approved commit (Step
+1b) and, when unsure or unable to read the change, treats it as substantial. A carried approval is a
+comment on the PR saying what changed, ending in
+`<!-- design-signoff-carried: sha=<head> from=<approved commit> -->`; the user can read it and ask
+for a full sign-off. A substantial change gets a new readout that opens with what changed since the
+approval, before the repeated detail. The gate and the queue accept the marker only when the `from`
+commit's readout, written by the user's account, has its box ticked, so the marker alone approves
+nothing.
+
+Rejected, in the dialog that settled it: carrying forward only commits that fix a `/review` finding
+(stricter, but an unrelated one-line tweak would still cost the user a full sign-off), and a diff-size
+threshold (mechanical, but size isn't significance, and the number would be uncalibrated, ADR-144).
+Asking every time with only the delta shown was not offered: the user asked not to be asked.
+
+Consequences:
+
+- The judgement is Claude's, as the classification under `## Design sign-off` already is; the gate
+  checks that the approval being carried exists, not that the change was small. The comment makes the
+  judgement visible, and the user can overrule it.
+- Fixtures in `test_signoff_gate.py` cover the marker: allowed only with the user's ticked `from`
+  readout; blocked alone, from an unticked or a stranger's readout, from a stranger, for another
+  commit, or quoted in a fence or backticks.
+
+**The notification opened the app, not the session that asked**
+([dev-env#1492](https://github.com/brownm09/dev-env/issues/1492)). The desktop app also handles
+`claude://code/continue?session=<id>`, which opens one session by the `local_` id the app gives each
+desktop session in `CLAUDE_CODE_HOST_SESSION_ID`. `signoff-notify.py` uses it for the click and for
+Open Claude, and falls back to `claude:` when the variable holds no such id (a CLI or cloud session).
+The link is undocumented, found in the app's URL handler (version 18.19841.1); if an update drops it,
+the click opens the app as before.
 
 ## References
 

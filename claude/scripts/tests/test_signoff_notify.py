@@ -108,11 +108,27 @@ class Watch(unittest.TestCase):
 
 class Toast(unittest.TestCase):
     def test_click_opens_claude_and_github_is_a_button(self):
-        xml = sn.toast_for("o/r#7: t", URL)
+        xml = sn.toast_for("o/r#7: t", URL, environ={})
         self.assertIn('launch="claude:"', xml)
         self.assertIn(f'content="Read on GitHub" activationType="protocol" arguments="{URL}"', xml)
         self.assertIn('content="Open Claude"', xml)
         self.assertIn('scenario="reminder"', xml)
+
+    def test_click_and_open_claude_go_to_the_asking_session(self):
+        # dev-env#1492: the desktop app opens one session from claude://code/continue?session=<id>.
+        sid = "local_905d52ee-f000-40cb-afe6-9a0b66654625"
+        target = f"claude://code/continue?session={sid}"
+        xml = sn.toast_for("o/r#7: t", URL, environ={sn.SESSION_ENV: sid})
+        self.assertIn(f'launch="{target}"', xml)
+        self.assertIn(f'content="Open Claude" activationType="protocol" arguments="{target}"', xml)
+        self.assertNotIn('"claude:"', xml)
+
+    def test_an_id_the_app_would_refuse_falls_back_to_the_app(self):
+        # A CLI session's UUID, a cloud id, or anything outside the app's own pattern.
+        for sid in ("86aa3361-809f-440e-b349-14312c90a2e7", "session_abc", "local_", "local_a&b",
+                    "local_" + "a" * 65, ""):
+            self.assertEqual(sn.session_uri({sn.SESSION_ENV: sid}), sn.CLAUDE_URI, sid)
+        self.assertEqual(sn.session_uri({}), sn.CLAUDE_URI)
 
     def test_repeats_share_one_tag_so_they_replace_each_other(self):
         shown = []

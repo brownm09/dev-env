@@ -155,7 +155,8 @@ def classify(item):
     # so the page shows it and Approve re-checks it; otherwise the latest readout for the head.
     approving = [c for c in item["comments"] if sg.approved_in([c], item["head"])]
     item["readout"] = approving[-1] if approving else sg.readout_comment(item["comments"], item["head"])
-    if approving:
+    if approving or sg.carried_in(item["comments"], item["head"]):
+        # An approval of an earlier commit that `/signoff` carried forward (dev-env#1494).
         status = "approved"
     elif item["readout"] is None:
         status = "no-readout"
