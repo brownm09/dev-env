@@ -440,8 +440,10 @@ def test_main_unresolved_directory_change_blocks_with_the_fix():
 
 def test_main_unresolved_directory_change_with_another_repo_named_is_noop():
     with tempfile.TemporaryDirectory() as tmp:
+        # The attached -R and GH_REPO forms count too, as in the findings gate (review finding).
         for command in ('cd "$REPO" && gh pr merge 5 --repo o/r',
-                        "cd $X && gh pr merge https://github.com/o/r/pull/5"):
+                        "cd $X && gh pr merge https://github.com/o/r/pull/5",
+                        'cd "$X" && gh pr merge 5 -Rbrownm09/other', 'cd "$X" && GH_REPO=brownm09/other gh pr merge 5'):
             proc = _run_hook({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": tmp})
             if proc.returncode != 0:
                 raise AssertionError(f"{command!r}: expected exit 0, got {proc.returncode} "

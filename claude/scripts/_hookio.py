@@ -300,9 +300,9 @@ def strip_env_prefix(statement: str) -> str:
 UNRESOLVED_DIR = object()
 
 # A statement that changes directory: bash `cd`/`pushd`/`popd` (optionally after `builtin` or
-# `command`), and the PowerShell forms. Group 1 is a leading `(`, group 2 the command, group 3 the
-# rest.
-_CD_RE = re.compile(r"^\s*(\(\s*)?(?:(?:builtin|command)\s+)?"
+# `command`), and the PowerShell forms, once `resolve_merge_dir` has taken off any compound-command
+# opener. Group 1 is the command, group 2 the rest.
+_CD_RE = re.compile(r"^\s*(?:(?:builtin|command)\s+)?"
                     r"(cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)\b(?:\s+(.*?))?\s*$",
                     re.DOTALL | re.IGNORECASE)
 # Trailing redirections (`2>/dev/null`, `>nul`, `&>x`) and leading `cd` options (`-P`, `-L`, `--`).
@@ -365,36 +365,59 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
     `$()` is ignored, and so is text that merely contains `cd` (`echo abcd`). Each directory change
     before the merge statement (*is_merge*, default `is_pr_merge_command`) is applied in order, a
     relative one against the one before, with Git Bash `/c/...` and `~` forms translated. A change
-    this can't follow (a variable, `cd -`, `popd`, a path that doesn't exist, a form it doesn't
-    parse, or a change inside a `( ... )` subshell, which may or may not enclose the merge) returns
-    UNRESOLVED_DIR, unless a later absolute one replaces it. Gates block on UNRESOLVED_DIR;
-    advisory hooks use `effective_merge_dir`, which falls back to *cwd*.
+    inside a `( ... )` subshell lasts until the subshell closes, so `(cd X && gh pr merge 5)` merges
+    in X and `(cd X); gh pr merge 5` doesn't. A change this can't follow (a variable, `cd -`, `popd`,
+    a path that doesn't exist, a form it doesn't parse, or a `cd` that may not run: after `||`, or
+    in an `if`/`while`/`for` block) returns UNRESOLVED_DIR, unless a later absolute one replaces it. Gates
+    block on UNRESOLVED_DIR; advisory hooks use `effective_merge_dir`, which falls back to *cwd*.
     """
     is_merge = is_merge or is_pr_merge_command
+    saved = []  # the directory before each open subshell
+    blocks = 0  # open if/while/until/for blocks, whose body may not run
+    pos = 0
     for stmt in split_top_level(command):
+        at = command.find(stmt, pos)
+        after_or = at >= 0 and command[pos:at].rstrip().endswith("||")  # runs only if the last failed
+        pos = at + len(stmt) if at >= 0 else pos
+        stmt = stmt.lstrip()
+        opener = _COMPOUND_PREFIX_RE.match(stmt).group(0)
+        saved.extend([cwd] * opener.count("("))
         if is_merge(stmt):
             break
-        m = _CD_RE.match(stmt)
-        if not m:
-            continue
-        verb, rest = m.group(2).lower(), (m.group(3) or "").strip()
-        if m.group(1) or verb in ("popd", "pop-location") or (verb == "pushd" and not rest):
-            cwd = None
-        elif verb in ("cd", "chdir", "pushd"):
-            cwd = _cd_path(rest, cwd)
-        else:  # PowerShell: only a plain path argument is followed
-            cwd = None if (not rest or rest.startswith("-")) else _cd_path(rest, cwd)
+        keywords = opener.replace("(", " ").split()
+        blocks += sum(w in ("if", "while", "until") for w in keywords)
+        body = stmt[len(opener):]
+        if re.match(r"\s*for\s", body):
+            blocks += 1
+        elif re.match(r"\s*(?:fi|done)\b", body):
+            blocks = max(blocks - 1, 0)
+        masked = mask_quoted_spans(body).rstrip()
+        closes = len(masked) - len(masked.rstrip(")"))
+        m = _CD_RE.match(body[:len(masked) - closes])
+        if m:
+            verb, rest = m.group(1).lower(), (m.group(2) or "").strip()
+            if (keywords or blocks or after_or or verb in ("popd", "pop-location")
+                    or (verb == "pushd" and not rest)):
+                cwd = None  # may not run (`if cd X`, a loop body, `|| cd X`), or a stack this doesn't track
+            elif verb in ("cd", "chdir", "pushd"):
+                cwd = _cd_path(rest, cwd)
+            else:  # PowerShell: only a plain path argument is followed
+                cwd = None if (not rest or rest.startswith("-")) else _cd_path(rest, cwd)
+        for _ in range(min(closes, len(saved))):
+            cwd = saved.pop()
     return UNRESOLVED_DIR if cwd is None else cwd
 
 
-def effective_merge_dir(command: str, cwd: str) -> str:
-    """Best-effort directory a top-level ``gh pr merge`` in *command* runs in, for advisory hooks.
+def effective_merge_dir(command: str, cwd: str) -> str | None:
+    """The directory a top-level ``gh pr merge`` in *command* runs in, for the post-merge hooks.
 
-    `resolve_merge_dir`, falling back to *cwd* when a directory change can't be followed: an
-    advisory hook reports on the session repo rather than blocking (ADR-067).
+    `resolve_merge_dir`, with None in place of UNRESOLVED_DIR: a hook that acts on the merged
+    repo (moves its board items, pulls it, confirms its PR) skips when it can't tell which repo
+    that is, rather than acting on the session's (ADR-067, dev-env#569). Only a hook that just
+    labels a reminder may fall back to *cwd* itself.
     """
     path = resolve_merge_dir(command, cwd)
-    return cwd if path is UNRESOLVED_DIR else path
+    return None if path is UNRESOLVED_DIR else path
 
 
 def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | None:
@@ -425,7 +448,12 @@ def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | No
     When `gh pr view` fails with GitHub's "API rate limit" message, the same
     lookup is retried through `_gh_rest.pr_view` (REST), so an exhausted
     GraphQL budget no longer reads as an unconfirmed merge (dev-env#999).
+
+    *cwd* None (`effective_merge_dir` couldn't tell where the merge ran) with no *pr_number*
+    returns None: inferring the PR from some other directory's branch could confirm the wrong one.
     """
+    if cwd is None and pr_number is None:
+        return None
     import _gh_rest  # lazy, like _winsubp below
 
     def via_rest() -> int | None:
@@ -872,12 +900,58 @@ _GH_API_PUT_FLAG_RE = re.compile(r"(?:-X|--method)(?:=|\s+)PUT\b|-XPUT\b", re.IG
 # unlike the `{owner}`/`{repo}` case, which is the documented, expected form
 # of this exact command.
 _PULLS_MERGE_PATH_RE = re.compile(r"/pulls/\d+/merge\b")
-# The same path with the PR number given as a shell or PowerShell variable or command substitution
-# (`$N`, `${N}`, `$(...)`, `$pr.number`, a backtick substitution, `%N%`), which no hook can expand
-# (dev-env#1465).
-_PULLS_MERGE_ANY_PATH_RE = re.compile(
-    r"/pulls/(?:\d+|\$\([^)]*\)|\$\{[^}]*\}|\$[^/\s\"']+|`[^`]*`|%\w+%)/merge\b")
 _MERGED_TRUE_RE = re.compile(r'"merged"\s*:\s*true')
+
+# For `rest_merge_endpoints` (dev-env#1465): a `gh api` invocation outside quotes, where its
+# statement ends, the `gh api` flags that take a value, and a merge endpoint (group 1 is the
+# PR-number segment).
+_GH_API_ANYWHERE_RE = re.compile(r"(?<![\w.-])gh(?:\.exe)?\s+api\b", re.IGNORECASE)
+_STMT_END_RE = re.compile(r"&&|\|\||[;|\n)]")
+_GH_API_VALUE_FLAGS = frozenset({
+    "-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "--input",
+    "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
+_MERGE_ENDPOINT_RE = re.compile(r"/pulls/([^/]+)/merge/?$")
+
+
+def rest_merge_endpoints(command: str) -> list[str]:
+    """The endpoint of each `gh api` PUT to `.../pulls/<N>/merge` in *command*, quotes removed.
+
+    The endpoint is the invocation's own positional argument, so a path that only appears in a
+    field value (`-f message='... /pulls/5/merge'`) doesn't count. `<N>` may be anything here (a
+    variable, a command substitution, a number); callers decide what they can use. Braces don't end
+    the statement, so `gh api`'s `{owner}/{repo}` templating stays whole.
+    """
+    command = strip_line_continuations(command)
+    masked = mask_quoted_spans(command)
+    found = []
+    for m in _GH_API_ANYWHERE_RE.finditer(masked):
+        end = _STMT_END_RE.search(masked, m.end())
+        stop = end.start() if end else len(masked)
+        if not _GH_API_PUT_FLAG_RE.search(masked[m.end():stop]):
+            continue
+        # Word boundaries from the masked copy (a quoted or `$(...)` span is one word), text from
+        # the real command.
+        words = [command[w.start():w.end()] for w in re.finditer(r"\S+", masked[:stop])
+                 if w.start() >= m.end()]
+        i = 0
+        while i < len(words):
+            word = words[i]
+            if word in _GH_API_VALUE_FLAGS:
+                i += 2
+                continue
+            if not word.startswith("-"):
+                endpoint = word.replace('"', "").replace("'", "")
+                if _MERGE_ENDPOINT_RE.search(endpoint):
+                    found.append(endpoint)
+                break
+            i += 1
+    return found
+
+
+def rest_merge_pr_number(endpoint: str) -> int | None:
+    """The PR number in a `rest_merge_endpoints` endpoint, or None when it isn't a literal number."""
+    m = _MERGE_ENDPOINT_RE.search(endpoint)
+    return int(m.group(1)) if m and m.group(1).isdigit() else None
 
 
 def _check_gh_api_put_stmt(token: str) -> bool:
@@ -899,14 +973,15 @@ def is_rest_merge_command(command: str, *, any_number: bool = False) -> bool:
     why, and the residual gap that acceptance carries.
 
     By default `<N>` must be a literal number, which the post-merge hooks need to name the PR.
-    `any_number=True` also matches a variable or command substitution there
-    (`_PULLS_MERGE_ANY_PATH_RE`), for the merge gate, which must see every merge even when it
-    can't tell which PR it is (dev-env#1465).
+    `any_number=True` instead asks whether any `gh api` PUT's own endpoint is a merge endpoint
+    (`rest_merge_endpoints`), whatever its PR number, for the merge gate, which must see every
+    merge even when it can't tell which PR it is (dev-env#1465).
     """
     if not scan_top_level(command, _check_gh_api_put_stmt):
         return False
-    path_re = _PULLS_MERGE_ANY_PATH_RE if any_number else _PULLS_MERGE_PATH_RE
-    return bool(path_re.search(command))
+    if any_number:
+        return bool(rest_merge_endpoints(command))
+    return bool(_PULLS_MERGE_PATH_RE.search(command))
 
 
 def output_has_rest_merge_marker(output: str) -> bool:
@@ -1376,7 +1451,8 @@ def is_help_only(command: str, invocation_re: re.Pattern) -> bool:
     ]
     if not matching_segments:
         return False
-    return all(_HELP_FLAG_RE.search(_first_line(seg)) for seg in matching_segments)
+    # Masked first, so a quoted `--subject "docs (alias -h)"` value isn't read as the flag.
+    return all(_HELP_FLAG_RE.search(_first_line(mask_quoted_spans(seg))) for seg in matching_segments)
 
 
 def is_merge_help_only(command: str) -> bool:

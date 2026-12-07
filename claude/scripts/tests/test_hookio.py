@@ -41,6 +41,8 @@ from _hookio import (  # noqa: E402
     output_has_rest_merge_marker,
     read_command,
     resolve_merge_dir,
+    rest_merge_endpoints,
+    rest_merge_pr_number,
     UNRESOLVED_DIR,
     read_command_output,
     read_cwd,
@@ -326,14 +328,33 @@ def test_merge_dir_text_that_mentions_cd_is_not_a_cd() -> str:
 
 
 def test_resolve_merge_dir_unresolved_vs_fallback() -> str:
-    # Gates get the sentinel; advisory hooks get the session directory.
+    # Gates get the sentinel; the post-merge hooks get None and skip, rather than acting on the
+    # session's repo (review finding: post-pr-merge-project would move its board items).
     for cmd in ('cd "$REPO" && gh pr merge 5', "cd /no/such/dir && gh pr merge 5",
-                "cd - && gh pr merge 5", f'(cd "{REPO_DIR}" && ls) && gh pr merge 5'):
+                "cd - && gh pr merge 5", f'cd "{REPO_DIR}" || cd "{SCRIPTS}"; gh pr merge 5'):
         assert resolve_merge_dir(cmd, SESSION) is UNRESOLVED_DIR, cmd
-        assert effective_merge_dir(cmd, SESSION) == SESSION, cmd
+        assert effective_merge_dir(cmd, SESSION) is None, cmd
     # A later absolute cd replaces an unresolved one.
     assert resolve_merge_dir(f'cd "$X"; cd "{REPO_DIR}" && gh pr merge 5', SESSION) == REPO_DIR
-    return "unfollowable cd -> UNRESOLVED_DIR for gates, cwd for effective_merge_dir"
+    return "unfollowable cd -> UNRESOLVED_DIR for gates, None from effective_merge_dir"
+
+
+def test_resolve_merge_dir_subshells_and_conditional_cds() -> str:
+    # Review finding: a cd inside ( ... ) lasts until the subshell closes, and a cd that may not
+    # run (an if condition or body, a loop body, after ||) can't be followed.
+    r = Path(REPO_DIR).as_posix()
+    assert resolve_merge_dir(f"(cd {r} && gh pr merge 5 --squash)", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"cd {r} && (gh pr merge 5)", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"(cd {r}); gh pr merge 5", SESSION) == SESSION
+    assert resolve_merge_dir(f"(cd {r} && ls) && gh pr merge 5", SESSION) == SESSION
+    assert resolve_merge_dir(f"((cd {r}) && gh pr merge 5)", SESSION) == SESSION
+    assert resolve_merge_dir(f"if true; then echo; fi; cd {r} && gh pr merge 5", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"for x in a; do echo; done; cd {r}; gh pr merge 5", SESSION) == REPO_DIR
+    for cmd in (f"if cd {r}; then gh pr merge 5; fi", f"if true; then cd {r} && gh pr merge 5; fi",
+                f"while true; do cd {r}; gh pr merge 5; break; done",
+                f"for x in a; do cd {r}; done; gh pr merge 5", f"cd {r} || cd {SESSION}; gh pr merge 5"):
+        assert resolve_merge_dir(cmd, SESSION) is UNRESOLVED_DIR, cmd
+    return "subshell cds scoped to their subshell; conditional cds -> UNRESOLVED_DIR"
 
 
 # ---------------------------------------------------------------------------
@@ -1294,7 +1315,31 @@ def test_is_rest_merge_command_variable_number() -> str:
     # Still needs the PUT: the read-only "check if merged" GET shares the path.
     assert not is_rest_merge_command('gh api "repos/o/r/pulls/$N/merge"', any_number=True)
     assert not is_rest_merge_command('gh api -X PUT "repos/o/r/pulls/$N/files"', any_number=True)
+    # Review findings: nested substitutions, split quoting and a jq pipe inside $() still match;
+    # a merge path that only appears in a field value or a later statement doesn't.
+    for path in ('"repos/o/r/pulls/$(echo $(cat n))/merge"', '"repos/o/r/pulls/"$N"/merge"',
+                 "repos/o/r/pulls/$(gh pr list --jq '.[] | select(.headRefName==\"x\") | .number')/merge",
+                 'repos/o/r/pulls/"$N"/merge'):
+        assert is_rest_merge_command(f"gh api -X PUT {path}", any_number=True), path
+    for cmd in ("gh api -X PUT repos/o/r/contents/x.md -f message='doc /pulls/$N/merge' -f content=YQ==",
+                'gh api -X PUT repos/o/r/issues/5/lock && git commit -m "pulls/$N/merge"'):
+        assert not is_rest_merge_command(cmd, any_number=True), cmd
     return "$N / ${N} / $(...) REST merge -> True with any_number, False by default"
+
+
+def test_rest_merge_endpoints() -> str:
+    # The endpoint is the gh api invocation's own argument, quotes removed, braces kept whole.
+    assert rest_merge_endpoints("gh api -X PUT repos/{owner}/{repo}/pulls/5/merge -f m=s") == [
+        "repos/{owner}/{repo}/pulls/5/merge"]
+    assert rest_merge_endpoints('gh api --method PUT -H "Accept: x" repos/o/r/pulls/9/merge') == [
+        "repos/o/r/pulls/9/merge"]
+    assert rest_merge_endpoints("gh api -X PUT \\\n  repos/o/r/pulls/9/merge \\\n  -f m=s") == [
+        "repos/o/r/pulls/9/merge"]
+    assert rest_merge_endpoints("gh api -X PUT repos/o/r/pulls/$N/merge; gh api repos/o/r/pulls/7/merge") == [
+        "repos/o/r/pulls/$N/merge"]
+    assert rest_merge_pr_number("repos/o/r/pulls/9/merge") == 9
+    assert rest_merge_pr_number("repos/o/r/pulls/$N/merge") is None
+    return "rest_merge_endpoints reads the PUT invocation's own endpoint"
 
 
 def test_is_rest_merge_command_quoted_placeholder_form() -> str:
@@ -1434,6 +1479,10 @@ def test_is_pr_merge_command_subshell_and_compound() -> str:
         assert not is_pr_merge_command(cmd), f"{cmd!r} should not be a merge"
     assert is_merge_help_only("(gh pr merge --help)")
     assert not is_merge_help_only("(gh pr merge 5)")
+    # Review finding: a quoted value mentioning the flag doesn't make a real merge help-only.
+    for cmd in ('gh pr merge 5 --squash --subject "docs (alias -h)"',
+                'gh pr merge 5 --subject "use -h for help"', "gh pr merge 5 --body '--help'"):
+        assert not is_merge_help_only(cmd), cmd
     return "a merge inside ( ... ) or an if/while block matches; prose and lookalike words do not"
 
 
@@ -1547,11 +1596,14 @@ def main() -> int:
         ("merge dir: Git Bash /c/ path translated (dev-env#1467)", test_merge_dir_git_bash_drive_path),
         ("merge dir: ~ expanded (dev-env#1467)", test_merge_dir_home_expanded),
         ("merge dir: text mentioning cd is not a cd (dev-env#1467)", test_merge_dir_text_that_mentions_cd_is_not_a_cd),
-        ("resolve_merge_dir: sentinel for gates, cwd for advisories (dev-env#1467)",
+        ("resolve_merge_dir: sentinel for gates, None for post-merge hooks (dev-env#1467)",
          test_resolve_merge_dir_unresolved_vs_fallback),
+        ("resolve_merge_dir: subshells and conditional cds (dev-env#1467)",
+         test_resolve_merge_dir_subshells_and_conditional_cds),
         ("is_pr_merge_command: subshell and compound blocks (dev-env#1468)",
          test_is_pr_merge_command_subshell_and_compound),
         ("is_rest_merge_command: variable PR number (dev-env#1465)", test_is_rest_merge_command_variable_number),
+        ("rest_merge_endpoints: the PUT invocation's own endpoint (dev-env#1465)", test_rest_merge_endpoints),
         ("is_absolute_path: forward-slash rooted (dev-env#732)", test_is_absolute_path_forward_slash_rooted),
         ("is_absolute_path: backslash / UNC rooted", test_is_absolute_path_backslash_rooted),
         ("is_absolute_path: drive-absolute", test_is_absolute_path_drive_absolute),

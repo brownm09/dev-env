@@ -81,7 +81,7 @@ from _hookio import (
     UNRESOLVED_DIR,
 )
 import _hookutil
-from _repo_target import merge_args, repo_from_flag, repo_from_pr_url
+from _repo_target import merge_args, repo_from_flag, repo_from_gh_repo_prefix, repo_from_pr_url
 
 _TESTING_ITEM_RE = re.compile(r'^(\d+)\.\s+\*\*')
 _ADR_ROW_RE = re.compile(r'^\|\s*\[(\d+)\]\(')
@@ -225,11 +225,12 @@ _CHECKED_FILES = (
 
 UNRESOLVED_DIR_MESSAGE = (
     "[numbering-check] BLOCKED: this merge runs after a directory change this hook can't follow "
-    "(a variable, `cd -`, `popd`, a path it can't find, a `cd` inside `( ... )`, or a form it "
-    "doesn't parse), so it can't tell which checkout to read, or check CLAUDE.md's Testing index "
-    "and docs/adr/INDEX.md for number collisions with origin/main.\n\n"
-    "To proceed: give the `cd` a literal path (`cd C:/path/to/repo && gh pr merge ...`), or run "
-    "the merge from the repo's directory. Then re-run the merge."
+    "(a variable, `cd -`, `popd`, a path it can't find, a `cd` that may not run, after `||` or "
+    "inside `if`/`while`/`for`, or a form it doesn't parse), so it can't tell which checkout to "
+    "read, or check CLAUDE.md's Testing index and docs/adr/INDEX.md for number collisions with "
+    "origin/main.\n\n"
+    "To proceed: give the `cd` a literal path on its own (`cd C:/path/to/repo && gh pr merge "
+    "...`), or run the merge from the repo's directory. Then re-run the merge."
 )
 
 
@@ -275,15 +276,16 @@ def main():
     # fallback ALREADY handled a missing/None cwd safely (`None or
     # os.getcwd()` never raises); the only real gap it closes is a
     # present-but-non-string-and-truthy cwd (e.g. a list), which would
-    # otherwise flow into effective_merge_dir()'s os.path.join and crash
+    # otherwise flow into resolve_merge_dir()'s os.path.join and crash
     # downstream instead of at this assignment.
     cwd = read_cwd(data) or os.getcwd()
     repo_dir = resolve_merge_dir(command, cwd)
     if repo_dir is UNRESOLVED_DIR:
         # A blocking gate doesn't guess the checkout (dev-env#1467). A merge that names another
         # repo isn't this check's business, wherever it runs.
-        named = repo_from_flag(merge_args(command) or "") or repo_from_pr_url(merge_args(command) or "")
-        if named and named.lower() != "brownm09/dev-env":
+        args = merge_args(command) or ""
+        named = repo_from_flag(args) or repo_from_pr_url(args) or repo_from_gh_repo_prefix(command)
+        if named and not is_dev_env_repo("/" + named):
             sys.exit(0)
         sys.stderr.write(UNRESOLVED_DIR_MESSAGE + "\n")
         sys.exit(2)

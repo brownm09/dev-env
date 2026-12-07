@@ -458,6 +458,8 @@ def main() -> None:
     # risk a wrong-repo config resolution.
     if is_pr_merge_command(command):
         merge_dir = effective_merge_dir(command, cwd)
+        if merge_dir is None:
+            sys.exit(0)  # a `cd` it can't follow: don't guess the board (dev-env#1467)
     else:
         merge_dir = cwd
 

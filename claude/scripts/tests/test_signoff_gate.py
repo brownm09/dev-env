@@ -343,26 +343,48 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("/signoff", r.stderr)
 
-    def test_rest_merge_with_a_variable_number_blocks_with_the_fix(self):
-        # dev-env#1465: the hook can't expand the number, so it can't read the PR; it used to skip.
-        for num in ("$N", "${N}", "$(cat n)"):
-            with self.subTest(num=num):
-                r = run_hook(f'gh api -X PUT "repos/o/r/pulls/{num}/merge" -f merge_method=squash', pr(NO))
+    def test_merge_with_an_unreadable_target_blocks_with_the_fix(self):
+        # dev-env#1465: the hook can't expand a variable, so it can't read the PR; it used to skip
+        # (a REST merge) or fail open on a PR read that failed (`gh pr merge "$N"`, review finding).
+        for cmd in ('gh api -X PUT "repos/o/r/pulls/$N/merge" -f merge_method=squash',
+                    'gh api -X PUT "repos/o/r/pulls/${N}/merge"', 'gh api -X PUT "repos/o/r/pulls/$(cat n)/merge"',
+                    'gh api -X PUT "repos/o/r/pulls/"$N"/merge"', 'gh api -X PUT "repos/$OWNER/r/pulls/5/merge"',
+                    "gh api -X PUT repositories/123/pulls/5/merge",
+                    "gh api -X PUT repos/o/r/pulls/5/merge; gh api -X PUT repos/o/r/pulls/$N/merge",
+                    'gh pr merge "$N" --squash', "gh pr merge $N", 'gh pr merge 5 --repo "$R"',
+                    "gh pr merge %N%"):
+            with self.subTest(cmd=cmd):
+                r = run_hook(cmd, pr(NO))
                 self.assertEqual(r.returncode, 2, r.stdout)
-                self.assertIn("write the PR number literally", r.stderr)
+                self.assertIn("write them literally", r.stderr)
 
-    def test_rest_read_with_a_variable_number_is_not_a_merge(self):
-        r = run_hook('gh api "repos/o/r/pulls/$N/merge"', pr(YES))
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+    def test_rest_read_or_field_mention_is_not_a_merge(self):
+        # A GET of the merge path checks whether it merged; a PUT to another endpoint that only
+        # mentions the path in a field value isn't a merge either (review finding).
+        for cmd in ('gh api "repos/o/r/pulls/$N/merge"',
+                    "gh api -X PUT repos/o/r/contents/x.md -f message='doc /pulls/$N/merge' -f content=YQ=="):
+            with self.subTest(cmd=cmd):
+                r = run_hook(cmd, pr(YES))
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
     def test_merge_in_a_subshell_or_if_block_is_gated(self):
         # dev-env#1468: neither gate ran on these.
         for cmd in ("(gh pr merge 1 --squash)", "if true; then gh pr merge 1; fi",
-                    "GH_REPO=o/r gh pr merge 1", "gh pr merge 1 -Ro/r"):
+                    'gh pr merge 1 --squash --subject "docs (alias -h)"'):
             with self.subTest(cmd=cmd):
                 r = run_hook(cmd, pr(YES))
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertIn("/signoff", r.stderr)
+
+    def test_gh_repo_and_attached_r_name_the_repo(self):
+        # dev-env#1468: naming the repo makes an unfollowable cd irrelevant, so these reach the
+        # sign-off check instead of the "can't follow the directory change" block.
+        for cmd in ('cd "$X" && GH_REPO=o/r gh pr merge 1', 'cd "$X" && gh pr merge 1 -Ro/r'):
+            with self.subTest(cmd=cmd):
+                r = run_hook(cmd, pr(YES))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("/signoff", r.stderr)
+                self.assertNotIn("directory change", r.stderr)
 
     def test_auto_merge_in_a_subshell_is_gated(self):
         r = run_hook("(gh pr merge 1 --squash --auto)", pr(YES), hook=AUTO_HOOK)
@@ -511,10 +533,19 @@ class MergeDir(unittest.TestCase):
                     "cd - && gh pr merge 5",
                     "cd /c/no/such/dir ; gh pr merge 5",
                     "cd /c/no/such/dir\ngh pr merge 5",
-                    # A real directory, but the `cd` may or may not enclose the merge.
-                    f'(cd "{self.other}" && ls) && gh pr merge 5'):
+                    # A real directory, but the `cd` may not run.
+                    f'if cd "{self.other}"; then gh pr merge 5; fi',
+                    f'cd /c/no/such/dir || cd "{self.other}"; gh pr merge 5'):
             with self.subTest(cmd=cmd):
                 self.assertIs(self.mod._merge_dir(cmd, self.session, False), self.mod.UNRESOLVED_DIR)
+
+    def test_cd_in_a_subshell_lasts_until_it_closes(self):
+        # Review finding: `(cd X && gh pr merge 5)` merges in X and was blocked; a subshell that
+        # closes before the merge leaves the session directory.
+        self.assertEqual(self.mod._merge_dir(f'(cd "{self.other}" && gh pr merge 5)', self.session, False),
+                         self.other)
+        self.assertEqual(self.mod._merge_dir(f'(cd "{self.other}" && ls) && gh pr merge 5', self.session, False),
+                         self.session)
 
     def test_chained_directory_changes_apply_in_order(self):
         # Review 5: a relative cd after another resolved against the session directory.

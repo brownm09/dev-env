@@ -84,6 +84,18 @@ def test_parse_merge_target_gh_repo_and_attached_r():
     assert mod._parse_merge_target('gh pr merge 5 --subject "GH_REPO=o/r"') == ("5", None)
 
 
+def test_parse_merge_target_reads_quoted_values():
+    # Review finding: quoted values came back masked (`"$N"` as `####`), so the PR read failed and
+    # the gate failed open. The real text comes back, quotes removed.
+    assert mod._parse_merge_target('gh pr merge "$N" --squash') == ("$N", None)
+    assert mod._parse_merge_target('gh pr merge 5 --repo "o/r"') == ("5", "o/r")
+    assert mod._parse_merge_target("gh pr merge 5 -R'o/r'") == ("5", "o/r")
+    assert mod._parse_merge_target('gh pr merge "https://github.com/o/r/pull/5"') == (
+        "https://github.com/o/r/pull/5", None)
+    # A quoted --subject value is still skipped whole.
+    assert mod._parse_merge_target('gh pr merge 5 --subject "a b --repo x/y" --repo o/r') == ("5", "o/r")
+
+
 def test_parse_merge_target_stops_at_subshell_close():
     # dev-env#1468: `(gh pr merge 5)` read the ref as "5)".
     assert mod._parse_merge_target("(gh pr merge 5 --squash)") == ("5", None)

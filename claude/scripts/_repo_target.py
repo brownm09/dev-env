@@ -104,11 +104,17 @@ from _hookio import GH_PR_MERGE, mask_quoted_spans, strip_line_continuations
 #                  shape (the loose \S+ / [^\s/]+ captures only ever differed on
 #                  malformed input a real gh invocation never produces).
 # ---------------------------------------------------------------------------
+# `-R` may also be attached, `-Ro/r` (dev-env#1468).
 _REPO_FLAG_RE = re.compile(
-    r"(?<!\S)(?:--repo|-R)(?:=|\s+)"
+    r"(?<!\S)(?:--repo(?:=|\s+)|-R(?:=|\s+)?)"
     r"(?:https?://)?(?:www\.)?(?:github\.com/)?"
     r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"
 )
+# `GH_REPO=o/r gh pr merge ...`: gh reads the repo from the variable when no `--repo` is given
+# (https://cli.github.com/manual/gh_help_environment). Group 1 is the value, quotes and all.
+_GH_REPO_MERGE_PREFIX_RE = re.compile(
+    r"(?<!\S)GH_REPO=(\"[^\"]*\"|'[^']*'|[^\s\"']+)\s+(?:[A-Za-z_]\w*=\S*\s+)*" + GH_PR_MERGE,
+    re.IGNORECASE)
 
 # github.com/<owner>/<repo>/pull/<N> and .../issues/<N>.  Scheme-agnostic (a PR
 # URL is always https in practice, but requiring it bought nothing and the
@@ -157,6 +163,17 @@ def repo_from_flag(text: str) -> str | None:
     """
     m = _REPO_FLAG_RE.search(mask_quoted_spans(text))
     return m.group(1) if m else None
+
+
+def repo_from_gh_repo_prefix(command: str) -> str | None:
+    """``owner/repo`` from a ``GH_REPO=owner/repo`` assignment just before ``gh pr merge`` in
+    *command*, or ``None``. Only the inline prefix counts, not an earlier ``export GH_REPO``."""
+    m = _GH_REPO_MERGE_PREFIX_RE.search(command)
+    if not m:
+        return None
+    value = m.group(1).strip("\"'")
+    slug = re.fullmatch(r"(?:https?://)?(?:www\.)?(?:github\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/?", value)
+    return slug.group(1) if slug else value
 
 
 def _invocation_args(command: str, invocation_re: re.Pattern) -> str | None:

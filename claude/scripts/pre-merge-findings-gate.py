@@ -93,7 +93,6 @@ import time
 from _closing_negation import accidental_closes
 import _hookout
 from _hookio import (
-    _ENV_PREFIX_RE,
     GH_PR_MERGE,
     is_merge_help_only,
     is_pr_merge_command,
@@ -103,12 +102,14 @@ from _hookio import (
     read_command,
     read_cwd,
     resolve_merge_dir,
+    rest_merge_endpoints,
+    rest_merge_pr_number,
     SHELL_TOOLS,
     strip_line_continuations,
     UNRESOLVED_DIR,
 )
 import _hookutil
-from _repo_target import pr_number_from_rest_merge_path, repo_from_rest_merge_path
+from _repo_target import repo_from_gh_repo_prefix, repo_from_rest_merge_path
 import _signoff_gate
 
 _MARKER_RE = re.compile(
@@ -156,18 +157,19 @@ def _parse_merge_target(command):
     so the masked split's length slices the correct, UNMASKED prefix back out
     of the real tail before the (unchanged) tokenization step above runs.
     """
-    m = re.search(f"({_ENV_PREFIX_RE.pattern})" + GH_PR_MERGE + r"(.*)", command,
-                  re.DOTALL | re.IGNORECASE)
+    m = re.search(GH_PR_MERGE + r"(.*)", command, re.DOTALL | re.IGNORECASE)
     if not m:
         return None, None
-    # `GH_REPO=o/r gh pr merge 5` names the repo too; gh lets `--repo` override it (dev-env#1468).
-    env_repo = re.search(r"(?<!\S)GH_REPO=(\"[^\"]*\"|'[^']*'|\S+)", m.group(1))
-    tail = strip_line_continuations(m.group(2))  # join shell line-continuations (dev-env#831)
+    tail = strip_line_continuations(m.group(1))  # join shell line-continuations (dev-env#831)
     # Stop at a shell separator, or the `)` closing a subshell, so we don't swallow a chained command.
     boundary = len(re.split(r"&&|\|\||;|\n|\)", mask_quoted_spans(tail))[0])
     tail = tail[:boundary]
-    tokens = mask_quoted_spans(tail).split()
-    ref, repo = None, (env_repo.group(1).strip("\"'") if env_repo else None)
+    # Token boundaries from the masked copy, so a quoted value is one token; text from the real
+    # tail with its quotes removed, so `"$N"` reads as `$N` and `--repo "o/r"` as `o/r`.
+    tokens = [tail[t.start():t.end()].replace('"', "").replace("'", "")
+              for t in re.finditer(r"\S+", mask_quoted_spans(tail))]
+    # `GH_REPO=o/r gh pr merge 5` names the repo too; gh lets `--repo` override it (dev-env#1468).
+    ref, repo = None, repo_from_gh_repo_prefix(command)
     i = 0
     while i < len(tokens):
         tok = tokens[i]
@@ -212,7 +214,7 @@ def _names_its_repo(command, rest_merge):
     """True when the merge names its repo (a PR URL, `--repo`, or a REST path with a literal
     owner/repo), so the directory it runs in doesn't decide which PR is merged."""
     if rest_merge:
-        return repo_from_rest_merge_path(command) is not None
+        return repo_from_rest_merge_path(rest_merge_endpoints(command)[0]) is not None
     ref, repo = _parse_merge_target(command)
     return bool(repo) or bool(ref and _PR_URL_REF_RE.search(ref))
 
@@ -235,8 +237,8 @@ def unresolved_dir_message():
     """Block text for UNRESOLVED_DIR, shared with the `--auto` gate."""
     return (
         "[merge-gate] BLOCKED: this merge runs after a directory change this hook can't follow (a "
-        "variable, `cd -`, `popd`, a path it can't find, a `cd` inside `( ... )`, or a form it "
-        "doesn't parse), and it doesn't name its repo, "
+        "variable, `cd -`, `popd`, a path it can't find, a `cd` that may not run, after `||` or "
+        "inside `if`/`while`/`for`, or a form it doesn't parse), and it doesn't name its repo, "
         "so the hook can't tell which PR it merges or check its /review findings (ADR-028) and "
         "design sign-off (ADR-170).\n\n"
         "To proceed: name the PR by URL, `gh pr merge https://github.com/<owner>/<repo>/pull/<N> "
@@ -244,15 +246,25 @@ def unresolved_dir_message():
     )
 
 
-def unknown_rest_number_message():
-    """Block text for a REST merge whose PR number is a variable or command substitution."""
+# A REST merge endpoint the gate can read: a literal PR number and a literal repo, or gh's own
+# `{owner}/{repo}` placeholders, which name the current directory's repo (dev-env#1465).
+_READABLE_REST_ENDPOINT_RE = re.compile(
+    r"^/?repos/(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|\{owner\}/\{repo\})/pulls/\d+/merge/?$")
+# A shell or PowerShell variable or substitution in a `gh pr merge` PR number or repo.
+_VARIABLE_RE = re.compile(r"[$`%]")
+
+
+def unreadable_target_message():
+    """Block text for a merge whose PR number or repo is a variable or command substitution."""
     return (
-        "[merge-gate] BLOCKED: this REST merge (`gh api -X PUT .../pulls/<N>/merge`) gives the PR "
-        "number as a variable or command substitution, which this hook can't expand, so it can't "
-        "tell which PR it merges or check its /review findings (ADR-028) and design sign-off "
+        "[merge-gate] BLOCKED: this merge gives its PR number or repo as a variable or command "
+        "substitution (`$N`, `$(...)`, `%N%`), or as a REST path not of the form "
+        "`repos/<owner>/<repo>/pulls/<N>/merge`, which this hook can't read, so it can't tell "
+        "which PR it merges or check its /review findings (ADR-028) and design sign-off "
         "(ADR-170).\n\n"
-        "To proceed: write the PR number literally in the path, `gh api -X PUT "
-        "repos/<owner>/<repo>/pulls/<N>/merge ...`, and re-run the merge."
+        "To proceed: write them literally, `gh pr merge <N> --repo <owner>/<repo> ...` or "
+        "`gh api -X PUT repos/<owner>/<repo>/pulls/<N>/merge ...`, one merge per command, and "
+        "re-run the merge."
     )
 
 
@@ -329,25 +341,27 @@ def main() -> None:
     rest_merge = is_rest_merge_command(command, any_number=True)
     if not rest_merge and not is_pr_merge_command(command):
         sys.exit(0)
-    if rest_merge and pr_number_from_rest_merge_path(command) is None:
-        _hookout.emit_block(unknown_rest_number_message())
     # `gh pr merge --help` (or any other non-mutating gh pr merge invocation)
     # can categorically never attempt a real merge, so it must never be
     # evaluated against — or blocked on — an unrelated PR's review findings
     # (dev-env#557).
     if not rest_merge and is_merge_help_only(command):
         sys.exit(0)
+    if rest_merge:
+        # The documented REST merge (`gh api -X PUT repos/<o>/<r>/pulls/<N>/merge`, dev-env#986),
+        # used when GraphQL is exhausted, so read the PR over REST too.
+        endpoints = rest_merge_endpoints(command)
+        if not all(_READABLE_REST_ENDPOINT_RE.match(e) for e in endpoints):
+            _hookout.emit_block(unreadable_target_message())
+        ref, repo = str(rest_merge_pr_number(endpoints[0])), repo_from_rest_merge_path(endpoints[0])
+    else:
+        ref, repo = _parse_merge_target(command)
+        if any(v and _VARIABLE_RE.search(v) for v in (ref, repo)):
+            _hookout.emit_block(unreadable_target_message())
 
     cwd = _merge_dir(command, read_cwd(data) or None, rest_merge)
     if cwd is UNRESOLVED_DIR:
         _hookout.emit_block(unresolved_dir_message())
-    if rest_merge:
-        # The documented REST merge (`gh api -X PUT repos/<o>/<r>/pulls/<N>/merge`, dev-env#986),
-        # used when GraphQL is exhausted, so read the PR over REST too.
-        num = pr_number_from_rest_merge_path(command)
-        ref, repo = (str(num) if num else None), repo_from_rest_merge_path(command)
-    else:
-        ref, repo = _parse_merge_target(command)
 
     view_cmd = ["gh", "pr", "view"]
     if ref:

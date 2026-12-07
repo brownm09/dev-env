@@ -406,6 +406,21 @@ def test_rest_merge_path_not_confused_with_pull_web_url() -> str:
     return "a /pull/N web URL does not match the /pulls/N/merge REST path regex"
 
 
+def test_repo_from_flag_attached_r_and_gh_repo_prefix() -> str:
+    # dev-env#1468: `-Ro/r` names the repo, as `-R o/r` does; a lookalike flag doesn't.
+    assert rt.repo_from_flag("5 -Ro/r --squash") == "o/r"
+    assert rt.repo_from_flag("5 -R=o/r") == "o/r"
+    assert rt.repo_from_flag("5 -r --squash") is None
+    assert rt.repo_from_flag('5 --subject "-Rx/y"') is None
+    # `GH_REPO=o/r gh pr merge`: only the inline prefix of the merge itself.
+    assert rt.repo_from_gh_repo_prefix("GH_REPO=o/r gh pr merge 5") == "o/r"
+    assert rt.repo_from_gh_repo_prefix("cd x && X=1 GH_REPO='o/r' gh pr merge 5") == "o/r"
+    assert rt.repo_from_gh_repo_prefix("GH_REPO=https://github.com/o/r gh pr merge 5") == "o/r"
+    assert rt.repo_from_gh_repo_prefix("GH_REPO=o/r gh pr view 5; gh pr merge 5") is None
+    assert rt.repo_from_gh_repo_prefix('gh pr merge 5 --subject "GH_REPO=o/r gh pr merge"') is None
+    return "-Ro/r and GH_REPO=o/r name the repo"
+
+
 def test_rest_merge_path_placeholder_repo_none_pr_number_resolved() -> str:
     # dev-env#986 review finding: gh api's own documented {owner}/{repo} URL
     # templating (https://cli.github.com/manual/gh_api) means a genuine
@@ -483,6 +498,7 @@ def main() -> int:
         ("REST merge path: absent -> None", test_rest_merge_path_absent_returns_none),
         ("REST merge path: not confused with /pull/N web URL", test_rest_merge_path_not_confused_with_pull_web_url),
         ("REST merge path: {owner}/{repo} placeholder -> repo=None, pr_number resolved (dev-env#986)", test_rest_merge_path_placeholder_repo_none_pr_number_resolved),
+        ("repo_from_flag / repo_from_gh_repo_prefix: -Ro/r and GH_REPO (dev-env#1468)", test_repo_from_flag_attached_r_and_gh_repo_prefix),
     ]
     failed = 0
     for name, fn in tests:
