@@ -63,7 +63,8 @@ A new commit needs a new readout.
 <the linked issue's URL, then 3-5 bullets in plain words>
 
 ## Design decisions
-<the review's Design decisions section, verbatim, without its own heading>
+<the review's Design decisions section, verbatim, without its own heading; each entry's `####`
+becomes `###`, so the outline has no missing level>
 
 ### Review at a glance
 - **Reviews:** <how many rounds, each linked; whether the head commit itself was reviewed>

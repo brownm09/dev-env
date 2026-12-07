@@ -187,7 +187,7 @@ The last step before merging a PR whose body says `Required: yes` under `## Desi
 
 1. posts a **readout** comment for the head commit: an **Approve merge** checkbox, what the PR does, the **Design decisions** section with each decision's alternatives and tradeoff, a review-at-a-glance summary, and the full review, findings disposition and test line folded into `<details>`; prints everything above the fold in chat, with a link to the readout;
 2. starts `signoff-notify.py` in the background: a Windows notification that opens Claude when clicked, repeated about every 2 minutes while the user is at the computer;
-3. if `explain_back` is `true` in `claude/skills/signoff/config.json` (default `false`), asks the user to restate each tradeoff in one sentence, and explains any they miss;
+3. if `explain_back` is `true` in `claude/skills/signoff/config.json` (default `false`), asks the user to restate each design decision in one sentence, and explains any they miss;
 4. asks Approve merge / Request changes / Hold, then stops the notification.
 
 **Records:** Approve merge ticks the readout's box, the same record the user makes by ticking it on GitHub; the merge gate (`pre-merge-findings-gate.py`, through `_signoff_gate.py`) requires it. Request changes posts the user's words; Hold records nothing.

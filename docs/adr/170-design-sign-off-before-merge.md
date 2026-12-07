@@ -55,7 +55,7 @@ As an interim fix for in-session merges, the user decided:
 4. **One record, two places to make it.** The approval is the readout's box, ticked. The user ticks
    it on the PR page, or answers Approve merge in the dialog and `/signoff` ticks it. The queue in
    dev-env#1462 will tick the same box, so nothing downstream changes when it arrives.
-5. **Explain-back** (one sentence per tradeoff in the user's words before the dialog) is in the skill
+5. **Explain-back** (one sentence per design decision in the user's words before the dialog) is in the skill
    behind `explain_back` in `claude/skills/signoff/config.json`, default `false`. It informs and
    never blocks.
 6. **Unattended** means a scheduled routine or a headless `claude -p` run, a positive signal, not a
