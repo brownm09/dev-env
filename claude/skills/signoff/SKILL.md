@@ -30,7 +30,7 @@ missing, tell the user the PR doesn't need sign-off and stop, unless they asked 
 Look only at comments with `viewerDidAuthor: true`:
 
 - A comment carrying `<!-- design-signoff-readout: sha=<HEAD> -->` with the line
-  ``- [x] **Approve merge** for `<HEAD7>` `` (outside any code fence): the user has signed off on this
+  ``- [x] **Approve merge** for `<HEAD7>` `` as its first box line (outside any code fence): the user has signed off on this
   commit. Remove the `signoff-pending` label if the PR carries it, say so, and stop.
 - A `<!-- design-signoff: sha=<HEAD> outcome=pending -->` marker while **STATE** is `OPEN`: an
   earlier unattended run flagged the PR but its merge didn't happen. If this session is attended

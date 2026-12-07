@@ -18,7 +18,8 @@ label ("merge, then flag").
 Only comments the viewer wrote count (`viewerDidAuthor`, the account `gh` runs as, which is the
 user's): on a public repo anyone can comment, and a stranger's ticked box must not release the
 merge. Ticking the box edits the user's own comment, so it keeps counting. The box must be the
-exact line `/signoff` writes and name the head commit.
+exact line `/signoff` writes, name the head commit, and be the readout's first box line: the readout
+copies text from the PR body, which could carry a ticked box below it (dev-env#1478).
 
 Reading Markdown as GitHub renders it is approximate here, so each check leans the safe way when
 two readings disagree. Code fences are removed first (an unclosed one to the end). `split_comments`
