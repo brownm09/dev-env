@@ -2494,26 +2494,28 @@ On 2026-12-06 the user asked whether UI/UX and the other first principles of des
 
 **Driving attributes and tradeoff points.** Fourteen equal-weight dimensions would turn the audit into a form. The SEI's Architecture Tradeoff Analysis Method (ATAM) avoids that with a *utility tree*: elicit the quality attributes, then prioritize them, and analyze the high-priority ones. So the plan names the 2-3 attributes the change is mainly about and answers those in depth; the rest get a line or `N/A — <reason>`. ATAM also names what single-dimension review misses: a *sensitivity point* is a property critical to one quality attribute's response, and a *tradeoff point* is a property that is a sensitivity point for more than one attribute. For each tradeoff point the plan states what improves, what degrades, and why that's acceptable. `/review`'s Design decisions section and `/signoff`'s readout ([ADR-170](adr/170-design-sign-off-before-merge.md)) put the same three answers to the user.
 
-**User experience factors (dimension 9).** "User" includes a session reading a hook's output and a developer reading a CLI's: dev-env's own interface is mostly messages, prompts and workflow steps. The plan answers each factor in a line or two, or N/A.
+**User experience factors (dimension 9).** "User" includes a developer reading a CLI's output, whom ISO 9241-11 counts as a user (3.1.7, note 1: people who make use of a system's output), and, by extension here, a session reading a hook's output: dev-env's own interface is mostly messages, prompts and workflow steps. The plan answers each factor in a line or two, or N/A.
 
 | # | Factor | The plan states | Source |
 |---|---|---|---|
-| 1 | Context of use | Who meets the change, doing what, where | ISO 9241-11:2018 (unverified, see sources) |
-| 2 | Effectiveness and efficiency | Can they finish the task; how many steps once they know it | ISO 9241-11:2018 (unverified); NN/g, Usability 101 (efficiency) |
-| 3 | Intuitiveness, as familiarity | Which convention it reuses; which it breaks, and why | Raskin, "Intuitive Equals Familiar" (1994); Nielsen heuristics 4 (consistency and standards) and 6 (recognition rather than recall) |
-| 4 | Learnability and memorability | What a first-time user must learn; what a returning user must remember | NN/g, Usability 101 (learnability, memorability) |
-| 5 | Feedback and control | What tells them what happened; how they undo or get out | Nielsen heuristics 1 (visibility of system status) and 3 (user control and freedom) |
-| 6 | Errors | How the change prevents them; whether the message says what went wrong and how to fix it | Nielsen heuristics 5 (error prevention) and 9 (recognize, diagnose and recover from errors); NN/g, Usability 101 (errors) |
+| 1 | Context of use | Who meets the change, what they are trying to do, with what tools and information, and where (a terminal, the app, CI, a scheduled run) | ISO 9241-11:2018, 3.1.15: users, goals and tasks, resources, and environment |
+| 2 | Effectiveness and efficiency | Can they finish the task completely and correctly; what it costs them in time and effort | ISO 9241-11:2018, 3.1.12 (effectiveness: accuracy and completeness in reaching the goal) and 3.1.13 (efficiency: resources such as time and effort, against the result); ISO 9241-110:2020, 5.1 (suitability for the user's tasks); NN/g, Usability 101 (efficiency) |
+| 3 | Intuitiveness, as familiarity | Which convention it reuses; which it breaks, and why | Raskin, "Intuitive Equals Familiar" (1994); Nielsen heuristics 4 (consistency and standards) and 6 (recognition rather than recall); ISO 9241-110:2020, 5.3 (conformity with user expectations) |
+| 4 | Learnability and memorability | What a first-time user must learn; what a returning user must remember | NN/g, Usability 101 (learnability, memorability); ISO 9241-110:2020, 5.4 (learnability); ISO 9241-11:2018, Introduction (usability covers learning and infrequent use) |
+| 5 | Feedback and control | What tells them what happened; how they undo or get out | Nielsen heuristics 1 (visibility of system status) and 3 (user control and freedom); ISO 9241-110:2020, 5.2 (self-descriptiveness) and 5.5 (controllability) |
+| 6 | Errors | How the change prevents them; whether the message says what went wrong and how to fix it | Nielsen heuristics 5 (error prevention) and 9 (recognize, diagnose and recover from errors); NN/g, Usability 101 (errors); ISO 9241-110:2020, 5.6 (use error robustness); ISO 9241-11:2018, 3.3.3 (use error) |
 | 7 | Clarity | Only the output the reader needs, in their words | Nielsen heuristics 2 (match between the system and the real world) and 8 (aesthetic and minimalist design) |
 | 8 | Accessibility (UI only) | The WCAG 2.2 principles: perceivable, operable, understandable, robust | WCAG 2.2 |
 
 Raskin's point is why factor 3 reads "familiarity": an interface called intuitive is one that works the way something the user already knows works, so the plan names the convention it borrows rather than asserting that it's intuitive.
 
+The ISO 9241-110 citations match a factor to a principle by the principle's name: the free preview lists the seven names (5.1 to 5.7) but not the clauses that define them. The seventh, user engagement (5.7, new in the 2020 edition), isn't matched to a factor, since its name alone doesn't say which one it belongs with. ISO 9241-11's third part of usability, satisfaction (3.1.14: how far the user's responses to using it meet their needs and expectations), has no factor of its own: at plan time there is no user to ask. Measuring it is the subject of [dev-env#1478](https://github.com/brownm09/dev-env/issues/1478).
+
 **Gap analysis: the principles Pass 3 lacked.**
 
 | # | Principle | Primary source | Pass 3 home |
 |---|---|---|---|
-| 1 | Usability | ISO 9241-11 and 9241-110 (unverified); Nielsen; Raskin | Dimension 9, User experience |
+| 1 | Usability | ISO 9241-11 and 9241-110; Nielsen; Raskin | Dimension 9, User experience |
 | 2 | Modularity: each module hides a design decision from the others | Parnas 1972 | Dimension 10 |
 | 3 | Compatibility and the consumers of an interface | ISO/IEC 25010:2023, *compatibility* (co-existence, interoperability) | Dimension 11 |
 | 4 | Decision reversibility: one-way and two-way doors | Bezos, 2015 shareholder letter (Type 1 and Type 2 decisions) | Dimension 12; dimension 4 still covers rolling back the code, dimension 6 the data |
@@ -2539,7 +2541,7 @@ Considered and left out: sustainability (an AWS pillar), since nothing here has 
 | 6 | Resilience | Cost | Retries and an LLM judge make a check sturdier and spend tokens on every run |
 | 7 | Portability | Simplicity | Handling both Git Bash and Linux paths doubles the cases a script and its tests carry |
 
-**Sources.** Read on 2026-12-07 for dev-env#1460. "Unverified" means that part of the source could not be read, so nothing above quotes or paraphrases its wording beyond its title and number.
+**Sources.** Read on 2026-12-07 for dev-env#1460; the ISO 9241 previews (rows 5 and 6) the same day for [dev-env#1471](https://github.com/brownm09/dev-env/issues/1471), after the user agreed to accept the Online Browsing Platform's terms of use.
 
 | # | Source | URL | What was read |
 |---|---|---|---|
@@ -2547,8 +2549,8 @@ Considered and left out: sustainability (an AWS pillar), since nothing here has 
 | 2 | Nielsen Norman Group, "Usability 101: Introduction to Usability" (Budiu, 2026, replacing Nielsen's 2012 article) | https://www.nngroup.com/articles/usability-101-introduction-to-usability/ | Page loaded; the five components: learnability, efficiency, memorability, errors, satisfaction |
 | 3 | Raskin, "Intuitive Equals Familiar", Communications of the ACM 37(9), September 1994, p. 17 | https://asktog.com/papers/raskinintuit.html | Page loaded; the claim that "intuitive" here is a near synonym of "familiar" |
 | 4 | W3C, Web Content Accessibility Guidelines (WCAG) 2.2, W3C Recommendation | https://www.w3.org/TR/WCAG22/ | Page loaded; the four principles |
-| 5 | ISO 9241-11:2018, usability: definitions and concepts | https://www.iso.org/standard/63500.html | Catalogue abstract read in a browser: a framework for usability as an outcome of use, defining its key terms. The definitions themselves are **unverified**: the preview needs its terms of use accepted ([dev-env#1471](https://github.com/brownm09/dev-env/issues/1471)) |
-| 6 | ISO 9241-110:2020, interaction principles | https://www.iso.org/standard/75258.html | Catalogue abstract read in a browser: general interaction principles and a framework for applying them. The principle names are **unverified**, for the same reason ([dev-env#1471](https://github.com/brownm09/dev-env/issues/1471)) |
+| 5 | ISO 9241-11:2018, usability: definitions and concepts | https://www.iso.org/standard/63500.html | Preview in ISO's Online Browsing Platform, https://www.iso.org/obp/ui/#iso:std:iso:9241:-11:ed-2:v1:en: the introduction, scope and clause 3, including the definitions of usability (3.1.1), user (3.1.7), effectiveness (3.1.12), efficiency (3.1.13), satisfaction (3.1.14), context of use (3.1.15), user experience (3.2.3) and use error (3.3.3). Clauses 4 to 6, which explain each part, aren't in the preview |
+| 6 | ISO 9241-110:2020, interaction principles | https://www.iso.org/standard/75258.html | Preview in ISO's Online Browsing Platform, https://www.iso.org/obp/ui/#iso:std:iso:9241:-110:ed-2:v1:en: the foreword, introduction, scope, clause 3, and the table of contents, which names the seven principles: suitability for the user's tasks, self-descriptiveness, conformity with user expectations, learnability, controllability, use error robustness, and user engagement (5.1 to 5.7). The foreword says the 2020 edition merged individualization into controllability and added user engagement. The clauses defining each principle aren't in the preview |
 | 7 | ISO/IEC 25010:2023, product quality model | https://www.iso.org/standard/78176.html | Catalogue abstract read in a browser: nine characteristics, subdivided into subcharacteristics. Their names, and the subcharacteristics of compatibility and flexibility, were read from a secondary source, https://iso25000.com/index.php/en/iso-25000-standards/iso-25010 |
 | 8 | Kazman, Klein and Clements, "ATAM: Method for Architecture Evaluation", CMU/SEI-2000-TR-004 (2000) | https://www.sei.cmu.edu/library/atam-method-for-architecture-evaluation/ | Report text, https://www.sei.cmu.edu/documents/629/2000_005_001_13706.pdf; the definitions of sensitivity point, tradeoff point and the utility tree step |
 | 9 | Parnas, "On the Criteria To Be Used in Decomposing Systems into Modules", Communications of the ACM 15(12), December 1972 | https://dl.acm.org/doi/10.1145/361598.361623 | Full text from a course copy, https://wstomv.win.tue.nl/edu/2ip30/references/criteria_for_modularization.pdf (the ACM page returned 403); each module is characterized by a design decision it hides from all others |
