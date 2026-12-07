@@ -70,11 +70,6 @@
           },
           {
             "type": "command",
-            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/pre-merge-signoff-gate.py",
-            "timeout": 30
-          },
-          {
-            "type": "command",
             "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/pre-auto-merge-checkpoint-gate.py",
             "timeout": 30
           },
@@ -156,11 +151,6 @@
           {
             "type": "command",
             "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/pre-merge-findings-gate.py",
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/pre-merge-signoff-gate.py",
             "timeout": 30
           },
           {

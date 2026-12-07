@@ -38,10 +38,11 @@ import sys
 import time
 import traceback
 from pathlib import Path
-from xml.sax.saxutils import escape, quoteattr
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _winsubp  # noqa: E402,F401 -- no console flash, UTF-8 decoding for gh/powershell
+import _toast  # noqa: E402
+from _toast import toast_xml  # noqa: E402
 
 DEFAULT_REPOS = ["merickvaughn/lifting-logbook"]
 ENVIRONMENT = "production"
@@ -57,19 +58,7 @@ RUN_FAILED = -1
 _URI = re.compile(
     r"^deploy-approve:([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(\d+)/([A-Za-z0-9_-]+)/?$"
 )
-# Characters XML 1.0 forbids; LoadXml rejects a toast containing any of them.
-_XML_INVALID = re.compile("[^\x09\x0a\x0d\x20-퟿-�\U00010000-\U0010ffff]")
 
-# PowerShell's AUMID, as docker-watchdog.py uses: an unpackaged script has none of its own.
-_TOAST_SCRIPT = r"""
-$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]
-$null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime]
-$xml = [Windows.Data.Xml.Dom.XmlDocument]::new()
-$xml.LoadXml($env:DEPLOY_NOTIFIER_TOAST_XML)
-$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
-$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($toast)
-"""
 
 
 # --- Plumbing ---------------------------------------------------------------
@@ -176,41 +165,11 @@ def run_url(repo: str, run_id: int) -> str:
 # --- Toasts -----------------------------------------------------------------
 
 
-def _text(value: str) -> str:
-    return escape(_XML_INVALID.sub("", value))
-
-
-def toast_xml(title: str, body: str, launch: "str | None" = None,
-              actions: "list[tuple[str, str]] | None" = None, reminder: bool = False) -> str:
-    """Build toast XML. `actions` are (label, protocol URI) buttons."""
-    attrs = ""
-    if launch:
-        attrs += f" activationType=\"protocol\" launch={quoteattr(launch)}"
-    if reminder:
-        attrs += " scenario=\"reminder\""
-    parts = [f"<toast{attrs}>", "<visual><binding template=\"ToastGeneric\">",
-             f"<text>{_text(title)}</text>", f"<text>{_text(body)}</text>",
-             "</binding></visual>"]
-    if actions or reminder:
-        parts.append("<actions>")
-        for label, uri in actions or []:
-            parts.append(f"<action content={quoteattr(label)} activationType=\"protocol\" "
-                         f"arguments={quoteattr(uri)}/>")
-        if reminder:
-            # A reminder stays on screen until a button is pressed, so give it a way out.
-            parts.append("<action content=\"Dismiss\" activationType=\"system\" arguments=\"dismiss\"/>")
-        parts.append("</actions>")
-    parts.append("</toast>")
-    return "".join(parts)
-
-
 def show_toast(xml: str, runner=run) -> bool:
-    env = dict(os.environ, DEPLOY_NOTIFIER_TOAST_XML=xml)
-    code, _, err = runner(["powershell", "-NoProfile", "-NonInteractive", "-Command", _TOAST_SCRIPT],
-                          env=env, timeout=30)
-    if code != 0:
-        log(f"toast failed rc={code}: {err.strip()[:300]}")
-    return code == 0
+    ok, err = _toast.show(xml, runner=runner)
+    if not ok:
+        log(f"toast failed: {err}")
+    return ok
 
 
 def waiting_toast(repo: str, run: dict, nonce: str) -> str:

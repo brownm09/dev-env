@@ -100,7 +100,7 @@ Otherwise, or if that call fails, set LINKED_ISSUE="none" and judge scope from P
 PR_BODY alone.
 
 Store **DESIGN_SIGNOFF** from PR_BODY's `## Design sign-off` section: `yes` or `no` from its
-`Required:` line, or `missing` (ADR-170). Step 4 checks it, and Step 8 uses it.
+`Required:` line, or `missing` (ADR-170). Step 2h checks it, and Step 8 uses it.
 
 **If DIFF_MODE is true:**
 
@@ -576,6 +576,22 @@ are in ADR-153 → *Calibration*. If a false block is observed (a PR
 that did meet its criteria), record it there and change the severity line until the step is
 recalibrated (Pass 3 Gate calibration, ADR-144).
 
+Proceed to Step 2h.
+
+---
+
+## Step 2h — Design sign-off classification
+
+Applies to PR_URL mode only; skip it in DIFF_MODE. It runs here, once, for both analysis paths.
+
+Which changes need the user's sign-off is defined in one place: the global `claude/CLAUDE.md` →
+Git Workflow, the "Design and UI/UX PRs wait for the user's sign-off" rule
+([ADR-170](../../../docs/adr/170-design-sign-off-before-merge.md)). Read it from there rather than
+from memory. Judge the DIFF against it, counting any change Step 2f found ADR-warranted as
+architecture or design. Report one non-blocking `maintainability` finding when DESIGN_SIGNOFF is
+`missing`, or when it is `no` but the diff makes such a change, naming the hunk. It stays
+non-blocking: this is a model's judgement, uncalibrated (ADR-144).
+
 Proceed to Step 3.
 
 ---
@@ -616,15 +632,6 @@ in the report regardless of how many others are already listed.
 Report these as non-blocking `maintainability` findings through the same four-question gate. A
 hunk the PR body explicitly justifies is not a finding.
 
-**Design sign-off classification check** (global `claude/CLAUDE.md` → Git Workflow,
-[ADR-170](../../../docs/adr/170-design-sign-off-before-merge.md)). The change needs the user's
-sign-off when it touches **architecture or design** (module boundaries, an interface or file format
-something else parses, a new hook, skill or routine, or anything Step 2f finds ADR-warranted) or
-**UI/UX** (anything a person or session sees or does differently: a screen, a message, CLI or hook
-output, a prompt, a workflow step). Report a non-blocking `maintainability` finding when
-DESIGN_SIGNOFF is `missing`, and when it is `no` but the diff does one of these, naming the hunk.
-Both stay non-blocking: this is a model's judgement, uncalibrated (ADR-144).
-
 Proceed to Step 6.
 
 ---
@@ -660,7 +667,6 @@ Spawn two subagents in parallel using the Agent tool with `model: "opus"`. Pass 
 > (3) whether it is reliability, performance, or maintainability, (4) what the author should do.
 > Report every substantive finding that meets the four-question gate (category is pre-restricted to {reliability, performance, maintainability} for this pass — discard any finding outside those three categories; the other subagent will surface them). Do not cap. Do not comment on correctness, security, or style.
 > Under maintainability, also flag (a) hunks that don't trace to the PR's stated purpose (its title, description, and linked issue), such as reformatting, re-commenting, nearby refactors, or deleted pre-existing dead code, unless the PR body justifies them, and (b) speculative code: unused options or parameters, single-caller abstractions, or handling for errors that cannot happen.
-> Design sign-off is "<DESIGN_SIGNOFF>". If it is `missing`, or `no` while the diff changes architecture or design (module boundaries, an interface or format something else parses, a new hook/skill/routine) or UI/UX (anything a person or session sees or does differently), flag it as maintainability, naming the hunk.
 > Format each finding as:
 > **[reliability|performance|maintainability]** <file>:<line> — <what> / <why here> / <what to do>
 
@@ -742,7 +748,7 @@ is appropriately scoped or should be split.>
 ---
 
 ### For the approver
-<Include when DESIGN_SIGNOFF is `yes`, or when Step 4 found that it should be. Written for the
+<Include when DESIGN_SIGNOFF is `yes`, or when Step 2h found that it should be. Written for the
 user, who signs off with `/signoff` (ADR-170): plain words, no jargon they'd need to look up.>
 
 **Driving attributes:** <the 2-3 qualities this change is mainly about, e.g. usability of the

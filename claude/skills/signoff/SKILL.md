@@ -1,16 +1,21 @@
 ---
 name: signoff
-description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (review, tradeoffs, disposition, tests) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; pre-merge-signoff-gate.py checks the box. When no one can answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
+description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (review, tradeoffs, disposition, tests) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
 argument-hint: "<PR-URL>"
 allowed-tools: Bash Read Write AskUserQuestion
 ---
 
 The user signs off on every PR whose body says `Required: yes` under `## Design sign-off`
-(architecture/design or UI/UX changes; global `claude/CLAUDE.md` → Git Workflow, ADR-170).
-`pre-merge-signoff-gate.py` blocks `gh pr merge` on such a PR until the readout comment for its head
-commit has its **Approve merge** box ticked. The user ticks it on GitHub, or picks Approve merge in
-this skill's dialog and the skill ticks it, so both leave the same record. You run `gh` with the
-user's token and could tick the box yourself: never tick it without the user's own answer.
+(architecture/design or UI/UX changes; global `claude/CLAUDE.md` → Git Workflow, ADR-170). The merge
+gate, `pre-merge-findings-gate.py` (through `_signoff_gate.py`), blocks the merge of such a PR until
+the readout comment for its head commit has its **Approve merge** box ticked. The user ticks it on
+GitHub, or picks Approve merge in this skill's dialog and the skill ticks it, so both leave the same
+record. You run `gh` with the user's token and could tick the box yourself: never tick it without the
+user's own answer.
+
+The gate counts only comments the user's own account wrote (`viewerDidAuthor`), so a stranger's
+comment on a public repo can't approve. It ignores anything inside a code fence or an HTML comment,
+and it counts only the exact box line this skill writes, naming the head commit.
 
 ## Step 1 — Read the PR
 
@@ -18,13 +23,19 @@ user's token and could tick the box yourself: never tick it without the user's o
 gh pr view "<PR_URL>" --json number,title,url,state,body,headRefOid,labels,comments
 ```
 
-Store **HEAD** = `headRefOid` (the full SHA), **STATE**, **LABELS**, and the `## Design sign-off`
-section's `Required:` line. If it says `no`, or the section is missing, tell the user the PR doesn't
-need sign-off and stop, unless they asked for it anyway.
+Store **HEAD** = `headRefOid` (the full SHA), **HEAD7** = its first 7 characters, **STATE**,
+**LABELS**, and the `## Design sign-off` section's `Required:` line. If it says `no`, or the section is
+missing, tell the user the PR doesn't need sign-off and stop, unless they asked for it anyway.
 
-If a comment already carries `<!-- design-signoff-readout: sha=<HEAD> -->` with its Approve merge box
-ticked, the user has signed off on this commit (on GitHub, or earlier): remove the
-`signoff-pending` label if the PR carries it, say so, and stop.
+Look only at comments with `viewerDidAuthor: true`:
+
+- A comment carrying `<!-- design-signoff-readout: sha=<HEAD> -->` with the line
+  ``- [x] **Approve merge** for `<HEAD7>` `` (outside any code fence): the user has signed off on this
+  commit. Remove the `signoff-pending` label if the PR carries it, say so, and stop.
+- A `<!-- design-signoff: sha=<HEAD> outcome=pending -->` marker while **STATE** is `OPEN`: an
+  earlier unattended run flagged the PR but its merge didn't happen. If this session is attended
+  (Step 4), remove the label (`gh pr edit "<PR_URL>" --remove-label signoff-pending`) so the gate
+  blocks again, and carry on: the user answers now.
 
 ## Step 2 — Make sure the review is current
 
@@ -39,9 +50,9 @@ One comment, so the PR alone holds everything the user needs. Write it with the 
 file in `C:/Users/brown/.claude/scratch/`, then `gh pr comment "<PR_URL>" --body-file <path>`:
 
 ```
-## Sign-off readout for `<HEAD first 7>`
+## Sign-off readout for `<HEAD7>`
 
-- [ ] **Approve merge** for `<HEAD first 7>`
+- [ ] **Approve merge** for `<HEAD7>`
 
 Tick the box to approve on GitHub, or answer in the Claude session. Request changes: reply below.
 A new commit needs a new readout.
@@ -57,20 +68,30 @@ A new commit needs a new readout.
 <the PR body's `Tests: N passed, N skipped, N failed` line>
 ```
 
-The gate counts any ticked line starting `- [x] **Approve merge**` in a comment carrying the readout
-marker for the head commit, so keep that box the only such line. Store **READOUT_URL**, the new comment's URL (`gh pr comment` prints it).
+Keep the box line exactly as above. GitHub caps a comment at 65,536 characters: if the file is
+longer than about 60,000, replace the verbatim review with its Summary, For the approver section and
+findings, plus a link to the full review comment. Store **READOUT_URL**, the new comment's URL
+(`gh pr comment` prints it). If posting fails, stop and report it: without a readout the gate can't
+be satisfied.
 
 ## Step 4 — Attended or unattended
 
-If `AskUserQuestion` isn't available (a scheduled routine, a background or headless session), go to
-Step 7. Otherwise continue.
+**Unattended** means this session was started by a scheduled task (a routine) or a headless
+`claude -p` run, and its prompt says so. Only then go to Step 7.
+
+Everything else is attended, and continues to Step 5. In particular:
+
+- If `AskUserQuestion` is listed only as a deferred tool, load it (`ToolSearch` with
+  `select:AskUserQuestion`) before deciding it isn't there.
+- A subagent never takes Step 7. Return READOUT_URL to the parent and say the sign-off is waiting;
+  the parent asks the user.
 
 ## Step 5 — Put it to the user
 
 1. **Print the readout in chat, in full,** as posted. Don't summarize it: the point is that the user
    reads it.
 2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it opens
-   the Claude app; its Read on GitHub button opens the readout.
+   the Claude app; its Read on GitHub button opens the readout. Each repeat replaces the last.
 
    ```bash
    py -3 ~/.claude/scripts/signoff-notify.py --url "<READOUT_URL>" --title "<owner/repo>#<N>: <title>"
@@ -81,12 +102,12 @@ Step 7. Otherwise continue.
    section, in the user's own words, and wait for the reply. Compare it with the tradeoffs. Where it
    misses or contradicts one, say which and explain it again, then go on. This informs the user and
    never blocks. If the file is missing or the flag is `false`, skip this.
-4. **Ask** with `AskUserQuestion`, single-select. The question names the PR URL and the head SHA's
-   first 7 characters, and says they can also tick the box on GitHub. Options, in this order:
+4. **Ask** with `AskUserQuestion`, single-select. The question names the PR URL and HEAD7, and says
+   they can also tick the box on GitHub. Options, in this order:
    - **Approve merge**: the tradeoffs are acceptable.
    - **Request changes**: you'll say what to change.
    - **Hold**: leave it open, decide later.
-5. **Stop the reminder**, whatever the answer:
+5. **Stop the reminder**, whatever the answer. This also clears the notification:
 
    ```bash
    py -3 ~/.claude/scripts/signoff-notify.py --stop "<READOUT_URL>"
@@ -95,9 +116,9 @@ Step 7. Otherwise continue.
 ## Step 6 — Record the answer
 
 - **Approve merge:** tick the box in the readout. Read the comment's body by its id (from
-  READOUT_URL's `#issuecomment-<id>`), replace `- [ ] **Approve merge**` with `- [x] **Approve merge**`,
-  and write it back. Do the replacement with the Write and Read tools on a scratch file, not a
-  shell one-liner:
+  READOUT_URL's `#issuecomment-<id>`), replace the line ``- [ ] **Approve merge** for `<HEAD7>` ``
+  with ``- [x] **Approve merge** for `<HEAD7>` ``, and write it back. Do the replacement with the
+  Write and Read tools on a scratch file, not a shell one-liner:
 
   ```bash
   gh api repos/<owner>/<repo>/issues/comments/<id> --jq .body > C:/Users/brown/.claude/scratch/readout_<id>.md
@@ -118,12 +139,13 @@ re-read the comment before writing so you don't untick or double-tick it.
 
 ## Step 7 — Unattended: merge, then flag
 
-The user chose this for sessions with no one to answer (dev-env#1459).
+The user chose this for sessions with no one to answer (dev-env#1459). Step 4 decides when it
+applies.
 
-1. Make sure the label exists, then add it:
+1. Make sure the label exists, then add it (`--force` makes the create idempotent):
 
    ```bash
-   gh label create signoff-pending --repo <owner/repo> --color FBCA04 --description "Merged without the user's design sign-off; tick Approve merge in the readout" 2>&1 | grep -v "already exists" || true
+   gh label create signoff-pending --repo <owner/repo> --color FBCA04 --description "Merged without the user's design sign-off; tick Approve merge in the readout" --force
    gh pr edit "<PR_URL>" --add-label signoff-pending
    ```
 
@@ -138,6 +160,9 @@ The user chose this for sessions with no one to answer (dev-env#1459).
 
 3. Notify once: `py -3 ~/.claude/scripts/signoff-notify.py --url "<READOUT_URL>" --title "Merged, awaiting sign-off: <title>" --once`.
 4. Continue with the merge. The gate accepts a `pending` marker only together with the label.
+5. **If the merge doesn't happen** (a required check pending, branch protection, an error), remove
+   the label at once, `gh pr edit "<PR_URL>" --remove-label signoff-pending`, so a later merge of the
+   same commit can't pass on this record, and reply on the PR that the pending sign-off was withdrawn.
 
 After the fact, the user approves by ticking the readout's box on GitHub; the next `/signoff` run on
 the PR (or the queue in dev-env#1462) sees the tick and removes the label. To find PRs still waiting:

@@ -82,8 +82,8 @@ def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
 def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]) -> dict | None:
     """REST equivalent of `gh pr view --json <fields>`; None on any failure.
 
-    Supports number, url, state, body, headRefOid, labels (name), comments (body/createdAt),
-    commits (committedDate).
+    Supports number, url, state, body, headRefOid, labels (name), comments
+    (body/createdAt/viewerDidAuthor), commits (committedDate).
     """
     try:
         found = resolve_pr(ref, repo, cwd)
@@ -99,7 +99,10 @@ def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]
             out["labels"] = [{"name": lb.get("name", "")} for lb in pr.get("labels") or []]
         if "comments" in fields:
             rows = _api(f"repos/{repo}/issues/{num}/comments?per_page=100", cwd, paginate=True)
-            out["comments"] = [{"body": c.get("body") or "", "createdAt": c.get("created_at")} for c in rows]
+            viewer = (_api("user", cwd) or {}).get("login")  # GraphQL's viewerDidAuthor, by login
+            out["comments"] = [{"body": c.get("body") or "", "createdAt": c.get("created_at"),
+                                "viewerDidAuthor": bool(viewer) and (c.get("user") or {}).get("login") == viewer}
+                               for c in rows]
         if "commits" in fields:
             rows = _api(f"repos/{repo}/pulls/{num}/commits?per_page=100", cwd, paginate=True)
             out["commits"] = [{"committedDate": (c.get("commit", {}).get("committer") or {}).get("date")}

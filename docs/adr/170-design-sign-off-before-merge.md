@@ -53,13 +53,24 @@ As an interim fix for in-session merges, the user decided:
 5. **Explain-back** (one sentence per tradeoff in the user's words before the dialog) is in the skill
    behind `explain_back` in `claude/skills/signoff/config.json`, default `false`. It informs and
    never blocks.
-6. **Unattended:** `/signoff` posts the readout, adds the `signoff-pending` label and a
-   `<!-- design-signoff: sha=<head> outcome=pending -->` marker, notifies once, and the merge goes
-   ahead. The user approves later by ticking the box; the next `/signoff` run removes the label.
-7. **`pre-merge-signoff-gate.py`** (PreToolUse on `gh pr merge`, Bash and PowerShell) blocks a
-   `Required: yes` PR unless the head commit's readout has its box ticked, or a pending marker for
-   the head commit plus the label exists. It fails open when the PR can't be read, and treats a
-   missing or unparseable section as `no`, so a failed extraction never holds up a merge.
+6. **Unattended** means a scheduled routine or a headless `claude -p` run, a positive signal, not a
+   tool that looks missing: a subagent hands the readout back to its parent. Only then does
+   `/signoff` add the `signoff-pending` label and a
+   `<!-- design-signoff: sha=<head> outcome=pending -->` marker, notify once, and let the merge go
+   ahead. If that merge fails, it removes the label, so the record can't pass a later merge. The user
+   approves later by ticking the box; the next `/signoff` run removes the label.
+7. **The merge gate, `pre-merge-findings-gate.py`, runs the check** (`_signoff_gate.decide`) on the
+   PR it already reads for the findings check, Bash and PowerShell. It blocks a `Required: yes` PR
+   unless the head commit's readout has its box ticked, or a pending marker for the head commit plus
+   the label exists. It covers the REST merge fallback (`gh api -X PUT .../pulls/<N>/merge`), follows
+   a `cd <repo> &&` prefix, and retries a failed GraphQL read over REST. It fails open when the PR
+   can't be read or the check errors (with a message), and treats a missing or unparseable section
+   as `no`, so a failed extraction never holds up a merge.
+8. **Only the user's own record counts.** The gate reads comments with `viewerDidAuthor` (the
+   account `gh` runs as) and nobody else's, so on a public repo a stranger's comment can't approve.
+   Ticking the box edits the user's own comment, so it keeps counting. Code fences and HTML comments
+   are removed before matching, so a quoted review or an example can't approve or classify, and the
+   box must be the exact line `/signoff` writes, naming the head commit.
 
 ## Alternatives considered
 
@@ -82,6 +93,12 @@ As an interim fix for in-session merges, the user decided:
    so the private repos would have no way to approve.
 8. **A notification that opens the PR.** Rejected after the user pointed out that the dialog waits in
    the Claude session, not on GitHub. Clicking now opens Claude; GitHub is the second button.
+9. **A separate `pre-merge-signoff-gate.py` hook.** Built first, then folded into the findings gate
+   after PR #1463's review: every shell call starts each wired hook as its own process, at 0.5-4.3 s
+   a start on this machine (dev-env#851), and on a merge it repeated the findings gate's PR read.
+   Folding it in also gave it that gate's REST and `cd` handling without a second copy.
+10. **Count any collaborator's comment** (`authorAssociation` of owner, member or collaborator).
+    Rejected: the approval is the user's, and the viewer is the user's own account.
 
 ## Consequences
 
@@ -92,8 +109,14 @@ As an interim fix for in-session merges, the user decided:
 - A commit after the sign-off needs a new readout, since the readout names the head SHA.
 - The `claude:` link opens the app, not the session waiting for the answer; no session link is known.
 - Calibration (ADR-144): the gate's inputs are structures this workflow writes, covered by known-good
-  and known-bad fixtures in `test_pre_merge_signoff_gate.py`, and a dry run over the last 30 merged
-  dev-env PRs blocked none (none carries the section yet).
+  and known-bad fixtures in `test_signoff_gate.py` (including each bypass PR #1463's review found:
+  a stranger's comment, a box in a fence or HTML comment, look-alike lines, an old readout's box, a
+  fenced example section), and a dry run over the last 30 merged dev-env PRs blocked none (none
+  carries the section yet).
+- "The viewer" is whichever account `gh` runs as. A session running as Switchyard's worker account
+  would count that account's comments, not the user's.
+- The findings markers the same gate reads predate this and still count any commenter's;
+  [dev-env#1464](https://github.com/brownm09/dev-env/issues/1464) applies the same author filter.
 - The notification is Windows-only; elsewhere `signoff-notify.py` prints a line and exits 0.
 - Working through several sign-offs across projects is still one session at a time; a queue for it is
   [dev-env#1462](https://github.com/brownm09/dev-env/issues/1462).

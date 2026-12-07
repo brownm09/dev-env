@@ -19,6 +19,16 @@ How it decides (mechanical, not a content judgment):
      disposition" section, or a <!-- findings-disposed --> sentinel) → exit 0.
      Otherwise → exit 2 (BLOCK) with the counts and the fix-or-file instruction.
 
+Also runs the design sign-off check (ADR-170, `_signoff_gate.decide`) on the same read: a PR whose
+body says `Required: yes` under `## Design sign-off` is blocked until the user's readout for the head
+commit has its Approve merge box ticked. Both checks report in one block when both fail. One process
+and one fetch serve both, since every shell call starts each wired hook (dev-env#851).
+
+Merges covered: a top-level `gh pr merge`, and the REST merge fallback
+`gh api -X PUT repos/<o>/<r>/pulls/<N>/merge` (`is_rest_merge_command`, dev-env#986), which is read
+over REST. A `cd <path> &&` prefix is followed (`effective_merge_dir`). A failed `gh pr view` is
+retried over REST before the gate gives up, since GraphQL exhaustion is the routine failure.
+
 Design limitation (documented in ADR-039): the gate verifies that a conscious
 disposition step happened, not that each individual finding was genuinely fixed
 or filed. It removes the silent-merge autopilot; it is not a proof of closure.
@@ -75,8 +85,10 @@ from _closing_negation import accidental_closes
 import _hookout
 from _hookio import (
     GH_PR_MERGE,
+    effective_merge_dir,
     is_merge_help_only,
     is_pr_merge_command,
+    is_rest_merge_command,
     load_hook_input,
     mask_quoted_spans,
     read_command,
@@ -85,6 +97,8 @@ from _hookio import (
     strip_line_continuations,
 )
 import _hookutil
+from _repo_target import pr_number_from_rest_merge_path, repo_from_rest_merge_path
+import _signoff_gate
 
 _MARKER_RE = re.compile(
     r"<!--\s*review-findings:\s*blocking\s*=\s*(\d+)\s+non_blocking\s*=\s*(\d+)\s*-->"
@@ -168,8 +182,12 @@ def _advisory(msg):
     sys.exit(0)
 
 
-def _fetch_pr_json(view_cmd, cwd):
+def _fetch_pr_json(view_cmd, cwd, rest=False):
     """Return the PR's JSON dict, or None on any failure (→ fail open).
+
+    Reads with `gh pr view` (GraphQL), and retries over REST (`_gh_rest`) when that fails, since
+    GraphQL is the budget sessions exhaust while REST stays healthy. `rest=True` (a REST merge,
+    the GraphQL-outage fallback) and cloud sessions go straight to REST.
 
     Test seam: when MERGE_GATE_TEST_JSON is set it bypasses `gh` entirely —
     the value "FAIL" simulates a gh error; any other value is read as a path to
@@ -185,20 +203,17 @@ def _fetch_pr_json(view_cmd, cwd):
                 return json.load(f)
         except Exception:
             return None
-    if _gh_rest.is_cloud():
+    if rest or _gh_rest.is_cloud():
         return _gh_rest.pr_view_from_cmd(view_cmd, cwd)  # gh pr is rejected in cloud (dev-env#1410)
     try:
         result = subprocess.run(
             view_cmd, capture_output=True, text=True, cwd=cwd, timeout=20
         )
+        if result.returncode == 0:
+            return json.loads(result.stdout)
     except Exception:
-        return None
-    if result.returncode != 0:
-        return None
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return None
+        pass
+    return _gh_rest.pr_view_from_cmd(view_cmd, cwd)
 
 
 def main() -> None:
@@ -230,61 +245,90 @@ def main() -> None:
     # payload glitch -- a materially worse regression than the narrow,
     # documented gap this leaves open. Accepted, documented residual gap.
     command = read_command(data)
-    if not is_pr_merge_command(command):
+    rest_merge = is_rest_merge_command(command)
+    if not rest_merge and not is_pr_merge_command(command):
         sys.exit(0)
     # `gh pr merge --help` (or any other non-mutating gh pr merge invocation)
     # can categorically never attempt a real merge, so it must never be
     # evaluated against — or blocked on — an unrelated PR's review findings
     # (dev-env#557).
-    if is_merge_help_only(command):
+    if not rest_merge and is_merge_help_only(command):
         sys.exit(0)
 
-    cwd = read_cwd(data) or None
-    ref, repo = _parse_merge_target(command)
+    session_cwd = read_cwd(data) or None
+    # `cd <repo> && gh pr merge` merges the PR of <repo>'s branch, not the session cwd's.
+    cwd = effective_merge_dir(command, session_cwd) if session_cwd else None
+    if rest_merge:
+        # The documented REST merge (`gh api -X PUT repos/<o>/<r>/pulls/<N>/merge`, dev-env#986),
+        # used when GraphQL is exhausted, so read the PR over REST too.
+        num = pr_number_from_rest_merge_path(command)
+        ref, repo = (str(num) if num else None), repo_from_rest_merge_path(command)
+    else:
+        ref, repo = _parse_merge_target(command)
 
     view_cmd = ["gh", "pr", "view"]
     if ref:
         view_cmd.append(ref)
     if repo:
         view_cmd += ["--repo", repo]
-    view_cmd += ["--json", "comments,body,number,url"]
+    view_cmd += ["--json", "comments,body,number,url,headRefOid,labels"]
 
-    pr = _fetch_pr_json(view_cmd, cwd)
+    pr = _fetch_pr_json(view_cmd, cwd, rest=rest_merge)
     if pr is None:
-        _advisory("[merge-gate] Could not verify review findings (gh/network error "
-                  "or unparseable output). Merge allowed — manually confirm all "
-                  "/review findings are fixed-or-filed per ADR-028.")
+        _advisory("[merge-gate] Could not read the PR (gh/network error or unparseable "
+                  "output). Merge allowed — manually confirm all /review findings are "
+                  "fixed-or-filed per ADR-028, and, if its body says `Required: yes` under "
+                  "Design sign-off, that the user signed off (ADR-170).")
 
-    comments = pr.get("comments", []) or []
     body = pr.get("body", "") or ""
-
+    notes = []
     # Report-only until calibrated (dev-env#1300). A block below shows only stderr, and the next
     # merge attempt repeats this.
     accidental = accidental_closes(body, repo or "/".join((pr.get("url") or "").split("/")[3:5]))
     if accidental:
-        print(json.dumps({"systemMessage": (
+        notes.append(
             f"[merge-gate] The PR body says it doesn't close {', '.join(accidental)}, but GitHub honors a closing "
             f"keyword wherever it appears, and this merge is going ahead, so it will close. If the issue "
             f"should stay open, reopen it after the merge."
-        )}))
+        )
 
+    blocks = []
+    findings = _findings_block(pr, ref)
+    if findings:
+        blocks.append(findings)
+    # Design sign-off (ADR-170), on the same read. Its own failure allows, with a note.
+    try:
+        allow, reason = _signoff_gate.decide(pr)
+        if not allow:
+            blocks.append(_signoff_gate.block_message(pr.get("url") or ref or "this PR", reason))
+    except Exception as exc:
+        notes.append(f"[signoff-gate] Internal error ({type(exc).__name__}); merge not checked for "
+                     f"design sign-off. Confirm the user signed off if the body says `Required: yes`.")
+
+    if notes:
+        print(json.dumps({"systemMessage": "\n\n".join(notes)}))
+    if blocks:
+        _hookout.emit_block("\n\n---\n\n".join(blocks))
+    sys.exit(0)
+
+
+def _findings_block(pr, ref):
+    """The block message when the PR's latest /review has findings and no disposition, else None."""
     # Last comment carrying the /review machine marker wins (handles re-reviews).
     blocking = non_blocking = None
-    for c in comments:
+    for c in pr.get("comments", []) or []:
         mk = _MARKER_RE.search(c.get("body", "") or "")
         if mk:
             blocking, non_blocking = int(mk.group(1)), int(mk.group(2))
     if blocking is None:
-        sys.exit(0)  # no /review marker — not in scope for this gate
-    total = blocking + non_blocking
-    if total == 0:
-        sys.exit(0)  # clean review
-
-    if _DISPOSED_RE.search(body):
-        sys.exit(0)  # author recorded a disposition section
+        return None  # no /review marker — not in scope for this check
+    if blocking + non_blocking == 0:
+        return None  # clean review
+    if _DISPOSED_RE.search(pr.get("body", "") or ""):
+        return None  # author recorded a disposition section
 
     num = pr.get("number", ref or "current branch")
-    _hookout.emit_block(
+    return (
         f"[merge-gate] BLOCKED: PR #{num} has an open /review with "
         f"{blocking} blocking + {non_blocking} non-blocking finding(s), and the PR "
         f"body records no disposition.\n\n"
@@ -303,5 +347,9 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except Exception as exc:
+        # Fails open, but says so: a silent allow would hide a regression that disables the gate.
+        print(json.dumps({"systemMessage": (
+            f"[merge-gate] Internal error ({type(exc).__name__}); merge allowed unchecked. Confirm "
+            f"the /review findings are disposed and, for a `Required: yes` PR, the user's sign-off.")}))
         sys.exit(0)

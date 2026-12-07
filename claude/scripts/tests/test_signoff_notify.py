@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Tests for signoff-notify.py, the design sign-off reminder (dev-env#1459, ADR-170).
 
-Required when changing `signoff-notify.py`, or `toast_xml`/`show_toast` in `deploy-approval-notifier.py`.
+Required when changing `signoff-notify.py`, or `_toast.py`.
 Run: `py -3 claude/scripts/tests/test_signoff_notify.py`
 
-The toaster, idle reader, sleep and clock are injected, so no toast is shown and no time passes.
+The toaster, idle reader, sleep and clock are injected, and `_toast.show`/`remove` are replaced,
+so no toast is shown and no time passes.
 A live check (`py -3 claude/scripts/signoff-notify.py --url <PR URL> --once`) is a manual step.
 """
 import importlib.util
@@ -22,6 +23,7 @@ sn = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sn)
 
 URL = "https://github.com/o/r/pull/7"
+READOUT = "https://github.com/O/R/pull/7#issuecomment-123"
 
 
 class Clock:
@@ -82,18 +84,44 @@ class Watch(unittest.TestCase):
         self.assertEqual(shown, 2)
         self.assertLess(self.clock.t, 130)
 
-    def test_stop_cli_writes_the_file(self):
-        self.assertEqual(sn.main(["--stop", URL]), 0)
+    def test_stop_cli_writes_the_file_and_clears_the_toast(self):
+        removed = []
+        orig = sn._toast.remove
+        sn._toast.remove = lambda tag, group, runner=None: removed.append((tag, group)) or (True, "")
+        try:
+            self.assertEqual(sn.main(["--stop", URL]), 0)
+        finally:
+            sn._toast.remove = orig
         self.assertTrue(sn.stop_file(URL).exists())
+        if sys.platform == "win32":
+            self.assertEqual(removed, [(sn.tag_for(URL), sn.GROUP)])
+
+    def test_stop_with_the_pr_url_stops_a_readout_watcher(self):
+        # The skill starts with the readout URL; stopping with the PR URL must still match.
+        self.assertEqual(sn.stop_file(READOUT), sn.stop_file(URL))
+        self.assertEqual(sn.tag_for(READOUT), sn.tag_for(URL))
+        self.assertNotEqual(sn.tag_for(URL), sn.tag_for("https://github.com/o/r/pull/8"))
 
 
 class Toast(unittest.TestCase):
     def test_click_opens_claude_and_github_is_a_button(self):
-        xml = sn.toast_for(sn._notifier(), "o/r#7: t", URL)
+        xml = sn.toast_for("o/r#7: t", URL)
         self.assertIn('launch="claude:"', xml)
         self.assertIn(f'content="Read on GitHub" activationType="protocol" arguments="{URL}"', xml)
         self.assertIn('content="Open Claude"', xml)
         self.assertIn('scenario="reminder"', xml)
+
+    def test_repeats_share_one_tag_so_they_replace_each_other(self):
+        shown = []
+        orig = sn._toast.show
+        sn._toast.show = lambda xml, tag="", group="", runner=None: shown.append((tag, group)) or (True, "")
+        try:
+            sn.default_toaster("t", READOUT)
+            sn.default_toaster("t", READOUT)
+        finally:
+            sn._toast.show = orig
+        self.assertEqual(shown, [(sn.tag_for(URL), sn.GROUP)] * 2)
+        self.assertLessEqual(len(sn.tag_for(URL)), 64)
 
 
 if __name__ == "__main__":
