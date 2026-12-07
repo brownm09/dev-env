@@ -2443,6 +2443,75 @@ A direct *or transitive* caret dependency can publish a new in-range version whi
 
 8. **Gate calibration** — when the plan introduces or tightens an automated check that classifies inputs the plan does not enumerate (a hook, CI guard, validator, linter rule, LLM judge, or any threshold/ratio/count applied to a population), state: the **measured property** it keys on, not the shape the author expects to see; the **calibration corpus** — known-good *and* known-bad references, with counts and the check's measured hit rate on each (the known-bad reference is also what proves the check does not pass *vacuously*); **where each constant came from** — the corpus member *and its class*, since a bare "calibrated: yes" hides a threshold read off the wrong class; and the **margin** to the worst known-good observation, *that observation named* — naming it is what makes a baseline sourced from the wrong class collide visibly with the corpus listing, where a bare ratio would not. **An uncalibrated check is a diagnostic: it may report, but it may not block, fail, or take a destructive action.** Same calibration law as `## Experimental Rigor`, applied to standing gates rather than experiments — worksheet form is `/experiment-audit` Step D4, references live in the project `## Experiments` registry where one exists, and a gate carries none of the tier / pre-registration / blinding / verdict machinery. A fixture-pinned unit test is out of scope: it enumerates its own inputs. **A check whose input is *extracted* — a section scan, a regex, a glob, a parse that degrades to `[]` rather than raising — additionally owes an assertion that the extraction is non-empty, separate from the comparison itself**, because a comparison against nothing succeeds and reports a confident passing count; ADR-116's own gate is the worked example (`test_runbook_section_exists` / `test_runbook_has_runnable_lines`, whose failure message reads *"a vacuous pass, not a clean one"*), and running this dimension backwards over the existing inventory found the two live instances in [ADR-145](adr/145-scope-discipline-self-referential-churn.md) §3. Plans introducing or tightening no such check: `N/A — no gate introduced or tightened` (see [ADR-144](adr/144-gate-calibration-pass-3-dimension.md)).
 
+### Detail: Design principles
+
+On 2026-12-06 the user asked whether UI/UX and the other first principles of design are considered by default ([dev-env#1458](https://github.com/brownm09/dev-env/issues/1458)). They weren't: Pass 3 had eight dimensions, each judged on its own, and its only UI rule was a sentence saying accessibility is audited when a change touches UI. Pass 3 dimensions 9-14 and the driving-attributes line close that gap ([dev-env#1460](https://github.com/brownm09/dev-env/issues/1460), [ADR-171](adr/171-pass-3-user-experience-and-tradeoff-points.md)). They are judgements written at plan time, not measurements, and nothing checks them mechanically. Recording them on the ticket is [dev-env#1461](https://github.com/brownm09/dev-env/issues/1461).
+
+**Driving attributes and tradeoff points.** Fourteen equal-weight dimensions would turn the audit into a form. The SEI's Architecture Tradeoff Analysis Method (ATAM) avoids that with a *utility tree*: elicit the quality attributes, then prioritize them, and analyze the high-priority ones. So the plan names the 2-3 attributes the change is mainly about and answers those in depth; the rest get a line or `N/A — <reason>`. ATAM also names what single-dimension review misses: a *sensitivity point* is a property critical to one quality attribute's response, and a *tradeoff point* is a property that is a sensitivity point for more than one attribute. For each tradeoff point the plan states what improves, what degrades, and why that's acceptable. `/review`'s Design decisions section and `/signoff`'s readout ([ADR-170](adr/170-design-sign-off-before-merge.md)) put the same three answers to the user.
+
+**User experience factors (dimension 9).** "User" includes a session reading a hook's output and a developer reading a CLI's: dev-env's own interface is mostly messages, prompts and workflow steps. The plan answers each factor in a line or two, or N/A.
+
+| # | Factor | The plan states | Source |
+|---|---|---|---|
+| 1 | Context of use | Who meets the change, doing what, where | ISO 9241-11:2018 (unverified, see sources) |
+| 2 | Effectiveness and efficiency | Can they finish the task; how many steps once they know it | ISO 9241-11:2018 (unverified); NN/g, Usability 101 (efficiency) |
+| 3 | Intuitiveness, as familiarity | Which convention it reuses; which it breaks, and why | Raskin, "Intuitive Equals Familiar" (1994); Nielsen heuristics 4 (consistency and standards) and 6 (recognition rather than recall) |
+| 4 | Learnability and memorability | What a first-time user must learn; what a returning user must remember | NN/g, Usability 101 (learnability, memorability) |
+| 5 | Feedback and control | What tells them what happened; how they undo or get out | Nielsen heuristics 1 (visibility of system status) and 3 (user control and freedom) |
+| 6 | Errors | How the change prevents them; whether the message says what went wrong and how to fix it | Nielsen heuristics 5 (error prevention) and 9 (recognize, diagnose and recover from errors); NN/g, Usability 101 (errors) |
+| 7 | Clarity | Only the output the reader needs, in their words | Nielsen heuristics 2 (match between the system and the real world) and 8 (aesthetic and minimalist design) |
+| 8 | Accessibility (UI only) | The WCAG 2.2 principles: perceivable, operable, understandable, robust | WCAG 2.2 |
+
+Raskin's point is why factor 3 reads "familiarity": an interface called intuitive is one that works the way something the user already knows works, so the plan names the convention it borrows rather than asserting that it's intuitive.
+
+**Gap analysis: the principles Pass 3 lacked.**
+
+| # | Principle | Primary source | Pass 3 home |
+|---|---|---|---|
+| 1 | Usability | ISO 9241-11 and 9241-110 (unverified); Nielsen; Raskin | Dimension 9, User experience |
+| 2 | Modularity: each module hides a design decision from the others | Parnas 1972 | Dimension 10 |
+| 3 | Compatibility and the consumers of an interface | ISO/IEC 25010:2023, *compatibility* (co-existence, interoperability) | Dimension 11 |
+| 4 | Decision reversibility: one-way and two-way doors | Bezos, 2015 shareholder letter (Type 1 and Type 2 decisions) | Dimension 12; dimension 4 still covers rolling back the code, dimension 6 the data |
+| 5 | Running cost | AWS Well-Architected, cost optimization pillar | Dimension 13; *Context & Token Efficiency* still governs token source and approval |
+| 6 | Portability | ISO/IEC 25010:2023, *flexibility* (adaptability, installability, replaceability, scalability) | Dimension 14 |
+| 7 | Simplicity: essential against accidental complexity | Brooks, "No Silver Bullet" (1986) | Already covered by *Scope of a change* ([ADR-149](adr/149-scope-of-a-change-rules.md)); reference only |
+| 8 | Security design principles | Saltzer & Schroeder 1975 | Dimension 3, Security, through the list below |
+| 9 | Tradeoffs between attributes | SEI ATAM | The driving-attributes line |
+
+Considered and left out: sustainability (an AWS pillar), since nothing here has a material footprint; and safety (an ISO/IEC 25010:2023 characteristic) as its own dimension, since destructive actions are already covered by *Back up before you mutate* and dimension 6.
+
+**Security design principles (dimension 3, which links here).** Saltzer and Schroeder give eight: economy of mechanism, fail-safe defaults, complete mediation, open design, separation of privilege, least privilege, least common mechanism, and psychological acceptability. The Security answer names the ones the change leans on. Fail-safe defaults is the principle behind *blocking gates fail closed*; psychological acceptability is the one that meets dimension 9, since a protection people find awkward gets routed around.
+
+**Tensions to look for.** Each row is a tradeoff point that recurs here.
+
+| # | Improves | Degrades | Example |
+|---|---|---|---|
+| 1 | Security (fail-safe defaults) | User experience (efficiency) | A merge gate that blocks more bad merges also adds a step to every good one; an override prefix keeps it acceptable |
+| 2 | Clarity | Completeness for debugging | A hook message that lists every input buries the one line the reader acts on; the detail goes to a log or `--verbose` |
+| 3 | Familiarity | Precision | Reusing a `gh` flag name teaches nothing new but may not mean exactly the same thing |
+| 4 | Modularity | Simplicity | A shared helper with one caller adds a boundary nobody needs yet (*Scope of a change*) |
+| 5 | Speed of change | Reversibility | A table Switchyard parses is a one-way door; a hook's wording is a two-way door, so it can change quickly |
+| 6 | Resilience | Cost | Retries and an LLM judge make a check sturdier and spend tokens on every run |
+| 7 | Portability | Simplicity | Handling both Git Bash and Linux paths doubles the cases a script and its tests carry |
+
+**Sources.** Read on 2026-12-07 for dev-env#1460. "Unverified" means that part of the source could not be read, so nothing above quotes or paraphrases its wording beyond its title and number.
+
+| # | Source | URL | What was read |
+|---|---|---|---|
+| 1 | Nielsen, "10 Usability Heuristics for User Interface Design" | https://www.nngroup.com/articles/ten-usability-heuristics/ | Page loaded; the ten heuristic names and their numbering |
+| 2 | Nielsen Norman Group, "Usability 101: Introduction to Usability" (Budiu, 2026, replacing Nielsen's 2012 article) | https://www.nngroup.com/articles/usability-101-introduction-to-usability/ | Page loaded; the five components: learnability, efficiency, memorability, errors, satisfaction |
+| 3 | Raskin, "Intuitive Equals Familiar", Communications of the ACM 37(9), September 1994, p. 17 | https://asktog.com/papers/raskinintuit.html | Page loaded; the claim that "intuitive" here is a near synonym of "familiar" |
+| 4 | W3C, Web Content Accessibility Guidelines (WCAG) 2.2, W3C Recommendation | https://www.w3.org/TR/WCAG22/ | Page loaded; the four principles |
+| 5 | ISO 9241-11:2018, usability: definitions and concepts | https://www.iso.org/standard/63500.html | Catalogue abstract read in a browser: a framework for usability as an outcome of use, defining its key terms. The definitions themselves are **unverified**: the preview needs its terms of use accepted ([dev-env#1471](https://github.com/brownm09/dev-env/issues/1471)) |
+| 6 | ISO 9241-110:2020, interaction principles | https://www.iso.org/standard/75258.html | Catalogue abstract read in a browser: general interaction principles and a framework for applying them. The principle names are **unverified**, for the same reason ([dev-env#1471](https://github.com/brownm09/dev-env/issues/1471)) |
+| 7 | ISO/IEC 25010:2023, product quality model | https://www.iso.org/standard/78176.html | Catalogue abstract read in a browser: nine characteristics, subdivided into subcharacteristics. Their names, and the subcharacteristics of compatibility and flexibility, were read from a secondary source, https://iso25000.com/index.php/en/iso-25000-standards/iso-25010 |
+| 8 | Kazman, Klein and Clements, "ATAM: Method for Architecture Evaluation", CMU/SEI-2000-TR-004 (2000) | https://www.sei.cmu.edu/library/atam-method-for-architecture-evaluation/ | Report text, https://www.sei.cmu.edu/documents/629/2000_005_001_13706.pdf; the definitions of sensitivity point, tradeoff point and the utility tree step |
+| 9 | Parnas, "On the Criteria To Be Used in Decomposing Systems into Modules", Communications of the ACM 15(12), December 1972 | https://dl.acm.org/doi/10.1145/361598.361623 | Full text from a course copy, https://wstomv.win.tue.nl/edu/2ip30/references/criteria_for_modularization.pdf (the ACM page returned 403); each module is characterized by a design decision it hides from all others |
+| 10 | Saltzer and Schroeder, "The Protection of Information in Computer Systems" (manuscript revised 1975) | https://www.cs.virginia.edu/~evans/cs551/saltzer/ | Page loaded; the eight design principles, section I.A.3 |
+| 11 | Brooks, "No Silver Bullet: Essence and Accidents of Software Engineering", UNC TR86-020 (1986) | https://www.cs.unc.edu/techreports/86-020.pdf | Report text; essential against accidental difficulties |
+| 12 | Bezos, 2015 letter to Amazon shareholders | https://www.sec.gov/Archives/edgar/data/1018724/000119312516530910/d168744dex991.htm | SEC copy; Type 1 decisions as one-way doors, Type 2 as two-way doors |
+| 13 | AWS Well-Architected Framework, cost optimization pillar | https://docs.aws.amazon.com/wellarchitected/latest/cost-optimization-pillar/welcome.html | Page loaded; the pillar exists and is described as continual refinement over a workload's lifecycle |
+
 ### Detail: Session summaries
 
 Every session boundary — a completed task, a pause for input, or a return after a long gap — is a moment to orient the user. Four behaviors, all global. They are Claude-facing *output* rules, not mechanics; a targeted `Stop` hook — landing in [#656](https://github.com/brownm09/dev-env/issues/656), and dormant until it merges — reminds only when tiles were spawned but no table was emitted (the one mechanically verifiable half). See [ADR-095](adr/095-session-boundary-summaries-and-idle-refresher.md), [ADR-094](adr/094-tile-tables-and-issue-per-tile.md), and [ADR-128](adr/128-session-end-feedback-retro-table.md).
