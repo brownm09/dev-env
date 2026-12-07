@@ -155,8 +155,44 @@ secret in every URL, refuses a foreign `Host` or `Origin`, runs no JavaScript, a
 `Referrer-Policy: same-origin` (`no-referrer` would make the page's own form posts carry
 `Origin: null`). On the phone the user still ticks the box on GitHub, which is the same record.
 
+## Amendment 2 (2026-12-07): the queue beside the chat, as a desktop-app mod
+
+[dev-env#1477](https://github.com/brownm09/dev-env/issues/1477) puts the queue where the user works:
+`claude/mods/signoff-queue/`, a Claude Code mod (a hooks module the app loads). Every local session
+shows a row above the prompt counting the PRs waiting, and `/signoff-queue` or the row's button
+opens a pane with one PR per screen, its readout and the same three answers. The mod holds no queue
+or approval logic. It draws what `signoff-queue.py --json` prints and runs the script's
+`--approve` and `--request-changes` modes, which re-read the PR and call the page's own `approve`
+and `request_changes`, so the page, the mod and this gate read and write an approval one way.
+Approve hands back the head commit and a fingerprint of the readout the pane showed, and writes
+nothing when either changed.
+
+This revisits Amendment 1's rejection of a mod. That rejection rested on the repo's tests not
+exercising one; `claude plugin test` now runs the mod's tests against the engine, locally (CI has no
+`claude`, so the wrapper self-skips there, and the write path stays covered by the Python suite).
+Chosen over a VS Code extension, which reaches the editor but not the app where the sessions run,
+and needs an npm toolchain and an Electron test harness the repo doesn't have; Claude Code's own
+VS Code panel draws the mod anyway. The comparison is the design record on the issue.
+
+Consequences:
+
+- The mod has no network listener, so the page's cross-site guards have nothing to guard there.
+- The new command-line approve path is the mod's backend. A session could run it with the user's
+  token, as it could already run `gh api`; that is the limit this ADR records, unchanged. The rule
+  stands: a box is ticked only on the user's own answer.
+- The mod API is early access. If an app update breaks the mod, the page still works.
+- Sessions share one queue build through the mod store and rebuild it unasked at most every 10
+  minutes, since each build spends 6 of GitHub's 30 searches a minute.
+- The pane draws its own copy of the queue, which changes only when it opens, on Refresh, or
+  after the user's own answer. A background read updates the row above the prompt, never the PR
+  under the user's finger: an approval always carries the head commit and the readout
+  fingerprint of what was drawn, and the script refuses it if either has changed.
+
 ## References
 
 - Bacchelli, A. and Bird, C., [Expectations, Outcomes, and Challenges of Modern Code Review](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/), ICSE 2013 (read from a search summary only).
 - GitHub Docs, [About pull request reviews](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/about-pull-request-reviews) (pull request authors cannot approve their own pull requests; not loaded this session).
+- Claude Code documentation, [Plugins](https://code.claude.com/docs/en/plugins) and [Plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces) (relative plugin paths from the marketplace root; the mod API itself is declared in the `plugin-authoring` skill's types for the build in use, 2.1.334).
+- Visual Studio Code, [Webview API](https://code.visualstudio.com/api/extension-guides/webview) and [Testing Extensions](https://code.visualstudio.com/api/working-with-extensions/testing-extension) (not loaded this session).
+- GitHub Docs, [Rate limits for the REST API: search](https://docs.github.com/en/rest/search/search#rate-limit) (30 requests a minute when authenticated).
 - Microsoft Learn, [GetLastInputInfo function (winuser.h)](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo).

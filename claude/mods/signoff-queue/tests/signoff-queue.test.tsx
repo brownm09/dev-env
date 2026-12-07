@@ -1,0 +1,303 @@
+// Tests for the sign-off queue mod (dev-env#1477), run against the engine with
+// `claude plugin test claude/mods/signoff-queue`, or through
+// `py -3 claude/scripts/tests/test_signoff_queue_mod.py`.
+//
+// `signoff-queue.py` is replaced by a fake answering `$.process.run` the way the script's
+// `--json`, `--approve` and `--request-changes` modes do; those modes, and the real merge gate
+// accepting what `--approve` writes, are tested in `claude/scripts/tests/test_signoff_queue.py`.
+// Here: what the mod draws, and exactly what it hands the script on each press.
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+import type { QueueItem } from '../types'
+
+const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+const NEWER = '0f0e0d0c0b0a09080706050403020100ffeeddcc'
+const DIGEST = 'd'.repeat(64)
+
+function readout(head: string): string {
+  return (
+    `## Sign-off readout for \`${head.slice(0, 7)}\`\n\n- [ ] **Approve merge** for \`${head.slice(0, 7)}\`\n\n` +
+    `<!-- design-signoff-readout: sha=${head} -->\n\n## Design decisions\n\n### Pane, not page\n\nTradeoff text.\n\n` +
+    '<details>\n<summary>Full review</summary>\n\nFolded review text.\n\n</details>\n'
+  )
+}
+
+function item(repo: string, number: number, over: Partial<QueueItem> = {}): QueueItem {
+  const url = `https://github.com/${repo}/pull/${number}`
+  return {
+    repo, number, url, title: `PR ${number}`, state: 'open', head: HEAD, labels: [], status: 'ready',
+    statusText: 'readout posted, waiting for your answer', stateLine: 'Open: the merge is blocked until you approve',
+    error: '', waiting: true, readout: { url: `${url}#issuecomment-1`, body: readout(HEAD), digest: DIGEST }, ...over,
+  }
+}
+
+const THREE = [
+  item('brownm09/dev-env', 1463),
+  item('brownm09/dev-env', 1464),
+  item('merickvaughn/lifting-logbook', 12, { state: 'merged', labels: ['signoff-pending'], stateLine: 'Merged before sign-off, flagged signoff-pending' }),
+]
+
+type Run = { argv: readonly string[]; stdin?: string }
+
+/** What `$.process.run` resolves for a script that printed `stdout` and exited with `exitCode`. */
+const printed = (stdout: string, exitCode: number) =>
+  ({ exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
+
+/** The fake script: `--json` lists `items`; the action modes answer from `act` (default: success). */
+function fakeScript(on: On, items: QueueItem[], act?: (run: Run) => object) {
+  const runs: Run[] = []
+  on('session.info', () => ({ value: { platform: 'windows' } as never }))
+  on('process.run', (_, e) => {
+    const run = { argv: e.argv, stdin: e.init?.stdin }
+    runs.push(run)
+    const a = e.argv
+    let reply: object
+    if (a.includes('--json')) reply = { ok: true, items }
+    else if (act) reply = act(run)
+    else if (a.includes('--approve')) {
+      const it = items.find(x => `${x.repo}#${x.number}` === a[a.indexOf('--approve') + 1])
+      reply = { ok: true, decision: 'Approved', notes: ['ticked Approve merge in the readout'], link: it?.readout?.url,
+                item: it && { ...it, status: 'approved', waiting: false, labels: [] } }
+    } else reply = { ok: true, decision: 'Changes requested', notes: ['posted your words as a reply'], link: 'https://github.com/c' }
+    return { value: printed(JSON.stringify(reply), 'ok' in reply && reply.ok ? 0 : 1) }
+  })
+  return runs
+}
+
+async function start($: Engine, on: On, isInteractive = true) {
+  on('command.register', () => ({ value: { command: 'signoff-queue' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: isInteractive ? 'desktop' : null, isInteractive })
+}
+
+const PANE = {
+  plugin: 'signoff-queue', component: 'Pane', requestId: 'signoff-queue',
+  props: { title: 'Sign-off queue', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+} as const
+
+const BAND = {
+  plugin: 'signoff-queue', component: 'AbovePrompt', requestId: 'band',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 4, bodyColumns: 100, scroll: { offset: 0, bodyRows: 4 }, view: {} },
+} as const
+
+const SURFACES = ['desktop', 'terminal'] as const
+
+test('the row above the prompt counts what waits', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, [...THREE.slice(0, 2), item('brownm09/dev-env', 9, { waiting: false, status: 'approved' })])
+  await start($, on)
+  for (const surface of SURFACES) {
+    const band = await $.ui.mount({ ...BAND, surface })
+    expect((await band.find({ type: 'Text', text: /Sign-off/ }))?.text).toBe('Sign-off: 2 PRs wait for you ')
+    expect(await band.find({ key: 'open' })).toBeDefined()
+    await band.unmount()
+  }
+})
+
+test('an empty queue draws no row', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, [])
+  await start($, on)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ type: 'Text', text: /Sign-off/ })).toBeUndefined()
+  await band.unmount()
+})
+
+for (const surface of SURFACES) {
+  test(`three PRs take one screen and one action each (${surface})`, async ($, on) => {
+    mock.clock(on)
+    mock.store(on)
+    const runs = fakeScript(on, THREE)
+    await start($, on)
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    // Screen 1: the readout's top part, the folded review linked, not drawn.
+    expect((await ui.find({ type: 'Text', text: /1 of 3/ }))?.text).toContain('1 of 3')
+    const md = (await ui.find({ type: 'Markdown' }))?.text ?? ''
+    expect(md).toContain('Pane, not page')
+    expect(md).not.toContain('Folded review text')
+    expect(md).not.toContain('design-signoff-readout')
+    expect(md).not.toContain('**Approve merge** for') // the button ticks it; a drawn box would do nothing
+    expect(md).not.toMatch(/\n\n\n/)
+    expect(md).toContain('[Full review, findings disposition and tests](https://github.com/brownm09/dev-env/pull/1463#issuecomment-1)')
+    await ui.press({ key: 'approve' })
+    const approve = runs.find(r => r.argv.includes('--approve'))
+    expect(approve?.argv.slice(3)).toEqual(['--approve', 'brownm09/dev-env#1463', '--head', HEAD, '--shown', DIGEST])
+
+    // Screen 2: one press of Hold writes nothing.
+    expect((await ui.find({ type: 'Text', text: /2 of 3/ }))?.text).toContain('2 of 3')
+    expect((await ui.find({ type: 'Text', text: /Approved: brownm09\/dev-env#1463/ }))?.text).toContain('ticked Approve merge')
+    const before = runs.length
+    await ui.press({ key: 'hold' })
+    expect(runs.length).toBe(before)
+
+    // Screen 3: the request typed in the open field, posted with Enter.
+    expect((await ui.find({ type: 'Text', text: /3 of 3/ }))?.text).toContain('3 of 3')
+    expect((await ui.find({ type: 'Text', text: /Merged before sign-off/ }))?.text).toContain('flagged signoff-pending')
+    await ui.input({ key: `changes-merickvaughn/lifting-logbook#12@${HEAD}`, text: 'Rename the column.' })
+    const changes = runs.find(r => r.argv.includes('--request-changes'))
+    expect(changes?.argv.slice(3)).toEqual(['--request-changes', 'merickvaughn/lifting-logbook#12', '--head', HEAD])
+    expect(changes?.stdin).toBe('Rename the column.')
+
+    // The summary: what each answer wrote.
+    expect((await ui.find({ type: 'Text', text: /Done: 3 answered/ }))?.text).toBe('Done: 3 answered.')
+    expect((await ui.find({ type: 'Text', text: /2\. brownm09\/dev-env#1464: Held/ }))?.text).toContain('nothing written')
+    await ui.unmount()
+  })
+}
+
+test('the script is the one beside the mod, run with pyw -3 on Windows', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  const runs = fakeScript(on, THREE)
+  await start($, on)
+  await clock.settle()
+  const argv = runs[0]?.argv ?? []
+  expect(argv.slice(0, 2)).toEqual(['pyw', '-3']) // `py` from the desktop app flashes a console
+  expect(argv[2]).toMatch(/[\\/]\.\.[\\/]\.\.[\\/]scripts[\\/]signoff-queue\.py$/)
+  expect(argv[3]).toBe('--json')
+})
+
+test('a refused approval stays on the PR, says why, and shows the PR as GitHub has it now', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  const moved = item('brownm09/dev-env', 1463, { head: NEWER, status: 'no-readout', readout: null })
+  fakeScript(on, THREE, () => ({ ok: false, error: 'A new commit was pushed after the queue read this PR.', written: false, item: moved }))
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'approve' })
+  expect((await ui.find({ type: 'Text', text: /Not written/ }))?.text).toContain('A new commit was pushed')
+  expect((await ui.find({ type: 'Text', text: /1 of 3/ }))?.text).toContain('1 of 3')
+  // The new head has no readout, so only Skip is offered.
+  expect(await ui.find({ key: 'approve' })).toBeUndefined()
+  expect(await ui.find({ key: 'skip' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('an empty request is not posted', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  const runs = fakeScript(on, THREE)
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: `changes-brownm09/dev-env#1463@${HEAD}`, text: '   ' })
+  expect(runs.some(r => r.argv.includes('--request-changes'))).toBe(false)
+  expect((await ui.find({ type: 'Text', text: /Say what to change/ }))).toBeDefined()
+  await ui.unmount()
+})
+
+test('sessions share one build: a fresh one in the store is used, not rebuilt', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, { 'snapshot-1': { at: 1_000_000 - 60_000, items: THREE.slice(0, 1) } })
+  const runs = fakeScript(on, THREE)
+  await start($, on)
+  await clock.settle()
+  expect(runs.length).toBe(0)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await band.find({ type: 'Text', text: /Sign-off/ }))?.text).toBe('Sign-off: 1 PR waits for you ')
+  await band.unmount()
+  // Ten minutes on, the build is stale and this session rebuilds it.
+  await clock.advance(10 * 60 * 1000)
+  expect(runs.filter(r => r.argv.includes('--json')).length).toBe(1)
+})
+
+test('a background read never changes the PR under the user: Approve sends what is drawn', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  const items = [...THREE]
+  const runs = fakeScript(on, items)
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Link', text: 'brownm09/dev-env#1463' }))).toBeDefined()
+  // Another PR now sorts first, and 1463's readout was edited; the timer rebuilds the queue.
+  const edited = item('brownm09/dev-env', 1463, { readout: { url: 'https://github.com/r', body: readout(NEWER), digest: 'e'.repeat(64) } })
+  items.splice(0, items.length, item('brownm09/dev-env', 1500), edited, ...THREE.slice(1))
+  await clock.advance(11 * 60 * 1000)
+  expect(runs.filter(r => r.argv.includes('--json')).length).toBe(2)
+  // The row above the prompt counts the newest read; the pane still draws the one the user is reading.
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await band.find({ type: 'Text', text: /Sign-off/ }))?.text).toBe('Sign-off: 4 PRs wait for you ')
+  await band.unmount()
+  expect((await ui.find({ type: 'Text', text: /1 of 3/ }))?.text).toContain('1 of 3')
+  expect((await ui.find({ type: 'Link', text: 'brownm09/dev-env#1463' }))).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /read again since this was drawn/ }))).toBeDefined()
+  await ui.press({ key: 'approve' })
+  const approve = runs.find(r => r.argv.includes('--approve'))
+  expect(approve?.argv.slice(3)).toEqual(['--approve', 'brownm09/dev-env#1463', '--head', HEAD, '--shown', DIGEST])
+  await ui.unmount()
+})
+
+test('two quick presses post one request', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  const runs = fakeScript(on, THREE)
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const key = `changes-brownm09/dev-env#1463@${HEAD}`
+  await Promise.all([ui.input({ key, text: 'Once.' }), ui.input({ key, text: 'Once.' })])
+  expect(runs.filter(r => r.argv.includes('--request-changes')).length).toBe(1)
+  await ui.unmount()
+})
+
+test('a failure after a write does not say nothing was written', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, THREE, () => ({ ok: false, error: 'HTTP 502 removing the label.', written: true, item: null }))
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'approve' })
+  const line = (await ui.find({ type: 'Text', text: /HTTP 502/ }))?.text ?? ''
+  expect(line).toContain('Not confirmed')
+  expect(line).not.toContain('Not written')
+  await ui.unmount()
+})
+
+test('a failed Refresh leaves the buttons working', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  let builds = 0
+  const runs: Run[] = []
+  on('session.info', () => ({ value: { platform: 'windows' } as never }))
+  on('process.run', (_, e) => {
+    runs.push({ argv: e.argv })
+    if (e.argv.includes('--json')) {
+      builds += 1
+      if (builds > 1) throw new Error('timed out')
+      return { value: printed(JSON.stringify({ ok: true, items: THREE }), 0) }
+    }
+    return { value: printed(JSON.stringify({ ok: true, decision: 'Approved', notes: [], link: 'https://github.com/a' }), 0) }
+  })
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect((await ui.find({ type: 'Text', text: /could not be read/ }))?.text).toContain('did not finish')
+  await ui.press({ key: 'approve' })
+  expect(runs.some(r => r.argv.includes('--approve'))).toBe(true)
+  await ui.unmount()
+})
+
+test('a session nobody sees reads nothing and starts no timer', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  const runs = fakeScript(on, THREE)
+  await start($, on, false)
+  await clock.advance(30 * 60 * 1000)
+  expect(runs.length).toBe(0)
+})
+
+test('a queue that cannot be built says why and offers Refresh', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  on('session.info', () => ({ value: { platform: 'windows' } as never }))
+  on('process.run', () => ({ value: printed(JSON.stringify({ ok: false, error: 'HTTP 401: Bad credentials' }), 1) }))
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /could not be read/ }))?.text).toContain('HTTP 401')
+  expect(await ui.find({ key: 'refresh' })).toBeDefined()
+  await ui.unmount()
+})

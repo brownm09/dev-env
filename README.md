@@ -14,6 +14,7 @@ Development environment configuration for cross-device use.
 | `claude/hooks/` | `~/.claude/hooks/` (directory symlink) | Global git hooks — the target of the global `core.hooksPath` ([ADR-005](docs/adr/005-global-core-hooks-path.md)) |
 | `claude/routines/` | `~/.claude/routines/` (junction) | Scheduled-task source definitions — registering a live task is a separate step, see [Routines](#routines) |
 | `claude/templates/` | `~/.claude/templates/` (directory symlink) | Document templates, read at runtime by skills |
+| `claude/mods/` | *installed as a plugin marketplace* (not linked), read from this folder | Claude Code mods: panes and rows the app draws beside the chat — see [Mods](#mods) |
 
 ## Setup
 
@@ -151,6 +152,19 @@ Autonomous scheduled agents. Their canonical source lives in `claude/routines/` 
 | Daily 5:30am local | `pc-health-daily-check` | Checks this PC's performance recorder and its crash, freeze and hardware events since the last run; restarts the recorder if needed, logs to `Documents\LOGS\PcHealth\daily.log`, and pushes only on issues |
 | Weekly (Sat 6am local) | `pc-health-weekly-analysis` | Writes a weekly stability and performance report for this PC to `Documents\LOGS\PcHealth\Weekly_YYYY-MM-DD.md`, compared with last week, and pushes only on issues |
 | Daily 9pm local | `retro-chain-backstop` | Self-healing daily backstop for the retro-action chained-tile backlog (dev-env#967): invokes `retro-chain-refill` against the standard 6-repo list so a chain that died mid-day (dismissed chip, compacted session, API failure) is refilled same-day rather than waiting for the next `biweekly-retro` run. **Not yet registered as of the PR that added it** — see [ADR-131](docs/adr/131-retro-chain-idempotent-refill.md)'s Consequences section. |
+
+## Mods
+
+Claude Code mods: hooks modules the app loads into each local session. `claude/mods/` is a plugin marketplace (`dev-env-mods`), installed once per machine from a terminal and read from the canonical checkout, so a merge to `main` reaches sessions after `/reload-plugins`. Install, use and tests: [`docs/REFERENCE.md` → Mods](docs/REFERENCE.md#mods).
+
+```bash
+claude plugin marketplace add C:/Users/brown/Git/dev-env/claude/mods
+claude plugin install signoff-queue@dev-env-mods
+```
+
+| Mod | Purpose |
+|---|---|
+| `signoff-queue` | The design sign-off queue beside the chat: a row above the prompt counting the PRs waiting for your sign-off, and `/signoff-queue` for a pane showing each readout with Approve merge, Request changes and Hold, written through `signoff-queue.py` ([dev-env#1477](https://github.com/brownm09/dev-env/issues/1477), ADR-170 Amendment 2) |
 
 ## Adding new configs
 

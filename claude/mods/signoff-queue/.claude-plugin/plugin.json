@@ -1,0 +1,7 @@
+{
+  "name": "signoff-queue",
+  "version": "0.1.0",
+  "description": "The design sign-off queue beside the chat: a count above the prompt, and a pane to read each readout and answer Approve merge, Request changes or Hold (dev-env#1477)",
+  "author": { "name": "brownm09" },
+  "types": "./types/index.d.ts"
+}

@@ -1,0 +1,404 @@
+// The design sign-off queue beside the chat (dev-env#1477, ADR-170).
+//
+// A row above the prompt counts the PRs waiting for the user's sign-off; `/signoff-queue` or its
+// Open button opens a pane showing one PR at a time, its readout and three answers: Approve merge,
+// Request changes, Hold. The mod holds no queue or approval logic: it draws what
+// `claude/scripts/signoff-queue.py --json` prints and calls that script's `--approve` and
+// `--request-changes` modes, the same code the queue's page runs, so the mod, the page and the
+// merge gate read and write approvals one way. It writes only when the user presses a button.
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { Answer, QueueItem, Snapshot, View } from '../types'
+
+const PANE = 'signoff-queue'
+const TITLE = 'Sign-off queue'
+// The shared build, named by its shape: sessions not yet reloaded after a change read only their own.
+const STORE_KEY = 'snapshot-1'
+// Each build spends 6 of GitHub's 30 searches a minute, so sessions share one build in `$.store`,
+// read it every minute (a local file), and rebuild unasked only when it is older than STALE_MS.
+const STALE_MS = 10 * 60 * 1000
+const POLL_MS = 60 * 1000
+// Opening the pane rebuilds unless the shared build is this recent.
+const OPEN_FRESH_MS = 60 * 1000
+// A build is a few dozen `gh` calls; an action up to 9, each allowed 60 seconds by the script.
+const BUILD_MS = 3 * 60 * 1000
+const ACT_MS = 10 * 60 * 1000
+const PENDING_LABEL = 'signoff-pending'
+
+// `latest`: the newest build this session has seen, for the row above the prompt. `snapshot`: the
+// build the pane draws, which changes only when the pane opens, on Refresh, or after the user's own
+// answer, never under the user's finger from a background read.
+const latest = atom({ plugin: 'signoff-queue', key: 'latest' } as const, null, { shape: 'snapshot-1' })
+const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-1' })
+const answers = atom({ plugin: 'signoff-queue', key: 'answers' } as const, {}, { shape: 'answers-1' })
+const IDLE: View = { busy: '', reading: false, flash: null }
+const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE, { shape: 'view-1' })
+
+type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem[]; item?: QueueItem | null } & Partial<Answer>
+
+const nameOf = (it: QueueItem) => `${it.repo}#${it.number}`
+// An answer holds for the commit it was given on; a new commit puts the PR back in the queue.
+const keyOf = (it: QueueItem) => `${nameOf(it)}@${it.head}`
+const canAnswer = (it: QueueItem) => (it.status === 'ready' || it.status === 'approved') && it.readout !== null
+
+async function scriptArgv($: EngineInterface): Promise<string[]> {
+  // The script beside the mod in the same dev-env checkout, so the two never come from different
+  // versions. `pyw` on Windows: `py` started from the desktop app flashes a console (ADR-007).
+  const script = `${$.plugin.root}/../../scripts/signoff-queue.py`
+  const { platform } = await $.session.info()
+  return platform === 'windows' ? ['pyw', '-3', script] : ['python3', script]
+}
+
+/** Runs the script and returns its JSON reply, or `{ ok: false, error }` saying why there is none;
+ * `written` is then unknown, since a script stopped mid-run may have written first. */
+async function run($: EngineInterface, args: string[], timeoutMs: number, stdin?: string): Promise<Reply> {
+  try {
+    const r = await $.process.run([...(await scriptArgv($)), ...args], { timeoutMs, stdin })
+    try {
+      return JSON.parse(r.stdout) as Reply
+    } catch {
+      const why = (r.stderr || r.stdout || `exit code ${r.exitCode}`).trim().split('\n').slice(-2).join(' ')
+      return { ok: false, error: `signoff-queue.py printed no answer: ${why}` }
+    }
+  } catch (err) {
+    return { ok: false, error: `signoff-queue.py did not finish: ${String(err)}` }
+  }
+}
+
+/** The shared build as stored, or null when unset or not in this version's shape. */
+function asSnapshot(value: unknown): Snapshot | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { at, items, error, claimedAt } = value as Record<string, unknown>
+  if (typeof at !== 'number' || !Array.isArray(items)) return null
+  // The items are this mod's own writes of the script's `--json` items, under a key named by shape.
+  return {
+    at,
+    items: items as QueueItem[],
+    ...(typeof error === 'string' ? { error } : {}),
+    ...(typeof claimedAt === 'number' ? { claimedAt } : {}),
+  }
+}
+
+const setView = ($: EngineInterface, change: Partial<View>) => update($, view, v => ({ ...v, ...change }))
+
+/** Sets `change` only while nothing else is running in this session's pane; `update` retries on a
+ * concurrent write, so of two presses before a redraw exactly one wins. */
+async function claimView($: EngineInterface, change: Partial<View>): Promise<boolean> {
+  let won = false
+  await update($, view, v => {
+    won = !v.busy && !v.reading
+    return won ? { ...v, ...change } : v
+  })
+  return won
+}
+
+const log = ($: EngineInterface, msg: string) => {
+  try {
+    $.ui.log(`signoff-queue: ${msg}`, { to: 'debug' })
+  } catch {
+    // The module was unloaded meanwhile; nothing is left to tell.
+  }
+}
+
+/** Writes the shared build only if nobody wrote since `version`: a slow build never overwrites a
+ * newer one, or an answer another session recorded. A missed or refused write leaves the store to
+ * the next build. */
+async function share($: EngineInterface, value: Snapshot, version: number): Promise<void> {
+  try {
+    await $.store.set(STORE_KEY, value, { ifVersion: version })
+  } catch (err) {
+    log($, `the shared build was not written: ${String(err)}`)
+  }
+}
+
+/** Takes in a build: always for the row above the prompt; for the pane only while it has none. */
+async function adopt($: EngineInterface, s: Snapshot): Promise<void> {
+  await update($, latest, () => s)
+  await update($, snapshot, cur => cur ?? s)
+}
+
+/** The background read, every POLL_MS: adopts the shared build, and rebuilds it when it is stale
+ * and this session wins the claim, so one session rebuilds for all. */
+async function poll($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  const held = await $.store.get(STORE_KEY, { isVersioned: true })
+  const shared = asSnapshot(held.value)
+  if (shared) await adopt($, shared)
+  const building = shared?.claimedAt !== undefined && now - shared.claimedAt < BUILD_MS
+  if ((shared && now - shared.at < STALE_MS) || building) return
+  // The claim keeps `at`, so the data still reads as stale, and blocks other builds for BUILD_MS.
+  const claim = await $.store.set(STORE_KEY, { at: shared?.at ?? 0, items: shared?.items ?? [], claimedAt: now }, { ifVersion: held.version })
+  if (!claim.isSet) return
+  const out = await run($, ['--json'], BUILD_MS)
+  if (!out.ok) {
+    // One session's failure (no Python, a timeout) need not be every session's: release the claim
+    // so the next session tries, and show the error in this session's pane only.
+    log($, out.error ?? 'the queue could not be read')
+    if (shared) await share($, shared, claim.version)
+    else await $.store.delete(STORE_KEY, { ifVersion: claim.version }).catch(err => log($, String(err)))
+    await update($, snapshot, cur => cur ?? { at: now, items: [], error: out.error })
+    return
+  }
+  const built: Snapshot = { at: now, items: out.items ?? [] }
+  await share($, built, claim.version)
+  await adopt($, built)
+}
+
+function pollInBackground($: EngineInterface): void {
+  poll($).catch(err => log($, `refresh failed: ${String(err)}`))
+}
+
+/** Opening the pane or pressing Refresh: the pane redraws from a build no older than `maxAgeMs`,
+ * built now if the shared one is older. One at a time, and never while an answer is being written. */
+async function refreshPane($: EngineInterface, maxAgeMs: number): Promise<void> {
+  if (!(await claimView($, { reading: true }))) return
+  try {
+    const now = await $.clock.now()
+    const held = await $.store.get(STORE_KEY, { isVersioned: true })
+    const shared = asSnapshot(held.value)
+    let shown: Snapshot
+    if (shared && now - shared.at < maxAgeMs) {
+      shown = shared
+    } else {
+      const out = await run($, ['--json'], BUILD_MS)
+      if (out.ok) {
+        shown = { at: now, items: out.items ?? [] }
+        await share($, shown, held.version)
+      } else {
+        log($, out.error ?? 'the queue could not be read')
+        shown = { at: now, items: (await read($, snapshot))?.items ?? shared?.items ?? [], error: out.error }
+      }
+    }
+    if (!shown.error) await update($, latest, () => shown)
+    await update($, snapshot, () => shown)
+  } finally {
+    await setView($, { reading: false })
+  }
+}
+
+function refreshPaneInBackground($: EngineInterface, maxAgeMs: number): void {
+  refreshPane($, maxAgeMs).catch(err => log($, `refresh failed: ${String(err)}`))
+}
+
+/** Puts the PR as GitHub has it now in place of the one shown, here and in the shared build. */
+async function replaceItem($: EngineInterface, old: QueueItem, fresh: QueueItem): Promise<void> {
+  const swap = (s: Snapshot | null) => s && { ...s, items: s.items.map(it => (nameOf(it) === nameOf(old) ? fresh : it)) }
+  await update($, snapshot, swap)
+  await update($, latest, swap)
+  try {
+    const held = await $.store.get(STORE_KEY, { isVersioned: true })
+    const shared = swap(asSnapshot(held.value))
+    if (shared) await share($, shared, held.version)
+  } catch (err) {
+    log($, `the shared build was not updated: ${String(err)}`)
+  }
+}
+
+/** What a failed action wrote, in the words the user acts on. */
+function failure(out: Reply): string {
+  const why = out.error ?? 'The script stopped without saying why.'
+  if (out.written === false) return `Not written: ${why}`
+  return `Not confirmed: ${why} Something may have been written; check the PR on GitHub before answering again.`
+}
+
+/** One answer on the PR `it`, as drawn when the user pressed. One at a time: a second press, or a
+ * press left over from an earlier drawing of a PR already answered, does nothing. */
+async function act($: EngineInterface, it: QueueItem, action: 'approve' | 'changes' | 'hold', text = ''): Promise<void> {
+  const name = nameOf(it)
+  if (action === 'changes' && !text.trim()) {
+    await setView($, { flash: { text: 'Say what to change, then press Enter to post the request.', isError: true } })
+    return
+  }
+  const doing = action === 'hold' ? 'Holding' : action === 'approve' ? `Approving ${name}...` : `Posting the request on ${name}...`
+  if (!(await claimView($, { busy: doing, flash: null }))) return
+  try {
+    if (keyOf(it) in (await read($, answers))) return
+    let answer: Answer
+    if (action === 'hold') {
+      answer = { name, decision: canAnswer(it) ? 'Held' : 'Skipped', notes: ['nothing written'], link: it.url }
+    } else {
+      const ref = `${it.repo}#${it.number}`
+      const out =
+        action === 'approve'
+          ? await run($, ['--approve', ref, '--head', it.head, '--shown', it.readout?.digest ?? ''], ACT_MS)
+          : await run($, ['--request-changes', ref, '--head', it.head], ACT_MS, text)
+      if (out.item) await replaceItem($, it, out.item)
+      if (!out.ok) {
+        // Stay on this PR, now drawn as GitHub has it, as the page does after a refusal.
+        await setView($, { flash: { text: failure(out), isError: true } })
+        return
+      }
+      answer = { name, decision: out.decision ?? '', notes: out.notes ?? [], link: out.link ?? it.url }
+    }
+    await update($, answers, a => ({ ...a, [keyOf(it)]: answer }))
+    await setView($, { flash: { text: `${answer.decision}: ${name} (${answer.notes.join('; ')}).`, isError: false } })
+  } finally {
+    await setView($, { busy: '' })
+  }
+}
+
+async function openPane($: EngineInterface): Promise<void> {
+  await $.ui.open({ id: PANE, title: TITLE, focus: true })
+  refreshPaneInBackground($, OPEN_FRESH_MS)
+}
+
+/** The part of a readout the user signs: everything above its folded review, as `/signoff` Step 5
+ * prints it in chat, without HTML comments, and without the Approve merge box, which would draw as
+ * a checkbox that does nothing here: the Approve merge button above it is the one that ticks it. */
+function readoutTop(body: string): string {
+  const cut = body.replace(/\r\n/g, '\n').split(/^<details>/m)[0] ?? ''
+  return cut
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/^- \[[ xX]\] \*\*Approve merge\*\* for .*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+    await $.command.register({ name: 'signoff-queue', description: 'Read and answer the design sign-offs waiting for you' })
+    // A `-p` run, a routine or a worker has no one to show the queue to: no reads, no timer.
+    if (e.isInteractive) {
+      pollInBackground($)
+      $.clock.every(POLL_MS, () => pollInBackground($))
+    }
+    return started
+  })
+
+  on('command.run', { command: 'signoff-queue' }, async $ => {
+    await openPane($)
+    return { text: 'Sign-off queue opened.' }
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const snap = await read($, latest)
+    const count = snap?.items.filter(it => it.waiting).length ?? 0
+    if (e.props.hasSurvey || count === 0) return next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    return (
+      <Box>
+        <Text>
+          Sign-off: {count} PR{count === 1 ? ' waits' : 's wait'} for you{' '}
+        </Text>
+        <Button key="open" label="Open the queue" onPress={() => openPane($)} />
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Button, Input, Link, Markdown, Text } = $.ui.resolve(e)
+    const snap = await read($, snapshot)
+    const newest = await read($, latest)
+    const done = await read($, answers)
+    const { busy, reading, flash } = await read($, view)
+    const items = snap?.items ?? []
+    const waiting = items.filter(it => it.waiting).length
+
+    if (e.props.placement === 'widget') {
+      return <Text>{snap ? `Sign-off: ${waiting} waiting` : 'Sign-off: reading...'}</Text>
+    }
+
+    const i = items.findIndex(it => !(keyOf(it) in done))
+    const it = i === -1 ? null : items[i]
+    const nav = items.map((x, n) => `${n + 1}. ${x.repo.split('/')[1]}#${x.number} (${done[keyOf(x)]?.decision ?? (n === i ? 'current' : 'waiting')})`)
+    const head = (
+      <Box flexDirection="column">
+        {nav.length > 0 && <Text dimColor>{nav.join('  ')}</Text>}
+        {(busy || reading) && <Text>Working: {busy || 'Reading the queue from GitHub...'}</Text>}
+        {flash && <Text color={flash.isError ? 'red' : 'green'}>{flash.text}</Text>}
+        {snap?.error && <Text color="red">The queue could not be read: {snap.error}</Text>}
+        {snap && newest && newest.at > snap.at && <Text dimColor>The queue has been read again since this was drawn: press Refresh to see it.</Text>}
+      </Box>
+    )
+    const refreshButton = <Button key="refresh" label="Refresh" hotkey="r" dimColor onPress={() => refreshPaneInBackground($, 0)} />
+
+    if (!snap) {
+      return <Box flexDirection="column">{head}<Text>Reading the queue from GitHub...</Text></Box>
+    }
+
+    if (!it) {
+      const rows = Object.values(done)
+      const held = rows.filter(a => a.decision === 'Held' || a.decision === 'Skipped').length
+      return (
+        <Box flexDirection="column">
+          {head}
+          <Text bold>{items.length === 0 ? 'Nothing awaits your sign-off.' : `Done: ${rows.length} answered.`}</Text>
+          {held > 0 && <Text>{held} held or skipped: they stay in the queue, and Start over shows them again.</Text>}
+          {rows.map((a, n) => (
+            <Box key={`row-${n}`}>
+              <Text>{n + 1}. {a.name}: {a.decision} ({a.notes.join('; ')}) </Text>
+              <Link href={a.link} label="on GitHub" />
+            </Box>
+          ))}
+          <Box>
+            {refreshButton}
+            {rows.length > 0 && <Button key="again" label="Start over" onPress={() => update($, answers, () => ({}))} />}
+          </Box>
+        </Box>
+      )
+    }
+
+    const facts = (
+      <Box>
+        <Text dimColor>{it.stateLine}{it.head ? ` · head commit ${it.head.slice(0, 7)} · ` : ' · '}</Text>
+        <Link href={it.readout?.url ?? it.url} label={it.readout ? 'readout on GitHub' : 'PR on GitHub'} />
+      </Box>
+    )
+    const title = (
+      <Box>
+        <Text bold>{i + 1} of {items.length}: </Text>
+        <Link href={it.url} label={nameOf(it)} />
+        <Text bold> {it.title}</Text>
+      </Box>
+    )
+
+    if (!canAnswer(it)) {
+      const why =
+        it.status === 'error'
+          ? `The queue could not read this PR: ${it.error}`
+          : it.status === 'no-box'
+            ? 'The readout for the head commit has no unticked Approve merge box.'
+            : `There is no readout for the head commit ${it.head.slice(0, 7)} yet.`
+      return (
+        <Box flexDirection="column">
+          {head}
+          {title}
+          {facts}
+          <Text>{why} Run /signoff {it.url} in a session to post one; it will be in the queue next time.</Text>
+          <Box>
+            <Button key="skip" label="Skip" hotkey="s" variant="primary" onPress={() => act($, it, 'hold')} />
+            {refreshButton}
+          </Box>
+        </Box>
+      )
+    }
+
+    const approveLabel = it.status === 'ready' ? 'Approve merge' : `Remove the ${PENDING_LABEL} label`
+    return (
+      <Box flexDirection="column">
+        {head}
+        {title}
+        {facts}
+        <Box>
+          <Button key="approve" label={approveLabel} hotkey="a" variant="primary" onPress={() => act($, it, 'approve')} />
+          <Button key="hold" label="Hold" hotkey="h" onPress={() => act($, it, 'hold')} />
+          {refreshButton}
+        </Box>
+        <Input
+          key={`changes-${keyOf(it)}`}
+          label="Request changes: "
+          placeholder="What should change? Enter posts it on the PR as your reply."
+          submitLabel="post request"
+          onSubmit={text => act($, it, 'changes', text)}
+        />
+        <Text dimColor>
+          Approve merge ticks the readout's box on GitHub, the record the merge gate reads; Hold writes nothing.
+          {it.status === 'approved' ? ' You already ticked the box on GitHub; only the label is left.' : ''}
+        </Text>
+        <Markdown text={`${readoutTop(it.readout?.body ?? '')}\n\n[Full review, findings disposition and tests](${it.readout?.url ?? it.url})`} />
+      </Box>
+    )
+  })
+}

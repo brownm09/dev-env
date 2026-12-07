@@ -10,6 +10,14 @@ Usage:
     py -3 ~/.claude/scripts/signoff-queue.py --list       # print the queue and exit
     py -3 ~/.claude/scripts/signoff-queue.py --no-browser # print the page URL, don't open it
 
+The sign-off queue mod (`claude/mods/signoff-queue/`, dev-env#1477) draws the same queue beside the
+chat and calls these modes, each printing one JSON object on stdout (exit 1 when refused or failed):
+    --json                                       the queue, with each readout and its fingerprint
+    --approve OWNER/REPO#N --head SHA --shown FINGERPRINT
+                                                 Approve merge, as the page's button
+    --request-changes OWNER/REPO#N --head SHA    posts the text on stdin as the user's reply
+They are the mod's backend, run on the user's press; a session never runs `--approve` itself.
+
 What waits, across owner brownm09 and repo merickvaughn/lifting-logbook: an open PR whose body says
 `Required: yes` under `## Design sign-off`, and any open or merged PR labelled `signoff-pending`,
 unless the user's readout for its head commit is ticked and the label is gone. Closed, unmerged PRs
@@ -40,6 +48,7 @@ import argparse
 import hashlib
 import html
 import json
+import re
 import secrets
 import subprocess
 import sys
@@ -55,6 +64,7 @@ DEFAULT_OWNERS = ("brownm09",)
 DEFAULT_REPOS = ("merickvaughn/lifting-logbook",)
 IDLE_SECONDS = 30 * 60
 MAX_TEXT = 10000
+GATE_TEXT_RE = re.compile(r"design-signoff|\*\*Approve merge\*\*", re.IGNORECASE)
 MAX_FORM = 64 * 1024
 SEARCH_LIMIT = 1000  # GitHub search returns at most 1,000 results
 SEARCH_FIELDS = "number,repository,title,url,body,labels,state"
@@ -285,6 +295,10 @@ def request_changes(gh, item, text):
         raise ActionError("Say what to change, then press Post request.")
     if len(text) > MAX_TEXT:
         raise ActionError(f"Keep the request under {MAX_TEXT} characters.")
+    # The gate counts any comment of the user's with a readout marker and a ticked box as approval.
+    if GATE_TEXT_RE.search(text):
+        raise ActionError("Leave out the readout's marker and its Approve merge box line: the merge "
+                          "gate would read your request as a readout.")
     msg = f"**Changes requested** on `{item['head'][:7]}`, from the sign-off queue:\n\n{text}\n"
     if item["state"] == "merged":
         msg += ("\nThis PR has already merged, so the change needs a follow-up issue: run "
@@ -610,6 +624,51 @@ def _idle_watch(q, server, idle):
 # Command line
 
 
+# GitHub's names: an owner of letters, digits and hyphens; a repo that is not `.` or `..`.
+PR_REF_RE = re.compile(r"([A-Za-z0-9-]+/(?!\.\.?#)[A-Za-z0-9_.-]+)#([0-9]{1,9})")
+SHA_RE = re.compile(r"[0-9a-f]{40}")
+DIGEST_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def as_json(it):
+    """One queue item as the mod reads it: what it draws, and the readout with its fingerprint, which
+    the mod hands back with Approve as the page's form does."""
+    r = it.get("readout")
+    return {"repo": it["repo"], "number": it["number"], "url": it["url"], "title": it["title"],
+            "state": it["state"], "head": it["head"], "labels": it["labels"], "status": it["status"],
+            "statusText": STATUS_TEXT[it["status"]], "stateLine": state_line(it),
+            "error": it.get("error", ""), "waiting": waiting(it),
+            "readout": r and {"url": r["url"], "body": r["body"], "digest": digest(r["body"])}}
+
+
+def answer(gh, action, ref, head, shown=None, text="", seen=None):
+    """One action on one PR, for the mod: re-reads the PR, then writes exactly what the page's button
+    would. `head` is the commit the user read; `shown` the fingerprint of the readout they read.
+    Returns the reply; raises ActionError or a read error when refused. `seen` receives the viewer
+    and the PR as loaded, so a refusal can show the PR without reading it again."""
+    seen = {} if seen is None else seen
+    m = PR_REF_RE.fullmatch(ref or "")
+    if not m or not SHA_RE.fullmatch(head or ""):
+        raise ActionError("Name the PR as OWNER/REPO#N and its head commit as a full SHA.")
+    viewer = (gh(["api", "user"]) or {}).get("login")
+    if not viewer:
+        raise GhError("GitHub did not say which account gh runs as, so no comment can be shown to be yours")
+    seen["viewer"] = viewer
+    item = seen["item"] = load(gh, viewer, m.group(1), int(m.group(2)))
+    if action == "approve":
+        if not DIGEST_RE.fullmatch(shown or ""):
+            raise ActionError("Approve needs the fingerprint of the readout that was shown.")
+        if item["head"] != head:
+            raise ActionError(f"A new commit was pushed after the queue read this PR, so this readout is "
+                              f"out of date. Run /signoff {item['url']} for a readout of the new commit.")
+        fresh, notes = approve(gh, viewer, item, shown)
+        return {"decision": "Approved", "notes": notes,
+                "link": (fresh["readout"] or {}).get("url") or fresh["url"], "item": as_json(fresh)}
+    # The reply names the commit the user read, even if one was pushed since.
+    link = request_changes(gh, dict(item, head=head), text)
+    return {"decision": "Changes requested", "notes": ["posted your words as a reply"], "link": link}
+
+
 def table(items):
     lines = [f"{'#':>3}  {'PR':<36} {'state':<7} status"]
     for i, it in enumerate(items, 1):
@@ -620,7 +679,15 @@ def table(items):
 
 def main(argv=None, gh=run_gh):
     ap = argparse.ArgumentParser(description="Read and approve design sign-off readouts in succession.")
-    ap.add_argument("--list", action="store_true", help="print the queue and exit")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--list", action="store_true", help="print the queue and exit")
+    mode.add_argument("--json", action="store_true", help="print the queue as JSON, for the sign-off queue mod")
+    mode.add_argument("--approve", metavar="OWNER/REPO#N",
+                      help="the mod's Approve merge, on the user's press; needs --head and --shown")
+    mode.add_argument("--request-changes", metavar="OWNER/REPO#N",
+                      help="the mod's Request changes: posts stdin as the user's reply; needs --head")
+    ap.add_argument("--head", help="the head commit the user read (with --approve, --request-changes)")
+    ap.add_argument("--shown", help="the fingerprint of the readout the user read (with --approve)")
     ap.add_argument("--no-browser", action="store_true",
                     help="print the page URL without opening it, e.g. for the app's own browser pane")
     args = ap.parse_args(argv)
@@ -628,11 +695,51 @@ def main(argv=None, gh=run_gh):
     def log(msg):
         print(f"[signoff-queue] {msg}", file=sys.stderr)
 
+    def reply(obj):
+        print(json.dumps(obj))  # ASCII only, so no locale can garble it on the way to the mod
+
+    ref = args.approve or args.request_changes
+    if ref:
+        text = "" if args.approve else sys.stdin.buffer.read().decode("utf-8", "replace")
+        writes, seen = [], {}
+
+        def tracked(cmd, payload=None):
+            # A PATCH, DELETE or POST (`--input` sends a body), counted before it runs: once one
+            # starts, a failure can no longer say nothing was written.
+            if "-X" in cmd or "--input" in cmd:
+                writes.append(cmd[1:4])
+            return gh(cmd, payload=payload)
+
+        try:
+            reply({"ok": True, **answer(tracked, "approve" if args.approve else "changes", ref, args.head,
+                                         args.shown, text, seen)})
+            return 0
+        except (ActionError,) + READ_ERRORS as exc:
+            msg = str(exc) or type(exc).__name__
+            log(f"{ref}: {msg}")
+            m = PR_REF_RE.fullmatch(ref)
+            # So the mod shows the PR as GitHub has it now, as the page does after a refusal: as
+            # loaded when nothing was written since, else read again.
+            fresh = seen.get("item")
+            if writes or fresh is None:
+                try:
+                    viewer = seen.get("viewer") or (gh(["api", "user"]) or {}).get("login")
+                    fresh = load(gh, viewer, m.group(1), int(m.group(2))) if m and viewer else None
+                except READ_ERRORS:
+                    fresh = None
+            reply({"ok": False, "error": msg, "written": bool(writes), "item": fresh and as_json(fresh)})
+            return 1
+
     try:
         viewer, items = build_queue(gh, DEFAULT_OWNERS, DEFAULT_REPOS, log)
     except GhError as exc:
         log(f"could not build the queue: {exc}")
+        if args.json:
+            reply({"ok": False, "error": str(exc)})
         return 1
+    if args.json:
+        reply({"ok": True, "items": [as_json(it) for it in items]})
+        return 0
     if not items:
         print("Nothing awaits your sign-off.")
         return 0
