@@ -367,6 +367,21 @@ class EndToEnd(unittest.TestCase):
                 self.assertNotIn("write them literally", r.stderr)
                 self.assertIn("/signoff", r.stderr)
 
+    def test_two_merges_in_one_command_block_with_the_fix(self):
+        # dev-env#1474: the gate read only one of the PRs, so the other merged unchecked.
+        for cmd in ("gh pr merge 5; gh api -X PUT repos/o/r/pulls/6/merge",
+                    "gh api -X PUT repos/o/r/pulls/5/merge && gh api -X PUT repos/o/r/pulls/6/merge",
+                    "gh pr merge 5 --squash && gh pr merge 6 --squash",
+                    "gh pr merge 5 & gh pr merge 6"):
+            with self.subTest(cmd=cmd):
+                r = run_hook(cmd, pr(NO))
+                self.assertEqual(r.returncode, 2, r.stdout)
+                self.assertIn("one merge per command", r.stderr)
+        # A `--help` isn't a merge, so the one real merge reaches the sign-off check.
+        r = run_hook("gh pr merge --help; gh api -X PUT repos/o/r/pulls/6/merge", pr(YES))
+        self.assertNotIn("one merge per command", r.stderr)
+        self.assertIn("/signoff", r.stderr)
+
     def test_rest_read_or_field_mention_is_not_a_merge(self):
         # A GET of the merge path checks whether it merged; a PUT to another endpoint that only
         # mentions the path in a field value isn't a merge either (review finding).

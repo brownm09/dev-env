@@ -368,6 +368,32 @@ def test_resolve_merge_dir_subshells_and_conditional_cds() -> str:
     return "subshell cds scoped to their subshell; conditional cds -> UNRESOLVED_DIR"
 
 
+def test_resolve_merge_dir_background_ampersand() -> str:
+    # dev-env#1474: a single `&` ends a statement, so a cd after it runs in this shell and a cd
+    # before it runs in the background, where it changes no directory the merge sees.
+    r = Path(REPO_DIR).as_posix()
+    assert resolve_merge_dir(f"sleep 1 & cd {r}; gh pr merge 5", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"sleep 1 & cd {r} && gh pr merge 5", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"cd {r} & gh pr merge 5", SESSION) == SESSION
+    # A `&` backgrounds the `&&` chain before it, unless it sits in a `{ ... }` group (review
+    # finding: restoring the chain's start directory read the session repo there), so a cd
+    # earlier in the chain is unresolved. A cd before a `;` isn't in the chain.
+    for cmd in (f"cd {r} && sleep 1 & gh pr merge 5", f"cd {r} && {{ sleep 1 & }} && gh pr merge 5"):
+        assert resolve_merge_dir(cmd, SESSION) is UNRESOLVED_DIR, cmd
+    assert resolve_merge_dir(f"cd {r}; sleep 1 & gh pr merge 5", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"cd {r} && (sleep 1 &) && gh pr merge 5", SESSION) == REPO_DIR
+    # A redirection's `&` is not a statement end.
+    assert resolve_merge_dir(f"cd {r} 2>&1 && gh pr merge 5", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"cd {r} &>/dev/null && gh pr merge 5", SESSION) == REPO_DIR
+    # The merge after a background `&` is itself a merge, for every gate.
+    assert is_pr_merge_command("sleep 1 & gh pr merge 5")
+    assert is_rest_merge_command("sleep 1 & gh api -X PUT repos/o/r/pulls/6/merge", any_number=True)
+    # A GET before a background `&` doesn't borrow the next statement's `-X PUT`.
+    out = rest_merge_endpoints("gh api repos/o/r/pulls/5/merge & gh api -X PUT repos/o/r/pulls/6/merge")
+    assert out == ["repos/o/r/pulls/6/merge"], out
+    return "background & ends a statement: cd after it followed, cd before it ignored"
+
+
 # ---------------------------------------------------------------------------
 # is_absolute_path  (dev-env#732 — the ntpath.isabs Python 3.13 regression)
 # ---------------------------------------------------------------------------
@@ -596,6 +622,18 @@ def test_split_top_level_bare_heredoc_body_not_its_own_segment() -> str:
     cmd = "git status <<EOF\ngit commit --amend\nEOF"
     assert split_top_level(cmd) == [cmd]
     return "bare (non-command-sub) heredoc body stays inside one segment"
+
+
+def test_split_top_level_background_ampersand() -> str:
+    # dev-env#1474: a single `&` runs what precedes it in the background and starts a new
+    # statement; the `&` of a redirection (`2>&1`, `&>x`, `>&2`, `<&3`, `|&`) or an escaped `\&`
+    # doesn't.
+    out = split_top_level("sleep 1 & gh pr merge 5")
+    assert [s.strip() for s in out] == ["sleep 1", "gh pr merge 5"], out
+    for cmd in ("cmd 2>&1", "cmd &>/dev/null", "cmd >&2", "cmd <&3", "cmd |& tee x", "echo a\\&b",
+                'echo "a & b"', "echo $(a & b)"):
+        assert split_top_level(cmd) == [cmd], (cmd, split_top_level(cmd))
+    return "lone & splits; redirection, escaped, quoted and $() & don't"
 
 
 def test_split_top_level_command_sub_heredoc_not_its_own_segment() -> str:
@@ -1617,6 +1655,8 @@ def main() -> int:
          test_resolve_merge_dir_unresolved_vs_fallback),
         ("resolve_merge_dir: subshells and conditional cds (dev-env#1467)",
          test_resolve_merge_dir_subshells_and_conditional_cds),
+        ("resolve_merge_dir: background & before a cd (dev-env#1474)",
+         test_resolve_merge_dir_background_ampersand),
         ("is_pr_merge_command: subshell and compound blocks (dev-env#1468)",
          test_is_pr_merge_command_subshell_and_compound),
         ("is_rest_merge_command: variable PR number (dev-env#1465)", test_is_rest_merge_command_variable_number),
@@ -1646,6 +1686,7 @@ def main() -> int:
         ("split_top_level: || stays one operator with split_pipe", test_split_top_level_double_pipe_stays_one_operator_even_with_split_pipe),
         ("split_top_level: pipe inside quotes not split even when enabled", test_split_top_level_pipe_inside_quotes_not_split_even_when_enabled),
         ("split_top_level: bare heredoc body not its own segment", test_split_top_level_bare_heredoc_body_not_its_own_segment),
+        ("split_top_level: background & (dev-env#1474)", test_split_top_level_background_ampersand),
         ("split_top_level: $(cat <<'MARKER'...) not its own segment", test_split_top_level_command_sub_heredoc_not_its_own_segment),
         ("split_top_level: real command after heredoc still split", test_split_top_level_real_command_after_heredoc_still_split),
         ("split_top_level: unterminated quote drops trailing segment", test_split_top_level_unterminated_quote_drops_trailing_segment),
