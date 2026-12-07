@@ -42,6 +42,8 @@ with open(os.environ["GH_STUB_LOG"], "a") as f:
     f.write(" ".join(a) + "\n")
 if a[:1] in (["pr"], ["issue"]):
     sys.stderr.write("GraphQL not supported by the cloud proxy\n"); sys.exit(1)
+if a[-1:] == ["user"]:  # _gh_rest.pr_view's viewer lookup for viewerDidAuthor
+    print(json.dumps({"login": "me"})); sys.exit(0)
 path = [x for x in a if x.startswith("repos/")][0]
 P = {"html_url": "https://github.com/o/r/pull/7", "number": 7, "state": "closed", "body": "Closes #3",
      "merged_at": "2026-01-01T00:00:00Z", "title": "T"}

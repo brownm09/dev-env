@@ -1,0 +1,141 @@
+# ADR-170: Design and UI/UX PRs Wait for the User's Sign-Off Before Merge
+
+**Date:** 2026-12-06
+**Status:** Accepted
+**Closes:** [dev-env#1459](https://github.com/brownm09/dev-env/issues/1459)
+**Tags:** review, merge-gate, sign-off, ux, design, notifications, workflow, claude-md
+**Related:** [ADR-028](028-all-findings-merge-gate.md), [ADR-039](039-merge-gate-findings-enforcement.md), [ADR-144](144-gate-calibration-pass-3-dimension.md), [ADR-164](164-notify-while-an-install-waits-on-a-dialog.md)
+
+---
+
+## Context
+
+A session opens a PR, runs `/review` on it, disposes of the findings, and merges it itself. For most
+changes no human reads the review or approves the tradeoffs. That is fine for a typo. It is not fine
+for a change to how parts of the system fit together, or to what a person or a session sees and does,
+because those carry tradeoffs (simplicity against flexibility, strictness against false blocks,
+security against usability) that are the user's to accept.
+
+On 2026-12-06 the user asked whether UI/UX and the other design principles are considered by
+default, and how to make sure the engineer signing off understands them and how they interact
+([dev-env#1458](https://github.com/brownm09/dev-env/issues/1458)). Code-review research points the
+same way: in Bacchelli and Bird's study of review at Microsoft, understanding the change, not finding
+defects, was what reviewers most needed and what tools least supported
+([ICSE 2013](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/)).
+As an interim fix for in-session merges, the user decided:
+
+| # | Decision | Choice |
+|---|---|---|
+| 1 | Which PRs wait | Architecture/design and UI/UX changes |
+| 2 | How the sign-off is requested | The full review printed in chat, a Windows notification, and an approve/hold dialog; at the first sign-off the user asked for the design decisions up front and the review folded away (Decision item 3) |
+| 3 | Explain-back | Built, but off |
+| 4 | No one to answer | Merge, then flag the PR for sign-off after the fact |
+| 5 | Where to approve until the queue in [dev-env#1462](https://github.com/brownm09/dev-env/issues/1462) exists | Both the session dialog and a checkbox on the PR page, as one record |
+
+## Decision
+
+1. **Every PR classifies itself** in a `## Design sign-off` body section: `Required: yes — <reason>`
+   or `Required: no — <reason>` (global `claude/CLAUDE.md` → Git Workflow).
+2. **`/review` writes a Design decisions section** for a `yes` PR: the 2-3 qualities the change is
+   mainly about, and one entry per decision made in solving the problems the linked issue raises
+   (the problem, the decision, the alternatives rejected, what it improves and costs, why that's
+   acceptable, what would make it wrong). It reports a missing classification, or a `no` the diff
+   contradicts, as a non-blocking finding.
+3. **`/signoff <PR-URL>` is the last step before merge.** It posts one readout comment on the PR for
+   the head commit, so the PR alone holds what the user needs: an `- [ ] **Approve merge**` box, what
+   the PR does, the Design decisions as their own level-2 section, a review-at-a-glance summary, and
+   the full review, findings disposition and tests folded into `<details>`, marked
+   `<!-- design-signoff-readout: sha=<head> -->`. The user asked for this layout at their first
+   sign-off (PR #1463, 2026-12-06): the decisions and their tradeoffs are what they approve, and the
+   review is evidence they open when they need it. In chat it prints everything above the fold and
+   links the readout for the rest, since the chat may not fold `<details>`. It starts
+   `signoff-notify.py` (a Windows notification that opens the Claude app through `claude:`, with a
+   Read on GitHub button, repeated about every 2 minutes while there was keyboard or mouse input
+   since the last, per ADR-164), and asks Approve merge / Request changes / Hold.
+4. **One record, two places to make it.** The approval is the readout's box, ticked. The user ticks
+   it on the PR page, or answers Approve merge in the dialog and `/signoff` ticks it. The queue in
+   dev-env#1462 will tick the same box, so nothing downstream changes when it arrives.
+5. **Explain-back** (one sentence per design decision in the user's words before the dialog) is in the skill
+   behind `explain_back` in `claude/skills/signoff/config.json`, default `false`. It informs and
+   never blocks.
+6. **Unattended** means a scheduled routine or a headless `claude -p` run, a positive signal, not a
+   tool that looks missing: a subagent hands the readout back to its parent. Only then does
+   `/signoff` add the `signoff-pending` label and a
+   `<!-- design-signoff: sha=<head> outcome=pending -->` marker, notify once, and let the merge go
+   ahead. If that merge fails, it removes the label, so the record can't pass a later merge. The user
+   approves later by ticking the box; the next `/signoff` run removes the label.
+7. **The merge gate, `pre-merge-findings-gate.py`, runs the check** (`_signoff_gate.decide`) on the
+   PR it already reads for the findings check, Bash and PowerShell. It blocks a `Required: yes` PR
+   unless the head commit's readout has its box ticked, or a pending marker for the head commit plus
+   the label exists. It covers the REST merge fallback (`gh api -X PUT .../pulls/<N>/merge`), follows
+   a top-level `cd <repo>` before the merge, and retries a failed GraphQL read over REST. It fails
+   open when the PR can't be read or the check errors (with a message), and treats a missing or
+   unparseable section as `no`, so a failed extraction never holds up a merge. It blocks, with the
+   fix, in two cases where it can't run the check: a merge that names no repo after a `cd` it can't
+   follow (name the PR by URL), and a token GitHub refuses `GET /user` (no comment can be shown to
+   be the user's).
+8. **Only the user's own record counts.** The gate reads comments with `viewerDidAuthor` (the
+   account `gh` runs as) and nobody else's, so on a public repo a stranger's comment can't approve.
+   Ticking the box edits the user's own comment, so it keeps counting. Code fences are removed, and
+   the gate reads HTML comments two ways (a left-to-right scan with code spans, and a plain cut of
+   every `<!-- ... -->`), leaning the safe way where they differ: a `Required: yes` in any reading,
+   or in the body as written, counts, and the box counts only when both readings show it (an
+   unclosed fence hides the rest). A quoted review or an example can't approve, hidden text can't
+   turn the check off, and the box must be the exact line `/signoff` writes, naming the head
+   commit. A yes that only hidden text carries blocks with a message to fix the body, since
+   `/signoff` would read the section as `no`.
+
+## Alternatives considered
+
+1. **GitHub's own approving review.** Rejected: the user's account opens these PRs, and GitHub
+   doesn't let an author approve their own PR.
+2. **Sign-off on every PR.** Rejected by the user: routine fixes, docs and journal chores would all
+   block on their availability.
+3. **No human sign-off, only a briefing to read later.** Rejected by the user: nobody would confirm
+   understanding before the merge.
+4. **Leave unattended PRs open until someone signs off.** Rejected by the user in favour of merging,
+   then flagging, so routines keep moving.
+5. **Explain-back on from the start.** Deferred by the user: built now, switched on later.
+6. **Block on the `/review` classification check.** Rejected: whether a diff "changes the design" is
+   a model's judgement with no calibration corpus, so under ADR-144 it may report but not block. The
+   gate blocks only on structure it can parse.
+7. **Environment approvals** (a GitHub Actions job waiting on an environment with the user as
+   required reviewer, approved from the PR's checks or the ADR-163 notifier). Rejected: outside
+   GitHub Enterprise, required reviewers work on public repositories only
+   ([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)),
+   so the private repos would have no way to approve.
+8. **A notification that opens the PR.** Rejected after the user pointed out that the dialog waits in
+   the Claude session, not on GitHub. Clicking now opens Claude; GitHub is the second button.
+9. **A separate `pre-merge-signoff-gate.py` hook.** Built first, then folded into the findings gate
+   after PR #1463's review: every shell call starts each wired hook as its own process, at 0.5-4.3 s
+   a start on this machine (dev-env#851), and on a merge it repeated the findings gate's PR read.
+   Folding it in also gave it that gate's REST and `cd` handling without a second copy.
+10. **Count any collaborator's comment** (`authorAssociation` of owner, member or collaborator).
+    Rejected: the approval is the user's, and the viewer is the user's own account.
+
+## Consequences
+
+- The gate proves the sign-off record exists for this commit, not that a human made it. Claude runs
+  `gh` with the user's token, so it could tick the box itself; only its instructions stop it, and
+  GitHub's comment edit history shows when the box changed. It removes the silent autopilot merge, as
+  ADR-039's findings gate does; it is not a proof of review.
+- A commit after the sign-off needs a new readout, since the readout names the head SHA.
+- The `claude:` link opens the app, not the session waiting for the answer; no session link is known.
+- Calibration (ADR-144): the gate's inputs are structures this workflow writes, covered by known-good
+  and known-bad fixtures in `test_signoff_gate.py` (including each bypass PR #1463's review found:
+  a stranger's comment, a box in a fence or HTML comment, look-alike lines, an old readout's box, a
+  fenced example section), and a dry run over the last 30 merged dev-env PRs blocked none (none
+  carries the section yet).
+- "The viewer" is whichever account `gh` runs as. A session running as Switchyard's worker account
+  would count that account's comments, not the user's.
+- The findings markers the same gate reads predate this and still count any commenter's;
+  [dev-env#1464](https://github.com/brownm09/dev-env/issues/1464) applies the same author filter.
+- The notification is Windows-only; elsewhere `signoff-notify.py` prints a line and exits 0.
+- Working through several sign-offs across projects is still one session at a time; a queue for it is
+  [dev-env#1462](https://github.com/brownm09/dev-env/issues/1462).
+
+## References
+
+- Bacchelli, A. and Bird, C., [Expectations, Outcomes, and Challenges of Modern Code Review](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/), ICSE 2013 (read from a search summary only).
+- GitHub Docs, [About pull request reviews](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/about-pull-request-reviews) (pull request authors cannot approve their own pull requests; not loaded this session).
+- Microsoft Learn, [GetLastInputInfo function (winuser.h)](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo).

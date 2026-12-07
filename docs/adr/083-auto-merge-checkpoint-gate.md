@@ -853,3 +853,18 @@ region (guarding against over-widening).
 **Disposition.** Not a decision reversal — the same correctness-fix-plus-consolidation shape as the
 #823 addendum, resolving the follow-up that addendum itself scoped out. Marker text, pass/fail logic,
 and fail-closed calculus unchanged. Closes [dev-env#831](https://github.com/brownm09/dev-env/issues/831).
+
+## Addendum (2026-12-06): the gate follows a `cd` before the merge, and blocks one it can't follow
+
+Decision point 4 says both gates resolve "which PR" the same way. Before this, the sibling gate
+followed a `cd <repo> &&` before the merge and this gate didn't, so for `cd <other repo> && gh pr
+merge 5 --auto` the two read different PRs. This gate now also imports the sibling's `_merge_dir`,
+`UNRESOLVED_DIR` and `unresolved_dir_message`. `_merge_dir` applies each top-level directory change
+before the merge in order (`cd`, `pushd`, `Set-Location` and the like; `_hookio.split_top_level`,
+so one inside quotes or a heredoc doesn't count). When the merge names no repo (no PR URL or
+`--repo`) and a change can't be followed (a variable, `cd -`, `popd`, a missing path, a `cd` inside
+`( ... )`, or a form it doesn't parse), both gates block and say to name the PR by
+URL; reading the session repo instead could check an unrelated PR with the same number. Marker
+text, pass/fail logic and the fail-closed calculus are unchanged. From
+[dev-env#1459](https://github.com/brownm09/dev-env/issues/1459) (PR
+[#1463](https://github.com/brownm09/dev-env/pull/1463)), [ADR-170](170-design-sign-off-before-merge.md).

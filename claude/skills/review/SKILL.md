@@ -99,6 +99,9 @@ gh issue view <N> --repo <OWNER>/<REPO> --json title,body
 Otherwise, or if that call fails, set LINKED_ISSUE="none" and judge scope from PR_TITLE and
 PR_BODY alone.
 
+Store **DESIGN_SIGNOFF** from PR_BODY's `## Design sign-off` section: `yes` or `no` from its
+`Required:` line, or `missing` (ADR-170). Step 2h checks it, and Step 8 uses it.
+
 **If DIFF_MODE is true:**
 
 Ask: "Paste the diff below. Send an empty line when done."
@@ -573,6 +576,22 @@ are in ADR-153 → *Calibration*. If a false block is observed (a PR
 that did meet its criteria), record it there and change the severity line until the step is
 recalibrated (Pass 3 Gate calibration, ADR-144).
 
+Proceed to Step 2h.
+
+---
+
+## Step 2h — Design sign-off classification
+
+Applies to PR_URL mode only; skip it in DIFF_MODE. It runs here, once, for both analysis paths.
+
+Which changes need the user's sign-off is defined in one place: the global `claude/CLAUDE.md` →
+Git Workflow, the "Design and UI/UX PRs wait for the user's sign-off" rule
+([ADR-170](../../../docs/adr/170-design-sign-off-before-merge.md)). Read it from there rather than
+from memory. Judge the DIFF against it, counting any change Step 2f found ADR-warranted as
+architecture or design. Report one non-blocking `maintainability` finding when DESIGN_SIGNOFF is
+`missing`, or when it is `no` but the diff makes such a change, naming the hunk. It stays
+non-blocking: this is a model's judgement, uncalibrated (ADR-144).
+
 Proceed to Step 3.
 
 ---
@@ -725,6 +744,28 @@ directly into a query string..."). Suggest a concrete fix, not just a direction.
 <1 paragraph: overall readiness — merge / merge with minor changes / needs revision.
 Name the single highest-severity finding. If DIFF_SIZE > 400, note whether the PR
 is appropriately scoped or should be split.>
+
+---
+
+### Design decisions
+<Include when DESIGN_SIGNOFF is `yes`, or when Step 2h found that it should be. Written for the
+user, who signs off with `/signoff` (ADR-170): plain words, no jargon they'd need to look up.>
+
+**Driving attributes:** <the 2-3 qualities this change is mainly about, e.g. usability of the
+approval step, reliability of a gate.>
+
+#### 1. <the decision, in a few words>
+- **Problem (from the ticket):** <the problem in the linked issue this decision solves>
+- **Decision:** <what the change does about it>
+- **Alternatives rejected:** <each alternative, and why it lost>
+- **Tradeoff:** improves <quality>; costs <quality>.
+- **Why it's acceptable:** <reason>
+- **What would make it wrong:** <the condition that would reverse it>
+
+<One numbered entry per decision the change makes in solving the problems the linked issue raises,
+taken from the PR body and the issue's design notes and checked against the diff. Every problem
+the issue raises gets at least one entry. Link a primary source for the principle behind an entry
+where one exists. If the change makes no real design decision, say so in one line.>
 
 ---
 

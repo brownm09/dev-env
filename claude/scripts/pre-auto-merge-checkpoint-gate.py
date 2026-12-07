@@ -25,7 +25,11 @@ this gate does not touch at all.
 
 Takes `is_pr_merge_command` from `_hookio` (dev-env#1168) and reuses `pre-merge-findings-gate.py`'s
 `_parse_merge_target`, `_MARKER_RE`,
-`_DISPOSED_RE`, and `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test seam) via
+`_DISPOSED_RE`, `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test seam, retries
+a failed GraphQL read over REST, and ends within the hook's timeout, so a hung read still blocks
+here rather than getting the hook killed), `_merge_dir`, `UNRESOLVED_DIR` and
+`unresolved_dir_message` (so both gates read the same PR after a `cd`, and both block a merge
+that names no repo after a `cd` they can't follow) via
 `importlib.util.spec_from_file_location` — the same dynamic-load trick
 `test_pre_merge_findings_gate.py` and `test-merge-findings-gate.sh` already use, since a hyphenated
 filename isn't a valid Python import name. No `sys.path.insert` is needed here (unlike those two
@@ -105,6 +109,8 @@ try:
     _MARKER_RE = _pmfg._MARKER_RE
     _DISPOSED_RE = _pmfg._DISPOSED_RE
     _fetch_pr_json = _pmfg._fetch_pr_json  # carries the MERGE_GATE_TEST_JSON test seam
+    _merge_dir = _pmfg._merge_dir  # so both gates read the same PR for a `cd <repo> &&` merge
+    UNRESOLVED_DIR = _pmfg.UNRESOLVED_DIR
 except Exception as exc:  # noqa: BLE001 -- fail CLOSED on ANY dependency-load failure (#717/#718)
     _fail_closed(
         f"[auto-merge-gate] BLOCKED: the --auto checkpoint gate could not load its "
@@ -307,7 +313,9 @@ def main() -> None:
     if is_merge_help_only(command):
         sys.exit(0)
 
-    cwd = read_cwd(data) or None
+    cwd = _merge_dir(command, read_cwd(data) or None, False)
+    if cwd is UNRESOLVED_DIR:
+        _advisory(_pmfg.unresolved_dir_message().replace("[merge-gate]", "[auto-merge-gate]"))
     ref, repo = _parse_merge_target(command)
 
     view_cmd = ["gh", "pr", "view"]
