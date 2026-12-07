@@ -1,6 +1,6 @@
 ---
 name: signoff
-description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the usability evidence, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. After an approval, a later commit that changes no design decision and nothing a person sees carries the approval forward with a comment saying what changed; a substantial change is put to the user again, opening with what changed. Invoke as /signoff <PR-URL>.
+description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the usability evidence, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. After an approval, a later commit that changes no design decision, no format other tools read and nothing a person sees carries the approval forward with a comment saying what changed; a substantial change is put to the user again, opening with what changed. Invoke as /signoff <PR-URL>.
 argument-hint: "<PR-URL>"
 allowed-tools: Bash Read Write AskUserQuestion
 ---
@@ -17,9 +17,9 @@ The gate counts only comments the user's own account wrote (`viewerDidAuthor`), 
 comment on a public repo can't approve. It ignores anything inside a code fence or an HTML comment,
 and it counts only the exact box line this skill writes, naming the head commit.
 
-An approval covers later commits that change no design decision and nothing a person sees: Step 1b
-carries it forward with a comment saying what changed, and asks nothing (the user's decision,
-dev-env#1494). Only a substantial change is put to the user again, and that readout opens with what
+An approval covers later commits that change no design decision, no format other tools read and
+nothing a person sees: Step 1b carries it forward with a comment saying what changed, and asks
+nothing (the user's decision, dev-env#1494). Only a substantial change is put to the user again, and that readout opens with what
 changed since their approval.
 
 ## Step 1 — Read the PR
@@ -45,6 +45,9 @@ Look only at comments with `viewerDidAuthor: true`:
   earlier unattended run flagged the PR but its merge didn't happen. If this session is attended
   (Step 4), remove the label (`gh pr edit "<PR_URL>" --remove-label signoff-pending`) so the gate
   blocks again, and carry on: the user answers now.
+- A comment carrying `<!-- design-signoff-readout: sha=<HEAD> -->` whose first box line is not
+  ticked: this commit is already before the user. Don't carry an approval forward or post another
+  readout; store that comment's URL as **READOUT_URL** and go to Step 4.
 - Otherwise, the newest readout for another commit whose first box line is ticked: the user approved
   an earlier commit. Store **APPROVED** (its marker's full SHA), **APPROVED7** (its first 7
   characters), **APPROVED_URL** (that comment's URL) and **CHANGE_URL**
@@ -95,8 +98,8 @@ When unsure, it is substantial.
   <!-- design-signoff-carried: sha=<HEAD> from=<APPROVED> -->
   ```
 
-- **Substantial:** store **DELTA**, 2-5 bullets, each led by its kind in bold (**Design decision**,
-  **Format other tools read**, **New hook, skill or routine**, or **What you see**), then what it was in
+- **Substantial:** store **DELTA**, 2-5 bullets, each led by its kind in bold (**Design decision**, which
+  includes a new hook, skill or routine; **Format other tools read**; or **What you see**), then what it was in
   `<APPROVED7>` and what it is now. When the change couldn't be read, DELTA is one bullet saying so,
   with the errors, and that the whole readout needs reading again. Go to Step 2; Step 3 puts DELTA
   first in the readout.

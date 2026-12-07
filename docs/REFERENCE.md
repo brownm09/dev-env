@@ -193,7 +193,7 @@ The last step before merging a PR whose body says `Required: yes` under `## Desi
 
 **Records:** Approve merge ticks the readout's box, the same record the user makes by ticking it on GitHub; the merge gate (`pre-merge-findings-gate.py`, through `_signoff_gate.py`) requires it. Request changes posts the user's words; Hold records nothing.
 
-**After an approval** of an earlier commit, it first reads the change since then. If the change touches no design decision and nothing a person sees, it posts a comment carrying the approval forward (`<!-- design-signoff-carried: sha=<head> from=<approved> -->`) that says what changed, and asks nothing; otherwise the new readout opens with what changed since the approval ([dev-env#1494](https://github.com/brownm09/dev-env/issues/1494), ADR-170 Amendment 3).
+**After an approval** of an earlier commit, it first reads the change since then. If the change touches no design decision, no format other tools read and nothing a person sees, it posts a comment carrying the approval forward (`<!-- design-signoff-carried: sha=<head> from=<approved> -->`) that says what changed, and asks nothing; otherwise the new readout opens with what changed since the approval ([dev-env#1494](https://github.com/brownm09/dev-env/issues/1494), ADR-170 Amendment 3).
 
 **Unattended** (a scheduled routine or headless `claude -p` run only; a subagent hands the readout back to its parent): posts the readout, adds the `signoff-pending` label (creating it if needed), posts an `outcome=pending` marker, notifies once, and lets the merge go ahead. The user approves later by ticking the box; the next `/signoff` run removes the label.
 

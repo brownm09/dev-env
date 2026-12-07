@@ -42,8 +42,8 @@ How it decides, in `decide()`:
      carries the `signoff-pending` label. Otherwise block.
 
 A carried-forward marker, `<!-- design-signoff-carried: sha=<head> from=<approved commit> -->`, is
-what `/signoff` posts when the commits since the user's approval change no design decision and
-nothing a person sees (dev-env#1494): the approval of `from` then covers the head commit. The gate
+what `/signoff` posts when the commits since the user's approval change no design decision, no
+format other tools read and nothing a person sees (dev-env#1494): the approval of `from` then covers the head commit. The gate
 can't judge that; it checks that the approval being carried exists.
 
 Limit (ADR-170): Claude runs `gh` with the user's token, so it could tick the box itself. The gate
