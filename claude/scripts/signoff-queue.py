@@ -18,7 +18,8 @@ so the queue and the gate can't disagree.
 
 What each action writes, as `/signoff` Step 6 does:
   Approve merge   re-reads the PR and the readout first, and writes nothing if a new commit was
-                  pushed or the box is already ticked; otherwise ticks the exact
+                  pushed, the readout was edited since the page showed it, or the box was
+                  unticked on GitHub (or is already ticked there); otherwise ticks the exact
                   `- [ ] **Approve merge** for `<head7>`` line in the user's readout for the head
                   commit. Then removes the `signoff-pending` label if the PR still carries it, and
                   re-reads the PR to check the gate's parser sees the approval.
