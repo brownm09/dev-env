@@ -72,6 +72,42 @@ def test_parse_merge_target_every_predicate_spelling():
         assert is_pr_merge_command(command), command
         assert mod._parse_merge_target(command) == ("42", "o/r"), command
 
+def test_parse_merge_target_gh_repo_and_attached_r():
+    # dev-env#1468: these name the repo, so the gate must read that repo's PR.
+    for command in ("GH_REPO=o/r gh pr merge 5", "gh pr merge 5 -Ro/r", "GH_REPO='o/r' gh pr merge 5",
+                    "X=1 GH_REPO=o/r gh pr merge 5 --squash", "cd /x && GH_REPO=o/r gh pr merge 5"):
+        assert mod._parse_merge_target(command) == ("5", "o/r"), command
+    # gh lets --repo override GH_REPO.
+    assert mod._parse_merge_target("GH_REPO=a/b gh pr merge 5 --repo o/r") == ("5", "o/r")
+    # Known-good: no repo named, or the name only appears in prose.
+    assert mod._parse_merge_target("gh pr merge 5 -r") == ("5", None)
+    assert mod._parse_merge_target('gh pr merge 5 --subject "GH_REPO=o/r"') == ("5", None)
+
+
+def test_parse_merge_target_reads_quoted_values():
+    # Review finding: quoted values came back masked (`"$N"` as `####`), so the PR read failed and
+    # the gate failed open. The real text comes back, quotes removed.
+    assert mod._parse_merge_target('gh pr merge "$N" --squash') == ("$N", None)
+    assert mod._parse_merge_target('gh pr merge 5 --repo "o/r"') == ("5", "o/r")
+    assert mod._parse_merge_target("gh pr merge 5 -R'o/r'") == ("5", "o/r")
+    assert mod._parse_merge_target('gh pr merge "https://github.com/o/r/pull/5"') == (
+        "https://github.com/o/r/pull/5", None)
+    # A quoted --subject value is still skipped whole.
+    assert mod._parse_merge_target('gh pr merge 5 --subject "a b --repo x/y" --repo o/r') == ("5", "o/r")
+    # Re-review findings: a merge mentioned inside quotes isn't the merge, and the -F/--body-file
+    # and -A values aren't the PR.
+    assert mod._parse_merge_target('echo "gh pr merge 99"; gh pr merge 5') == ("5", None)
+    for flag in ("-F", "--body-file", "-A"):
+        assert mod._parse_merge_target(f"gh pr merge {flag} x.txt 5") == ("5", None), flag
+
+
+def test_parse_merge_target_stops_at_subshell_close():
+    # dev-env#1468: `(gh pr merge 5)` read the ref as "5)".
+    assert mod._parse_merge_target("(gh pr merge 5 --squash)") == ("5", None)
+    assert mod._parse_merge_target("(gh pr merge 5 -R o/r) && echo done") == ("5", "o/r")
+    assert mod._parse_merge_target('gh pr merge 5 --subject "fix (x)" --repo o/r') == ("5", "o/r")
+
+
 def test_merge_heredoc_body_not_matched():
     # dev-env#499: a "gh pr merge" mentioned only inside a heredoc body
     # (e.g. as prose in a commit message) must not count as a genuine

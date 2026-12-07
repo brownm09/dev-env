@@ -605,6 +605,10 @@ def test_load_config_scoped_to_merge_dir() -> str:
         assert config is not None and config.get("repo") == "brownm09/dev-env", (
             f"expected the MERGED (dev-env) repo's config, got {config!r}"
         )
+        # dev-env#1467 review finding: a cd it can't follow gives None, which main() exits on,
+        # rather than the session directory, whose board it would then change.
+        for command in ('cd "$X" && gh pr merge 5', f'cd "{target.as_posix()}" || cd x; gh pr merge 5'):
+            assert ppmp.effective_merge_dir(command, session.as_posix()) is None, command
     return "cd <repo> && gh pr merge -> load_config resolves the MERGED repo's config, not cwd's (dev-env#569)"
 
 

@@ -19,8 +19,10 @@ fresh fetch. That is where this hook runs.
 
 How it decides (mechanical, not a content judgment):
   1. Detect a top-level `gh pr merge` in the Bash command; resolve the merge
-     directory via `effective_merge_dir` (ADR-067) so a `cd <repo> && gh pr
-     merge` targets the right checkout.
+     directory via `resolve_merge_dir` (ADR-067) so a `cd <repo> && gh pr
+     merge` targets the right checkout. A directory change it can't follow
+     blocks with the fix (a literal path), unless the merge names a repo other
+     than dev-env (dev-env#1467).
   2. Scope to the dev-env repo only (`is_dev_env_repo` on the origin remote
      URL) -- this hook is wired globally but the two files it checks are
      dev-env-specific.
@@ -56,7 +58,8 @@ an equally sanctioned way to run `gh pr merge` in this environment.
 
 Stdin JSON shape (PreToolUse): {"tool_name":"Bash" (or "PowerShell"),"tool_input":{"command":...},"cwd":...}
 
-Exit 2 -- block the merge (stderr shown to Claude): a genuine number collision.
+Exit 2 -- block the merge (stderr shown to Claude): a genuine number collision,
+          or a directory change before the merge this hook can't follow.
 Exit 0 -- allow: not a merge command, not dev-env, no collision, or any
           internal error (fail open).
 """
@@ -68,15 +71,18 @@ import subprocess
 import sys
 
 from _hookio import (
-    effective_merge_dir,
     is_merge_help_only,
     is_pr_merge_command,
     load_hook_input,
     read_command,
     read_cwd,
+    resolve_merge_dir,
     SHELL_TOOLS,
+    UNRESOLVED_DIR,
 )
 import _hookutil
+from _repo_target import (is_repo_slug, merge_args, repo_from_flag, repo_from_gh_repo_prefix,
+                          repo_from_pr_url)
 
 _TESTING_ITEM_RE = re.compile(r'^(\d+)\.\s+\*\*')
 _ADR_ROW_RE = re.compile(r'^\|\s*\[(\d+)\]\(')
@@ -218,6 +224,17 @@ _CHECKED_FILES = (
 )
 
 
+UNRESOLVED_DIR_MESSAGE = (
+    "[numbering-check] BLOCKED: this merge runs after a directory change this hook can't follow "
+    "(a variable, `cd -`, `popd`, a path it can't find, a `cd` that may not run, after `||` or "
+    "inside `if`/`while`/`for`, or a form it doesn't parse), so it can't tell which checkout to "
+    "read, or check CLAUDE.md's Testing index and docs/adr/INDEX.md for number collisions with "
+    "origin/main.\n\n"
+    "To proceed: give the `cd` a literal path on its own (`cd C:/path/to/repo && gh pr merge "
+    "...`), or run the merge from the repo's directory. Then re-run the merge."
+)
+
+
 def _advisory(msg):
     print(json.dumps({"systemMessage": msg}))
     sys.exit(0)
@@ -260,10 +277,20 @@ def main():
     # fallback ALREADY handled a missing/None cwd safely (`None or
     # os.getcwd()` never raises); the only real gap it closes is a
     # present-but-non-string-and-truthy cwd (e.g. a list), which would
-    # otherwise flow into effective_merge_dir()'s os.path.join and crash
+    # otherwise flow into resolve_merge_dir()'s os.path.join and crash
     # downstream instead of at this assignment.
     cwd = read_cwd(data) or os.getcwd()
-    repo_dir = effective_merge_dir(command, cwd)
+    repo_dir = resolve_merge_dir(command, cwd)
+    if repo_dir is UNRESOLVED_DIR:
+        # A blocking gate doesn't guess the checkout (dev-env#1467). A merge that names another
+        # repo isn't this check's business, wherever it runs.
+        args = merge_args(command) or ""
+        named = repo_from_flag(args) or repo_from_pr_url(args) or repo_from_gh_repo_prefix(command)
+        # A `GH_REPO=$R` it can't read isn't another repo.
+        if named and is_repo_slug(named) and not is_dev_env_repo("/" + named):
+            sys.exit(0)
+        sys.stderr.write(UNRESOLVED_DIR_MESSAGE + "\n")
+        sys.exit(2)
 
     remote_url = _run_git(["remote", "get-url", "origin"], repo_dir)
     if not is_dev_env_repo(remote_url):

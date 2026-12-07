@@ -74,6 +74,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "claude" / "scripts" / "pr-merge-reminder.py"
+_REPO_DIR = REPO_ROOT  # a real directory for `cd <repo> && gh pr merge` cases
 
 sys.path.insert(0, str(SCRIPT.parent))
 
@@ -393,11 +394,12 @@ def test_merge_dir_bare_merge_is_cwd() -> str:
 def test_merge_dir_cd_chain_redirects_for_reminder() -> str:
     # `cd <dev-env> && gh pr merge` from a lifting-logbook session should report
     # /Git/dev-env in the reminder, not /Git/lifting-logbook.
+    # The target must exist: a cd to a missing directory falls back to cwd (dev-env#1467).
     out = effective_merge_dir(
-        "cd /Git/dev-env && gh pr merge --squash --delete-branch",
+        f"cd {_REPO_DIR.as_posix()} && gh pr merge --squash --delete-branch",
         "/Git/lifting-logbook",
     )
-    assert out == "/Git/dev-env", f"expected /Git/dev-env, got {out!r}"
+    assert out == os.path.normpath(_REPO_DIR), f"expected {_REPO_DIR}, got {out!r}"
     return "cd <dev-env> && gh pr merge from lb cwd -> dev-env dir in reminder"
 
 
@@ -481,9 +483,9 @@ def test_merge_repo_no_flag_falls_back_to_effective_merge_dir() -> str:
     bare = _effective_merge_repo("gh pr merge --squash --delete-branch", "/session/cwd")
     assert bare == "/session/cwd", f"got {bare!r}"
     chained = _effective_merge_repo(
-        "cd /Git/dev-env && gh pr merge --squash --delete-branch", "/Git/lifting-logbook"
+        f"cd {_REPO_DIR.as_posix()} && gh pr merge --squash --delete-branch", "/Git/lifting-logbook"
     )
-    assert chained == "/Git/dev-env", f"got {chained!r}"
+    assert chained == os.path.normpath(_REPO_DIR), f"got {chained!r}"
     return "no --repo flag -> falls back to effective_merge_dir (cwd / cd-chain)"
 
 

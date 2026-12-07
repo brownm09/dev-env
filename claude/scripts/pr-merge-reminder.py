@@ -196,7 +196,9 @@ def _effective_merge_repo(command: str, cwd: str) -> str:
         # that misresolution (mirrors post-pr-merge-project.py's identical
         # guard for this exact shape).
         return cwd
-    return effective_merge_dir(command, cwd)
+    # Only a label for the reminder, so the session directory will do when the `cd` can't be
+    # followed (dev-env#1467).
+    return effective_merge_dir(command, cwd) or cwd
 
 
 def _effective_create_repo(command: str, cwd: str) -> str:

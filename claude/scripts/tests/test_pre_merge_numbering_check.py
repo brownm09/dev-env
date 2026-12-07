@@ -426,6 +426,33 @@ def test_main_non_merge_command_is_noop():
     return "a non-merge command is a silent no-op (exit 0), never touches git"
 
 
+def test_main_unresolved_directory_change_blocks_with_the_fix():
+    # dev-env#1467: a blocking gate must not guess the checkout after a cd it can't follow.
+    with tempfile.TemporaryDirectory() as tmp:
+        # A GH_REPO it can't read isn't another repo (re-review finding).
+        for command in ('cd "$REPO" && gh pr merge 5 --squash', "cd /no/such/dir && gh pr merge 5",
+                        "cd $X && gh pr merge https://github.com/brownm09/dev-env/pull/5",
+                        'cd "$X" && GH_REPO=$R gh pr merge 5'):
+            proc = _run_hook({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": tmp})
+            if proc.returncode != 2 or "literal path" not in proc.stderr:
+                raise AssertionError(f"{command!r}: expected the block with the fix, got "
+                                     f"{proc.returncode} stderr={proc.stderr!r}")
+    return "a cd this hook can't follow before a dev-env (or unnamed) merge -> blocked with the fix"
+
+
+def test_main_unresolved_directory_change_with_another_repo_named_is_noop():
+    with tempfile.TemporaryDirectory() as tmp:
+        # The attached -R and GH_REPO forms count too, as in the findings gate (review finding).
+        for command in ('cd "$REPO" && gh pr merge 5 --repo o/r',
+                        "cd $X && gh pr merge https://github.com/o/r/pull/5",
+                        'cd "$X" && gh pr merge 5 -Rbrownm09/other', 'cd "$X" && GH_REPO=brownm09/other gh pr merge 5'):
+            proc = _run_hook({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": tmp})
+            if proc.returncode != 0:
+                raise AssertionError(f"{command!r}: expected exit 0, got {proc.returncode} "
+                                     f"stderr={proc.stderr!r}")
+    return "a cd this hook can't follow before a merge naming another repo -> exit 0 (not dev-env)"
+
+
 def test_main_blocks_genuine_cross_branch_collision():
     """End-to-end reproduction of the dev-env#516 incident shape -- see
     `_run_collision_test`'s own docstring for the full scenario."""

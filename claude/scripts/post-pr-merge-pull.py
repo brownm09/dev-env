@@ -126,6 +126,8 @@ def extract_repo(command: str, cwd: str) -> str | None:
     # cd-chain scoping: a `cd /other/repo && gh pr merge` should query that
     # repo's remote, not cwd's (the cross-repo incident from the #442 session).
     effective_dir = effective_merge_dir(command, cwd)
+    if effective_dir is None:
+        return None  # a `cd` it can't follow: don't guess the repo (dev-env#1467)
     try:
         result = subprocess.run(
             ["git", "-C", effective_dir, "remote", "get-url", "origin"],

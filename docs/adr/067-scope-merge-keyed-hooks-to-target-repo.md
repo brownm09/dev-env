@@ -212,3 +212,88 @@ follow-ups [#569](https://github.com/brownm09/dev-env/issues/569),
 [#571](https://github.com/brownm09/dev-env/issues/571); `claude/scripts/post-pr-merge-project.py`;
 `claude/scripts/tests/test_post_pr_merge_project.py`;
 [ADR-077](077-cross-repo-config-resolution-for-issue-pr-create.md).
+
+## Amendment 2 (2026-12-07) — one statement-aware resolver; gates block and post-merge hooks skip when unsure (dev-env#1465, #1467, #1468)
+
+**Symptom.** PR [#1463](https://github.com/brownm09/dev-env/pull/1463)'s reviews found that
+`effective_merge_dir`'s regex read `cd /c/Users` as `C:\c\Users`, didn't expand `~`, and took
+`echo abcd foo; gh pr merge 5` or a `cd` inside a quoted commit message as a directory change. That
+PR gave the findings gate its own statement-aware `_merge_dir`, leaving the six other merge hooks,
+including the blocking `pre-merge-numbering-check.py`, on the old regex. The same reviews found
+that no merge gate saw `(gh pr merge 5)`, `if true; then gh pr merge 5; fi`, or a REST merge
+whose PR number is a variable (`gh api -X PUT .../pulls/$N/merge`), and that `GH_REPO=o/r` and
+`-Ro/r` weren't read as naming the repo.
+
+**Decision.**
+
+1. `_hookio.resolve_merge_dir` is the one resolver: top-level statements from `split_top_level`,
+   each directory change before the merge applied in order, Git Bash `/c/` and `~` translated, and
+   `UNRESOLVED_DIR` for a change it can't follow. A `cd` is followed only to a directory that
+   exists. A `cd` inside `( ... )` lasts until the subshell closes, so `(cd X && gh pr merge 5)`
+   merges in X, and a redirect after the `)` doesn't change that. A `cd` that may not run can't
+   be followed: after `||` (also `|| {` or `|| \` and a new line), in an `if`, `while`, `until`,
+   `for` or `case` block, or after `&&` in a chain that ends before the merge. The findings gate
+   (and through it the `--auto` gate) and the numbering check use the sentinel.
+2. `effective_merge_dir` wraps it for the post-merge hooks and returns None where the sentinel
+   would be. Those hooks act on the merged repo (move its board items, pull it, confirm its PR),
+   so on None they skip, and `confirm_merge_via_gh` with no PR number and no directory returns
+   None. Only `pr-merge-reminder.py`, which just labels a reminder, falls back to the session
+   directory.
+3. The numbering check **blocks** on `UNRESOLVED_DIR` with the fix (a literal path), unless the
+   merge names a repo other than dev-env (`--repo`, `-Ro/r`, a PR URL, or `GH_REPO=`). A
+   `GH_REPO=` value that isn't a literal `owner/repo` (`GH_REPO=$R`) doesn't count.
+4. `is_pr_merge_command` accepts a `( ... )` subshell opener and the compound-command keywords
+   (`if`, `then`, `elif`, `else`, `do`, `while`, `until`, `time`, `!`) before `gh pr merge`; the
+   argument parsers stop at the `)` that closes a subshell. `is_help_only` looks for `--help`
+   and `-h` outside quoted values, so a `--subject` mentioning them doesn't skip the gates.
+5. `_hookio.rest_merge_endpoints` reads the endpoint of each `gh api` PUT (its own positional
+   argument, quotes removed, `{owner}/{repo}` kept whole, across Bash and PowerShell line
+   continuations and with a query string or attached redirect allowed), so a merge path that
+   only appears in a field value or a later statement doesn't count. `is_rest_merge_command(
+   command, any_number=True)` asks whether any endpoint is a merge endpoint, whatever its PR
+   number, or failing that whether a merge path appears outside quotes at all. Only the findings
+   gate passes it. It **blocks**, with the fix (write it literally, one merge per command), when
+   no endpoint parses or any endpoint isn't `repos/<owner>/<repo>/pulls/<N>/merge` with a literal
+   number and a literal repo or gh's `{owner}/{repo}`. The post-merge hooks keep the
+   literal-only default.
+6. The findings gate reads `gh pr merge`'s PR and repo from the real text, quotes removed, and
+   **blocks** with the same fix when either is a variable (`gh pr merge "$N"`): it used to read a
+   masked value, fail to read the PR, and let the merge through. A `%` isn't a variable here:
+   neither Bash nor PowerShell expands cmd.exe's `%N%`, and a branch name may contain one. It
+   reads `GH_REPO=o/r` as naming the repo when the assignment starts the merge's own statement
+   (not inside quotes or an `echo`), with `--repo` taking precedence as in `gh`.
+   `_repo_target.repo_from_flag` reads the attached `-Ro/r` form for every hook.
+
+**The rule these follow:** when unsure which PR or checkout a merge acts on, a blocking gate blocks
+with a fix the session can always apply, and a hook that acts on the merged repo does nothing.
+
+**Alternatives rejected.**
+
+- *An advisory for the variable-number REST merge*, as #1465 first proposed. The fix (a literal
+  number) is always available, and the gate already blocks an unresolvable `cd` for the same
+  reason: letting the merge through means its findings and sign-off go unchecked.
+- *Widening `is_rest_merge_command` for every hook.* The post-merge hooks need the number to name
+  the PR; with none, `post-pr-merge-project.py` could act on the session branch's PR instead.
+- *Keeping the regex resolver for the advisory hooks and fixing only its three gaps.* That keeps
+  two resolvers that already disagreed once.
+- *Falling back to the session directory in the post-merge hooks.* Before this amendment they got
+  a path that didn't exist and did nothing; the fallback would have had `post-pr-merge-project.py`
+  move the session repo's issues to Done after a merge in another repo (the #569 incident).
+- *Treating every `cd` inside `( ... )` as unresolved.* It blocked `(cd X && gh pr merge 5)`, a
+  common way to merge without moving the session, and the block's fix didn't apply to it.
+
+**Residual gaps.** `export GH_REPO=o/r; gh pr merge 5` (a separate statement) is still read in
+the session repo. The post-merge hooks don't read `GH_REPO` either. With two literal REST merges
+in one command, or a `gh pr merge` and a REST merge together, the gate checks only one, and a
+`cd` after a background `&` (`sleep 1 & cd X; gh pr merge 5`) isn't seen; both are tracked in
+[#1474](https://github.com/brownm09/dev-env/issues/1474). `(cd X) | cat; gh pr merge 5` is
+unresolved and blocks, though the merge runs in the session directory.
+
+**References:** Issues [#1465](https://github.com/brownm09/dev-env/issues/1465),
+[#1467](https://github.com/brownm09/dev-env/issues/1467),
+[#1468](https://github.com/brownm09/dev-env/issues/1468); `claude/scripts/_hookio.py`;
+`claude/scripts/pre-merge-findings-gate.py`; `claude/scripts/pre-merge-numbering-check.py`;
+`claude/scripts/pre-auto-merge-checkpoint-gate.py`; `claude/scripts/_repo_target.py`; the
+post-merge hooks' `effective_merge_dir` callers; tests in `test_hookio.py`,
+`test_pre_merge_findings_gate.py`, `test_pre_merge_numbering_check.py`, `test_signoff_gate.py`,
+`test_repo_target.py`, `test_post_pr_merge_project.py`.
