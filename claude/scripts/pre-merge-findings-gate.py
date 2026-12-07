@@ -26,8 +26,10 @@ and one fetch serve both, since every shell call starts each wired hook (dev-env
 
 Merges covered: a top-level `gh pr merge`, and the REST merge fallback
 `gh api -X PUT repos/<o>/<r>/pulls/<N>/merge` (`is_rest_merge_command`, dev-env#986), which is read
-over REST. A `cd <path> &&` prefix is followed (`effective_merge_dir`). A failed `gh pr view` is
-retried over REST before the gate gives up, since GraphQL exhaustion is the routine failure.
+over REST. A `cd <path> &&` before the merge is followed (`_merge_dir`) when the directory exists.
+A failed `gh pr view` is retried over REST before the gate gives up, since GraphQL exhaustion is
+the routine failure; a timed-out one isn't, and the whole read ends within READ_BUDGET_SECONDS,
+under the hook's 30 s timeout.
 
 Design limitation (documented in ADR-039): the gate verifies that a conscious
 disposition step happened, not that each individual finding was genuinely fixed
@@ -80,6 +82,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 from _closing_negation import accidental_closes
 import _hookout
@@ -182,6 +185,28 @@ def _advisory(msg):
     sys.exit(0)
 
 
+_REST_MERGE_PATH_RE = re.compile(r"/pulls/\d+/merge\b")
+# Seconds the PR read may take in all, under the 30 s hook timeout in settings.shared.json, leaving
+# room for interpreter start-up and the decision.
+READ_BUDGET_SECONDS = 24
+
+
+def _merge_dir(command, session_cwd, rest_merge):
+    """The directory the merge runs in: `cd <repo> && gh pr merge` merges <repo>'s PR.
+
+    For a REST merge only a `cd` before the merge call counts (`effective_merge_dir` stops at
+    `gh pr merge` only). A directory this process can't see (`/c/...`, `~`, `$VAR`) falls back to
+    the session directory, as before `cd` handling existed, rather than failing the read.
+    """
+    if not session_cwd:
+        return None
+    if rest_merge:
+        m = _REST_MERGE_PATH_RE.search(command)
+        command = command[: m.start()] if m else command
+    path = effective_merge_dir(command, session_cwd)
+    return path if os.path.isdir(path) else session_cwd
+
+
 def _fetch_pr_json(view_cmd, cwd, rest=False):
     """Return the PR's JSON dict, or None on any failure (→ fail open).
 
@@ -203,17 +228,24 @@ def _fetch_pr_json(view_cmd, cwd, rest=False):
                 return json.load(f)
         except Exception:
             return None
+    # The whole read, retry included, must end before the hook's 30 s timeout: a killed hook is a
+    # non-blocking error, so the merge would go ahead without this gate's message, and the
+    # `--auto` gate, which reuses this read and fails closed, would fail open.
+    deadline = time.monotonic() + READ_BUDGET_SECONDS
     if rest or _gh_rest.is_cloud():
-        return _gh_rest.pr_view_from_cmd(view_cmd, cwd)  # gh pr is rejected in cloud (dev-env#1410)
+        # gh pr is rejected in cloud (dev-env#1410)
+        return _gh_rest.pr_view_from_cmd(view_cmd, cwd, deadline=deadline)
     try:
         result = subprocess.run(
             view_cmd, capture_output=True, text=True, cwd=cwd, timeout=20
         )
         if result.returncode == 0:
             return json.loads(result.stdout)
+    except subprocess.TimeoutExpired:
+        return None  # GitHub is slow, not refusing: a retry would only run out the clock
     except Exception:
         pass
-    return _gh_rest.pr_view_from_cmd(view_cmd, cwd)
+    return _gh_rest.pr_view_from_cmd(view_cmd, cwd, deadline=deadline)
 
 
 def main() -> None:
@@ -255,9 +287,7 @@ def main() -> None:
     if not rest_merge and is_merge_help_only(command):
         sys.exit(0)
 
-    session_cwd = read_cwd(data) or None
-    # `cd <repo> && gh pr merge` merges the PR of <repo>'s branch, not the session cwd's.
-    cwd = effective_merge_dir(command, session_cwd) if session_cwd else None
+    cwd = _merge_dir(command, read_cwd(data) or None, rest_merge)
     if rest_merge:
         # The documented REST merge (`gh api -X PUT repos/<o>/<r>/pulls/<N>/merge`, dev-env#986),
         # used when GraphQL is exhausted, so read the PR over REST too.
@@ -299,8 +329,11 @@ def main() -> None:
     # Design sign-off (ADR-170), on the same read. Its own failure allows, with a note.
     try:
         allow, reason = _signoff_gate.decide(pr)
+        url = pr.get("url") or ref or "this PR"
         if not allow:
-            blocks.append(_signoff_gate.block_message(pr.get("url") or ref or "this PR", reason))
+            blocks.append(_signoff_gate.block_message(url, reason))
+        elif reason == _signoff_gate.PENDING_REASON and blocks:
+            blocks.append(_signoff_gate.stale_pending_message(url))
     except Exception as exc:
         notes.append(f"[signoff-gate] Internal error ({type(exc).__name__}); merge not checked for "
                      f"design sign-off. Confirm the user signed off if the body says `Required: yes`.")

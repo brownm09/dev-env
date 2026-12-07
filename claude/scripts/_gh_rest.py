@@ -12,6 +12,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from urllib.parse import quote
 
 CLOUD_SKIP_NOTE = "[cloud] skipped: CLAUDE_CODE_REMOTE=true (gh pr/issue are unavailable in cloud sessions)"
@@ -24,9 +25,15 @@ def is_cloud() -> bool:
     return os.environ.get("CLAUDE_CODE_REMOTE", "").lower() == "true"
 
 
-def _api(path: str, cwd: str | None, paginate: bool = False):
+def _api(path: str, cwd: str | None, paginate: bool = False, deadline: float | None = None):
+    """`gh api <path>`; with a `deadline` (a `time.monotonic()` value) it times out by then."""
+    timeout = 20.0
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout <= 0:
+            raise TimeoutError("read deadline passed")
     cmd = ["gh", "api"] + (["--paginate", "--slurp"] if paginate else []) + [path]
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=20)
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "gh api failed")
     data = json.loads(r.stdout)
@@ -45,7 +52,8 @@ def repo_from_cwd(cwd: str | None) -> str | None:
     return m.group(1) if m else None
 
 
-def resolve_pr(ref: str | None, repo: str | None, cwd: str | None) -> tuple[str, int] | None:
+def resolve_pr(ref: str | None, repo: str | None, cwd: str | None,
+               deadline: float | None = None) -> tuple[str, int] | None:
     """(owner/repo, number) for a PR number, PR URL, or (None) the cwd branch's open PR."""
     ref = (ref or "").strip()
     m = _PR_URL_RE.search(ref)
@@ -60,14 +68,16 @@ def resolve_pr(ref: str | None, repo: str | None, cwd: str | None) -> tuple[str,
     if not branch:
         return None
     # Like `gh pr view <branch>`: prefer the open PR, so a reused branch name can't pick an old one.
-    rows = _pulls_for_head(repo, branch, "open", cwd) or _pulls_for_head(repo, branch, "all", cwd)
+    rows = (_pulls_for_head(repo, branch, "open", cwd, deadline)
+            or _pulls_for_head(repo, branch, "all", cwd, deadline))
     return (repo, rows[0]["number"]) if rows else None
 
 
-def _pulls_for_head(repo: str, branch: str, state: str, cwd: str | None) -> list:
+def _pulls_for_head(repo: str, branch: str, state: str, cwd: str | None,
+                    deadline: float | None = None) -> list:
     # Git allows # & + % in branch names; unencoded, they would corrupt the query string.
     head = quote(f"{repo.split('/')[0]}:{branch}", safe=":")
-    return _api(f"repos/{repo}/pulls?state={state}&head={head}&per_page=1", cwd)
+    return _api(f"repos/{repo}/pulls?state={state}&head={head}&per_page=1", cwd, deadline=deadline)
 
 
 def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
@@ -79,18 +89,28 @@ def open_pr_for_branch(branch: str, cwd: str | None) -> dict | None:
     return {"number": rows[0]["number"], "url": rows[0]["html_url"], "title": rows[0]["title"]} if rows else None
 
 
-def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]) -> dict | None:
+def _viewer_login(cwd: str | None, deadline: float | None) -> str | None:
+    """The account `gh` runs as, or None when it can't be read (a token without `GET /user`)."""
+    try:
+        return (_api("user", cwd, deadline=deadline) or {}).get("login")
+    except Exception:
+        return None
+
+
+def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str],
+            deadline: float | None = None) -> dict | None:
     """REST equivalent of `gh pr view --json <fields>`; None on any failure.
 
     Supports number, url, state, body, headRefOid, labels (name), comments
-    (body/createdAt/viewerDidAuthor), commits (committedDate).
+    (body/createdAt/viewerDidAuthor), commits (committedDate). If the viewer can't be read, no
+    comment counts as the viewer's, and the rest of the read still succeeds.
     """
     try:
-        found = resolve_pr(ref, repo, cwd)
+        found = resolve_pr(ref, repo, cwd, deadline)
         if found is None:
             return None
         repo, num = found
-        pr = _api(f"repos/{repo}/pulls/{num}", cwd)
+        pr = _api(f"repos/{repo}/pulls/{num}", cwd, deadline=deadline)
         out: dict = {"number": pr["number"], "url": pr["html_url"], "body": pr.get("body") or "",
                      "state": "MERGED" if pr.get("merged_at") else pr["state"].upper()}
         if "headRefOid" in fields:
@@ -98,13 +118,15 @@ def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]
         if "labels" in fields:
             out["labels"] = [{"name": lb.get("name", "")} for lb in pr.get("labels") or []]
         if "comments" in fields:
-            rows = _api(f"repos/{repo}/issues/{num}/comments?per_page=100", cwd, paginate=True)
-            viewer = (_api("user", cwd) or {}).get("login")  # GraphQL's viewerDidAuthor, by login
+            rows = _api(f"repos/{repo}/issues/{num}/comments?per_page=100", cwd, paginate=True,
+                        deadline=deadline)
+            viewer = _viewer_login(cwd, deadline)  # GraphQL's viewerDidAuthor, by login
             out["comments"] = [{"body": c.get("body") or "", "createdAt": c.get("created_at"),
                                 "viewerDidAuthor": bool(viewer) and (c.get("user") or {}).get("login") == viewer}
                                for c in rows]
         if "commits" in fields:
-            rows = _api(f"repos/{repo}/pulls/{num}/commits?per_page=100", cwd, paginate=True)
+            rows = _api(f"repos/{repo}/pulls/{num}/commits?per_page=100", cwd, paginate=True,
+                        deadline=deadline)
             out["commits"] = [{"committedDate": (c.get("commit", {}).get("committer") or {}).get("date")}
                               for c in rows]
         return out
@@ -112,10 +134,10 @@ def pr_view(ref: str | None, repo: str | None, cwd: str | None, fields: set[str]
         return None
 
 
-def pr_view_from_cmd(view_cmd: list[str], cwd: str | None) -> dict | None:
+def pr_view_from_cmd(view_cmd: list[str], cwd: str | None, deadline: float | None = None) -> dict | None:
     """Run a `["gh","pr","view",[ref],["--repo",R],"--json",F]` command via REST."""
     rest = view_cmd[3:]
     ref = rest[0] if rest and not rest[0].startswith("--") else None
     repo = rest[rest.index("--repo") + 1] if "--repo" in rest else None
     fields = set(rest[rest.index("--json") + 1].split(",")) if "--json" in rest else set()
-    return pr_view(ref, repo, cwd, fields)
+    return pr_view(ref, repo, cwd, fields, deadline)

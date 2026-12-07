@@ -192,7 +192,7 @@ The last step before merging a PR whose body says `Required: yes` under `## Desi
 
 **Records:** Approve merge ticks the readout's box, the same record the user makes by ticking it on GitHub; the merge gate (`pre-merge-findings-gate.py`, through `_signoff_gate.py`) requires it. Request changes posts the user's words; Hold records nothing.
 
-**Unattended** (no `AskUserQuestion`): posts the readout, adds the `signoff-pending` label (creating it if needed), posts an `outcome=pending` marker, notifies once, and lets the merge go ahead. The user approves later by ticking the box; the next `/signoff` run removes the label.
+**Unattended** (a scheduled routine or headless `claude -p` run only; a subagent hands the readout back to its parent): posts the readout, adds the `signoff-pending` label (creating it if needed), posts an `outcome=pending` marker, notifies once, and lets the merge go ahead. The user approves later by ticking the box; the next `/signoff` run removes the label.
 
 ---
 

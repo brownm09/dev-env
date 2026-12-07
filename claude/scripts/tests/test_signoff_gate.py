@@ -15,7 +15,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
@@ -67,6 +69,11 @@ class Required(unittest.TestCase):
     def test_backticked_value(self):
         self.assertIs(gate.required("## Design sign-off\nRequired: `yes` — ui-ux\n"), True)
 
+    def test_backticked_comment_opener_does_not_hide_the_section(self):
+        # GitHub shows both as text; stripped as a real comment they would hide the section.
+        body = "## Summary\nThe readout carries a `<!--` marker.\n\n" + YES + "\nSee `-->` in the skill.\n"
+        self.assertIs(gate.required(body), True)
+
     def test_missing_section(self):
         self.assertIsNone(gate.required("## Summary\nRequired: yes\n"))
 
@@ -115,10 +122,18 @@ class Decide(unittest.TestCase):
     def test_ticked_after_pending_allows_without_label(self):
         self.assertTrue(gate.decide(pr(YES, [pending_marker(HEAD), readout(HEAD, True)]))[0])
 
-    def test_string_labels_do_not_crash(self):
-        p = pr(YES, [pending_marker(HEAD)])
-        p["labels"] = ["signoff-pending"]
-        self.assertTrue(gate.decide(p)[0])
+    def test_ticked_box_with_crlf_line_endings_allows(self):
+        # GitHub can store a comment edited on the web with CRLF line endings.
+        c = readout(HEAD, True)
+        c["body"] = c["body"].replace("\n", "\r\n")
+        self.assertEqual(gate.decide(pr(YES.replace("\n", "\r\n"), [c])), (True, "signed off"))
+
+    def test_backticked_html_comment_delimiters_in_readout_allow(self):
+        # A backticked opener above the box; stripped as a real comment, it would run to the
+        # readout marker's `-->` and take the box with it.
+        c = readout(HEAD, True)
+        c["body"] = "Markers start with `<!--`.\n\n" + c["body"]
+        self.assertTrue(gate.decide(pr(YES, [c]))[0])
 
     # Known-bad: must be blocked.
     def test_required_without_readout_blocks(self):
@@ -212,6 +227,18 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("merge-gate", r.stderr)
         self.assertIn("signoff-gate", r.stderr)
 
+    def test_blocked_unattended_merge_says_to_remove_the_pending_label(self):
+        p = pr(YES, [pending_marker(HEAD), {"body": "<!-- review-findings: blocking=1 non_blocking=0 -->"}],
+               ["signoff-pending"])
+        r = run_hook("gh pr merge 1 --squash", p)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("--remove-label signoff-pending", r.stderr)
+
+    def test_unattended_merge_without_other_blocks_has_no_stale_note(self):
+        r = run_hook("gh pr merge 1 --squash", pr(YES, [pending_marker(HEAD)], ["signoff-pending"]))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("remove-label", r.stdout + r.stderr)
+
     def test_gh_failure_fails_open_with_advisory(self):
         r = run_hook("gh pr merge 1 --squash", "FAIL")
         self.assertEqual(r.returncode, 0)
@@ -244,31 +271,86 @@ def _load_findings_gate():
 
 
 class Fetch(unittest.TestCase):
-    """A failed GraphQL read is retried over REST before the gate gives up."""
+    """A failed GraphQL read is retried over REST before the gate gives up, within the hook's timeout."""
 
     def setUp(self):
         self.mod = _load_findings_gate()
-        self.saved = os.environ.pop("MERGE_GATE_TEST_JSON", None)
-        self.addCleanup(lambda: self.saved is not None and os.environ.__setitem__("MERGE_GATE_TEST_JSON", self.saved))
+        saved = os.environ.pop("MERGE_GATE_TEST_JSON", None)
+        if saved is not None:
+            self.addCleanup(os.environ.__setitem__, "MERGE_GATE_TEST_JSON", saved)
         self.rest_calls = []
-        self.mod._gh_rest.pr_view_from_cmd = lambda cmd, cwd: self.rest_calls.append(cmd) or {"number": 1}
-        self.mod._gh_rest.is_cloud = lambda: False
 
-    def test_graphql_failure_retries_over_rest(self):
-        self.mod.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "API rate limit exceeded")
+        def rest(cmd, cwd, deadline=None):
+            self.rest_calls.append(deadline)
+            return {"number": 1}
+        # The gate shares these modules with the rest of the suite, so every patch is undone.
+        for target, name, value in ((self.mod._gh_rest, "pr_view_from_cmd", rest),
+                                    (self.mod._gh_rest, "is_cloud", lambda: False)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def patch_run(self, fake):
+        p = mock.patch.object(self.mod.subprocess, "run", fake)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_graphql_failure_retries_over_rest_within_the_budget(self):
+        self.patch_run(lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "API rate limit exceeded"))
+        start = time.monotonic()
         self.assertEqual(self.mod._fetch_pr_json(["gh", "pr", "view", "1"], None), {"number": 1})
         self.assertEqual(len(self.rest_calls), 1)
+        # The retry carries a deadline under the 30 s hook timeout.
+        self.assertLessEqual(self.rest_calls[0] - start, 30 - 5)
+
+    def test_graphql_timeout_is_not_retried(self):
+        def slow(*a, **k):
+            raise subprocess.TimeoutExpired(a[0], k.get("timeout"))
+        self.patch_run(slow)
+        self.assertIsNone(self.mod._fetch_pr_json(["gh", "pr", "view", "1"], None))
+        self.assertEqual(self.rest_calls, [])
 
     def test_rest_merge_reads_over_rest_only(self):
-        self.mod.subprocess.run = lambda *a, **k: self.fail("gh pr view must not run for a REST merge")
+        self.patch_run(lambda *a, **k: self.fail("gh pr view must not run for a REST merge"))
         self.assertEqual(self.mod._fetch_pr_json(["gh", "pr", "view", "1"], None, rest=True), {"number": 1})
+
+
+class MergeDir(unittest.TestCase):
+    """Which directory the merge's PR is read from."""
+
+    def setUp(self):
+        self.mod = _load_findings_gate()
+        self.session = tempfile.mkdtemp()
+        self.other = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, self.session)
+        self.addCleanup(os.rmdir, self.other)
+
+    def test_cd_before_gh_pr_merge_is_followed(self):
+        cmd = f'cd "{self.other}" && gh pr merge --squash'
+        self.assertEqual(os.path.normcase(self.mod._merge_dir(cmd, self.session, False)),
+                         os.path.normcase(self.other))
+
+    def test_cd_to_a_directory_that_does_not_exist_falls_back(self):
+        for target in ("/c/no/such/dir", "~/no-such-dir", '"$REPO"'):
+            cmd = f"cd {target} && gh pr merge --squash"
+            self.assertEqual(self.mod._merge_dir(cmd, self.session, False), self.session, target)
+
+    def test_cd_after_a_rest_merge_is_ignored(self):
+        cmd = (f'gh api -X PUT "repos/{{owner}}/{{repo}}/pulls/5/merge" -f merge_method=squash '
+               f'&& cd "{self.other}" && git fetch')
+        self.assertEqual(self.mod._merge_dir(cmd, self.session, True), self.session)
+
+    def test_cd_before_a_rest_merge_is_followed(self):
+        cmd = f'cd "{self.other}" && gh api -X PUT "repos/{{owner}}/{{repo}}/pulls/5/merge"'
+        self.assertEqual(os.path.normcase(self.mod._merge_dir(cmd, self.session, True)),
+                         os.path.normcase(self.other))
 
 
 class RestFields(unittest.TestCase):
     """Cloud sessions and REST merges read the PR over REST; the check needs these fields from it."""
 
     def test_head_sha_labels_and_viewer_authorship(self):
-        def fake_api(path, cwd, paginate=False):
+        def fake_api(path, cwd, paginate=False, deadline=None):
             if path == "user":
                 return {"login": "me"}
             if path.endswith("/comments?per_page=100"):
@@ -276,16 +358,32 @@ class RestFields(unittest.TestCase):
             return {"number": 1, "html_url": "u", "body": "b", "state": "open", "merged_at": None,
                     "head": {"sha": HEAD}, "labels": [{"name": "signoff-pending", "color": "x"}]}
 
-        orig = _gh_rest._api
-        _gh_rest._api = fake_api
-        try:
+        with mock.patch.object(_gh_rest, "_api", fake_api):
             out = _gh_rest.pr_view("https://github.com/o/r/pull/1", None, None,
                                    {"body", "comments", "headRefOid", "labels"})
-        finally:
-            _gh_rest._api = orig
         self.assertEqual(out["headRefOid"], HEAD)
         self.assertEqual(out["labels"], [{"name": "signoff-pending"}])
         self.assertEqual([c["viewerDidAuthor"] for c in out["comments"]], [True, False])
+
+    def test_unreadable_viewer_keeps_the_read_and_counts_no_comment_as_mine(self):
+        # A token that can't read GET /user must not turn off the findings check over REST.
+        def fake_api(path, cwd, paginate=False, deadline=None):
+            if path == "user":
+                raise RuntimeError("Resource not accessible by integration (HTTP 403)")
+            if path.endswith("/comments?per_page=100"):
+                return [{"body": "<!-- review-findings: blocking=1 non_blocking=0 -->", "user": {"login": "me"}}]
+            return {"number": 1, "html_url": "u", "body": "b", "state": "open", "merged_at": None,
+                    "head": {"sha": HEAD}, "labels": []}
+
+        with mock.patch.object(_gh_rest, "_api", fake_api):
+            out = _gh_rest.pr_view("https://github.com/o/r/pull/1", None, None, {"body", "comments"})
+        self.assertIsNotNone(out)
+        self.assertEqual([c["viewerDidAuthor"] for c in out["comments"]], [False])
+
+    def test_passed_deadline_ends_the_read(self):
+        with mock.patch.object(_gh_rest.subprocess, "run", lambda *a, **k: self.fail("no call after the deadline")):
+            self.assertIsNone(_gh_rest.pr_view("https://github.com/o/r/pull/1", None, None, {"body"},
+                                               deadline=time.monotonic() - 1))
 
 
 if __name__ == "__main__":

@@ -37,7 +37,11 @@ import re
 
 PENDING_LABEL = "signoff-pending"
 
+PENDING_REASON = "unattended merge, flagged for sign-off"
+
 _FENCE_RE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.MULTILINE | re.DOTALL)
+# An inline code span: a run of backticks, then the shortest text up to the same run, on one line.
+_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _SECTION_RE = re.compile(r"^(#{2,3})\s+design sign-off\b.*$", re.IGNORECASE | re.MULTILINE)
 _REQUIRED_RE = re.compile(r"^\s*[-*]?\s*\**required\**\s*:\s*\**\s*`?(yes|no)\b", re.IGNORECASE | re.MULTILINE)
@@ -47,8 +51,16 @@ _PENDING_RE = re.compile(r"<!--\s*design-signoff:\s*sha=([0-9a-fA-F]{7,40})\s+ou
 
 
 def strip_fences(text):
-    """Remove fenced code blocks (``` or ~~~), so quoted examples are never read as content."""
-    return _FENCE_RE.sub("", text or "")
+    """Normalize line endings and remove code, so quoted examples are never read as content.
+
+    GitHub can store an edited comment with CRLF line endings, which `$` wouldn't match. Fenced
+    blocks (``` or ~~~) are removed; inside an inline code span only the HTML comment delimiters
+    are removed, so a backticked `<!--` can't hide the text after it, and a backticked value
+    (`` Required: `yes` ``, the box's SHA) still reads.
+    """
+    text = (text or "").replace("\r\n", "\n")
+    text = _FENCE_RE.sub("", text)
+    return _CODE_SPAN_RE.sub(lambda m: m.group(0).replace("<!--", "").replace("-->", ""), text)
 
 
 def _same_commit(sha, head):
@@ -104,12 +116,12 @@ def decide(pr):
     if not req:
         return True, "sign-off not required"
     comments, head = pr.get("comments"), pr.get("headRefOid")
-    labels = {lb.get("name", "") if isinstance(lb, dict) else str(lb) for lb in (pr.get("labels") or [])}
+    labels = {(lb or {}).get("name", "") for lb in (pr.get("labels") or [])}
     if approved(comments, head):
         return True, "signed off"
     if pending(comments, head):
         if PENDING_LABEL in labels:
-            return True, "unattended merge, flagged for sign-off"
+            return True, PENDING_REASON
         return False, f"a pending sign-off marker without the `{PENDING_LABEL}` label"
     return False, "no approval recorded for the head commit"
 
@@ -123,4 +135,14 @@ def block_message(url, reason):
         f"user, and asks them to approve in the session or by ticking the readout's Approve merge "
         f"box on GitHub. Then re-run the merge. Only a scheduled routine or headless run, with no "
         f"one to answer, records a pending sign-off and adds the `{PENDING_LABEL}` label instead."
+    )
+
+
+def stale_pending_message(url):
+    """Added to a block when the sign-off check passed only on a pending record: the merge it was
+    recorded for didn't happen, so the record must not pass a later merge."""
+    return (
+        f"[signoff-gate] This merge was blocked, so the pending sign-off recorded for it is stale. "
+        f"Run `gh pr edit {url} --remove-label {PENDING_LABEL}`, then fix the block above and run "
+        f"`/signoff {url}` again before merging."
     )

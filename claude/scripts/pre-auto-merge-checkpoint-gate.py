@@ -25,7 +25,9 @@ this gate does not touch at all.
 
 Takes `is_pr_merge_command` from `_hookio` (dev-env#1168) and reuses `pre-merge-findings-gate.py`'s
 `_parse_merge_target`, `_MARKER_RE`,
-`_DISPOSED_RE`, and `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test seam) via
+`_DISPOSED_RE`, and `_fetch_pr_json` (which carries the `MERGE_GATE_TEST_JSON` test seam, retries
+a failed GraphQL read over REST, and ends within the hook's timeout, so a hung read still blocks
+here rather than getting the hook killed) via
 `importlib.util.spec_from_file_location` — the same dynamic-load trick
 `test_pre_merge_findings_gate.py` and `test-merge-findings-gate.sh` already use, since a hyphenated
 filename isn't a valid Python import name. No `sys.path.insert` is needed here (unlike those two

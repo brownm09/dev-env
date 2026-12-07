@@ -103,8 +103,17 @@ def default_toaster(title: str, url: str) -> bool:
     return ok
 
 
+def clear(url: str) -> None:
+    """Remove the PR's notification from the screen and the notification history (Windows)."""
+    if sys.platform == "win32":
+        ok, err = _toast.remove(tag_for(url), GROUP)
+        if not ok:
+            log(f"could not clear the notification for {url}: {err}")
+
+
 def watch(url, title, toaster=default_toaster, idle=idle_seconds, sleep=time.sleep,
-          clock=time.monotonic, interval=INTERVAL, max_minutes=MAX_MINUTES, once=False) -> int:
+          clock=time.monotonic, interval=INTERVAL, max_minutes=MAX_MINUTES, once=False,
+          clearer=clear) -> int:
     """Notify, then repeat while the user is active. Returns the number of notifications shown."""
     stop = stop_file(url)
     shown = 1 if toaster(title, url) else 0
@@ -114,6 +123,9 @@ def watch(url, title, toaster=default_toaster, idle=idle_seconds, sleep=time.sle
     while clock() - start < max_minutes * 60:
         sleep(POLL)
         if stop.exists():
+            # A notification this loop was still showing when --stop cleared the last one would
+            # outlive the answer, so clear again on the way out.
+            clearer(url)
             break
         now = clock()
         if now - last >= interval:
@@ -128,10 +140,7 @@ def stop(url: str) -> None:
     """Write the stop file and clear the PR's notification, so an answered one doesn't linger."""
     stop_dir().mkdir(parents=True, exist_ok=True)
     stop_file(url).write_text("stop\n", encoding="utf-8")
-    if sys.platform == "win32":
-        ok, err = _toast.remove(tag_for(url), GROUP)
-        if not ok:
-            log(f"could not clear the notification for {url}: {err}")
+    clear(url)
 
 
 def main(argv=None) -> int:

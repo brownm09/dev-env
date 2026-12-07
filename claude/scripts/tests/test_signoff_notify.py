@@ -79,10 +79,13 @@ class Watch(unittest.TestCase):
                 sn.stop_dir().mkdir(parents=True, exist_ok=True)
                 sn.stop_file(URL).write_text("stop", encoding="utf-8")
             return True
+        cleared = []
         shown = sn.watch(URL, "t", toaster=toaster, idle=lambda: 1.0, sleep=self.clock.sleep,
-                         clock=self.clock.now, interval=120, max_minutes=10)
+                         clock=self.clock.now, interval=120, max_minutes=10, clearer=cleared.append)
         self.assertEqual(shown, 2)
         self.assertLess(self.clock.t, 130)
+        # A reminder shown while --stop was clearing the last one is cleared on the way out.
+        self.assertEqual(cleared, [URL])
 
     def test_stop_cli_writes_the_file_and_clears_the_toast(self):
         removed = []
