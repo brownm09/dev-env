@@ -122,6 +122,8 @@ for (const surface of SURFACES) {
     expect(md).toContain('Pane, not page')
     expect(md).not.toContain('Folded review text')
     expect(md).not.toContain('design-signoff-readout')
+    expect(md).not.toContain('**Approve merge** for') // the button ticks it; a drawn box would do nothing
+    expect(md).not.toMatch(/\n\n\n/)
     expect(md).toContain('[Full review, findings disposition and tests](https://github.com/brownm09/dev-env/pull/1463#issuecomment-1)')
     await ui.press({ key: 'approve' })
     const approve = runs.find(r => r.argv.includes('--approve'))!

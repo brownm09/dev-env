@@ -135,11 +135,16 @@ async function openPane($: EngineInterface): Promise<void> {
   refreshInBackground($, true)
 }
 
-/** The part of a readout the user signs: everything above its folded review, without HTML comments.
- * `/signoff` Step 5 makes the same cut when it prints a readout in chat. */
+/** The part of a readout the user signs: everything above its folded review, as `/signoff` Step 5
+ * prints it in chat, without HTML comments, and without the Approve merge box, which would draw as
+ * a checkbox that does nothing here: the Approve merge button above it is the one that ticks it. */
 function readoutTop(body: string): string {
   const cut = body.replace(/\r\n/g, '\n').split(/^<details>/m)[0] ?? ''
-  return cut.replace(/<!--[\s\S]*?-->/g, '').trim()
+  return cut
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/^- \[[ xX]\] \*\*Approve merge\*\* for .*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
 export const register: Register = on => {
