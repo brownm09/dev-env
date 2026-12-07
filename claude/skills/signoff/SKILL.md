@@ -80,21 +80,22 @@ When unsure, it is substantial.
   ```
   ## Sign-off carried forward to `<HEAD7>`
 
-  Your approval of `<APPROVED7>` carries forward: the commits since then change no design decision
-  and nothing a person sees. [Your approval](<APPROVED_URL>) · [The full change](<CHANGE_URL>)
+  Your approval of `<APPROVED7>` carries forward: Claude judged that the commits since then change
+  no design decision and nothing a person sees. [Your approval](<APPROVED_URL>) ·
+  [The full change](<CHANGE_URL>)
 
   **What changed:**
   <2-4 bullets in plain words, one per commit or group of commits, each saying why it leaves the
   design alone>
 
-  This PR merges without asking you again. If you disagree, say so in the Claude session: a change
-  already merged gets a follow-up issue, or a revert if you ask for one.
+  This PR merges right after this comment, without asking you. If you disagree, say so in the
+  Claude session: it files a follow-up issue, or reverts the change if you ask.
 
   <!-- design-signoff-carried: sha=<HEAD> from=<APPROVED> -->
   ```
 
 - **Substantial:** store **DELTA**, 2-5 bullets, each led by its kind in bold (**Design decision**,
-  **Format others read**, **New hook, skill or routine**, or **What you see**), then what it was in
+  **Format other tools read**, **New hook, skill or routine**, or **What you see**), then what it was in
   `<APPROVED7>` and what it is now. When the change couldn't be read, DELTA is one bullet saying so,
   with the errors, and that the whole readout needs reading again. Go to Step 2; Step 3 puts DELTA
   first in the readout.
@@ -124,8 +125,9 @@ change carries this approval forward, with a comment saying what changed.
 
 ### What changed since you approved `<APPROVED7>`
 <only when Step 1b found a substantial change: the line
-"[Your approval](<APPROVED_URL>) · [The full change](<CHANGE_URL>)", then DELTA. Leave the section
-out otherwise>
+"[Your approval](<APPROVED_URL>) · [The full change](<CHANGE_URL>)", then DELTA, then the line
+"Everything below is as you approved it, apart from these changes." Leave the section out
+otherwise>
 
 ### What this PR does
 <the linked issue's URL, then 3-5 bullets in plain words>
