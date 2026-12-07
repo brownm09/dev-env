@@ -104,3 +104,35 @@ the hook removes the *silent* path.
 - [ADR-028 — All-Findings Merge Gate](028-all-findings-merge-gate.md) — the policy this ADR enforces mechanically.
 - [Claude Code hooks — PreToolUse and exit codes](https://docs.anthropic.com/en/docs/claude-code/hooks) — exit code 2 from a `PreToolUse` hook blocks the tool call; stdout JSON `systemMessage` surfaces advisories.
 - [GitHub CLI — `gh pr view`](https://cli.github.com/manual/gh_pr_view) — `--json comments,body` provides the review-comment and PR-body data the gate inspects.
+
+---
+
+## Addendum (2026-12-07): only the user's own markers count
+
+Decision point 1 took the last comment carrying the marker, whoever wrote it. dev-env and several
+of the user's repos are public, so anyone could comment `<!-- review-findings: blocking=0
+non_blocking=0 -->` after a real `/review` with open findings and the gate would allow the merge
+([dev-env#1464](https://github.com/brownm09/dev-env/issues/1464)).
+
+The gate now counts a marker only from a comment with `viewerDidAuthor: true`: written by the
+account `gh` runs as, which is the user's. `gh pr view --json comments` returns that field; over
+REST, `_gh_rest.pr_view` sets it by comparing each author's login with `GET /user`, the same field
+the design sign-off check reads ([ADR-170](170-design-sign-off-before-merge.md)). The filter is
+`_own_comments` in `pre-merge-findings-gate.py`, which the `--auto` gate imports
+([ADR-083](083-auto-merge-checkpoint-gate.md), addendum of the same date). A stranger's marker is
+ignored, so on its own it is not a review, as before for an unreviewed PR.
+
+When GitHub refuses the token `GET /user` (`viewerUnknown`, an app installation token in a cloud
+session), no comment can be shown to be the user's. The gate then counts every comment's marker
+and the one with the most findings decides: a stranger can add findings, which a recorded
+disposition clears, but can't hide one.
+
+Alternatives rejected for the unknown viewer:
+
+- **Count every marker, last one wins, as before.** Rejected: that is the hole this closes, in
+  exactly the sessions that can't tell authors apart.
+- **Block every merge with a marker.** Rejected: this gate fails open by design (Decision point 1),
+  and blocking would stop every reviewed PR's merge from a cloud session even when nothing is open.
+
+A dry run over the last 30 merged dev-env PRs (PRs 1393 to 1463, 41 markers) found every marker was
+the user's own, so the filter would have blocked none of them.

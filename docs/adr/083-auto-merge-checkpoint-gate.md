@@ -868,3 +868,15 @@ URL; reading the session repo instead could check an unrelated PR with the same 
 text, pass/fail logic and the fail-closed calculus are unchanged. From
 [dev-env#1459](https://github.com/brownm09/dev-env/issues/1459) (PR
 [#1463](https://github.com/brownm09/dev-env/pull/1463)), [ADR-170](170-design-sign-off-before-merge.md).
+
+## Addendum (2026-12-07): the qualifying comment must be the user's own
+
+The qualifying comment was the most recent one carrying both markers, whoever wrote it, so on a
+public repo anyone could post a clean, complete pair after the head commit and pass the gate
+([dev-env#1464](https://github.com/brownm09/dev-env/issues/1464)). The gate now looks only at
+comments with `viewerDidAuthor: true` (the account `gh` runs as, which is the user's), through the
+sibling gate's `_own_comments`, so both gates trust the same comments
+([ADR-039](039-merge-gate-findings-enforcement.md), addendum of the same date). When GitHub refuses
+the token `GET /user` (`viewerUnknown`), no comment can be shown to be the user's, and the gate
+blocks, in keeping with Decision point 3; the sibling gate, which fails open, instead lets the
+marker with the most findings decide. Marker text and the other checks are unchanged.

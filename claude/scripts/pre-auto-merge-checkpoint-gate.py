@@ -45,8 +45,8 @@ an equally sanctioned way to run `gh pr merge --auto` in this environment.
 
 Stdin JSON shape (PreToolUse): {"tool_name":"Bash" (or "PowerShell"),"tool_input":{"command":...},"cwd":...}
 
-Exit 2 — block (stderr shown to Claude), on any of: gh/network error, no comment carries both
-markers together, open findings with no recorded disposition, an incomplete checkpoints marker, or
+Exit 2 — block (stderr shown to Claude), on any of: gh/network error, an unknown viewer, no
+comment of the user's carries both markers together, open findings with no recorded disposition, an incomplete checkpoints marker, or
 a stale marker.
 Exit 0 — allow: not a `gh pr merge`, no `--auto` (or an explicit falsy value), a `--help`-only
 invocation, or all checks pass.
