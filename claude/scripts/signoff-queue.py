@@ -372,6 +372,8 @@ h1{font-size:1.25rem;margin:.3rem 0} a{color:var(--accent)} p{margin:.3rem 0}
 button{font:inherit;padding:.35rem .9rem;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
 button.primary{background:var(--ok);border-color:var(--ok);color:#fff}
 button:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.act{display:flex;flex-direction:column;gap:.2rem}
+.what{font-size:.875rem;max-width:24rem}
 .changes{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
 textarea{width:min(28rem,70vw);height:2.4rem;font:inherit;resize:vertical}
 .msg{padding:.4rem .7rem;border-left:4px solid var(--ok);background:var(--bg)}
@@ -439,6 +441,55 @@ def state_line(it):
     return f"Open: {text}"
 
 
+def approve_wording(it):
+    """(button label, what pressing it writes), said beside the button (dev-env#1479)."""
+    label_too = f" and removes the {sg.PENDING_LABEL} label" if sg.PENDING_LABEL in it["labels"] else ""
+    if it["status"] == "approved":
+        return (f"Remove the {sg.PENDING_LABEL} label",
+                "Your readout's box is already ticked on GitHub, so this removes the label and writes "
+                "nothing else.")
+    if it["state"] == "merged":
+        return ("Approve (already merged)",
+                "The PR has merged, so this records your sign-off: it ticks the Approve merge box in "
+                f"your readout on GitHub{label_too}.")
+    return ("Approve merge", "Ticks the Approve merge box in your readout on GitHub, the record the "
+                             f"merge gate reads{label_too}.")
+
+
+# The readout is written for the PR page (`/signoff` Step 3). Here the answers are the controls above
+# it, so its directions for GitHub are reworded, and its own Approve merge box, which only the
+# Approve button ticks here, is not drawn (dev-env#1479). The test pins these to /signoff's template.
+READOUT_REWORD = {
+    "Tick the box to approve on GitHub, or answer in the Claude session.":
+        "On this page, answer with the controls above.",
+    "Request changes: reply below.": "To request changes, use the Request changes box above.",
+}
+CHECKBOX_RE = re.compile(r"<input\b[^>]*\btype=[\"']?checkbox\b[^>]*>", re.IGNORECASE)
+
+
+def readout_html(readout):
+    """The readout as GitHub renders it, worded for this page."""
+    body = (readout or {}).get("html") or f"<pre>{_e((readout or {}).get('body', ''))}</pre>"
+    body = CHECKBOX_RE.sub("", body)
+    for old, new in READOUT_REWORD.items():
+        body = body.replace(old, new)
+    return body
+
+
+def tally(done, total):
+    """What the answers came to, counting the decisions apart from Holds and Skips, which write
+    nothing (dev-env#1479): "Of 3: 2 decided, 1 held. Nothing was written for it, ..."."""
+    held = sum(1 for d in done.values() if d[0] == "Held")
+    skipped = sum(1 for d in done.values() if d[0] == "Skipped")
+    parts = ([f"{len(done) - held - skipped} decided"] + ([f"{held} held"] if held else [])
+             + ([f"{skipped} skipped"] if skipped else []))
+    text = f"Of {total}: {', '.join(parts)}."
+    if held + skipped:
+        them, stay = ("it", "it stays") if held + skipped == 1 else ("them", "they stay")
+        text += f" Nothing was written for {them}, and {stay} in the queue for next time."
+    return text
+
+
 def render_item(q, i):
     it = q.items[i]
     n = len(q.items)
@@ -454,20 +505,26 @@ def render_item(q, i):
         actions = f'<p>{_e(decision)} ({_e("; ".join(notes))}). {_link(link, "See it on GitHub")}</p>'
         body = ""
     elif it["status"] in ("ready", "approved"):
-        approve_label = "Approve merge" if it["status"] == "ready" else f"Remove the {sg.PENDING_LABEL} label"
+        approve_label, approve_what = approve_wording(it)
         actions = (form + f'<input type="hidden" name="shown" value="{digest(readout["body"])}">'
-                   f'<button class="primary" name="action" value="approve" accesskey="a">{approve_label}</button>'
-                   '<button name="action" value="hold" accesskey="h">Hold</button>'
-                   '<span class="changes"><label for="text">Request changes:</label>'
+                   '<div class="act"><button class="primary" name="action" value="approve" '
+                   f'aria-describedby="what-approve" accesskey="a">{_e(approve_label)}</button>'
+                   f'<span class="what" id="what-approve">{_e(approve_what)}</span></div>'
+                   '<div class="act"><button name="action" value="hold" aria-describedby="what-hold" '
+                   'accesskey="h">Hold</button><span class="what" id="what-hold">Writes nothing: the PR '
+                   'stays in the queue for next time.</span></div>'
+                   '<div class="act"><span class="changes"><label for="text">Request changes:</label>'
                    f'<textarea id="text" name="text" maxlength="{MAX_TEXT}" accesskey="r" '
                    'placeholder="What should change? Posted on the PR as your reply."></textarea>'
-                   '<button name="action" value="changes">Post request</button></span></form>'
+                   '<button name="action" aria-describedby="what-changes" value="changes">Post request</button>'
+                   '</span><span class="what" id="what-changes">Posts your words as a reply on the PR.</span>'
+                   '</div></form>'
                    '<p class="help">Keys: Alt+A approve, Alt+H hold, Alt+R to type a change request '
-                   '(Alt+Shift in Firefox). Approve ticks the readout\'s box on GitHub, the record the '
-                   'merge gate reads; Hold writes nothing.</p>')
-        if it["status"] == "approved":
-            actions += '<p class="help">You already ticked the box on GitHub; only the label is left.</p>'
-        body = (readout or {}).get("html") or f"<pre>{_e((readout or {}).get('body', ''))}</pre>"
+                   '(Alt+Shift in Firefox).</p>')
+        box = ("it is already ticked" if it["status"] == "approved"
+               else "the Approve button above ticks it")
+        body = (f'<p class="what">The readout as posted on GitHub, without its Approve merge box: {box}.</p>'
+                + readout_html(readout))
     else:
         why = {"no-readout": f"There is no readout for the head commit {head7} yet.",
                "no-box": "The readout for the head commit has no unticked Approve merge box.",
@@ -491,12 +548,12 @@ def render_summary(q):
         name = f"{it['repo']}#{it['number']}"
         rows.append(f"<tr><td>{i + 1}</td><td>{_link(it['url'], name)}</td><td>{_e(it['title'])}</td>"
                     f"<td>{_e(decision)}</td><td>{_link(link, '; '.join(notes) or 'open')}</td></tr>")
-    held = sum(1 for d in q.done.values() if d[0] in ("Held", "Skipped"))
     header = (_nav(q, None) + _flash(q, None) + "<h1>Sign-off queue: done</h1>"
-              f'<p>{len(q.done)} of {len(q.items)} answered'
-              f'{f", {held} held or skipped: they stay in the queue for next time" if held else ""}.</p>'
-              f'<form method="post" action="/{q.token}/quit" class="actions">'
-              '<button name="action" value="quit" accesskey="q">Stop the queue</button></form>')
+              f'<p>{_e(tally(q.done, len(q.items)))}</p>'
+              f'<form method="post" action="/{q.token}/quit" class="actions"><div class="act">'
+              '<button name="action" value="quit" aria-describedby="what-quit" accesskey="q">Stop the queue'
+              '</button><span class="what" id="what-quit">What your answers wrote is already on GitHub; '
+              'this only stops this page.</span></div></form>')
     main = ('<table><caption>What was recorded</caption><thead><tr><th>#</th><th>PR</th><th>Title</th>'
             f'<th>Answer</th><th>Written</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
     return _page("Sign-off queue: done", header, main)
@@ -758,8 +815,7 @@ def main(argv=None, gh=run_gh):
         pass
     finally:
         server.server_close()
-    answered = len(q.done)
-    print(f"Stopped: {answered} of {len(items)} answered.")
+    print(f"Stopped. {tally(q.done, len(items))}")
     return 0
 
 
