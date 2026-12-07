@@ -1,0 +1,111 @@
+# ADR-173: UI/UX Sign-Off PRs Carry Usability Evidence from a Fresh-Agent Task Test
+
+**Date:** 2026-12-07
+**Status:** Accepted
+**Closes:** [dev-env#1478](https://github.com/brownm09/dev-env/issues/1478)
+**Tags:** ux, usability, accessibility, review, sign-off, testing, design, claude-md
+**Related:** [ADR-170](170-design-sign-off-before-merge.md), [ADR-171](171-pass-3-user-experience-and-tradeoff-points.md), [ADR-144](144-gate-calibration-pass-3-dimension.md), [ADR-115](115-experimental-rigor-protocol.md)
+
+---
+
+## Context
+
+UI/UX changes were reasoned about at plan time (Pass 3's User experience dimension, ADR-171) and in
+`/review`, then put to the user for sign-off (ADR-170). Nobody new to a finished UI ever used it. The
+only check after the fact was the walkthrough in
+[PR #1469](https://github.com/brownm09/dev-env/pull/1469), run by the agent that built the page: it
+showed the flow worked, not that the page was usable by someone who hadn't designed it. The user
+asked on 2026-12-07 whether UI/UX work is ever tested for usability, click tests or the like, or only
+reasoned about.
+
+The research report, [`docs/research/2026-12-usability-testing-for-ui-changes.md`](../research/2026-12-usability-testing-for-ui-changes.md),
+compares six methods on what each measures, what it misses when a model is the tester, and what it
+costs in tokens and in the user's attention, with primary sources. Two facts shape the decision:
+
+1. **The populations are small and known.** People-facing UI here has one user. Session-facing
+   output (hook messages, skill instructions) has model sessions as its users, so a fresh session is a
+   real member of that population.
+2. **Model testers over-succeed and over-report.** A model walkthrough completed more tasks than
+   people and found fewer of their failure points
+   ([Zhong et al.](https://arxiv.org/abs/2512.03568)); model heuristic evaluators overlapped little
+   with experts and reported problems that weren't there
+   ([Guerino et al.](https://arxiv.org/abs/2506.16345),
+   [Duan et al.](https://arxiv.org/html/2403.13139v1)). Primary sources agree a model can pilot or
+   complement user research, not replace it
+   ([NN/g, Synthetic Users](https://www.nngroup.com/articles/synthetic-users/)).
+
+## Decision
+
+1. **Every `Required: yes` PR has a `## Usability evidence` section.** When the PR changes what a
+   person or session sees or does, the section records a task test by a fresh subagent that was
+   never shown the code, design, issue or PR: it gets the running UI (on fixture data or another
+   place where nothing real is written), a scenario and 3-5 of the user's goals, thinks aloud, and
+   reports per task whether it finished, its actions against the shortest path, whether its first
+   action was right, its errors and its hesitations. Otherwise the section says `Not applicable` and
+   why.
+2. **A web page also gets an accessibility check:** the project's scanner where one runs, otherwise
+   the tester's accessibility-tree check, recorded as partial, since tools only assist and can't
+   establish WCAG 2.2 conformance ([W3C WAI](https://www.w3.org/WAI/test-evaluate/tools/selecting/)).
+3. **Every reported problem is checked against the code,** then fixed in the PR (the task re-run) or
+   filed. A pass is weak evidence; a failure or hesitation is a finding.
+4. **One form, one file.** [`claude/templates/usability-evidence.md`](../../claude/templates/usability-evidence.md)
+   holds the steps and the PR-body form. `/review` Step 2h checks the section against it and reports
+   gaps as non-blocking findings. `/signoff` copies it into the readout after Design decisions, with
+   a **Try it yourself** line so the user can run the same tasks before approving; that is offered,
+   not required.
+5. **The rule line is in `claude/CLAUDE.md`** beside the sign-off rule; its story is
+   [Detail: Usability evidence](../REFERENCE.md#detail-usability-evidence) (ADR-159).
+
+## Alternatives considered
+
+1. **No rule; keep Pass 3 and `/review`.** Rejected: neither puts anyone new in front of the built
+   UI, which is the gap the user asked about.
+2. **A heuristic evaluation or cognitive walkthrough by the agent that built the UI.** Rejected:
+   Pass 3 already applies Nielsen's heuristics at plan time, the author can't un-know the layout (the
+   #1469 walkthrough is this method), and model evaluators agree little with experts.
+3. **A moderated test with the user, scored with SUS, on every UI PR.** Rejected as a requirement:
+   it is the only test with a real person, but it costs the attention the sign-off already spends,
+   and a SUS number from one respondent says little (NN/g: numbers from five users shouldn't drive
+   design decisions). Kept as the optional **Try it yourself**.
+4. **A separate first-click test.** Rejected: the task table records whether the first action was
+   right, and the first-click success figures could not be verified from their source.
+5. **An automated accessibility scan alone.** Rejected: the best tools find well under two-thirds of
+   barriers (axe-core claims 57% on average; GOV.UK's best tool found 37-41%), and a scan says
+   nothing about whether tasks can be done.
+6. **Block the merge on a missing section.** Rejected: whether a PR changes UI/UX is a model's
+   judgement with no calibration corpus, so under ADR-144 the check may report, not block.
+7. **Run a Tier 1 experiment before adopting.** Rejected as a precondition: the rule fills a gap with
+   the only method that costs no attention, and makes no comparative claim. The experiment is
+   filed as [dev-env#1481](https://github.com/brownm09/dev-env/issues/1481) and decides whether the
+   rule stays.
+
+## Consequences
+
+- **First trial (a Tier 0 probe, declared on #1478 before it ran).** On the sign-off queue's demo
+  page the tester finished all five tasks in the shortest path and reported seven problems: five
+  confirmed in the code, none of them found by the #1469 walkthrough, filed as
+  [dev-env#1479](https://github.com/brownm09/dev-env/issues/1479); one false; one about fixture data.
+  About 108,000 subagent tokens on the subscription, 44 seconds, none of the user's attention. The
+  probe ends "signal — escalate to Tier 1": it shows the form works and can surface problems, not how
+  often the tester misses one.
+- Each UI/UX PR now spends a subagent run (around 100,000 tokens for five tasks) plus the time to
+  check its reports.
+- The readout grows by one section; the sign-off queue shows it with no code change, since it renders
+  the readout as GitHub does.
+- `claude/CLAUDE.md` was at its 95,800-byte ceiling once #1484's design-record rule landed the same
+  day. This rule tightens the sign-off rule's wording (its detail lives in REFERENCE) and still
+  raises the ceiling to 96,000 (at 95,921 bytes); the trim back is
+  [dev-env#1486](https://github.com/brownm09/dev-env/issues/1486).
+- **Revisit** when dev-env#1481's calibration reports, or if ten UI/UX PRs in a row record no
+  confirmed problem.
+
+## References
+
+The full source list, with each source's load status and the searches run, is section 6 of the
+research report. Sources cited above: Zhong, McDonald and Hsieh, arXiv 2512.03568 (abstract);
+Guerino et al., INTERACT 2025, arXiv 2506.16345 (abstract); Duan et al., CHI 2024, arXiv 2403.13139;
+Rosala and Moran, NN/g 2024; W3C WAI, Selecting Web Accessibility Evaluation Tools; NN/g, How Do You
+Quantitatively Assess Usability?
+(https://www.nngroup.com/articles/measuring-perceived-usability/); axe-core README
+(https://github.com/dequelabs/axe-core); Duran, GOV.UK accessibility blog, 2017
+(https://accessibility.blog.gov.uk/2017/02/24/what-we-found-when-we-tested-tools-on-the-worlds-least-accessible-webpage/).

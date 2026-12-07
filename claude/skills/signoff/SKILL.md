@@ -66,6 +66,11 @@ A new commit needs a new readout.
 <the review's Design decisions section, verbatim, without its own heading; each entry's `####`
 becomes `###`, so the outline has no missing level>
 
+## Usability evidence
+<the PR body's `## Usability evidence` section, verbatim, without its own heading (the tester's full
+report stays in its `<details>`); or "Missing: the PR body has no usability evidence." when it is
+absent (ADR-173, `~/.claude/templates/usability-evidence.md`)>
+
 ### Review at a glance
 - **Reviews:** <how many rounds, each linked; whether the head commit itself was reviewed>
 - **Findings:** <the latest review's blocking and non-blocking counts>; every finding fixed in the
@@ -87,12 +92,14 @@ becomes `###`, so the outline has no missing level>
 ```
 
 The design decisions are the point of the readout, so they come first and stand out (a level-2
-heading); the review, the disposition and the tests are evidence, folded into `<details>` (keep the
+heading); the usability evidence follows them, since it is what shows whether someone new to the UI
+could use it, and its **Try it yourself** line lets the user try the same tasks before answering.
+The review, the disposition and the tests are evidence, folded into `<details>` (keep the
 blank lines around its contents, or GitHub won't render the Markdown inside). Keep the box line
 exactly as above, and above everything quoted: the gate doesn't count a box with a `<!--` (even a
 backticked one) before it. GitHub caps a comment at 65,536 characters: if the file is longer than
-about 60,000, replace the verbatim review with its Summary and findings, plus a link to the full
-review comment. Store **READOUT_URL**, the new comment's URL
+about 60,000, replace the tester's full report with a link to the PR body, then, if still too long,
+the verbatim review with its Summary and findings, plus a link to the full review comment. Store **READOUT_URL**, the new comment's URL
 (`gh pr comment` prints it). If posting fails, stop and report it: without a readout the gate can't
 be satisfied.
 
@@ -111,8 +118,9 @@ Everything else is attended, and continues to Step 5. In particular:
 ## Step 5 — Put it to the user
 
 1. **Print the readout in chat,** as posted, from its title through **Review at a glance**, without
-   summarizing: the point is that the user reads the design decisions. Leave the `<details>` part
-   out, since the chat may not fold it, and end with one line linking READOUT_URL, where the full
+   summarizing: the point is that the user reads the design decisions and the usability evidence.
+   Leave every `<details>` part out (the tester's full report and the folded review), since the chat
+   may not fold it, and end with one line linking READOUT_URL, where the full
    review, disposition and tests are folded under the readout.
 2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it opens
    the Claude app; its Read on GitHub button opens the readout. Each repeat replaces the last.

@@ -617,6 +617,15 @@ architecture or design. Report one non-blocking `maintainability` finding when D
 `missing`, or when it is `no` but the diff makes such a change, naming the hunk. It stays
 non-blocking: this is a model's judgement, uncalibrated (ADR-144).
 
+**Usability evidence.** When DESIGN_SIGNOFF is `yes` (or this step found it should be), read
+`~/.claude/templates/usability-evidence.md` and check PR_BODY's `## Usability evidence` section
+against its sections 1 and 3 ([ADR-173](../../../docs/adr/173-usability-evidence.md)). Report one
+non-blocking `maintainability` finding per gap: the section is missing; it says `Not applicable`
+though the diff changes what a person or session sees or does; it has no task table; its tester was
+shown the code, design, issue or PR; its tasks name the controls to use instead of the user's goals;
+a reported problem has no disposition; or the commit it tested is older than a later change in the
+diff to what the user sees. Non-blocking for the same reason as above.
+
 Proceed to Step 3.
 
 ---
