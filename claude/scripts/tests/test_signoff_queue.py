@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 from urllib.parse import urlencode, urlsplit
 
@@ -71,6 +72,7 @@ class FakeGh:
         self.comments = {}  # id -> dict
         self.next_id = 100
         self.writes = []
+        self.searches = []
         self.fail_patch = False
 
     def add_pr(self, repo, number, body, state="open", labels=(), head=HEAD, title=None):
@@ -104,8 +106,9 @@ class FakeGh:
         return self._api(method, path, payload)
 
     def _search(self, args):
+        self.searches.append(args)
         kind, scope = args[2], args[3]
-        extra = args[4:6]
+        extra = args[4:args.index("--limit")]
         rows = []
         for (repo, n), p in sorted(self.prs.items()):
             if (kind == "--owner" and repo.split("/")[0] != scope) or (kind == "--repo" and repo != scope):
@@ -114,6 +117,8 @@ class FakeGh:
             if extra == ["--state", "open"] and state != "open":
                 continue
             if extra[0] == "--label" and extra[1] not in p["labels"]:
+                continue
+            if "--match" in extra and extra[extra.index("--match") + 2].lower() not in p["body"].lower():
                 continue
             rows.append({"number": n, "repository": {"nameWithOwner": repo}, "title": p["title"],
                          "url": self._pr_url(repo, n), "body": p["body"],
@@ -147,7 +152,10 @@ class FakeGh:
             return self._comment_json(c)
         m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)/labels/(.+)", path)
         if m and method == "DELETE":
-            self.prs[(m.group(1), int(m.group(2)))]["labels"].remove(m.group(3))
+            labels = self.prs[(m.group(1), int(m.group(2)))]["labels"]
+            if m.group(3) not in labels:
+                raise sq.GhError("HTTP 404: Label does not exist")
+            labels.remove(m.group(3))
             return []
         raise AssertionError(f"unexpected gh call: {method} {path}")
 
@@ -241,6 +249,20 @@ class BuildQueue(unittest.TestCase):
         it = by_name(build(g)[1])["brownm09/dev-env#8"]
         self.assertEqual((it["status"], it["error"]), ("error", "HTTP 502"))
 
+    def test_open_search_narrows_to_bodies_naming_the_section(self):
+        g = world()
+        build(g)
+        opens = [a for a in g.searches if "--state" in a]
+        self.assertEqual(len(opens), 2)  # one per scope
+        for a in opens:
+            self.assertIn(["--match", "body", "Design sign-off"], [a[i:i + 3] for i in range(len(a))])
+
+    def test_search_cap_is_reported(self):
+        logged = []
+        with mock.patch.object(sq, "SEARCH_LIMIT", 1):
+            sq.build_queue(world(), ["brownm09"], [], logged.append)
+        self.assertTrue(any("cap" in m for m in logged), logged)
+
     def test_unknown_viewer_stops(self):
         g = world()
         g.viewer = ""
@@ -300,6 +322,31 @@ class Approve(unittest.TestCase):
         self.assertEqual(self.g.writes, [])
         self.assertIn("the box was already ticked on GitHub", notes)
 
+    def test_tick_on_github_meanwhile_leaves_a_quoted_example_alone(self):
+        g = FakeGh()
+        g.add_pr("brownm09/dev-env", 20, YES)
+        cid = g.comment("brownm09/dev-env", 20, readout(HEAD, quoted_example=True))
+        viewer, (item,) = build(g)
+        g.comments[cid]["body"] = readout(HEAD, ticked=True, quoted_example=True)
+        _, notes = sq.approve(g, viewer, item)
+        self.assertEqual(g.writes, [])
+        self.assertIn("the box was already ticked on GitHub", notes)
+        self.assertIsNone(sq.tick(g.comments[cid]["body"], HEAD))
+
+    def test_label_removed_meanwhile_is_not_deleted_again(self):
+        self.g.prs[("merickvaughn/lifting-logbook", 3)]["labels"].clear()
+        fresh, notes = sq.approve(self.g, self.viewer, self.items["merickvaughn/lifting-logbook#3"])
+        self.assertEqual(fresh["status"], "approved")
+        self.assertEqual([w[0] for w in self.g.writes], ["PATCH"])
+        self.assertNotIn(f"removed the {gate.PENDING_LABEL} label", notes)
+
+    def test_new_head_commit_refuses_and_writes_nothing(self):
+        self.g.prs[("brownm09/dev-env", 1)]["head"] = OLD
+        with self.assertRaises(sq.ActionError) as cm:
+            sq.approve(self.g, self.viewer, self.items["brownm09/dev-env#1"])
+        self.assertIn("new commit", str(cm.exception))
+        self.assertEqual(self.g.writes, [])
+
     def test_no_readout_refuses_and_writes_nothing(self):
         for name in ("brownm09/dev-env#8", "brownm09/dev-env#9", "brownm09/dev-env#10"):
             with self.assertRaises(sq.ActionError):
@@ -334,6 +381,16 @@ class RequestChangesAndHold(unittest.TestCase):
             with self.assertRaises(sq.ActionError):
                 sq.request_changes(self.g, self.items["brownm09/dev-env#1"], text)
         self.assertEqual(self.g.writes, [])
+
+    def test_unexpected_failure_is_shown_and_the_pr_reread(self):
+        q = sq.Queue(self.g, self.viewer, [self.items["brownm09/dev-env#1"]], token="t")
+        self.g.prs[("brownm09/dev-env", 1)]["head"] = OLD  # a push since the queue was built
+        with mock.patch.object(sq, "approve", side_effect=KeyError("head")):
+            self.assertFalse(q.act(0, "approve", ""))
+        self.assertEqual(q.flash[0], 0)
+        self.assertTrue(q.flash[2])
+        self.assertIn("head", q.flash[1])
+        self.assertEqual(q.items[0]["head"], OLD)  # a retry starts from GitHub as it is now
 
     def test_hold_writes_nothing(self):
         q = sq.Queue(self.g, self.viewer, [self.items["brownm09/dev-env#1"]], token="t")
@@ -431,6 +488,25 @@ class Page(unittest.TestCase):
         self.assertIn("HTTP 502: Bad Gateway", page)
         self.assertIn('role="alert"', page)
 
+    def test_request_changes_is_open_beside_approve(self):
+        _, page = self.request("GET", "/s3cret/")
+        self.assertNotIn("<details", page)
+        self.assertIn(f'<textarea id="text" name="text" maxlength="{sq.MAX_TEXT}" accesskey="r"', page)
+        self.assertIn('value="changes">Post request</button>', page)
+
+    def test_state_line_follows_the_gate(self):
+        _, page = self.request("GET", "/s3cret/")
+        self.assertIn("the merge is blocked until you approve", page)
+        g = FakeGh()
+        g.add_pr("brownm09/dev-env", 21, YES, labels=[gate.PENDING_LABEL])
+        g.comment("brownm09/dev-env", 21, readout(HEAD))
+        g.comment("brownm09/dev-env", 21, f"<!-- design-signoff: sha={HEAD} outcome=pending -->")
+        viewer, items = build(g)
+        self.assertTrue(items[0]["allow"])
+        html_ = sq.render_item(sq.Queue(g, viewer, items, token="t"), 0)
+        self.assertIn("the merge gate allows it on a pending sign-off", html_)
+        self.assertNotIn("blocked until you approve", html_)
+
     def test_accessible_controls(self):
         _, page = self.request("GET", "/s3cret/")
         self.assertIn('<html lang="en">', page)
@@ -448,6 +524,16 @@ class CommandLine(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertEqual(len(lines), 7)  # header and six waiting PRs
         self.assertIn("brownm09/dev-env#1", lines[1])
+
+    def test_page_opens_in_the_browser_unless_told_not_to(self):
+        for argv, opened in (([], True), (["--no-browser"], False)):
+            out = io.StringIO()
+            with mock.patch.object(sq.webbrowser, "open") as browser, \
+                    mock.patch.object(sq.ThreadingHTTPServer, "serve_forever", lambda self: None), \
+                    redirect_stdout(out):
+                self.assertEqual(sq.main(argv, gh=world()), 0)
+            url = re.search(r"Sign-off queue: (http://127\.0\.0\.1:\d+/\w+/)", out.getvalue()).group(1)
+            self.assertEqual(browser.call_args_list, [mock.call(url)] if opened else [])
 
     def test_empty_queue_says_so(self):
         out = io.StringIO()

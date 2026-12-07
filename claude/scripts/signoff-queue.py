@@ -8,20 +8,20 @@ local page that shows each PR's readout and records Approve merge / Request chan
 Usage:
     py -3 ~/.claude/scripts/signoff-queue.py              # build the queue, open the page
     py -3 ~/.claude/scripts/signoff-queue.py --list       # print the queue and exit
-    py -3 ~/.claude/scripts/signoff-queue.py --json       # the same, as JSON
-    Options: --owner O and --repo O/R (repeatable; default: owner brownm09 and repo
-    merickvaughn/lifting-logbook), --port N (default: a free one), --no-browser.
+    py -3 ~/.claude/scripts/signoff-queue.py --no-browser # print the page URL, don't open it
 
-What waits: an open PR whose body says `Required: yes` under `## Design sign-off`, and any open or
-merged PR labelled `signoff-pending`, unless the user's readout for its head commit is ticked and the
-label is gone. Closed, unmerged PRs are left out. "Ticked" and "the user's" are decided by the merge
-gate's own parser, `_signoff_gate`, so the queue and the gate can't disagree.
+What waits, across owner brownm09 and repo merickvaughn/lifting-logbook: an open PR whose body says
+`Required: yes` under `## Design sign-off`, and any open or merged PR labelled `signoff-pending`,
+unless the user's readout for its head commit is ticked and the label is gone. Closed, unmerged PRs
+are left out. "Ticked" and "the user's" are decided by the merge gate's own parser, `_signoff_gate`,
+so the queue and the gate can't disagree.
 
 What each action writes, as `/signoff` Step 6 does:
-  Approve merge   ticks the exact `- [ ] **Approve merge** for `<head7>`` line in the user's readout
-                  for the head commit (re-read just before writing, so a tick made on GitHub is kept),
-                  removes the `signoff-pending` label if present, then re-reads the PR and checks the
-                  gate's parser now sees the approval.
+  Approve merge   re-reads the PR and the readout first, and writes nothing if a new commit was
+                  pushed or the box is already ticked; otherwise ticks the exact
+                  `- [ ] **Approve merge** for `<head7>`` line in the user's readout for the head
+                  commit. Then removes the `signoff-pending` label if the PR still carries it, and
+                  re-reads the PR to check the gate's parser sees the approval.
   Request changes posts the user's words as a reply on the PR.
   Hold            writes nothing.
 A PR with no readout for its head commit can only be skipped: `/signoff <url>` posts one.
@@ -54,10 +54,9 @@ DEFAULT_REPOS = ("merickvaughn/lifting-logbook",)
 IDLE_SECONDS = 30 * 60
 MAX_TEXT = 10000
 MAX_FORM = 64 * 1024
+SEARCH_LIMIT = 1000  # GitHub search returns at most 1,000 results
 SEARCH_FIELDS = "number,repository,title,url,body,labels,state"
 FULL_JSON = "Accept: application/vnd.github.full+json"  # adds body_html: GitHub's own rendering
-_UNTICKED_RE = re.compile(r"^- \[ \] \*\*Approve merge\*\* for `([0-9a-fA-F]{7,40})`[ \t]*\r?$",
-                          re.MULTILINE)
 
 STATUS_TEXT = {
     "ready": "readout posted, waiting for your answer",
@@ -76,6 +75,10 @@ class ActionError(RuntimeError):
     pass
 
 
+# What reading a PR can raise: a failed or non-JSON `gh` call, or a partial response.
+READ_ERRORS = (GhError, KeyError, TypeError, ValueError)
+
+
 def run_gh(args, payload=None):
     """Run `gh <args>`, sending `payload` as JSON on stdin, and return the parsed JSON output (None
     when there is none). Bytes are encoded and decoded as UTF-8 here, never by the locale."""
@@ -87,21 +90,30 @@ def run_gh(args, payload=None):
     if r.returncode != 0:
         raise GhError(r.stderr.decode("utf-8", "replace").strip() or f"gh {' '.join(args[:2])} failed")
     out = r.stdout.decode("utf-8", "replace")
-    return json.loads(out) if out.strip() else None
+    try:
+        return json.loads(out) if out.strip() else None
+    except ValueError as exc:
+        raise GhError(f"gh {' '.join(args[:2])} printed something that isn't JSON: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------------------------
 # Building the queue
 
 
-def search(gh, owners, repos):
-    """Candidate PRs: every open PR and every PR labelled signoff-pending, in each scope."""
+def search(gh, owners, repos, log=lambda msg: None):
+    """Candidate PRs, in each scope: open PRs whose body mentions a Design sign-off section, and
+    every PR labelled signoff-pending. `is_candidate` then applies the exact check."""
     found = {}
     scopes = [["--owner", o] for o in owners] + [["--repo", r] for r in repos]
     for scope in scopes:
-        for extra in (["--state", "open"], ["--label", sg.PENDING_LABEL]):
-            rows = gh(["search", "prs", *scope, *extra, "--limit", "1000", "--json", SEARCH_FIELDS])
-            for row in rows or []:
+        for extra in (["--state", "open", "--match", "body", "Design sign-off"],
+                      ["--label", sg.PENDING_LABEL]):
+            rows = gh(["search", "prs", *scope, *extra, "--limit", str(SEARCH_LIMIT),
+                       "--json", SEARCH_FIELDS]) or []
+            if len(rows) >= SEARCH_LIMIT:
+                log(f"warning: `gh search prs {' '.join(scope + extra)}` hit the {SEARCH_LIMIT}-result "
+                    "cap, so some waiting PRs may be missing")
+            for row in rows:
                 found[row["url"]] = row
     return list(found.values())
 
@@ -119,25 +131,14 @@ def gate_view(item):
             "labels": [{"name": n} for n in item["labels"]], "comments": item["comments"]}
 
 
-def _approved_in(comments, head):
-    # `_signoff_bodies` is the gate's own reading of the user's sign-off comments.
-    return sg.approved(sg._signoff_bodies(comments), head)
-
-
-def readout_for_head(item):
-    """The user's latest readout comment marked for the head commit, or None."""
-    for c in reversed(item["comments"]):
-        if not c.get("viewerDidAuthor") or "design-signoff-readout" not in c["body"]:
-            continue
-        _, markers = sg.split_comments(sg.strip_fences(c["body"]))
-        if any(sg._same_commit(sha, item["head"]) for m in markers for sha in sg._READOUT_RE.findall(m)):
-            return c
-    return None
+def _approves(body, head):
+    """True when this readout body, as the user's comment, approves `head` for the gate."""
+    return sg.approved_in([{"body": body, "viewerDidAuthor": True}], head)
 
 
 def classify(item):
-    item["readout"] = readout_for_head(item)
-    if _approved_in(item["comments"], item["head"]):
+    item["readout"] = sg.readout_comment(item["comments"], item["head"])
+    if sg.approved_in(item["comments"], item["head"]):
         status = "approved"
     elif item["readout"] is None:
         status = "no-readout"
@@ -180,7 +181,7 @@ def build_queue(gh, owners, repos, log=lambda msg: None):
     viewer = (gh(["api", "user"]) or {}).get("login")
     if not viewer:
         raise GhError("GitHub did not say which account gh runs as, so no comment can be shown to be yours")
-    rows = search(gh, owners, repos)
+    rows = search(gh, owners, repos, log)
     candidates = sorted((r for r in rows if is_candidate(r)),
                         key=lambda r: (r["repository"]["nameWithOwner"].lower(), r["number"]))
     log(f"{len(rows)} PRs searched, {len(candidates)} to read")
@@ -189,7 +190,7 @@ def build_queue(gh, owners, repos, log=lambda msg: None):
         repo = row["repository"]["nameWithOwner"]
         try:
             item = load(gh, viewer, repo, row["number"])
-        except (GhError, KeyError, TypeError, ValueError) as exc:
+        except READ_ERRORS as exc:
             item = {"repo": repo, "number": row["number"], "url": row.get("url", ""),
                     "title": row.get("title", ""), "state": row.get("state", ""), "head": "",
                     "labels": [], "body": "", "comments": [], "readout": None, "status": "error",
@@ -205,40 +206,46 @@ def build_queue(gh, owners, repos, log=lambda msg: None):
 
 
 def tick(body, head):
-    """`body` with the head commit's Approve merge box ticked, or None if no unticked box would
-    then count. Each unticked line is tried in turn and kept only if the gate's parser reads the
-    result as approved, so a quoted example (in a code fence or HTML comment) is never the one
-    ticked."""
-    for m in _UNTICKED_RE.finditer(body):
-        if not sg._same_commit(m.group(1), head):
-            continue
+    """`body` with the head commit's Approve merge box ticked, or None when it already approves or
+    no unticked box would then count. Each unticked line is tried in turn and kept only if the
+    gate's parser reads the result as approved, so a quoted example (in a code fence or HTML
+    comment) is never the one ticked."""
+    if _approves(body, head):
+        return None
+    for m in sg.UNTICKED_BOX_RE.finditer(body):
         new = body[:m.start()] + "- [x]" + body[m.start() + 5:]
-        if _approved_in([{"body": new, "viewerDidAuthor": True}], head):
+        if _approves(new, head):
             return new
     return None
 
 
 def approve(gh, viewer, item):
     """Tick the readout's box (unless already ticked), drop the label, and confirm. Returns
-    (fresh item, notes)."""
+    (fresh item, notes). Re-reads the PR and the readout first, so nothing is written for a commit
+    that is no longer the head and a tick made on GitHub meanwhile is left alone."""
     repo, num = item["repo"], item["number"]
+    if item["status"] not in ("ready", "approved"):
+        raise ActionError(f"There is no readout box for the head commit. Run /signoff {item['url']} first.")
+    pr = gh(["api", f"repos/{repo}/pulls/{num}"]) or {}
+    if (pr.get("head") or {}).get("sha") != item["head"]:
+        raise ActionError(f"A new commit was pushed after the queue read this PR, so this readout is "
+                          f"out of date. Run /signoff {item['url']} for a readout of the new commit.")
     notes = []
     if item["status"] == "ready":
         cid = item["readout"]["id"]
         live = (gh(["api", f"repos/{repo}/issues/comments/{cid}"]) or {}).get("body") or ""
-        new = tick(live, item["head"])
-        if new is not None:
+        if _approves(live, item["head"]):
+            notes.append("the box was already ticked on GitHub")
+        else:
+            new = tick(live, item["head"])
+            if new is None:
+                raise ActionError("The readout's Approve merge box has changed since the queue read it. "
+                                  f"Run /signoff {item['url']} for a fresh readout.")
             gh(["api", "-X", "PATCH", f"repos/{repo}/issues/comments/{cid}", "--input", "-"],
                payload={"body": new})
             notes.append("ticked Approve merge in the readout")
-        elif _approved_in([{"body": live, "viewerDidAuthor": True}], item["head"]):
-            notes.append("the box was already ticked on GitHub")
-        else:
-            raise ActionError("The readout's Approve merge box has changed since the queue read it. "
-                              f"Run /signoff {item['url']} for a fresh readout.")
-    elif item["status"] != "approved":
-        raise ActionError(f"There is no readout box for the head commit. Run /signoff {item['url']} first.")
-    if sg.PENDING_LABEL in item["labels"]:
+    # Labels as they are now: a session may have removed it since the queue was built.
+    if sg.PENDING_LABEL in {(lb or {}).get("name") for lb in pr.get("labels") or []}:
         gh(["api", "-X", "DELETE", f"repos/{repo}/issues/{num}/labels/{sg.PENDING_LABEL}"])
         notes.append(f"removed the {sg.PENDING_LABEL} label")
     fresh = load(gh, viewer, repo, num)
@@ -302,8 +309,12 @@ class Queue:
                                     ["nothing written"], item["url"])
                 else:
                     raise ActionError("Unknown action.")
-            except (ActionError, GhError) as exc:
-                self.flash = (i, str(exc), True)
+            except (ActionError,) + READ_ERRORS as exc:
+                self.flash = (i, str(exc) or type(exc).__name__, True)
+                try:  # so a retry starts from GitHub as it is now, not as the queue first read it
+                    self.items[i] = load(self.gh, self.viewer, item["repo"], item["number"])
+                except READ_ERRORS:
+                    pass
                 return False
             decision, notes, _ = self.done[i]
             self.flash = (self.next_index(), f"{decision}: {name} ({'; '.join(notes)}).", False)
@@ -323,9 +334,9 @@ h1{font-size:1.25rem;margin:.3rem 0} a{color:var(--accent)} p{margin:.3rem 0}
 .actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-start;margin:.4rem 0}
 button{font:inherit;padding:.35rem .9rem;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
 button.primary{background:var(--ok);border-color:var(--ok);color:#fff}
-button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-details{border:1px solid var(--line);border-radius:6px;padding:.3rem .7rem} summary{cursor:pointer}
-textarea{display:block;width:min(40rem,80vw);min-height:5rem;margin:.4rem 0;font:inherit}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.changes{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+textarea{width:min(28rem,70vw);height:2.4rem;font:inherit;resize:vertical}
 .msg{padding:.4rem .7rem;border-left:4px solid var(--ok);background:var(--bg)}
 .msg.error{border-color:var(--bad)}
 .help{font-size:.8rem;color:var(--muted)}
@@ -372,8 +383,14 @@ def render_item(q, i):
     it = q.items[i]
     n = len(q.items)
     name = f"{it['repo']}#{it['number']}"
-    state = {"open": "Open: the merge is blocked until you approve",
-             "merged": f"Merged: flagged {sg.PENDING_LABEL}, waiting for your sign-off"}.get(it["state"], it["state"])
+    if it["state"] == "open":
+        # The gate's own answer: an unattended run's pending record can let the merge through.
+        state = ("Open: the merge gate allows it on a pending sign-off; approve to clear it"
+                 if it.get("allow") else "Open: the merge is blocked until you approve")
+    elif it["state"] == "merged":
+        state = f"Merged: flagged {sg.PENDING_LABEL}, waiting for your sign-off"
+    else:
+        state = it["state"]
     readout = it.get("readout")
     head7 = it["head"][:7]
     facts = [state, f"head commit {head7}" if head7 else "",
@@ -387,13 +404,13 @@ def render_item(q, i):
         approve_label = "Approve merge" if it["status"] == "ready" else f"Remove the {sg.PENDING_LABEL} label"
         actions = (form + f'<button class="primary" name="action" value="approve" accesskey="a">{approve_label}</button>'
                    '<button name="action" value="hold" accesskey="h">Hold</button>'
-                   '<details><summary accesskey="r">Request changes</summary>'
-                   '<label for="text">What should change? Posted on the PR as your reply.</label>'
-                   '<textarea id="text" name="text" maxlength="10000"></textarea>'
-                   '<button name="action" value="changes">Post request</button></details></form>'
-                   '<p class="help">Keys: Alt+A approve, Alt+H hold, Alt+R request changes (Alt+Shift in '
-                   'Firefox). Approve ticks the readout\'s box on GitHub, the record the merge gate reads; '
-                   'Hold writes nothing.</p>')
+                   '<span class="changes"><label for="text">Request changes:</label>'
+                   f'<textarea id="text" name="text" maxlength="{MAX_TEXT}" accesskey="r" '
+                   'placeholder="What should change? Posted on the PR as your reply."></textarea>'
+                   '<button name="action" value="changes">Post request</button></span></form>'
+                   '<p class="help">Keys: Alt+A approve, Alt+H hold, Alt+R to type a change request '
+                   '(Alt+Shift in Firefox). Approve ticks the readout\'s box on GitHub, the record the '
+                   'merge gate reads; Hold writes nothing.</p>')
         if it["status"] == "approved":
             actions += '<p class="help">You already ticked the box on GitHub; only the label is left.</p>'
         body = (readout or {}).get("html") or f"<pre>{_e((readout or {}).get('body', ''))}</pre>"
@@ -444,7 +461,6 @@ SECURITY_HEADERS = {
 def make_handler(q):
     class Handler(BaseHTTPRequestHandler):
         host = None  # "127.0.0.1:<port>", set once the server is bound
-        server_ref = None
 
         def log_message(self, fmt, *args):  # keep the terminal quiet
             pass
@@ -517,7 +533,7 @@ def make_handler(q):
             if rest == ["quit"]:
                 self._send(200, _page("Sign-off queue stopped", "<h1>The sign-off queue has stopped.</h1>",
                                       "<p>Close this tab. Run the queue again to see what still waits.</p>"))
-                threading.Thread(target=self.server_ref.shutdown, daemon=True).start()
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
             i = self._index(rest)
             if i is None:
@@ -529,12 +545,11 @@ def make_handler(q):
     return Handler
 
 
-def start_server(q, port=0):
+def start_server(q):
     """Bind on 127.0.0.1 and return (server, url); the caller runs `serve_forever`."""
     handler = make_handler(q)
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     handler.host = f"127.0.0.1:{server.server_address[1]}"
-    handler.server_ref = server
     return server, f"http://{handler.host}/{q.token}/"
 
 
@@ -560,30 +575,19 @@ def table(items):
 
 def main(argv=None, gh=run_gh):
     ap = argparse.ArgumentParser(description="Read and approve design sign-off readouts in succession.")
-    ap.add_argument("--owner", action="append", help="repository owner to search (repeatable)")
-    ap.add_argument("--repo", action="append", help="repository owner/name to search (repeatable)")
     ap.add_argument("--list", action="store_true", help="print the queue and exit")
-    ap.add_argument("--json", action="store_true", help="print the queue as JSON and exit")
-    ap.add_argument("--port", type=int, default=0)
-    ap.add_argument("--no-browser", action="store_true", help="print the page URL without opening it")
+    ap.add_argument("--no-browser", action="store_true",
+                    help="print the page URL without opening it, e.g. for the app's own browser pane")
     args = ap.parse_args(argv)
-    if args.owner or args.repo:
-        owners, repos = args.owner or [], args.repo or []
-    else:
-        owners, repos = list(DEFAULT_OWNERS), list(DEFAULT_REPOS)
 
     def log(msg):
         print(f"[signoff-queue] {msg}", file=sys.stderr)
 
     try:
-        viewer, items = build_queue(gh, owners, repos, log)
+        viewer, items = build_queue(gh, DEFAULT_OWNERS, DEFAULT_REPOS, log)
     except GhError as exc:
         log(f"could not build the queue: {exc}")
         return 1
-    if args.json:
-        keep = ("repo", "number", "url", "title", "state", "head", "labels", "status", "allow", "gate")
-        print(json.dumps([{k: it.get(k) for k in keep} for it in items], indent=2))
-        return 0
     if not items:
         print("Nothing awaits your sign-off.")
         return 0
@@ -591,7 +595,7 @@ def main(argv=None, gh=run_gh):
     if args.list:
         return 0
     q = Queue(gh, viewer, items)
-    server, url = start_server(q, args.port)
+    server, url = start_server(q)
     threading.Thread(target=_idle_watch, args=(q, server, IDLE_SECONDS), daemon=True).start()
     print(f"\nSign-off queue: {url}\nStops after {IDLE_SECONDS // 60} idle minutes, from the page, or Ctrl+C.")
     if not args.no_browser:
