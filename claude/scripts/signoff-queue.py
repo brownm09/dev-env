@@ -1,0 +1,604 @@
+#!/usr/bin/env python3
+"""Sign-off queue: read and approve design sign-off readouts one after another (dev-env#1462).
+
+Purpose: lists every PR awaiting the user's design sign-off (ADR-170) across their repos and serves a
+local page that shows each PR's readout and records Approve merge / Request changes / Hold the way
+`/signoff` does, then moves on to the next.
+
+Usage:
+    py -3 ~/.claude/scripts/signoff-queue.py              # build the queue, open the page
+    py -3 ~/.claude/scripts/signoff-queue.py --list       # print the queue and exit
+    py -3 ~/.claude/scripts/signoff-queue.py --json       # the same, as JSON
+    Options: --owner O and --repo O/R (repeatable; default: owner brownm09 and repo
+    merickvaughn/lifting-logbook), --port N (default: a free one), --no-browser.
+
+What waits: an open PR whose body says `Required: yes` under `## Design sign-off`, and any open or
+merged PR labelled `signoff-pending`, unless the user's readout for its head commit is ticked and the
+label is gone. Closed, unmerged PRs are left out. "Ticked" and "the user's" are decided by the merge
+gate's own parser, `_signoff_gate`, so the queue and the gate can't disagree.
+
+What each action writes, as `/signoff` Step 6 does:
+  Approve merge   ticks the exact `- [ ] **Approve merge** for `<head7>`` line in the user's readout
+                  for the head commit (re-read just before writing, so a tick made on GitHub is kept),
+                  removes the `signoff-pending` label if present, then re-reads the PR and checks the
+                  gate's parser now sees the approval.
+  Request changes posts the user's words as a reply on the PR.
+  Hold            writes nothing.
+A PR with no readout for its head commit can only be skipped: `/signoff <url>` posts one.
+
+The page can write to GitHub with the user's `gh` token, so it is guarded against other web pages
+driving it: it listens on 127.0.0.1 only, every URL carries a per-run secret, a request whose Host is
+not the loopback address (DNS rebinding) or a POST from another Origin is refused, it runs no
+JavaScript and sends a Content-Security-Policy with no script source, and `Referrer-Policy:
+no-referrer` keeps the secret out of links to GitHub. It stops after 30 idle minutes, or from the
+summary page. Design record: dev-env#1462.
+"""
+import _winsubp  # noqa: F401  -- suppress console windows on Windows
+import argparse
+import html
+import json
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+import _signoff_gate as sg
+
+DEFAULT_OWNERS = ("brownm09",)
+DEFAULT_REPOS = ("merickvaughn/lifting-logbook",)
+IDLE_SECONDS = 30 * 60
+MAX_TEXT = 10000
+MAX_FORM = 64 * 1024
+SEARCH_FIELDS = "number,repository,title,url,body,labels,state"
+FULL_JSON = "Accept: application/vnd.github.full+json"  # adds body_html: GitHub's own rendering
+_UNTICKED_RE = re.compile(r"^- \[ \] \*\*Approve merge\*\* for `([0-9a-fA-F]{7,40})`[ \t]*\r?$",
+                          re.MULTILINE)
+
+STATUS_TEXT = {
+    "ready": "readout posted, waiting for your answer",
+    "approved": "approved on GitHub; the signoff-pending label is still on",
+    "no-readout": "no readout for the head commit yet",
+    "no-box": "the readout has no Approve merge box",
+    "error": "could not be read",
+}
+
+
+class GhError(RuntimeError):
+    pass
+
+
+class ActionError(RuntimeError):
+    pass
+
+
+def run_gh(args, payload=None):
+    """Run `gh <args>`, sending `payload` as JSON on stdin, and return the parsed JSON output (None
+    when there is none). Bytes are encoded and decoded as UTF-8 here, never by the locale."""
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    try:
+        r = subprocess.run(["gh", *args], input=data, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GhError(f"gh {' '.join(args[:2])}: {exc}") from exc
+    if r.returncode != 0:
+        raise GhError(r.stderr.decode("utf-8", "replace").strip() or f"gh {' '.join(args[:2])} failed")
+    out = r.stdout.decode("utf-8", "replace")
+    return json.loads(out) if out.strip() else None
+
+
+# ---------------------------------------------------------------------------------------------
+# Building the queue
+
+
+def search(gh, owners, repos):
+    """Candidate PRs: every open PR and every PR labelled signoff-pending, in each scope."""
+    found = {}
+    scopes = [["--owner", o] for o in owners] + [["--repo", r] for r in repos]
+    for scope in scopes:
+        for extra in (["--state", "open"], ["--label", sg.PENDING_LABEL]):
+            rows = gh(["search", "prs", *scope, *extra, "--limit", "1000", "--json", SEARCH_FIELDS])
+            for row in rows or []:
+                found[row["url"]] = row
+    return list(found.values())
+
+
+def is_candidate(row):
+    """Worth a closer read: labelled signoff-pending, or open and classified `Required: yes`."""
+    if sg.PENDING_LABEL in {(lb or {}).get("name") for lb in row.get("labels") or []}:
+        return True
+    return row.get("state") == "open" and sg.required(row.get("body")) is True
+
+
+def gate_view(item):
+    """The PR as `_signoff_gate.decide` reads it."""
+    return {"body": item["body"], "headRefOid": item["head"],
+            "labels": [{"name": n} for n in item["labels"]], "comments": item["comments"]}
+
+
+def _approved_in(comments, head):
+    # `_signoff_bodies` is the gate's own reading of the user's sign-off comments.
+    return sg.approved(sg._signoff_bodies(comments), head)
+
+
+def readout_for_head(item):
+    """The user's latest readout comment marked for the head commit, or None."""
+    for c in reversed(item["comments"]):
+        if not c.get("viewerDidAuthor") or "design-signoff-readout" not in c["body"]:
+            continue
+        _, markers = sg.split_comments(sg.strip_fences(c["body"]))
+        if any(sg._same_commit(sha, item["head"]) for m in markers for sha in sg._READOUT_RE.findall(m)):
+            return c
+    return None
+
+
+def classify(item):
+    item["readout"] = readout_for_head(item)
+    if _approved_in(item["comments"], item["head"]):
+        status = "approved"
+    elif item["readout"] is None:
+        status = "no-readout"
+    elif tick(item["readout"]["body"], item["head"]) is None:
+        status = "no-box"
+    else:
+        status = "ready"
+    item["status"] = status
+    item["allow"], item["gate"] = sg.decide(gate_view(item))
+    return item
+
+
+def load(gh, viewer, repo, number):
+    """Read one PR and its comments over REST and classify it."""
+    pr = gh(["api", f"repos/{repo}/pulls/{number}"]) or {}
+    pages = gh(["api", "--paginate", "--slurp", "-H", FULL_JSON,
+                f"repos/{repo}/issues/{number}/comments?per_page=100"]) or []
+    comments = [{"id": c["id"], "url": c.get("html_url") or "", "body": c.get("body") or "",
+                 "html": c.get("body_html") or "",
+                 "viewerDidAuthor": (c.get("user") or {}).get("login") == viewer}
+                for page in pages for c in page]
+    item = {"repo": repo, "number": int(number), "url": pr["html_url"], "title": pr.get("title") or "",
+            "state": "merged" if pr.get("merged_at") else pr.get("state") or "",
+            "head": (pr.get("head") or {}).get("sha") or "",
+            "labels": sorted((lb or {}).get("name", "") for lb in pr.get("labels") or []),
+            "body": pr.get("body") or "", "comments": comments}
+    return classify(item)
+
+
+def waiting(item):
+    if item["status"] == "error":
+        return True
+    if item["state"] not in ("open", "merged"):
+        return False
+    return item["status"] != "approved" or sg.PENDING_LABEL in item["labels"]
+
+
+def build_queue(gh, owners, repos, log=lambda msg: None):
+    """Return (viewer login, list of waiting items), oldest repo/number order."""
+    viewer = (gh(["api", "user"]) or {}).get("login")
+    if not viewer:
+        raise GhError("GitHub did not say which account gh runs as, so no comment can be shown to be yours")
+    rows = search(gh, owners, repos)
+    candidates = sorted((r for r in rows if is_candidate(r)),
+                        key=lambda r: (r["repository"]["nameWithOwner"].lower(), r["number"]))
+    log(f"{len(rows)} PRs searched, {len(candidates)} to read")
+    items = []
+    for row in candidates:
+        repo = row["repository"]["nameWithOwner"]
+        try:
+            item = load(gh, viewer, repo, row["number"])
+        except (GhError, KeyError, TypeError, ValueError) as exc:
+            item = {"repo": repo, "number": row["number"], "url": row.get("url", ""),
+                    "title": row.get("title", ""), "state": row.get("state", ""), "head": "",
+                    "labels": [], "body": "", "comments": [], "readout": None, "status": "error",
+                    "error": str(exc), "allow": False, "gate": ""}
+            log(f"{repo}#{row['number']}: {exc}")
+        if waiting(item):
+            items.append(item)
+    return viewer, items
+
+
+# ---------------------------------------------------------------------------------------------
+# Actions
+
+
+def tick(body, head):
+    """`body` with the head commit's Approve merge box ticked, or None if no unticked box would
+    then count. Each unticked line is tried in turn and kept only if the gate's parser reads the
+    result as approved, so a quoted example (in a code fence or HTML comment) is never the one
+    ticked."""
+    for m in _UNTICKED_RE.finditer(body):
+        if not sg._same_commit(m.group(1), head):
+            continue
+        new = body[:m.start()] + "- [x]" + body[m.start() + 5:]
+        if _approved_in([{"body": new, "viewerDidAuthor": True}], head):
+            return new
+    return None
+
+
+def approve(gh, viewer, item):
+    """Tick the readout's box (unless already ticked), drop the label, and confirm. Returns
+    (fresh item, notes)."""
+    repo, num = item["repo"], item["number"]
+    notes = []
+    if item["status"] == "ready":
+        cid = item["readout"]["id"]
+        live = (gh(["api", f"repos/{repo}/issues/comments/{cid}"]) or {}).get("body") or ""
+        new = tick(live, item["head"])
+        if new is not None:
+            gh(["api", "-X", "PATCH", f"repos/{repo}/issues/comments/{cid}", "--input", "-"],
+               payload={"body": new})
+            notes.append("ticked Approve merge in the readout")
+        elif _approved_in([{"body": live, "viewerDidAuthor": True}], item["head"]):
+            notes.append("the box was already ticked on GitHub")
+        else:
+            raise ActionError("The readout's Approve merge box has changed since the queue read it. "
+                              f"Run /signoff {item['url']} for a fresh readout.")
+    elif item["status"] != "approved":
+        raise ActionError(f"There is no readout box for the head commit. Run /signoff {item['url']} first.")
+    if sg.PENDING_LABEL in item["labels"]:
+        gh(["api", "-X", "DELETE", f"repos/{repo}/issues/{num}/labels/{sg.PENDING_LABEL}"])
+        notes.append(f"removed the {sg.PENDING_LABEL} label")
+    fresh = load(gh, viewer, repo, num)
+    if fresh["status"] != "approved":
+        raise ActionError("Wrote the approval, but reading the PR back doesn't show it. Check the "
+                          f"readout on GitHub: {item['readout']['url'] if item['readout'] else item['url']}")
+    return fresh, notes
+
+
+def request_changes(gh, item, text):
+    """Post the user's words as a reply. Returns the comment URL."""
+    text = (text or "").strip()
+    if not text:
+        raise ActionError("Say what to change, then press Post request.")
+    if len(text) > MAX_TEXT:
+        raise ActionError(f"Keep the request under {MAX_TEXT} characters.")
+    msg = f"**Changes requested** on `{item['head'][:7]}`, from the sign-off queue:\n\n{text}\n"
+    if item["state"] == "merged":
+        msg += ("\nThis PR has already merged, so the change needs a follow-up issue: run "
+                f"`/signoff {item['url']}` in a session to file it.\n")
+    else:
+        msg += f"\nAfter the changes, run `/signoff {item['url']}` for a readout of the new commit.\n"
+    posted = gh(["api", f"repos/{item['repo']}/issues/{item['number']}/comments", "--input", "-"],
+                payload={"body": msg}) or {}
+    return posted.get("html_url") or item["url"]
+
+
+# ---------------------------------------------------------------------------------------------
+# The page
+
+
+class Queue:
+    def __init__(self, gh, viewer, items, token=None):
+        self.gh, self.viewer, self.items = gh, viewer, items
+        self.token = token or secrets.token_urlsafe(24)
+        self.done = {}  # index -> (decision, notes, link)
+        self.flash = None  # (index, text, is_error), shown once
+        self.lock = threading.Lock()
+        self.last = time.monotonic()
+
+    def next_index(self):
+        return next((i for i in range(len(self.items)) if i not in self.done), None)
+
+    def act(self, i, action, text):
+        """Run one action on item i. Returns True when the queue moves on."""
+        item = self.items[i]
+        name = f"{item['repo']}#{item['number']}"
+        with self.lock:
+            if i in self.done:
+                return True
+            try:
+                if action == "approve":
+                    fresh, notes = approve(self.gh, self.viewer, item)
+                    self.items[i] = fresh
+                    self.done[i] = ("Approved", notes, (fresh["readout"] or {}).get("url") or fresh["url"])
+                elif action == "changes":
+                    link = request_changes(self.gh, item, text)
+                    self.done[i] = ("Changes requested", ["posted your words as a reply"], link)
+                elif action == "hold":
+                    self.done[i] = ("Held" if item["status"] in ("ready", "approved") else "Skipped",
+                                    ["nothing written"], item["url"])
+                else:
+                    raise ActionError("Unknown action.")
+            except (ActionError, GhError) as exc:
+                self.flash = (i, str(exc), True)
+                return False
+            decision, notes, _ = self.done[i]
+            self.flash = (self.next_index(), f"{decision}: {name} ({'; '.join(notes)}).", False)
+            return True
+
+
+CSS = """
+:root{color-scheme:light dark;--fg:#1f2328;--bg:#fff;--muted:#59636e;--line:#d1d9e0;--accent:#0969da;
+--ok:#1a7f37;--bad:#cf222e;--panel:#f6f8fa}
+@media (prefers-color-scheme:dark){:root{--fg:#f0f6fc;--bg:#0d1117;--muted:#9198a1;--line:#3d444d;
+--accent:#4493f8;--ok:#3fb950;--bad:#f85149;--panel:#151b23}}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);background:var(--bg)}
+header{position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line);padding:.6rem 1.2rem}
+nav{font-size:.875rem;color:var(--muted)} nav a{margin-right:.6rem}
+h1{font-size:1.25rem;margin:.3rem 0} a{color:var(--accent)} p{margin:.3rem 0}
+.state{color:var(--muted);font-size:.875rem}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-start;margin:.4rem 0}
+button{font:inherit;padding:.35rem .9rem;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+button.primary{background:var(--ok);border-color:var(--ok);color:#fff}
+button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+details{border:1px solid var(--line);border-radius:6px;padding:.3rem .7rem} summary{cursor:pointer}
+textarea{display:block;width:min(40rem,80vw);min-height:5rem;margin:.4rem 0;font:inherit}
+.msg{padding:.4rem .7rem;border-left:4px solid var(--ok);background:var(--bg)}
+.msg.error{border-color:var(--bad)}
+.help{font-size:.8rem;color:var(--muted)}
+main{padding:1rem 1.2rem;max-width:60rem}
+table{border-collapse:collapse} td,th{border:1px solid var(--line);padding:.3rem .6rem;text-align:left}
+pre{white-space:pre-wrap;overflow-x:auto} img{max-width:100%}
+"""
+
+
+def _e(text):
+    return html.escape(str(text), quote=True)
+
+
+def _page(title, header, main):
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{_e(title)}</title>'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<style>{CSS}</style></head><body><header>{header}</header><main>{main}</main></body></html>')
+
+
+def _link(url, text):
+    return f'<a href="{_e(url)}" target="_blank" rel="noreferrer noopener">{_e(text)}</a>'
+
+
+def _nav(q, current):
+    links = []
+    for i, it in enumerate(q.items):
+        mark = q.done[i][0] if i in q.done else ("current" if i == current else "waiting")
+        label = f"{i + 1}. {it['repo'].split('/')[-1]}#{it['number']} ({mark})"
+        links.append(f"<strong>{_e(label)}</strong>" if i == current
+                     else f'<a href="/{q.token}/item/{i}">{_e(label)}</a>')
+    return f'<nav aria-label="Sign-off queue">Sign-off queue: {" ".join(links)}</nav>'
+
+
+def _flash(q, i):
+    if not q.flash or q.flash[0] != i:
+        return ""
+    _, text, is_error = q.flash
+    q.flash = None
+    role = "alert" if is_error else "status"
+    return f'<p class="msg{" error" if is_error else ""}" role="{role}">{_e(text)}</p>'
+
+
+def render_item(q, i):
+    it = q.items[i]
+    n = len(q.items)
+    name = f"{it['repo']}#{it['number']}"
+    state = {"open": "Open: the merge is blocked until you approve",
+             "merged": f"Merged: flagged {sg.PENDING_LABEL}, waiting for your sign-off"}.get(it["state"], it["state"])
+    readout = it.get("readout")
+    head7 = it["head"][:7]
+    facts = [state, f"head commit {head7}" if head7 else "",
+             _link(readout["url"], "readout on GitHub") if readout else _link(it["url"], "PR on GitHub")]
+    form = f'<form method="post" action="/{q.token}/item/{i}" class="actions">'
+    if i in q.done:
+        decision, notes, link = q.done[i]
+        actions = f'<p>{_e(decision)} ({_e("; ".join(notes))}). {_link(link, "See it on GitHub")}</p>'
+        body = ""
+    elif it["status"] in ("ready", "approved"):
+        approve_label = "Approve merge" if it["status"] == "ready" else f"Remove the {sg.PENDING_LABEL} label"
+        actions = (form + f'<button class="primary" name="action" value="approve" accesskey="a">{approve_label}</button>'
+                   '<button name="action" value="hold" accesskey="h">Hold</button>'
+                   '<details><summary accesskey="r">Request changes</summary>'
+                   '<label for="text">What should change? Posted on the PR as your reply.</label>'
+                   '<textarea id="text" name="text" maxlength="10000"></textarea>'
+                   '<button name="action" value="changes">Post request</button></details></form>'
+                   '<p class="help">Keys: Alt+A approve, Alt+H hold, Alt+R request changes (Alt+Shift in '
+                   'Firefox). Approve ticks the readout\'s box on GitHub, the record the merge gate reads; '
+                   'Hold writes nothing.</p>')
+        if it["status"] == "approved":
+            actions += '<p class="help">You already ticked the box on GitHub; only the label is left.</p>'
+        body = (readout or {}).get("html") or f"<pre>{_e((readout or {}).get('body', ''))}</pre>"
+    else:
+        why = {"no-readout": f"There is no readout for the head commit {head7} yet.",
+               "no-box": "The readout for the head commit has no unticked Approve merge box.",
+               "error": f"The queue could not read this PR: {it.get('error', '')}"}[it["status"]]
+        actions = (f'<p>{_e(why)} Run <code>/signoff {_e(it["url"])}</code> in a session to post one; '
+                   f'it will be in the queue next time.</p>' + form +
+                   '<button name="action" value="hold" accesskey="s">Skip</button></form>')
+        body = ""
+    header = (_nav(q, i) + _flash(q, i) +
+              f'<h1>{_e(f"{i + 1} of {n}:")} {_link(it["url"], name)} {_e(it["title"])}</h1>'
+              f'<p class="state">{" · ".join(f for f in facts if f)}</p>' + actions)
+    return _page(f"Sign-off {i + 1} of {n}: {name}", header, f'<article aria-label="Readout">{body}</article>')
+
+
+def render_summary(q):
+    rows = []
+    for i, it in enumerate(q.items):
+        decision, notes, link = q.done.get(i, ("Not decided", [], it["url"]))
+        name = f"{it['repo']}#{it['number']}"
+        rows.append(f"<tr><td>{i + 1}</td><td>{_link(it['url'], name)}</td><td>{_e(it['title'])}</td>"
+                    f"<td>{_e(decision)}</td><td>{_link(link, '; '.join(notes) or 'open')}</td></tr>")
+    held = sum(1 for d in q.done.values() if d[0] in ("Held", "Skipped"))
+    header = (_nav(q, None) + _flash(q, None) + "<h1>Sign-off queue: done</h1>"
+              f'<p>{len(q.done)} of {len(q.items)} answered'
+              f'{f", {held} held or skipped: they stay in the queue for next time" if held else ""}.</p>'
+              f'<form method="post" action="/{q.token}/quit" class="actions">'
+              '<button name="action" value="quit" accesskey="q">Stop the queue</button></form>')
+    main = ('<table><caption>What was recorded</caption><thead><tr><th>#</th><th>PR</th><th>Title</th>'
+            f'<th>Answer</th><th>Written</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+    return _page("Sign-off queue: done", header, main)
+
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": ("default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; "
+                                "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+}
+
+
+def make_handler(q):
+    class Handler(BaseHTTPRequestHandler):
+        host = None  # "127.0.0.1:<port>", set once the server is bound
+        server_ref = None
+
+        def log_message(self, fmt, *args):  # keep the terminal quiet
+            pass
+
+        def _send(self, code, body, location=None):
+            data = body.encode("utf-8")
+            self.send_response(code)
+            for k, v in SECURITY_HEADERS.items():
+                self.send_header(k, v)
+            if location:
+                self.send_header("Location", location)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _route(self):
+            """Path parts after the secret, or None once a refusal has been sent."""
+            if self.headers.get("Host") != self.host:
+                self._send(403, "Refused: wrong Host.")
+                return None
+            parts = self.path.split("?", 1)[0].strip("/").split("/")
+            if not secrets.compare_digest(parts[0].encode(), q.token.encode()):
+                self._send(404, "Not found.")
+                return None
+            q.last = time.monotonic()
+            return [p for p in parts[1:] if p]
+
+        def _index(self, rest):
+            if len(rest) == 2 and rest[0] == "item" and rest[1].isdigit() and int(rest[1]) < len(q.items):
+                return int(rest[1])
+            return None
+
+        def do_GET(self):
+            rest = self._route()
+            if rest is None:
+                return
+            if not rest:
+                i = q.next_index()
+                self._send(200, render_item(q, i) if i is not None else render_summary(q))
+                return
+            i = self._index(rest)
+            if i is None:
+                self._send(404, "Not found.")
+                return
+            self._send(200, render_item(q, i))
+
+        def do_POST(self):
+            rest = self._route()
+            if rest is None:
+                return
+            origin = self.headers.get("Origin")
+            if origin not in (None, "null", f"http://{self.host}") or \
+                    self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+                self._send(403, "Refused: the request came from another site.")
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= MAX_FORM:
+                self._send(413, "Refused: form too large.")
+                return
+            form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+            action = (form.get("action") or [""])[0]
+            if rest == ["quit"]:
+                self._send(200, _page("Sign-off queue stopped", "<h1>The sign-off queue has stopped.</h1>",
+                                      "<p>Close this tab. Run the queue again to see what still waits.</p>"))
+                threading.Thread(target=self.server_ref.shutdown, daemon=True).start()
+                return
+            i = self._index(rest)
+            if i is None:
+                self._send(404, "Not found.")
+                return
+            moved = q.act(i, action, (form.get("text") or [""])[0])
+            self._send(303, "", location=f"/{q.token}/" if moved else f"/{q.token}/item/{i}")
+
+    return Handler
+
+
+def start_server(q, port=0):
+    """Bind on 127.0.0.1 and return (server, url); the caller runs `serve_forever`."""
+    handler = make_handler(q)
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    handler.host = f"127.0.0.1:{server.server_address[1]}"
+    handler.server_ref = server
+    return server, f"http://{handler.host}/{q.token}/"
+
+
+def _idle_watch(q, server, idle):
+    while True:
+        time.sleep(min(60, idle))
+        if time.monotonic() - q.last > idle:
+            server.shutdown()
+            return
+
+
+# ---------------------------------------------------------------------------------------------
+# Command line
+
+
+def table(items):
+    lines = [f"{'#':>3}  {'PR':<36} {'state':<7} status"]
+    for i, it in enumerate(items, 1):
+        lines.append(f"{i:>3}  {it['repo'] + '#' + str(it['number']):<36} {it['state']:<7} "
+                     f"{STATUS_TEXT[it['status']]}: {it['title']}")
+    return "\n".join(lines)
+
+
+def main(argv=None, gh=run_gh):
+    ap = argparse.ArgumentParser(description="Read and approve design sign-off readouts in succession.")
+    ap.add_argument("--owner", action="append", help="repository owner to search (repeatable)")
+    ap.add_argument("--repo", action="append", help="repository owner/name to search (repeatable)")
+    ap.add_argument("--list", action="store_true", help="print the queue and exit")
+    ap.add_argument("--json", action="store_true", help="print the queue as JSON and exit")
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--no-browser", action="store_true", help="print the page URL without opening it")
+    args = ap.parse_args(argv)
+    if args.owner or args.repo:
+        owners, repos = args.owner or [], args.repo or []
+    else:
+        owners, repos = list(DEFAULT_OWNERS), list(DEFAULT_REPOS)
+
+    def log(msg):
+        print(f"[signoff-queue] {msg}", file=sys.stderr)
+
+    try:
+        viewer, items = build_queue(gh, owners, repos, log)
+    except GhError as exc:
+        log(f"could not build the queue: {exc}")
+        return 1
+    if args.json:
+        keep = ("repo", "number", "url", "title", "state", "head", "labels", "status", "allow", "gate")
+        print(json.dumps([{k: it.get(k) for k in keep} for it in items], indent=2))
+        return 0
+    if not items:
+        print("Nothing awaits your sign-off.")
+        return 0
+    print(table(items))
+    if args.list:
+        return 0
+    q = Queue(gh, viewer, items)
+    server, url = start_server(q, args.port)
+    threading.Thread(target=_idle_watch, args=(q, server, IDLE_SECONDS), daemon=True).start()
+    print(f"\nSign-off queue: {url}\nStops after {IDLE_SECONDS // 60} idle minutes, from the page, or Ctrl+C.")
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    answered = len(q.done)
+    print(f"Stopped: {answered} of {len(items)} answered.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

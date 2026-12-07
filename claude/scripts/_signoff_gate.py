@@ -41,6 +41,10 @@ How it decides, in `decide()`:
 
 Limit (ADR-170): Claude runs `gh` with the user's token, so it could tick the box itself. The gate
 proves the sign-off record exists for this commit, not that a human made it.
+
+`signoff-queue.py` (dev-env#1462) also imports `_signoff_bodies`, `_READOUT_RE` and `_same_commit`
+despite their leading underscore, so the queue reads approvals exactly as this gate does: don't
+rename them or change their shape without updating it.
 """
 import re
 
