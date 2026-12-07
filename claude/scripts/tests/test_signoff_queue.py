@@ -753,6 +753,12 @@ class ModBackend(unittest.TestCase):
             self.assertEqual((code, out["ok"]), (1, False), argv)
             self.assertEqual(g.writes, [], argv)
 
+    def test_pr_names_github_cannot_have_are_refused_before_any_read(self):
+        for ref in ("brownm09/..#1", "brownm09/.#1", "brown.m09/dev-env#1", "../..#1"):
+            self.assertIsNone(sq.PR_REF_RE.fullmatch(ref), ref)
+        for ref in ("brownm09/dev-env#1", "merickvaughn/lifting-logbook#3", "brownm09/.github#2"):
+            self.assertIsNotNone(sq.PR_REF_RE.fullmatch(ref), ref)
+
     def test_no_readout_offers_nothing_to_approve(self):
         code, out = run_main(["--approve", "brownm09/dev-env#8", "--head", HEAD, "--shown", "0" * 64], self.g)
         self.assertEqual((code, out["ok"]), (1, False))
