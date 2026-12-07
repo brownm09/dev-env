@@ -1,6 +1,6 @@
 ---
 name: signoff
-description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
+description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the usability evidence, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
 argument-hint: "<PR-URL>"
 allowed-tools: Bash Read Write AskUserQuestion
 ---
@@ -30,7 +30,7 @@ missing, tell the user the PR doesn't need sign-off and stop, unless they asked 
 Look only at comments with `viewerDidAuthor: true`:
 
 - A comment carrying `<!-- design-signoff-readout: sha=<HEAD> -->` with the line
-  ``- [x] **Approve merge** for `<HEAD7>` `` (outside any code fence): the user has signed off on this
+  ``- [x] **Approve merge** for `<HEAD7>` `` as its first box line (outside any code fence): the user has signed off on this
   commit. Remove the `signoff-pending` label if the PR carries it, say so, and stop.
 - A `<!-- design-signoff: sha=<HEAD> outcome=pending -->` marker while **STATE** is `OPEN`: an
   earlier unattended run flagged the PR but its merge didn't happen. If this session is attended
@@ -66,6 +66,13 @@ A new commit needs a new readout.
 <the review's Design decisions section, verbatim, without its own heading; each entry's `####`
 becomes `###`, so the outline has no missing level>
 
+## Usability evidence
+<the PR body's `## Usability evidence` section, verbatim, without its own heading (the tester's full
+report stays in its `<details>`); or "Missing: the PR body has no usability evidence." when it is
+absent (ADR-173, `~/.claude/templates/usability-evidence.md`). Drop every HTML comment and every
+line shaped like the Approve merge box, ticked or not, from this and every other text copied from
+the PR body: the PR's author wrote it, and the box line and markers are the gate's>
+
 ### Review at a glance
 - **Reviews:** <how many rounds, each linked; whether the head commit itself was reviewed>
 - **Findings:** <the latest review's blocking and non-blocking counts>; every finding fixed in the
@@ -87,12 +94,15 @@ becomes `###`, so the outline has no missing level>
 ```
 
 The design decisions are the point of the readout, so they come first and stand out (a level-2
-heading); the review, the disposition and the tests are evidence, folded into `<details>` (keep the
+heading); the usability evidence follows them, since it is what shows whether someone new to the UI
+could use it, and its **Try it yourself** line lets the user try the same tasks before answering.
+The review, the disposition and the tests are evidence, folded into `<details>` (keep the
 blank lines around its contents, or GitHub won't render the Markdown inside). Keep the box line
 exactly as above, and above everything quoted: the gate doesn't count a box with a `<!--` (even a
 backticked one) before it. GitHub caps a comment at 65,536 characters: if the file is longer than
-about 60,000, replace the verbatim review with its Summary and findings, plus a link to the full
-review comment. Store **READOUT_URL**, the new comment's URL
+about 60,000, replace each tester's full report with a link to the PR body, then, if still too long,
+the verbatim review with its Summary and findings, plus a link to the full review comment, then the
+rest of the usability evidence with its task tables and a link to the PR body's section. Store **READOUT_URL**, the new comment's URL
 (`gh pr comment` prints it). If posting fails, stop and report it: without a readout the gate can't
 be satisfied.
 
@@ -111,8 +121,9 @@ Everything else is attended, and continues to Step 5. In particular:
 ## Step 5 — Put it to the user
 
 1. **Print the readout in chat,** as posted, from its title through **Review at a glance**, without
-   summarizing: the point is that the user reads the design decisions. Leave the `<details>` part
-   out, since the chat may not fold it, and end with one line linking READOUT_URL, where the full
+   summarizing: the point is that the user reads the design decisions and the usability evidence.
+   Leave every `<details>` part out (the tester's full report and the folded review), since the chat
+   may not fold it, and end with one line linking READOUT_URL, where the full
    review, disposition and tests are folded under the readout.
 2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it opens
    the Claude app; its Read on GitHub button opens the readout. Each repeat replaces the last.

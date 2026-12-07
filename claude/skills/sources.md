@@ -219,3 +219,30 @@ posts on company engineering blogs, and books with canonical URLs.
 
 - **Extract Function** | Martin Fowler | https://refactoring.com/catalog/extractFunction.html |
   Catalog entry from Fowler's *Refactoring* (2nd ed.); the canonical case for pulling a fragment of logic into its own well-named function to improve readability, enable reuse, and make the extracted logic independently testable; cite when centralizing inline resolution/config logic into a standalone helper.
+
+---
+
+## Usability Evaluation
+
+**tags: usability, ux, usability-testing, heuristic-evaluation, cognitive-walkthrough, sus, accessibility, wcag, synthetic-users**
+
+- **How to Conduct a Heuristic Evaluation** | Nielsen Norman Group | https://www.nngroup.com/articles/how-to-conduct-a-heuristic-evaluation/ |
+  Three to five independent evaluators, each of whom misses some issues, and the method cannot replace user research; cite when choosing an inspection method over a test with users.
+
+- **Evaluate Interface Learnability with Cognitive Walkthroughs** | Nielsen Norman Group | https://www.nngroup.com/articles/cognitive-walkthroughs/ |
+  The four per-step questions of a cognitive walkthrough and what it suits (new or unfamiliar workflows, no users involved); cite when assessing learnability for a first-time user.
+
+- **Thinking Aloud: The #1 Usability Tool** | Jakob Nielsen | https://www.nngroup.com/articles/thinking-aloud-the-1-usability-tool/ |
+  Why a participant verbalizing as they work exposes the misconceptions behind usability problems; cite when designing any task-based usability test.
+
+- **Comparison of Three One-Question, Post-Task Usability Questionnaires** | Jeff Sauro and Joseph Dumas, CHI 2009 | https://measuringu.com/wp-content/uploads/2017/07/Sauro_Dumas_CHI2009.pdf |
+  One-question post-task ratings compared at small samples; cite instead of a multi-item questionnaire when only a handful of participants exist.
+
+- **Synthetic Cognitive Walkthrough** | Zhong, McDonald and Hsieh | https://arxiv.org/abs/2512.03568 |
+  An LLM walkthrough completed more tasks than humans and found fewer of their failure points; cite when a model stands in for a usability-test participant.
+
+- **Synthetic Users: If, When, and How to Use AI-Generated Research Participants** | Rosala and Moran, Nielsen Norman Group | https://www.nngroup.com/articles/synthetic-users/ |
+  Synthetic users can complement, never replace, research with real people; cite when deciding how much weight a model tester's result carries.
+
+- **Selecting Web Accessibility Evaluation Tools** | W3C WAI | https://www.w3.org/WAI/test-evaluate/tools/selecting/ |
+  Tools can't determine accessibility, only assist, and human judgement is required; cite when an automated scan is offered as accessibility evidence.
