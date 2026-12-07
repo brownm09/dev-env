@@ -352,11 +352,20 @@ class EndToEnd(unittest.TestCase):
                     "gh api -X PUT repositories/123/pulls/5/merge",
                     "gh api -X PUT repos/o/r/pulls/5/merge; gh api -X PUT repos/o/r/pulls/$N/merge",
                     'gh pr merge "$N" --squash', "gh pr merge $N", 'gh pr merge 5 --repo "$R"',
-                    "gh pr merge %N%"):
+                    "GH_REPO=$R gh pr merge 5",
+                    # A merge path outside quotes that the endpoint parse doesn't follow.
+                    "gh api -X PUT -F x=@repos/o/r/pulls/9/merge"):
             with self.subTest(cmd=cmd):
                 r = run_hook(cmd, pr(NO))
                 self.assertEqual(r.returncode, 2, r.stdout)
                 self.assertIn("write them literally", r.stderr)
+        # Re-review findings: a `%` in a branch name isn't a variable, and a query string on a
+        # literal endpoint is still readable, so these reach the sign-off check.
+        for cmd in ("gh pr merge feat/100%-fix --squash", "gh api -X PUT repos/o/r/pulls/1/merge?x=1"):
+            with self.subTest(cmd=cmd):
+                r = run_hook(cmd, pr(YES))
+                self.assertNotIn("write them literally", r.stderr)
+                self.assertIn("/signoff", r.stderr)
 
     def test_rest_read_or_field_mention_is_not_a_merge(self):
         # A GET of the merge path checks whether it merged; a PUT to another endpoint that only

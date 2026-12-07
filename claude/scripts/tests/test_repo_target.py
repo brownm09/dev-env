@@ -418,6 +418,14 @@ def test_repo_from_flag_attached_r_and_gh_repo_prefix() -> str:
     assert rt.repo_from_gh_repo_prefix("GH_REPO=https://github.com/o/r gh pr merge 5") == "o/r"
     assert rt.repo_from_gh_repo_prefix("GH_REPO=o/r gh pr view 5; gh pr merge 5") is None
     assert rt.repo_from_gh_repo_prefix('gh pr merge 5 --subject "GH_REPO=o/r gh pr merge"') is None
+    # Re-review findings: a decoy inside quotes or an echo isn't the merge's prefix, and a value
+    # that isn't owner/repo comes back as written, not as a slug.
+    assert rt.repo_from_gh_repo_prefix('echo "GH_REPO=x/y gh pr merge 5"; gh pr merge 5') is None
+    assert rt.repo_from_gh_repo_prefix("echo GH_REPO=x/y gh pr merge 5") is None
+    assert rt.repo_from_gh_repo_prefix("if true; then GH_REPO=o/r gh pr merge 5; fi") == "o/r"
+    assert rt.repo_from_gh_repo_prefix("GH_REPO=$R gh pr merge 5") == "$R"
+    assert not rt.is_repo_slug("$R") and not rt.is_repo_slug("ghe.example.com/o/r")
+    assert rt.is_repo_slug("o/r")
     return "-Ro/r and GH_REPO=o/r name the repo"
 
 

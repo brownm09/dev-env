@@ -81,7 +81,8 @@ from _hookio import (
     UNRESOLVED_DIR,
 )
 import _hookutil
-from _repo_target import merge_args, repo_from_flag, repo_from_gh_repo_prefix, repo_from_pr_url
+from _repo_target import (is_repo_slug, merge_args, repo_from_flag, repo_from_gh_repo_prefix,
+                          repo_from_pr_url)
 
 _TESTING_ITEM_RE = re.compile(r'^(\d+)\.\s+\*\*')
 _ADR_ROW_RE = re.compile(r'^\|\s*\[(\d+)\]\(')
@@ -285,7 +286,8 @@ def main():
         # repo isn't this check's business, wherever it runs.
         args = merge_args(command) or ""
         named = repo_from_flag(args) or repo_from_pr_url(args) or repo_from_gh_repo_prefix(command)
-        if named and not is_dev_env_repo("/" + named):
+        # A `GH_REPO=$R` it can't read isn't another repo.
+        if named and is_repo_slug(named) and not is_dev_env_repo("/" + named):
             sys.exit(0)
         sys.stderr.write(UNRESOLVED_DIR_MESSAGE + "\n")
         sys.exit(2)

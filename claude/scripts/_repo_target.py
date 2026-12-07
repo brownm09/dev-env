@@ -111,10 +111,15 @@ _REPO_FLAG_RE = re.compile(
     r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"
 )
 # `GH_REPO=o/r gh pr merge ...`: gh reads the repo from the variable when no `--repo` is given
-# (https://cli.github.com/manual/gh_help_environment). Group 1 is the value, quotes and all.
+# (https://cli.github.com/manual/gh_help_environment). Searched on a mask_quoted_spans copy and
+# anchored at a statement start, so `echo "GH_REPO=x/y gh pr merge 5"` isn't read as one. Group 1
+# is the value's span; the value itself comes from the real command.
 _GH_REPO_MERGE_PREFIX_RE = re.compile(
-    r"(?<!\S)GH_REPO=(\"[^\"]*\"|'[^']*'|[^\s\"']+)\s+(?:[A-Za-z_]\w*=\S*\s+)*" + GH_PR_MERGE,
+    r"(?:^|[;&|(\n{])\s*(?:(?:if|then|elif|else|do|while|until|time|!)\s+)*"
+    r"(?:[A-Za-z_]\w*=\S*\s+)*GH_REPO=(\S+)\s+(?:[A-Za-z_]\w*=\S*\s+)*" + GH_PR_MERGE,
     re.IGNORECASE)
+_REPO_SLUG_RE = re.compile(
+    r"(?:https?://)?(?:www\.)?(?:github\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/?")
 
 # github.com/<owner>/<repo>/pull/<N> and .../issues/<N>.  Scheme-agnostic (a PR
 # URL is always https in practice, but requiring it bought nothing and the
@@ -167,13 +172,22 @@ def repo_from_flag(text: str) -> str | None:
 
 def repo_from_gh_repo_prefix(command: str) -> str | None:
     """``owner/repo`` from a ``GH_REPO=owner/repo`` assignment just before ``gh pr merge`` in
-    *command*, or ``None``. Only the inline prefix counts, not an earlier ``export GH_REPO``."""
-    m = _GH_REPO_MERGE_PREFIX_RE.search(command)
+    *command*, or ``None``. Only the inline prefix counts, not an earlier ``export GH_REPO``.
+
+    A value that isn't a plain ``owner/repo`` (a variable, a ``HOST/owner/repo``) comes back as
+    written, quotes removed, so a caller can tell the merge names a repo it can't read; use
+    ``is_repo_slug`` before treating it as one."""
+    m = _GH_REPO_MERGE_PREFIX_RE.search(mask_quoted_spans(command))
     if not m:
         return None
-    value = m.group(1).strip("\"'")
-    slug = re.fullmatch(r"(?:https?://)?(?:www\.)?(?:github\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/?", value)
+    value = command[m.start(1):m.end(1)].replace('"', "").replace("'", "")
+    slug = _REPO_SLUG_RE.fullmatch(value)
     return slug.group(1) if slug else value
+
+
+def is_repo_slug(value: str) -> bool:
+    """True iff *value* is a plain ``owner/repo``."""
+    return bool(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value))
 
 
 def _invocation_args(command: str, invocation_re: re.Pattern) -> str | None:

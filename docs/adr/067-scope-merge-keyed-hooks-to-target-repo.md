@@ -230,32 +230,38 @@ whose PR number is a variable (`gh api -X PUT .../pulls/$N/merge`), and that `GH
    each directory change before the merge applied in order, Git Bash `/c/` and `~` translated, and
    `UNRESOLVED_DIR` for a change it can't follow. A `cd` is followed only to a directory that
    exists. A `cd` inside `( ... )` lasts until the subshell closes, so `(cd X && gh pr merge 5)`
-   merges in X. A `cd` that may not run (after `||`, or in an `if`, `while`, `until` or `for`
-   block) can't be followed. The findings gate (and through it the `--auto` gate) and the
-   numbering check use the sentinel.
+   merges in X, and a redirect after the `)` doesn't change that. A `cd` that may not run can't
+   be followed: after `||` (also `|| {` or `|| \` and a new line), in an `if`, `while`, `until`,
+   `for` or `case` block, or after `&&` in a chain that ends before the merge. The findings gate
+   (and through it the `--auto` gate) and the numbering check use the sentinel.
 2. `effective_merge_dir` wraps it for the post-merge hooks and returns None where the sentinel
    would be. Those hooks act on the merged repo (move its board items, pull it, confirm its PR),
    so on None they skip, and `confirm_merge_via_gh` with no PR number and no directory returns
    None. Only `pr-merge-reminder.py`, which just labels a reminder, falls back to the session
    directory.
 3. The numbering check **blocks** on `UNRESOLVED_DIR` with the fix (a literal path), unless the
-   merge names a repo other than dev-env (`--repo`, `-Ro/r`, a PR URL, or `GH_REPO=`).
+   merge names a repo other than dev-env (`--repo`, `-Ro/r`, a PR URL, or `GH_REPO=`). A
+   `GH_REPO=` value that isn't a literal `owner/repo` (`GH_REPO=$R`) doesn't count.
 4. `is_pr_merge_command` accepts a `( ... )` subshell opener and the compound-command keywords
    (`if`, `then`, `elif`, `else`, `do`, `while`, `until`, `time`, `!`) before `gh pr merge`; the
    argument parsers stop at the `)` that closes a subshell. `is_help_only` looks for `--help`
    and `-h` outside quoted values, so a `--subject` mentioning them doesn't skip the gates.
 5. `_hookio.rest_merge_endpoints` reads the endpoint of each `gh api` PUT (its own positional
-   argument, quotes removed, `{owner}/{repo}` kept whole), so a merge path that only appears in a
-   field value or a later statement doesn't count. `is_rest_merge_command(command,
-   any_number=True)` asks whether any endpoint is a merge endpoint, whatever its PR number. Only
-   the findings gate passes it. It **blocks**, with the fix (write it literally, one merge per
-   command), when any endpoint isn't `repos/<owner>/<repo>/pulls/<N>/merge` with a literal
+   argument, quotes removed, `{owner}/{repo}` kept whole, across Bash and PowerShell line
+   continuations and with a query string or attached redirect allowed), so a merge path that
+   only appears in a field value or a later statement doesn't count. `is_rest_merge_command(
+   command, any_number=True)` asks whether any endpoint is a merge endpoint, whatever its PR
+   number, or failing that whether a merge path appears outside quotes at all. Only the findings
+   gate passes it. It **blocks**, with the fix (write it literally, one merge per command), when
+   no endpoint parses or any endpoint isn't `repos/<owner>/<repo>/pulls/<N>/merge` with a literal
    number and a literal repo or gh's `{owner}/{repo}`. The post-merge hooks keep the
    literal-only default.
 6. The findings gate reads `gh pr merge`'s PR and repo from the real text, quotes removed, and
    **blocks** with the same fix when either is a variable (`gh pr merge "$N"`): it used to read a
-   masked value, fail to read the PR, and let the merge through. It reads `GH_REPO=o/r` before
-   `gh pr merge` as naming the repo, with `--repo` taking precedence as in `gh`.
+   masked value, fail to read the PR, and let the merge through. A `%` isn't a variable here:
+   neither Bash nor PowerShell expands cmd.exe's `%N%`, and a branch name may contain one. It
+   reads `GH_REPO=o/r` as naming the repo when the assignment starts the merge's own statement
+   (not inside quotes or an `echo`), with `--repo` taking precedence as in `gh`.
    `_repo_target.repo_from_flag` reads the attached `-Ro/r` form for every hook.
 
 **The rule these follow:** when unsure which PR or checkout a merge acts on, a blocking gate blocks
@@ -278,7 +284,10 @@ with a fix the session can always apply, and a hook that acts on the merged repo
 
 **Residual gaps.** `export GH_REPO=o/r; gh pr merge 5` (a separate statement) is still read in
 the session repo. The post-merge hooks don't read `GH_REPO` either. With two literal REST merges
-in one command, the gate checks only the first.
+in one command, or a `gh pr merge` and a REST merge together, the gate checks only one, and a
+`cd` after a background `&` (`sleep 1 & cd X; gh pr merge 5`) isn't seen; both are tracked in
+[#1474](https://github.com/brownm09/dev-env/issues/1474). `(cd X) | cat; gh pr merge 5` is
+unresolved and blocks, though the merge runs in the session directory.
 
 **References:** Issues [#1465](https://github.com/brownm09/dev-env/issues/1465),
 [#1467](https://github.com/brownm09/dev-env/issues/1467),

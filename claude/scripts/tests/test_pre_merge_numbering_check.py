@@ -429,8 +429,10 @@ def test_main_non_merge_command_is_noop():
 def test_main_unresolved_directory_change_blocks_with_the_fix():
     # dev-env#1467: a blocking gate must not guess the checkout after a cd it can't follow.
     with tempfile.TemporaryDirectory() as tmp:
+        # A GH_REPO it can't read isn't another repo (re-review finding).
         for command in ('cd "$REPO" && gh pr merge 5 --squash', "cd /no/such/dir && gh pr merge 5",
-                        "cd $X && gh pr merge https://github.com/brownm09/dev-env/pull/5"):
+                        "cd $X && gh pr merge https://github.com/brownm09/dev-env/pull/5",
+                        'cd "$X" && GH_REPO=$R gh pr merge 5'):
             proc = _run_hook({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": tmp})
             if proc.returncode != 2 or "literal path" not in proc.stderr:
                 raise AssertionError(f"{command!r}: expected the block with the fix, got "

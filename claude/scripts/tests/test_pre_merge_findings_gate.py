@@ -94,6 +94,11 @@ def test_parse_merge_target_reads_quoted_values():
         "https://github.com/o/r/pull/5", None)
     # A quoted --subject value is still skipped whole.
     assert mod._parse_merge_target('gh pr merge 5 --subject "a b --repo x/y" --repo o/r') == ("5", "o/r")
+    # Re-review findings: a merge mentioned inside quotes isn't the merge, and the -F/--body-file
+    # and -A values aren't the PR.
+    assert mod._parse_merge_target('echo "gh pr merge 99"; gh pr merge 5') == ("5", None)
+    for flag in ("-F", "--body-file", "-A"):
+        assert mod._parse_merge_target(f"gh pr merge {flag} x.txt 5") == ("5", None), flag
 
 
 def test_parse_merge_target_stops_at_subshell_close():

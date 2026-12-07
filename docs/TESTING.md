@@ -427,13 +427,17 @@ For a one-line navigational map of the older tests, see
     directories: Git Bash `/c/Users`, `~`, quoted, relative and chained `cd`s are followed; a `cd`
     inside quotes or a heredoc and `echo abcd` are not a `cd`; and an unfollowable one is
     `UNRESOLVED_DIR` while `effective_merge_dir` returns None (so the post-merge hooks skip). A
-    `cd` inside `( ... )` lasts until the subshell closes, and a `cd` that may not run (after `||`,
-    in an `if`/`while`/`for` block) is unresolved. That `is_pr_merge_command` matches a merge inside
+    `cd` inside `( ... )` lasts until the subshell closes, a redirect after the `)` included, and a
+    `cd` that may not run is unresolved: after `||` (also `|| {` and `|| \` with a new line), in an
+    `if`/`while`/`for`/`case` block, or after `&&` in a chain that ends before the merge. That
+    `is_pr_merge_command` matches a merge inside
     `( ... )` or an `if`/`while` block but not `iffy gh pr merge`, and that a quoted value mentioning
     `-h` doesn't make a merge help-only. That `is_rest_merge_command(..., any_number=True)` matches a
     `$N`, `${N}`, nested `$(...)` or split-quoted PR number while the default stays literal-only, and
     that `rest_merge_endpoints` reads only the PUT invocation's own endpoint, so a merge path in a
-    field value or a later statement doesn't count. The gates' own parsers are pinned in items 38 and 52, and the stop-tile gate's
+    field value or a later statement doesn't count, while a query string, an attached redirect and
+    a Bash or PowerShell line continuation (LF or CRLF) still parse, and a merge path outside
+    quotes that no endpoint parse finds still counts as a merge. The gates' own parsers are pinned in items 38 and 52, and the stop-tile gate's
     first-word match in item 48. `created_item_url` (dev-env#1243) counts only a line holding nothing
     but an item URL: not a URL in prose, a `#issuecomment-` URL, or a sub-page. It also pins the *kind*
     and *repo* filters, last-match-wins, and skipping gh's "already exists" error.
@@ -1350,7 +1354,7 @@ For a one-line navigational map of the older tests, see
     number (dev-env#1309). Two end-to-end cases pin the directory resolution (dev-env#1467): a merge
     after a `cd` the hook can't follow (a variable, a missing path) blocks with the literal-path fix,
     and the same `cd` before a merge naming another repo (`--repo o/r`, a PR URL, `-Ro/r`,
-    `GH_REPO=`) exits 0.
+    `GH_REPO=`) exits 0. A `GH_REPO=$R` it can't read isn't another repo, so that merge blocks.
 
     ```bash
     py -3 claude/scripts/tests/test_pre_merge_numbering_check.py
@@ -1382,7 +1386,9 @@ For a one-line navigational map of the older tests, see
     `GH_REPO=` inside a quoted value ignored, and that it stops at the `)` closing a subshell, so
     `(gh pr merge 5)` reads ref `5`, not `5)`. It returns quoted values as written, quotes removed
     (`gh pr merge "$N"` reads `$N`, not a masked `####`), so the gate can block a variable target
-    instead of failing open on a PR read that can't succeed.
+    instead of failing open on a PR read that can't succeed. It finds the merge outside quotes
+    (`echo "gh pr merge 99"; gh pr merge 5` reads `5`) and skips the `-F`/`--body-file` and `-A`
+    values.
 
     ```bash
     py -3 claude/scripts/tests/test_pre_merge_findings_gate.py
@@ -3350,7 +3356,9 @@ For a one-line navigational map of the older tests, see
     alongside the repo). Also pins non-confusion with a `/pull/N` web URL ("pulls" vs. "pull").
     Also pins (dev-env#1468) that `repo_from_flag` reads the attached `-Ro/r` form but not `-r` or a
     quoted `-Rx/y`, and that `repo_from_gh_repo_prefix` reads an inline `GH_REPO=o/r` (quoted or a
-    github.com URL) before `gh pr merge` only, not before another command or inside a quoted value.
+    github.com URL) before `gh pr merge` only, not before another command, inside a quoted value or
+    after an `echo`, and returns a value that isn't `owner/repo` (`$R`) as written, which
+    `is_repo_slug` then rejects.
 
     ```bash
     py -3 claude/scripts/tests/test_repo_target.py

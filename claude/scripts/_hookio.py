@@ -11,8 +11,8 @@ instead of re-deriving (and re-breaking) the field precedence or the marker set.
 
 ``resolve_merge_dir`` (ADR-067, dev-env#1467) follows the top-level directory
 changes before a merge to the directory it runs in, or returns ``UNRESOLVED_DIR``;
-the merge gates block on that, and the advisory merge hooks use
-``effective_merge_dir``, which falls back to the session directory.
+the merge gates block on that, and the post-merge hooks use
+``effective_merge_dir``, which returns None there so they skip.
 
 ``split_top_level`` / ``scan_top_level`` (dev-env#499, ADR-050 Amendment 5; the
 split/scan extraction is dev-env#511, ADR-050 Amendment 7) are a stack-based
@@ -366,19 +366,28 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
     before the merge statement (*is_merge*, default `is_pr_merge_command`) is applied in order, a
     relative one against the one before, with Git Bash `/c/...` and `~` forms translated. A change
     inside a `( ... )` subshell lasts until the subshell closes, so `(cd X && gh pr merge 5)` merges
-    in X and `(cd X); gh pr merge 5` doesn't. A change this can't follow (a variable, `cd -`, `popd`,
-    a path that doesn't exist, a form it doesn't parse, or a `cd` that may not run: after `||`, or
-    in an `if`/`while`/`for` block) returns UNRESOLVED_DIR, unless a later absolute one replaces it. Gates
-    block on UNRESOLVED_DIR; advisory hooks use `effective_merge_dir`, which falls back to *cwd*.
+    in X and `(cd X) 2>&1; gh pr merge 5` doesn't. A change this can't follow (a variable, `cd -`,
+    `popd`, a path that doesn't exist, a form it doesn't parse, or a `cd` that may not run: after
+    `||`, in an `if`/`while`/`for`/`case` block, or after `&&` in a chain the merge isn't part of)
+    returns UNRESOLVED_DIR, unless a later absolute one replaces it. Gates block on UNRESOLVED_DIR;
+    the post-merge hooks use `effective_merge_dir`, which returns None there.
     """
     is_merge = is_merge or is_pr_merge_command
     saved = []  # the directory before each open subshell
-    blocks = 0  # open if/while/until/for blocks, whose body may not run
-    pos = 0
+    blocks = 0  # open if/while/until/for/case blocks, whose body may not run
+    pending = False  # a `cd` after `&&`, which didn't run if what came before failed
+    pos = prev_end = 0
     for stmt in split_top_level(command):
         at = command.find(stmt, pos)
-        after_or = at >= 0 and command[pos:at].rstrip().endswith("||")  # runs only if the last failed
-        pos = at + len(stmt) if at >= 0 else pos
+        if at >= 0:
+            pos = at + len(stmt)
+        if not re.sub(r"[\s{\\`]", "", stmt):
+            continue  # nothing but a `{` or a line continuation: the operator before it carries on
+        # The operator before this statement, past a `{` and a line continuation.
+        gap = re.sub(r"[\s{]|[\\`]\r?\n", "", command[prev_end:at]) if at >= 0 else ""
+        prev_end = pos
+        if pending and not gap.endswith(("&&", "||")):
+            cwd, pending = None, False  # the chain the `cd` was in ended before the merge
         stmt = stmt.lstrip()
         opener = _COMPOUND_PREFIX_RE.match(stmt).group(0)
         saved.extend([cwd] * opener.count("("))
@@ -387,24 +396,40 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
         keywords = opener.replace("(", " ").split()
         blocks += sum(w in ("if", "while", "until") for w in keywords)
         body = stmt[len(opener):]
-        if re.match(r"\s*for\s", body):
+        masked = mask_quoted_spans(body)
+        if re.match(r"\s*(?:for|case)\s", body):
             blocks += 1
-        elif re.match(r"\s*(?:fi|done)\b", body):
+        elif re.match(r"\s*(?:fi|done|esac)\b", body):
             blocks = max(blocks - 1, 0)
-        masked = mask_quoted_spans(body).rstrip()
-        closes = len(masked) - len(masked.rstrip(")"))
-        m = _CD_RE.match(body[:len(masked) - closes])
+        # The statement without its closing `)`s and the redirections after them, `(cd X) >/dev/null`.
+        tail = masked.rstrip()
+        while True:
+            trimmed = _REDIRECT_RE.sub("", tail).rstrip().rstrip(")").rstrip()
+            if trimmed == tail:
+                break
+            tail = trimmed
+        core = len(tail)
+        m = _CD_RE.match(body[:core])
         if m:
             verb, rest = m.group(1).lower(), (m.group(2) or "").strip()
-            if (keywords or blocks or after_or or verb in ("popd", "pop-location")
-                    or (verb == "pushd" and not rest)):
-                cwd = None  # may not run (`if cd X`, a loop body, `|| cd X`), or a stack this doesn't track
+            if (keywords or blocks or gap.endswith("||") or re.search(r"[()]", masked[:core])
+                    or verb in ("popd", "pop-location") or (verb == "pushd" and not rest)):
+                cwd = None  # may not run (`if cd X`, a loop body, `|| cd X`), or a form not followed
             elif verb in ("cd", "chdir", "pushd"):
                 cwd = _cd_path(rest, cwd)
+                pending = cwd is not None and gap.endswith("&&")
             else:  # PowerShell: only a plain path argument is followed
                 cwd = None if (not rest or rest.startswith("-")) else _cd_path(rest, cwd)
-        for _ in range(min(closes, len(saved))):
-            cwd = saved.pop()
+                pending = cwd is not None and gap.endswith("&&")
+        elif blocks and re.search(r"(?<![\w-])(?:cd|chdir|pushd|popd|set-location|push-location)\b",
+                                  masked, re.IGNORECASE):
+            cwd = None  # a `cd` in a `case` arm, `x) cd X`
+        if not blocks:  # a `case` arm's `x)` isn't a subshell
+            for ch in masked[core:] if m else masked:
+                if ch == "(":
+                    saved.append(cwd)
+                elif ch == ")" and saved:
+                    cwd = saved.pop()
     return UNRESOLVED_DIR if cwd is None else cwd
 
 
@@ -910,7 +935,10 @@ _STMT_END_RE = re.compile(r"&&|\|\||[;|\n)]")
 _GH_API_VALUE_FLAGS = frozenset({
     "-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "--input",
     "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
-_MERGE_ENDPOINT_RE = re.compile(r"/pulls/([^/]+)/merge/?$")
+_MERGE_ENDPOINT_RE = re.compile(r"/pulls/([^/?#]+)/merge/?(?:[?#]\S*)?$")
+# The merge path anywhere outside quotes: the backstop when no endpoint parses.
+_PULLS_MERGE_LOOSE_RE = re.compile(r"/pulls/[^/\s]+/merge\b")
+_ENDPOINT_WORD_RE = re.compile(r"[^\s<>]+")  # a redirect attached to the path ends the word
 
 
 def rest_merge_endpoints(command: str) -> list[str]:
@@ -921,7 +949,8 @@ def rest_merge_endpoints(command: str) -> list[str]:
     variable, a command substitution, a number); callers decide what they can use. Braces don't end
     the statement, so `gh api`'s `{owner}/{repo}` templating stays whole.
     """
-    command = strip_line_continuations(command)
+    # Bash `\` and PowerShell backtick line continuations, LF or CRLF.
+    command = re.sub(r"(?:\\|`)\r?\n", " ", strip_line_continuations(command))
     masked = mask_quoted_spans(command)
     found = []
     for m in _GH_API_ANYWHERE_RE.finditer(masked):
@@ -931,8 +960,7 @@ def rest_merge_endpoints(command: str) -> list[str]:
             continue
         # Word boundaries from the masked copy (a quoted or `$(...)` span is one word), text from
         # the real command.
-        words = [command[w.start():w.end()] for w in re.finditer(r"\S+", masked[:stop])
-                 if w.start() >= m.end()]
+        words = [command[w.start():w.end()] for w in _ENDPOINT_WORD_RE.finditer(masked, m.end(), stop)]
         i = 0
         while i < len(words):
             word = words[i]
@@ -980,7 +1008,9 @@ def is_rest_merge_command(command: str, *, any_number: bool = False) -> bool:
     if not scan_top_level(command, _check_gh_api_put_stmt):
         return False
     if any_number:
-        return bool(rest_merge_endpoints(command))
+        # A merge path outside quotes with no endpoint parsed still counts: the gate blocks it.
+        return bool(rest_merge_endpoints(command)
+                    or _PULLS_MERGE_LOOSE_RE.search(mask_quoted_spans(command)))
     return bool(_PULLS_MERGE_PATH_RE.search(command))
 
 

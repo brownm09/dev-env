@@ -354,6 +354,17 @@ def test_resolve_merge_dir_subshells_and_conditional_cds() -> str:
                 f"while true; do cd {r}; gh pr merge 5; break; done",
                 f"for x in a; do cd {r}; done; gh pr merge 5", f"cd {r} || cd {SESSION}; gh pr merge 5"):
         assert resolve_merge_dir(cmd, SESSION) is UNRESOLVED_DIR, cmd
+    # Re-review findings: a redirect after the subshell's `)` still closes it; `|| {`, `|| \`
+    # and a `case` arm hide a cd that may not run; a cd after `&&` in a chain that ends before
+    # the merge may not have run.
+    assert resolve_merge_dir(f"(cd {r}) >/dev/null 2>&1; gh pr merge 5", SESSION) == SESSION
+    assert resolve_merge_dir(f"cd {r} 2>/dev/null && git fetch; gh pr merge 5", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"{{ cd {r}; }} && gh pr merge 5", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"cd {r} && \\\n  gh pr merge 5", SESSION) == REPO_DIR
+    for cmd in (f"false || {{ cd {r}; }}; gh pr merge 5", f"false || \\\n  cd {r}; gh pr merge 5",
+                f"case $x in a) cd {r};; esac; gh pr merge 5", f"test -d x && cd {r}; gh pr merge 5",
+                f"(cd {r}) | cat; gh pr merge 5"):
+        assert resolve_merge_dir(cmd, SESSION) is UNRESOLVED_DIR, cmd
     return "subshell cds scoped to their subshell; conditional cds -> UNRESOLVED_DIR"
 
 
@@ -1339,6 +1350,12 @@ def test_rest_merge_endpoints() -> str:
         "repos/o/r/pulls/$N/merge"]
     assert rest_merge_pr_number("repos/o/r/pulls/9/merge") == 9
     assert rest_merge_pr_number("repos/o/r/pulls/$N/merge") is None
+    # Re-review finding: the forms main's whole-command path search caught must still parse.
+    for cmd in ("gh api -X PUT repos/o/r/pulls/9/merge?x=1", "gh api -X PUT repos/o/r/pulls/9/merge>out.json",
+                "gh api -X PUT `\r\n  repos/o/r/pulls/9/merge", "gh api -X PUT \\\r\n  repos/o/r/pulls/9/merge"):
+        assert rest_merge_endpoints(cmd) and rest_merge_pr_number(rest_merge_endpoints(cmd)[0]) == 9, cmd
+    # A merge path outside quotes that no endpoint parse finds still counts as a merge.
+    assert is_rest_merge_command("gh api -X PUT -F x=@repos/o/r/pulls/9/merge", any_number=True)
     return "rest_merge_endpoints reads the PUT invocation's own endpoint"
 
 

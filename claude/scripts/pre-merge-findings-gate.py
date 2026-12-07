@@ -120,8 +120,8 @@ _MARKER_RE = re.compile(
 _DISPOSED_RE = re.compile(r"findings[\s\-]dispos", re.IGNORECASE)
 
 # Flags to `gh pr merge` that consume the following token as their value.
-_VALUE_FLAGS = {"--repo", "-R", "-b", "--body", "-t", "--subject", "--match-head-commit",
-                "--author-email"}
+_VALUE_FLAGS = {"--repo", "-R", "-b", "--body", "-F", "--body-file", "-t", "--subject",
+                "--match-head-commit", "-A", "--author-email"}
 
 
 def _parse_merge_target(command):
@@ -157,10 +157,11 @@ def _parse_merge_target(command):
     so the masked split's length slices the correct, UNMASKED prefix back out
     of the real tail before the (unchanged) tokenization step above runs.
     """
-    m = re.search(GH_PR_MERGE + r"(.*)", command, re.DOTALL | re.IGNORECASE)
+    # Found on a masked copy, so `echo "gh pr merge 99"; gh pr merge 5` reads 5, not 99.
+    m = re.search(GH_PR_MERGE + r"(.*)", mask_quoted_spans(command), re.DOTALL | re.IGNORECASE)
     if not m:
         return None, None
-    tail = strip_line_continuations(m.group(1))  # join shell line-continuations (dev-env#831)
+    tail = strip_line_continuations(command[m.start(1):])  # join line-continuations (dev-env#831)
     # Stop at a shell separator, or the `)` closing a subshell, so we don't swallow a chained command.
     boundary = len(re.split(r"&&|\|\||;|\n|\)", mask_quoted_spans(tail))[0])
     tail = tail[:boundary]
@@ -214,7 +215,8 @@ def _names_its_repo(command, rest_merge):
     """True when the merge names its repo (a PR URL, `--repo`, or a REST path with a literal
     owner/repo), so the directory it runs in doesn't decide which PR is merged."""
     if rest_merge:
-        return repo_from_rest_merge_path(rest_merge_endpoints(command)[0]) is not None
+        endpoints = rest_merge_endpoints(command)
+        return bool(endpoints) and repo_from_rest_merge_path(endpoints[0]) is not None
     ref, repo = _parse_merge_target(command)
     return bool(repo) or bool(ref and _PR_URL_REF_RE.search(ref))
 
@@ -249,16 +251,17 @@ def unresolved_dir_message():
 # A REST merge endpoint the gate can read: a literal PR number and a literal repo, or gh's own
 # `{owner}/{repo}` placeholders, which name the current directory's repo (dev-env#1465).
 _READABLE_REST_ENDPOINT_RE = re.compile(
-    r"^/?repos/(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|\{owner\}/\{repo\})/pulls/\d+/merge/?$")
-# A shell or PowerShell variable or substitution in a `gh pr merge` PR number or repo.
-_VARIABLE_RE = re.compile(r"[$`%]")
+    r"^/?repos/(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|\{owner\}/\{repo\})/pulls/\d+/merge/?(?:[?#]\S*)?$")
+# A Bash or PowerShell variable or substitution in a `gh pr merge` PR number or repo. Not `%`:
+# neither shell expands cmd.exe's `%N%`, and a branch name may contain one.
+_VARIABLE_RE = re.compile(r"[$`]")
 
 
 def unreadable_target_message():
     """Block text for a merge whose PR number or repo is a variable or command substitution."""
     return (
         "[merge-gate] BLOCKED: this merge gives its PR number or repo as a variable or command "
-        "substitution (`$N`, `$(...)`, `%N%`), or as a REST path not of the form "
+        "substitution (`$N`, `$(...)`), or as a REST path not of the form "
         "`repos/<owner>/<repo>/pulls/<N>/merge`, which this hook can't read, so it can't tell "
         "which PR it merges or check its /review findings (ADR-028) and design sign-off "
         "(ADR-170).\n\n"
@@ -351,7 +354,8 @@ def main() -> None:
         # The documented REST merge (`gh api -X PUT repos/<o>/<r>/pulls/<N>/merge`, dev-env#986),
         # used when GraphQL is exhausted, so read the PR over REST too.
         endpoints = rest_merge_endpoints(command)
-        if not all(_READABLE_REST_ENDPOINT_RE.match(e) for e in endpoints):
+        # No endpoint parsed: a merge path outside quotes in a form the parser doesn't follow.
+        if not endpoints or not all(_READABLE_REST_ENDPOINT_RE.match(e) for e in endpoints):
             _hookout.emit_block(unreadable_target_message())
         ref, repo = str(rest_merge_pr_number(endpoints[0])), repo_from_rest_merge_path(endpoints[0])
     else:
