@@ -88,7 +88,7 @@ const SURFACES = ['desktop', 'terminal'] as const
 test('the row above the prompt counts what waits', async ($, on) => {
   mock.clock(on)
   mock.store(on)
-  fakeScript(on, [THREE[0]!, THREE[1]!, item('brownm09/dev-env', 9, { waiting: false, status: 'approved' })])
+  fakeScript(on, [...THREE.slice(0, 2), item('brownm09/dev-env', 9, { waiting: false, status: 'approved' })])
   await start($, on)
   for (const surface of SURFACES) {
     const band = await $.ui.mount({ ...BAND, surface })
@@ -126,8 +126,8 @@ for (const surface of SURFACES) {
     expect(md).not.toMatch(/\n\n\n/)
     expect(md).toContain('[Full review, findings disposition and tests](https://github.com/brownm09/dev-env/pull/1463#issuecomment-1)')
     await ui.press({ key: 'approve' })
-    const approve = runs.find(r => r.argv.includes('--approve'))!
-    expect(approve.argv.slice(3)).toEqual(['--approve', 'brownm09/dev-env#1463', '--head', HEAD, '--shown', DIGEST])
+    const approve = runs.find(r => r.argv.includes('--approve'))
+    expect(approve?.argv.slice(3)).toEqual(['--approve', 'brownm09/dev-env#1463', '--head', HEAD, '--shown', DIGEST])
 
     // Screen 2: one press of Hold writes nothing.
     expect((await ui.find({ type: 'Text', text: /2 of 3/ }))?.text).toContain('2 of 3')
@@ -140,9 +140,9 @@ for (const surface of SURFACES) {
     expect((await ui.find({ type: 'Text', text: /3 of 3/ }))?.text).toContain('3 of 3')
     expect((await ui.find({ type: 'Text', text: /Merged before sign-off/ }))?.text).toContain('flagged signoff-pending')
     await ui.input({ key: `changes-merickvaughn/lifting-logbook#12@${HEAD}`, text: 'Rename the column.' })
-    const changes = runs.find(r => r.argv.includes('--request-changes'))!
-    expect(changes.argv.slice(3)).toEqual(['--request-changes', 'merickvaughn/lifting-logbook#12', '--head', HEAD])
-    expect(changes.stdin).toBe('Rename the column.')
+    const changes = runs.find(r => r.argv.includes('--request-changes'))
+    expect(changes?.argv.slice(3)).toEqual(['--request-changes', 'merickvaughn/lifting-logbook#12', '--head', HEAD])
+    expect(changes?.stdin).toBe('Rename the column.')
 
     // The summary: what each answer wrote.
     expect((await ui.find({ type: 'Text', text: /Done: 3 answered/ }))?.text).toBe('Done: 3 answered.')
@@ -157,7 +157,7 @@ test('the script is the one beside the mod, run with py -3 on Windows', async ($
   const runs = fakeScript(on, THREE)
   await start($, on)
   await clock.settle()
-  const argv = runs[0]!.argv
+  const argv = runs[0]?.argv ?? []
   expect(argv.slice(0, 2)).toEqual(['py', '-3'])
   expect(argv[2]).toMatch(/[\\/]\.\.[\\/]\.\.[\\/]scripts[\\/]signoff-queue\.py$/)
   expect(argv[3]).toBe('--json')
@@ -193,7 +193,7 @@ test('an empty request is not posted', async ($, on) => {
 
 test('sessions share one build: a fresh one in the store is used, not rebuilt', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  mock.store(on, { snapshot: { at: 1_000_000 - 60_000, items: [THREE[0]!] } })
+  mock.store(on, { snapshot: { at: 1_000_000 - 60_000, items: THREE.slice(0, 1) } })
   const runs = fakeScript(on, THREE)
   await start($, on)
   await clock.settle()

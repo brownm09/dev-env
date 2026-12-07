@@ -22,7 +22,8 @@ const PENDING_LABEL = 'signoff-pending'
 
 const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-1' })
 const answers = atom({ plugin: 'signoff-queue', key: 'answers' } as const, {}, { shape: 'answers-1' })
-const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, { busy: '', flash: null } as View)
+const IDLE: View = { busy: '', flash: null }
+const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE)
 
 type Reply = { ok: boolean; error?: string; items?: QueueItem[]; item?: QueueItem | null } & Partial<Answer>
 
@@ -53,14 +54,23 @@ async function run($: EngineInterface, args: string[], stdin?: string): Promise<
   }
 }
 
-const setView = ($: EngineInterface, change: Partial<View>) => update($, view, v => ({ ...v, ...change }))
+/** The shared build as stored, or null when unset or not in this version's shape. */
+function asSnapshot(value: unknown): Snapshot | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { at, items, error } = value as Record<string, unknown>
+  if (typeof at !== 'number' || !Array.isArray(items)) return null
+  // The items are this mod's own writes of the script's `--json` items.
+  return { at, items: items as QueueItem[], ...(typeof error === 'string' ? { error } : {}) }
+}
+
+const setView =($: EngineInterface, change: Partial<View>) => update($, view, v => ({ ...v, ...change }))
 
 /** Rebuilds the queue: always when asked (`force`), else only when the shared build is stale and
  * this session wins the versioned claim, so one session rebuilds for all. */
 async function refresh($: EngineInterface, force: boolean): Promise<void> {
   const now = await $.clock.now()
-  const held = (await $.store.get(STORE_KEY, { isVersioned: true })) as { value: unknown; version: number }
-  const shared = (held.value ?? null) as Snapshot | null
+  const held = await $.store.get(STORE_KEY, { isVersioned: true })
+  const shared = asSnapshot(held.value)
   if (!force) {
     if (shared && now - shared.at < STALE_MS) {
       await update($, snapshot, () => shared)
@@ -96,7 +106,7 @@ function refreshInBackground($: EngineInterface, force: boolean): void {
 async function replaceItem($: EngineInterface, old: QueueItem, fresh: QueueItem): Promise<void> {
   const swap = (s: Snapshot | null) => s && { ...s, items: s.items.map(it => (nameOf(it) === nameOf(old) ? fresh : it)) }
   await update($, snapshot, swap)
-  const shared = (await $.store.get(STORE_KEY)) as Snapshot | undefined
+  const shared = asSnapshot(await $.store.get(STORE_KEY))
   if (shared) await $.store.set(STORE_KEY, swap(shared))
 }
 
