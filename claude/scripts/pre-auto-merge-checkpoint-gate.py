@@ -57,7 +57,7 @@ import re
 import shlex
 import sys
 
-from _hookio import GH_PR_MERGE, is_pr_merge_command, load_hook_input, SHELL_TOOLS
+from _hookio import BACKGROUND_AMP_RE, GH_PR_MERGE, is_pr_merge_command, load_hook_input, SHELL_TOOLS
 import _hookutil
 
 
@@ -183,7 +183,7 @@ def _merge_tail(command):
         return ""
     tail = strip_line_continuations(m.group(1))  # join shell line-continuations (dev-env#823, #831)
     # A `)` closes a subshell around the merge, `(gh pr merge 5 --auto)` (dev-env#1468).
-    boundary = len(re.split(r"&&|\|\||;|\n|\)", mask_quoted_spans(tail))[0])
+    boundary = len(re.split(r"&&|\|\||;|\n|\)|" + BACKGROUND_AMP_RE.pattern, mask_quoted_spans(tail))[0])
     return tail[:boundary]
 
 

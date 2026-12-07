@@ -87,6 +87,12 @@ def test_parse_merge_target_gh_repo_and_attached_r():
     assert mod._parse_merge_target('gh pr merge 5 --subject "GH_REPO=o/r"') == ("5", None)
 
 
+def test_parse_merge_target_stops_at_a_background_ampersand():
+    # dev-env#1474: the `&` was read as the PR, so the gate read no PR and failed open.
+    assert mod._parse_merge_target("gh pr merge --squash & sleep 1") == (None, None)
+    assert mod._parse_merge_target("gh pr merge 5 --repo o/r 2>&1") == ("5", "o/r")
+
+
 def test_parse_merge_target_reads_quoted_values():
     # Review finding: quoted values came back masked (`"$N"` as `####`), so the PR read failed and
     # the gate failed open. The real text comes back, quotes removed.

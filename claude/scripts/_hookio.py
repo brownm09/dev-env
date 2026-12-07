@@ -366,7 +366,9 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
     before the merge statement (*is_merge*, default `is_pr_merge_command`) is applied in order, a
     relative one against the one before, with Git Bash `/c/...` and `~` forms translated. A change
     inside a `( ... )` subshell lasts until the subshell closes, so `(cd X && gh pr merge 5)` merges
-    in X and `(cd X) 2>&1; gh pr merge 5` doesn't. A change this can't follow (a variable, `cd -`,
+    in X and `(cd X) 2>&1; gh pr merge 5` doesn't; so does one in a statement a background `&` ends,
+    so `cd X & gh pr merge 5` merges here and `sleep 1 & cd X; gh pr merge 5` in X (dev-env#1474).
+    A change this can't follow (a variable, `cd -`,
     `popd`, a path that doesn't exist, a form it doesn't parse, or a `cd` that may not run: after
     `||`, in an `if`/`while`/`for`/`case` block, or after `&&` in a chain the merge isn't part of)
     returns UNRESOLVED_DIR, unless a later absolute one replaces it. Gates block on UNRESOLVED_DIR;
@@ -376,6 +378,7 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
     saved = []  # the directory before each open subshell
     blocks = 0  # open if/while/until/for/case blocks, whose body may not run
     pending = False  # a `cd` after `&&`, which didn't run if what came before failed
+    chain_cwd = cwd
     pos = prev_end = 0
     for stmt in split_top_level(command):
         at = command.find(stmt, pos)
@@ -388,6 +391,8 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
         prev_end = pos
         if pending and not gap.endswith(("&&", "||")):
             cwd, pending = None, False  # the chain the `cd` was in ended before the merge
+        if not gap.endswith(("&&", "||")):
+            chain_cwd = cwd  # the directory this `&&`/`||` chain starts in
         stmt = stmt.lstrip()
         opener = _COMPOUND_PREFIX_RE.match(stmt).group(0)
         saved.extend([cwd] * opener.count("("))
@@ -409,7 +414,12 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
                 break
             tail = trimmed
         core = len(tail)
-        m = _CD_RE.match(body[:core])
+        # A background `&` runs the whole chain before it in a subshell, so no `cd` in it moves
+        # anything here.
+        background = at >= 0 and BACKGROUND_AMP_RE.match(command, pos) is not None
+        if background:
+            cwd, pending = chain_cwd, False
+        m = None if background else _CD_RE.match(body[:core])
         if m:
             verb, rest = m.group(1).lower(), (m.group(2) or "").strip()
             if (keywords or blocks or gap.endswith("||") or re.search(r"[()]", masked[:core])
@@ -672,6 +682,11 @@ def _find_herestring_end(cmd: str, start: int) -> int:
     return n
 
 
+# A single `&` that runs what precedes it in the background and so ends a statement: not one half
+# of `&&`, and not a redirection's (`2>&1`, `>&2`, `<&3`, `|&`, `&>x`) or an escaped `\&`.
+BACKGROUND_AMP_RE = re.compile(r"(?<![<>|\\&])&(?![>&])")
+
+
 def split_top_level(command: str, *, split_pipe: bool = False) -> list[str]:
     """Split *command* into its top-level statements/segments — i.e. not
     inside a quoted string, $() subshell, or heredoc body.
@@ -687,7 +702,8 @@ def split_top_level(command: str, *, split_pipe: bool = False) -> list[str]:
       subshell) — see the "PowerShell here-string + brace-group support"
       module comment above _find_heredoc_end for why this is needed.
 
-    Always splits on ``;``, ``\\n``, ``&&``, ``||``, and an unquoted ``{``
+    Always splits on ``;``, ``\\n``, ``&&``, ``||``, a background ``&`` (not a
+    redirection's: `BACKGROUND_AMP_RE`, dev-env#1474), and an unquoted ``{``
     (top-level only, never inside a subshell — see the same module comment
     for why: PowerShell's `A; if ($?) { B }` conditional-chain idiom, and the
     equivalent bash brace-group `{ cmd1; cmd2; }`, otherwise hide `B` from
@@ -807,6 +823,10 @@ def split_top_level(command: str, *, split_pipe: bool = False) -> list[str]:
                 segments.append(command[stmt_start:i])
                 stmt_start = i + 2
                 i += 1
+            elif c == "&" and BACKGROUND_AMP_RE.match(command, i):
+                # A background `&` ends its statement too (dev-env#1474).
+                segments.append(command[stmt_start:i])
+                stmt_start = i + 1
             elif c == "|":
                 if i + 1 < n and command[i + 1] == "|":
                     segments.append(command[stmt_start:i])
@@ -931,7 +951,7 @@ _MERGED_TRUE_RE = re.compile(r'"merged"\s*:\s*true')
 # statement ends, the `gh api` flags that take a value, and a merge endpoint (group 1 is the
 # PR-number segment).
 _GH_API_ANYWHERE_RE = re.compile(r"(?<![\w.-])gh(?:\.exe)?\s+api\b", re.IGNORECASE)
-_STMT_END_RE = re.compile(r"&&|\|\||[;|\n)]")
+_STMT_END_RE = re.compile(r"&&|\|\||[;|\n)]|" + BACKGROUND_AMP_RE.pattern)
 _GH_API_VALUE_FLAGS = frozenset({
     "-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "--input",
     "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})

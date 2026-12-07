@@ -437,7 +437,13 @@ For a one-line navigational map of the older tests, see
     that `rest_merge_endpoints` reads only the PUT invocation's own endpoint, so a merge path in a
     field value or a later statement doesn't count, while a query string, an attached redirect and
     a Bash or PowerShell line continuation (LF or CRLF) still parse, and a merge path outside
-    quotes that no endpoint parse finds still counts as a merge. The gates' own parsers are pinned in items 38 and 52, and the stop-tile gate's
+    quotes that no endpoint parse finds still counts as a merge. Also pins (dev-env#1474) that a
+    background `&` ends a statement in `split_top_level`, while a redirection's (`2>&1`, `&>x`,
+    `>&2`, `<&3`, `|&`), an escaped `\&`, and one inside quotes or `$()` don't; so
+    `sleep 1 & gh pr merge 5` is a merge for every gate, `resolve_merge_dir` follows the `cd` in
+    `sleep 1 & cd X; gh pr merge 5`, ignores one in a backgrounded chain (`cd X & ...`,
+    `cd X && sleep 1 & ...`), and a GET before a `&` doesn't borrow the next statement's `-X PUT`
+    in `rest_merge_endpoints`. The gates' own parsers are pinned in items 38 and 52, and the stop-tile gate's
     first-word match in item 48. `created_item_url` (dev-env#1243) counts only a line holding nothing
     but an item URL: not a URL in prose, a `#issuecomment-` URL, or a sub-page. It also pins the *kind*
     and *repo* filters, last-match-wins, and skipping gh's "already exists" error.
@@ -1388,7 +1394,11 @@ For a one-line navigational map of the older tests, see
     (`gh pr merge "$N"` reads `$N`, not a masked `####`), so the gate can block a variable target
     instead of failing open on a PR read that can't succeed. It finds the merge outside quotes
     (`echo "gh pr merge 99"; gh pr merge 5` reads `5`) and skips the `-F`/`--body-file` and `-A`
-    values.
+    values. It stops at a background `&` but not at `2>&1` (dev-env#1474), so
+    `gh pr merge --squash & sleep 1` reads no ref instead of the ref `&`. The gate's block of a
+    command holding two merges (two `gh pr merge`s, two literal REST merges, or one of each, with
+    "one merge per command" in the fix), and that a `--help` beside one merge doesn't count, are
+    pinned end to end in `test_signoff_gate.py`'s `test_two_merges_in_one_command_block_with_the_fix`.
 
     ```bash
     py -3 claude/scripts/tests/test_pre_merge_findings_gate.py
@@ -2489,7 +2499,9 @@ For a one-line navigational map of the older tests, see
     `re.sub` join is reverted, so the case genuinely discriminates. 37 pure-helper tests and 20
     behavioral cases, both suites green as of 2026-07-17. (dev-env#831 retrofitted `_merge_tail`'s
     inline continuation strip to call the shared `_hookio.strip_line_continuations` helper —
-    behaviour-identical, so these suites are unchanged and stay green.)
+    behaviour-identical, so these suites are unchanged and stay green.) `_merge_tail` also stops
+    at a background `&` but not at `2>&1`, as `_parse_merge_target` does (dev-env#1474), so
+    `gh pr merge 5 --squash & echo --auto` isn't read as `--auto`.
 
     ```bash
     py -3 claude/scripts/tests/test_pre_auto_merge_checkpoint_gate.py

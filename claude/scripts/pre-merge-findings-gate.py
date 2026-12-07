@@ -31,8 +31,9 @@ and one fetch serve both, since every shell call starts each wired hook (dev-env
 Merges covered: a top-level `gh pr merge`, and the REST merge fallback
 `gh api -X PUT repos/<o>/<r>/pulls/<N>/merge` (`is_rest_merge_command`, dev-env#986), which is read
 over REST; one whose PR number is a variable is blocked with the fix (write the number), since the
-hook can't tell which PR it merges (dev-env#1465). A merge inside `( ... )` or an `if` block counts
-(dev-env#1468). A top-level `cd <path>` before the merge is followed (`_merge_dir`, over the shared
+hook can't tell which PR it merges (dev-env#1465), and so is a command holding two merges, since
+only one PR is read (dev-env#1474). A merge inside `( ... )` or an `if` block, or after a background
+`&`, counts (dev-env#1468, #1474). A top-level `cd <path>` before the merge is followed (`_merge_dir`, over the shared
 `_hookio.resolve_merge_dir`, Git Bash `~` and `/c/` forms included). When the merge names no repo
 (no PR URL, `--repo`/`-R`, `GH_REPO=`, or literal REST owner/repo) and follows a `cd` the hook
 can't resolve, the merge is blocked with the fix (name the PR by URL): reading the session repo
@@ -97,6 +98,7 @@ import time
 from _closing_negation import accidental_closes
 import _hookout
 from _hookio import (
+    BACKGROUND_AMP_RE,
     GH_PR_MERGE,
     is_merge_help_only,
     is_pr_merge_command,
@@ -109,6 +111,7 @@ from _hookio import (
     rest_merge_endpoints,
     rest_merge_pr_number,
     SHELL_TOOLS,
+    split_top_level,
     strip_line_continuations,
     UNRESOLVED_DIR,
 )
@@ -167,7 +170,7 @@ def _parse_merge_target(command):
         return None, None
     tail = strip_line_continuations(command[m.start(1):])  # join line-continuations (dev-env#831)
     # Stop at a shell separator, or the `)` closing a subshell, so we don't swallow a chained command.
-    boundary = len(re.split(r"&&|\|\||;|\n|\)", mask_quoted_spans(tail))[0])
+    boundary = len(re.split(r"&&|\|\||;|\n|\)|" + BACKGROUND_AMP_RE.pattern, mask_quoted_spans(tail))[0])
     tail = tail[:boundary]
     # Token boundaries from the masked copy, so a quoted value is one token; text from the real
     # tail with its quotes removed, so `"$N"` reads as `$N` and `--repo "o/r"` as `o/r`.
@@ -262,13 +265,14 @@ _VARIABLE_RE = re.compile(r"[$`]")
 
 
 def unreadable_target_message():
-    """Block text for a merge whose PR number or repo is a variable or command substitution."""
+    """Block text for a merge whose PR number or repo is a variable or command substitution, or a
+    command holding more than one merge."""
     return (
         "[merge-gate] BLOCKED: this merge gives its PR number or repo as a variable or command "
         "substitution (`$N`, `$(...)`), or as a REST path not of the form "
-        "`repos/<owner>/<repo>/pulls/<N>/merge`, which this hook can't read, so it can't tell "
-        "which PR it merges or check its /review findings (ADR-028) and design sign-off "
-        "(ADR-170).\n\n"
+        "`repos/<owner>/<repo>/pulls/<N>/merge`, which this hook can't read, or the command holds "
+        "more than one merge, of which this hook checks one, so it can't tell which PR it merges "
+        "or check its /review findings (ADR-028) and design sign-off (ADR-170).\n\n"
         "To proceed: write them literally, `gh pr merge <N> --repo <owner>/<repo> ...` or "
         "`gh api -X PUT repos/<owner>/<repo>/pulls/<N>/merge ...`, one merge per command, and "
         "re-run the merge."
@@ -354,6 +358,12 @@ def main() -> None:
     # (dev-env#557).
     if not rest_merge and is_merge_help_only(command):
         sys.exit(0)
+    # One PR is read below, so a command with two merges would merge the other unchecked
+    # (dev-env#1474).
+    merges = len(rest_merge_endpoints(command)) + sum(
+        1 for seg in split_top_level(command) if is_pr_merge_command(seg) and not is_merge_help_only(seg))
+    if merges > 1:
+        _hookout.emit_block(unreadable_target_message())
     if rest_merge:
         # The documented REST merge (`gh api -X PUT repos/<o>/<r>/pulls/<N>/merge`, dev-env#986),
         # used when GraphQL is exhausted, so read the PR over REST too.

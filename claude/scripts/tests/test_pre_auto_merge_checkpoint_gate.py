@@ -95,6 +95,11 @@ def test_auto_scoped_to_merge_tail_not_earlier_chain_segment():
     # --auto appearing before the merge statement, in an unrelated earlier command, must not count.
     assert not wants_auto_merge("echo --auto && gh pr merge --squash")
 
+def test_auto_scoped_to_merge_tail_before_a_background_ampersand():
+    # dev-env#1474: a background `&` ends the merge statement, as `_parse_merge_target` reads it.
+    assert not wants_auto_merge("gh pr merge 5 --squash & echo --auto")
+    assert wants_auto_merge("gh pr merge 5 --auto 2>&1")
+
 def test_non_merge_command_never_matches():
     assert not wants_auto_merge("git status --auto")
 
