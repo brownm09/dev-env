@@ -464,13 +464,18 @@ READOUT_REWORD = {
         "On this page, answer with the controls above.",
     "Request changes: reply below.": "To request changes, use the Request changes box above.",
 }
+# Only the first box: the gate reads the readout's first box line, and /signoff puts it at the top.
 CHECKBOX_RE = re.compile(r"<input\b[^>]*\btype=[\"']?checkbox\b[^>]*>", re.IGNORECASE)
+BOX_LINE_RE = re.compile(r"^- \[[ xX]\] \*\*Approve merge\*\* for .*(\r?\n)?", re.MULTILINE)
 
 
 def readout_html(readout):
     """The readout as GitHub renders it, worded for this page."""
-    body = (readout or {}).get("html") or f"<pre>{_e((readout or {}).get('body', ''))}</pre>"
-    body = CHECKBOX_RE.sub("", body)
+    readout = readout or {}
+    if readout.get("html"):
+        body = CHECKBOX_RE.sub("", readout["html"], count=1)
+    else:  # no rendering from GitHub: the raw text, less the same box line
+        body = f"<pre>{_e(BOX_LINE_RE.sub('', readout.get('body', ''), count=1))}</pre>"
     for old, new in READOUT_REWORD.items():
         body = body.replace(old, new)
     return body

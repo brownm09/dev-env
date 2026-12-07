@@ -641,6 +641,18 @@ class Page(unittest.TestCase):
             self.assertIn("The readout as posted on GitHub, without its Approve merge box: "
                           + ("it is already ticked." if ticked else "the Approve button above ticks it."), page)
 
+    def test_only_the_approve_box_is_left_out(self):
+        # A checklist the readout copies from the PR body keeps its boxes and their state.
+        later = '<ul><li><input type="checkbox" class="task-list-item-checkbox" checked disabled> Docs</li></ul>'
+        html_ = sq.readout_html({"html": DEMO_HTML.format(title="t", sha7=HEAD[:7]) + later, "body": ""})
+        self.assertEqual(len(re.findall(r"<input\b[^>]*checkbox", html_)), 1)
+        self.assertIn("checked disabled> Docs", html_)
+        # With no rendering from GitHub, the raw text loses the box line, as the caption says.
+        raw = sq.readout_html({"html": "", "body": readout(HEAD)})
+        self.assertTrue(raw.startswith("<pre>"))
+        self.assertNotIn("**Approve merge**", raw)
+        self.assertIn("Sign-off readout for", raw)
+
     def test_readout_directions_for_github_are_reworded(self):
         _, page = self.rendered()
         self.assertNotIn("reply below", page)
