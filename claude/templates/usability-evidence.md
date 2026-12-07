@@ -39,7 +39,8 @@ re-run. Record the commit each re-run used (section 3).
    the tester only the goal. Name no control the tester has to find. When the design claims more
    edge paths than the tasks can cover, pick the ones a user is likeliest to meet and the ones that
    write or lose something when they go wrong, and list the rest on the record's **Edge paths not
-   tested** line (section 3).
+   tested** line (section 3). A path the fixture or demo can't stage (a failure of a live service, a
+   PR merged mid-test) goes on that line too, with why.
 3. **Start a fresh subagent** (`general-purpose`; Sonnet unless the UI needs more) with only:
    - how to reach the UI: for a page, only its URL (the session's start command stays out); for a
      command-line tool, the command to start from; for session-facing output, the situation and the
@@ -105,7 +106,7 @@ In the PR body, under `## Usability evidence`:
 
 | # | Task (the goal as given) | Done? | Actions (shortest path) | First action right? | Errors or wrong turns | Hesitations |
 |---|---|---|---|---|---|---|
-| 1 | <the goal> | <yes, partly or no> | <the tester's count> (<the fewest needed>) | <yes or no> | <what went wrong, or none> | <where it paused, or none> |
+| 1 | <the goal> | <yes, partly or no> | <the tester's count> (<the fewest needed>) | <yes, no, none needed or not known> | <what went wrong, or none> | <where it paused, or none> |
 
 | # | Accessibility check | Result | Evidence |
 |---|---|---|---|
@@ -128,11 +129,15 @@ In the PR body, under `## Usability evidence`:
   write `not reported (3)`.
 - **Kind** is one of: `fresh-agent task test, plus accessibility scan: <tool>`;
   `fresh-agent task test, plus accessibility-tree check`; `fresh-agent task test (not a web page:
-  <what it is>)`; or `Not run — <why the test couldn't run>`. A `Not run` record keeps **UI
-  tested**, saying what would have been opened (`not opened: <command or URL>, at <sha7>`), **Try
-  it yourself** and **Edge paths not tested**; it drops **Tester** and **Cost** unless a tester was
-  started, has no tables, and keeps the drafted tester prompt in a `<details>` block for a later
-  run. The section 1 `Not applicable` line replaces the whole form.
+  <what it is>)`; or `Not run — <why the test couldn't run>`. The section 1 `Not applicable` line
+  replaces the whole form.
+- A `Not run` record:
+  - keeps **UI tested**, as what would have been opened: `not opened: <command or URL>, at <sha7>`;
+  - keeps **Try it yourself**, and **Edge paths not tested**, which then lists every claimed edge
+    path;
+  - drops **Tester** and **Cost**, unless a tester was started;
+  - has no tables;
+  - puts the drafted tester prompt in a `<details>` block, for a later run.
 - **UI tested** names the commit the tester first used. When tasks were re-run at a later commit,
   add each re-run after it, for example:
 
@@ -143,9 +148,13 @@ In the PR body, under `## Usability evidence`:
 - **Cost** is the tester's tokens and tool calls across its first run and every re-run, not the
   session's own.
 - **Try it yourself** gives the exact command, with absolute paths, or the full URL, so the user can
-  run it as written (global `claude/CLAUDE.md` → User-Actionable References).
+  run it as written (global `claude/CLAUDE.md` → User-Actionable References). When the UI isn't on
+  `main` yet, it names the branch or commit to check out first.
 - **Done?** is `yes`, `partly` or `no`.
-- **Result** in the accessibility table is `pass`, `partial`, `fail` or `not checked`.
+- A task re-run at a later commit shows its latest run in each cell, with the earlier result after
+  it: `yes (first run: partly)`, `1 (1) (first run: 2)`.
+- **Result** in the accessibility table is `pass`, `partial` (holds for some of the page, not all),
+  `fail` or `not checked`.
 - A hesitation the session judges a real problem gets its own row in the problem table, like a
   reported problem.
 - **Evidence** in the accessibility table quotes what the tester or scanner saw, for a pass as for a
@@ -153,7 +162,8 @@ In the PR body, under `## Usability evidence`:
 - **Disposition** is `fixed in <sha>, task re-run`, `filed #N`, `none: not confirmed`, or `none: not
   a UI problem` (a real problem outside this UI, filed where it belongs, is `filed #N`).
 - **First action right?** is the session's call: `yes` when the tester's first action is on the
-  shortest path.
+  shortest path, `no` when it isn't, `none needed` for a task that needs no action (`0 (0)`), and
+  `not known` when the tester didn't say what it did first.
 - Leave out the accessibility table for anything that isn't a web page.
 - With no problems reported, the problem table has one row: `none reported`.
 
