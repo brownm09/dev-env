@@ -78,7 +78,7 @@ hand-written `## Design record` ([dev-env#1459](https://github.com/brownm09/dev-
 - To fit the rule under `claude/CLAUDE.md`'s size ceiling, the closing paragraph of *Back up before
   you mutate* moved to `docs/REFERENCE.md` →
   [Detail: Backup and restore](../REFERENCE.md#detail-backup-and-restore) (ADR-159). The file is at
-  95,704 of its 95,800 bytes.
+  95,754 of its 95,800 bytes, so the next rule added needs another trim first.
 - Switchyard's parser of the acceptance-evidence table is unaffected: §4 is filing guidance, not
   the table format.
 

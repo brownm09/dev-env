@@ -105,6 +105,9 @@ NO_SECTION = PROBLEM
 # #1477's shape: a criterion that mentions the record, with no section.
 MENTION_ONLY = PROBLEM + "- [ ] A `## Design record` on this issue compares two hosts -> issue body.\n"
 FENCED_ONLY = PROBLEM + "\n```markdown\n" + FULL.split(PROBLEM, 1)[1] + "```\n"
+# A record GitHub doesn't show: inside an HTML comment, whole or just its labels.
+COMMENTED_OUT = PROBLEM + "\n<!--\n" + FULL.split(PROBLEM, 1)[1] + "-->\n"
+COMMENTED_LABELS = "## Design record\n\nSee the plan.\n<!--\n" + BULLETS.split("## Design record\n\n", 1)[1] + "-->\n"
 LEVEL_3 = PROBLEM + "\n### Design record\n\n**Driving attributes:** x\n**Tradeoff:** y\n" \
     "**Alternatives:** z\n**Pass 3:** w\n**Artifacts:** none\n"
 EMPTY = PROBLEM + "\n## Design record\n\n\n## Notes\n\nlater\n"
@@ -127,6 +130,9 @@ KNOWN_BAD = (
     ("no section", NO_SECTION, "none", []),
     ("mention in a criterion only", MENTION_ONLY, "none", []),
     ("fenced example only", FENCED_ONLY, "none", []),
+    ("record in an HTML comment", COMMENTED_OUT, "none", []),
+    ("labels in an HTML comment", COMMENTED_LABELS, "incomplete",
+     ["Driving attributes", "Tradeoff points", "Alternatives rejected", "Pass 3", "Artifacts"]),
     ("level-3 heading", LEVEL_3, "none", []),
     ("empty section", EMPTY, "empty", []),
     ("no artifacts label", NO_ARTIFACTS, "incomplete", ["Artifacts"]),

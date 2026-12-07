@@ -26,6 +26,7 @@ from _signoff_gate import strip_fences
 # A level-2 heading starting "Design record"; the section runs to the next level-1 or -2 heading.
 _SECTION_RE = re.compile(r"^##[ \t]+design record\b.*$", re.IGNORECASE | re.MULTILINE)
 _NEXT_RE = re.compile(r"^#{1,2}[ \t]", re.MULTILINE)
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _EXEMPT_RE = re.compile(r"^\**exempt\**\s*:\s*\S", re.IGNORECASE)
 # A label's start: optional heading marks, list marker and bold, then the label word.
 _LEAD = r"^[ \t]*(?:#{3,6}[ \t]+)?(?:(?:[-*+]|\d+\.)[ \t]+)?(?:\*\*|__)?[ \t]*"
@@ -40,9 +41,10 @@ LABELS = (
 
 
 def section(body):
-    """The `## Design record` section's text without its heading, or None. Fences are removed first,
-    so a fenced example (such as the template's skeleton) is never the record."""
-    text = strip_fences(body)
+    """The `## Design record` section's text without its heading, or None. Fences and HTML comments
+    are removed first: a fenced example (such as the template's skeleton) is never the record, and
+    neither is text GitHub doesn't show."""
+    text = _COMMENT_RE.sub("", strip_fences(body))
     m = _SECTION_RE.search(text)
     if not m:
         return None

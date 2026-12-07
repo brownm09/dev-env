@@ -55,8 +55,8 @@ add sections of their own, such as a User experience factors list or a compariso
 ## 3. What the presence check reads
 
 The section is a level-2 heading whose text starts with `Design record` (any case). It runs to the
-next level-1 or level-2 heading. Fenced code blocks are ignored, so this file's skeleton is not a
-record.
+next level-1 or level-2 heading. Fenced code blocks and HTML comments are ignored, so this file's
+skeleton is not a record, and neither is text GitHub doesn't show.
 
 Each element is a **label**: a line that starts, after optional `###`-`######` heading marks, a
 list marker (`-`, `*`, `+`, `1.`) and `**`, with one of these words (any case):
