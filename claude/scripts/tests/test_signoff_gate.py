@@ -186,6 +186,16 @@ class Decide(unittest.TestCase):
         c = readout(HEAD, True, extra="\nMarkers look like `<!--` ... `-->`, e.g. `<!-- x -->`.\n")
         self.assertTrue(gate.decide(pr(YES, [c]))[0])
 
+    def test_readout_with_decisions_and_folded_review_allows_only_when_ticked(self):
+        # The layout the user asked for at PR #1463's first sign-off: decisions up front, the
+        # review (with its own markers and backticked delimiters) folded into <details>.
+        folded = ("\n## Design decisions\n#### 1. A checkbox is the record\n- **Tradeoff:** x\n\n"
+                  "<details>\n<summary>Full review, findings disposition and tests</summary>\n\n"
+                  "### Summary\nSee `<!--` and `-->`.\n\n"
+                  "<!-- acceptance-criteria: issue=1 outcome=parsed total=1 met=1 -->\n\n</details>\n")
+        self.assertEqual(gate.decide(pr(YES, [readout(HEAD, True, extra=folded)])), (True, "signed off"))
+        self.assertFalse(gate.decide(pr(YES, [readout(HEAD, False, extra=folded)]))[0])
+
     def test_each_signoff_comment_is_scanned_once_and_others_not_at_all(self):
         # Review 4: long /review comments were scanned twice, risking the hook's timeout.
         calls, real = [], gate.split_comments

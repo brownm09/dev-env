@@ -27,7 +27,7 @@ As an interim fix for in-session merges, the user decided:
 | # | Decision | Choice |
 |---|---|---|
 | 1 | Which PRs wait | Architecture/design and UI/UX changes |
-| 2 | How the sign-off is requested | The full review printed in chat, a Windows notification, and an approve/hold dialog |
+| 2 | How the sign-off is requested | The full review printed in chat, a Windows notification, and an approve/hold dialog; at the first sign-off the user asked for the design decisions up front and the review folded away (Decision item 3) |
 | 3 | Explain-back | Built, but off |
 | 4 | No one to answer | Merge, then flag the PR for sign-off after the fact |
 | 5 | Where to approve until the queue in [dev-env#1462](https://github.com/brownm09/dev-env/issues/1462) exists | Both the session dialog and a checkbox on the PR page, as one record |
@@ -36,14 +36,19 @@ As an interim fix for in-session merges, the user decided:
 
 1. **Every PR classifies itself** in a `## Design sign-off` body section: `Required: yes — <reason>`
    or `Required: no — <reason>` (global `claude/CLAUDE.md` → Git Workflow).
-2. **`/review` writes a For the approver section** for a `yes` PR: the 2-3 qualities the change is
-   mainly about, and one row per tradeoff (improves, costs, why acceptable, what would make it
-   wrong). It reports a missing classification, or a `no` the diff contradicts, as a non-blocking
-   finding.
+2. **`/review` writes a Design decisions section** for a `yes` PR: the 2-3 qualities the change is
+   mainly about, and one entry per decision made in solving the problems the linked issue raises
+   (the problem, the decision, the alternatives rejected, what it improves and costs, why that's
+   acceptable, what would make it wrong). It reports a missing classification, or a `no` the diff
+   contradicts, as a non-blocking finding.
 3. **`/signoff <PR-URL>` is the last step before merge.** It posts one readout comment on the PR for
-   the head commit, so the PR alone holds what the user needs: an `- [ ] **Approve merge**` box, the
-   review with its For the approver section, the findings disposition and the test line, marked
-   `<!-- design-signoff-readout: sha=<head> -->`. It prints the readout in chat, starts
+   the head commit, so the PR alone holds what the user needs: an `- [ ] **Approve merge**` box, what
+   the PR does, the Design decisions as their own level-2 section, a review-at-a-glance summary, and
+   the full review, findings disposition and tests folded into `<details>`, marked
+   `<!-- design-signoff-readout: sha=<head> -->`. The user asked for this layout at their first
+   sign-off (PR #1463, 2026-12-06): the decisions and their tradeoffs are what they approve, and the
+   review is evidence they open when they need it. In chat it prints everything above the fold and
+   links the readout for the rest, since the chat may not fold `<details>`. It starts
    `signoff-notify.py` (a Windows notification that opens the Claude app through `claude:`, with a
    Read on GitHub button, repeated about every 2 minutes while there was keyboard or mouse input
    since the last, per ADR-164), and asks Approve merge / Request changes / Hold.

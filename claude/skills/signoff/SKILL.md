@@ -1,6 +1,6 @@
 ---
 name: signoff
-description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (review, tradeoffs, disposition, tests) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
+description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
 argument-hint: "<PR-URL>"
 allowed-tools: Bash Read Write AskUserQuestion
 ---
@@ -41,7 +41,7 @@ Look only at comments with `viewerDidAuthor: true`:
 
 Find the last comment carrying `<!-- review-findings:`. If there is none, or the head commit is
 newer than it (the staleness test in `/review` Step 2), run `/review <PR_URL>` first. Its comment
-must have a **For the approver** section; if an older review lacks one, write it now from the PR
+must have a **Design decisions** section; if an older review lacks one, write it now from the PR
 body, the linked issue and the diff, in the form `/review` Step 8 gives.
 
 ## Step 3 — Post the readout
@@ -59,19 +59,39 @@ A new commit needs a new readout.
 
 <!-- design-signoff-readout: sha=<HEAD> -->
 
-<the review comment's body, verbatim, minus its trailing marker lines>
+### What this PR does
+<the linked issue's URL, then 3-5 bullets in plain words>
+
+## Design decisions
+<the review's Design decisions section, verbatim, without its own heading>
+
+### Review at a glance
+- **Reviews:** <how many rounds, each linked; whether the head commit itself was reviewed>
+- **Findings:** <the latest review's blocking and non-blocking counts>; every finding fixed in the
+  PR or filed (full table below)
+- **Tests:** <the PR body's `Tests: N passed, N skipped, N failed` line>
+
+<details>
+<summary>Full review, findings disposition and tests</summary>
+
+<the review comment's body, verbatim, minus its Design decisions section and trailing marker lines>
 
 ### Findings disposition
 <the PR body's "Review findings disposition" section, verbatim, or "No findings.">
 
 ### Tests
-<the PR body's `Tests: N passed, N skipped, N failed` line>
+<the PR body's test line and its notes>
+
+</details>
 ```
 
-Keep the box line exactly as above, and above everything quoted: the gate doesn't count a box with
-a `<!--` (even a backticked one) before it. GitHub caps a comment at 65,536 characters: if the file is
-longer than about 60,000, replace the verbatim review with its Summary, For the approver section and
-findings, plus a link to the full review comment. Store **READOUT_URL**, the new comment's URL
+The design decisions are the point of the readout, so they come first and stand out (a level-2
+heading); the review, the disposition and the tests are evidence, folded into `<details>` (keep the
+blank lines around its contents, or GitHub won't render the Markdown inside). Keep the box line
+exactly as above, and above everything quoted: the gate doesn't count a box with a `<!--` (even a
+backticked one) before it. GitHub caps a comment at 65,536 characters: if the file is longer than
+about 60,000, replace the verbatim review with its Summary and findings, plus a link to the full
+review comment. Store **READOUT_URL**, the new comment's URL
 (`gh pr comment` prints it). If posting fails, stop and report it: without a readout the gate can't
 be satisfied.
 
@@ -89,8 +109,10 @@ Everything else is attended, and continues to Step 5. In particular:
 
 ## Step 5 — Put it to the user
 
-1. **Print the readout in chat, in full,** as posted. Don't summarize it: the point is that the user
-   reads it.
+1. **Print the readout in chat,** as posted, from its title through **Review at a glance**, without
+   summarizing: the point is that the user reads the design decisions. Leave the `<details>` part
+   out, since the chat may not fold it, and end with one line linking READOUT_URL, where the full
+   review, disposition and tests are folded under the readout.
 2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it opens
    the Claude app; its Read on GitHub button opens the readout. Each repeat replaces the last.
 
@@ -99,8 +121,8 @@ Everything else is attended, and continues to Step 5. In particular:
    ```
 
 3. **Explain-back, only if turned on.** Read `~/.claude/skills/signoff/config.json`. If
-   `explain_back` is `true`, ask in prose for one sentence per tradeoff in the For the approver
-   section, in the user's own words, and wait for the reply. Compare it with the tradeoffs. Where it
+   `explain_back` is `true`, ask in prose for one sentence per entry in the Design decisions
+   section, in the user's own words, and wait for the reply. Compare it with the entries. Where it
    misses or contradicts one, say which and explain it again, then go on. This informs the user and
    never blocks. If the file is missing or the flag is `false`, skip this.
 4. **Ask** with `AskUserQuestion`, single-select. The question names the PR URL and HEAD7, and says

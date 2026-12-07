@@ -747,20 +747,25 @@ is appropriately scoped or should be split.>
 
 ---
 
-### For the approver
+### Design decisions
 <Include when DESIGN_SIGNOFF is `yes`, or when Step 2h found that it should be. Written for the
 user, who signs off with `/signoff` (ADR-170): plain words, no jargon they'd need to look up.>
 
 **Driving attributes:** <the 2-3 qualities this change is mainly about, e.g. usability of the
 approval step, reliability of a gate.>
 
-| # | Tradeoff | Improves | Costs | Why it's acceptable | What would make it wrong |
-|---|---|---|---|---|---|
-| 1 | <the decision> | <quality> | <quality> | <reason> | <the condition that would reverse it> |
+#### 1. <the decision, in a few words>
+- **Problem (from the ticket):** <the problem in the linked issue this decision solves>
+- **Decision:** <what the change does about it>
+- **Alternatives rejected:** <each alternative, and why it lost>
+- **Tradeoff:** improves <quality>; costs <quality>.
+- **Why it's acceptable:** <reason>
+- **What would make it wrong:** <the condition that would reverse it>
 
-<One row per tradeoff the change makes, taken from the PR body and linked issue's design notes and
-checked against the diff. Link a primary source for the principle behind a row where one exists.
-If the change makes no real tradeoff, say so in one line instead of the table.>
+<One numbered entry per decision the change makes in solving the problems the linked issue raises,
+taken from the PR body and the issue's design notes and checked against the diff. Every problem
+the issue raises gets at least one entry. Link a primary source for the principle behind an entry
+where one exists. If the change makes no real design decision, say so in one line.>
 
 ---
 
