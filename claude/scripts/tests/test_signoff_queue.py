@@ -78,10 +78,10 @@ class FakeGh:
                                     "labels": list(labels), "head": head,
                                     "title": title or f"PR {number} of {repo}"}
 
-    def comment(self, repo, number, body, author=ME):
+    def comment(self, repo, number, body, author=ME, rendered=None):
         self.next_id += 1
         self.comments[self.next_id] = {"id": self.next_id, "repo": repo, "number": number,
-                                       "body": body, "user": author}
+                                       "body": body, "user": author, "rendered": rendered}
         return self.next_id
 
     def _pr_url(self, repo, n):
@@ -89,7 +89,7 @@ class FakeGh:
 
     def _comment_json(self, c):
         return {"id": c["id"], "body": c["body"], "user": {"login": c["user"]},
-                "body_html": "<p>" + c["body"].replace("<", "&lt;") + "</p>",
+                "body_html": c.get("rendered") or "<p>" + c["body"].replace("<", "&lt;") + "</p>",
                 "html_url": f"{self._pr_url(c['repo'], c['number'])}#issuecomment-{c['id']}"}
 
     def __call__(self, args, payload=None):
@@ -413,7 +413,9 @@ class Page(unittest.TestCase):
         csp = r.getheader("Content-Security-Policy")
         self.assertIn("default-src 'none'", csp)
         self.assertNotIn("script-src", csp)
-        self.assertEqual(r.getheader("Referrer-Policy"), "no-referrer")
+        # Not `no-referrer`: under it a browser sends `Origin: null` on the page's own form posts,
+        # which the Origin check refuses (found in the browser walkthrough, not by these tests).
+        self.assertEqual(r.getheader("Referrer-Policy"), "same-origin")
 
     def test_page_runs_no_script_and_links_carry_no_referrer(self):
         _, page = self.request("GET", "/s3cret/")
@@ -454,6 +456,20 @@ class CommandLine(unittest.TestCase):
         self.assertIn("Nothing awaits your sign-off.", out.getvalue())
 
 
+# Roughly what GitHub's body_html looks like for a readout, so the demo reads like the real page.
+DEMO_HTML = """<h2>Sign-off readout for <code>{sha7}</code></h2>
+<ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled>
+<strong>Approve merge</strong> for <code>{sha7}</code></li></ul>
+<p>Tick the box to approve on GitHub, or answer in the Claude session. Request changes: reply below.</p>
+<h2>Review: {title}</h2><h3>Summary</h3><p>Fixture review text. No blocking findings; two non-blocking, both fixed.</p>
+<h3>For the approver</h3><p>Mainly about: usability of the approval step, reliability of the gate.</p>
+<table><thead><tr><th>#</th><th>Tradeoff</th><th>Improves</th><th>Costs</th><th>Why acceptable</th></tr></thead>
+<tbody><tr><td>1</td><td>Local page instead of a terminal</td><td>Readable readout</td><td>A local listener</td>
+<td>Guarded by a per-run secret and origin checks</td></tr></tbody></table>
+<h3>Findings disposition</h3><p>1. fixed in <code>1234abc</code>. 2. filed #1500.</p>
+<h3>Tests</h3><p><code>Tests: 27 passed, 0 skipped, 0 failed (6s)</code></p>"""
+
+
 def demo():
     g = FakeGh()
     for n, title in ((1463, "Design and UI/UX PRs wait for the user's sign-off"),
@@ -461,7 +477,7 @@ def demo():
         repo = "merickvaughn/lifting-logbook" if n == 12 else "brownm09/dev-env"
         g.add_pr(repo, n, YES, title=title, state="merged" if n == 12 else "open",
                  labels=[gate.PENDING_LABEL] if n == 12 else [])
-        g.comment(repo, n, readout(HEAD))
+        g.comment(repo, n, readout(HEAD), rendered=DEMO_HTML.format(title=title, sha7=HEAD[:7]))
     viewer, items = build(g)
     q = sq.Queue(g, viewer, items)
     server, url = sq.start_server(q)

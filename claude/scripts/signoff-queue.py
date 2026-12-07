@@ -30,7 +30,7 @@ The page can write to GitHub with the user's `gh` token, so it is guarded agains
 driving it: it listens on 127.0.0.1 only, every URL carries a per-run secret, a request whose Host is
 not the loopback address (DNS rebinding) or a POST from another Origin is refused, it runs no
 JavaScript and sends a Content-Security-Policy with no script source, and `Referrer-Policy:
-no-referrer` keeps the secret out of links to GitHub. It stops after 30 idle minutes, or from the
+same-origin` keeps the secret out of links to GitHub. It stops after 30 idle minutes, or from the
 summary page. Design record: dev-env#1462.
 """
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
@@ -432,7 +432,10 @@ def render_summary(q):
 SECURITY_HEADERS = {
     "Content-Security-Policy": ("default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; "
                                 "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"),
-    "Referrer-Policy": "no-referrer",
+    # `same-origin`, not `no-referrer`: under `no-referrer` a browser sends `Origin: null` even on
+    # this page's own form posts, which the Origin check below must refuse. Links to GitHub still
+    # carry no referrer, so the secret in the URL stays here.
+    "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
 }
