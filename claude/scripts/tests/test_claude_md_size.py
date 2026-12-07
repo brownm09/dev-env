@@ -22,7 +22,7 @@ CAPPED_FILES = (
     {
         "name": "claude/CLAUDE.md",
         "path": CLAUDE_MD,
-        "ceiling": 95_800,  # trimmed to 91,862 bytes by #1216; grew to 99,773; trimmed to 91,508 by #1366; raised to 96,000 by #1478 (at 95,956); trimmed to 91,747 by #1486
+        "ceiling": 95_800,  # trimmed to 91,862 bytes by #1216; grew to 99,773; trimmed to 91,508 by #1366; raised to 96,000 by #1478 (at 95,956); trimmed to 91,804 by #1486
         "known_bad": (166_696, 181_551, 99_773, 95_956),
         "min_links": 50,
         "detail_section": "instruction-detail",
