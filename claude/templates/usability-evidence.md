@@ -36,7 +36,9 @@ re-run. Record the commit each re-run used (section 3).
 2. **Write 3-5 tasks as the user's goals, not as steps.** "Approve the first one", not "click
    Approve merge". Cover the main path, and at least one error or edge path the design claims to
    handle: the session takes those claims from the issue and the design it worked from, and gives
-   the tester only the goal. Name no control the tester has to find. When the design claims more
+   the tester only the goal. Name no control the tester has to find. Order the tasks so one's result
+   doesn't change what a later one refers to (approving "the first" may move "the second" up), or
+   name each item by something that stays put, such as its title. When the design claims more
    edge paths than the tasks can cover, pick the ones a user is likeliest to meet and the ones that
    write or lose something when they go wrong, and list the rest on the record's **Edge paths not
    tested** line (section 3). A path the fixture or demo can't stage (a failure of a live service, a
@@ -125,8 +127,9 @@ In the PR body, under `## Usability evidence`:
 ```
 
 - **Actions (shortest path)** is the tester's count, then in brackets the fewest the task needs,
-  which the session fills in: `3 (3)`. When the tester reported no count (a task it gave up on),
-  write `not reported (3)`.
+  which the session fills in: `3 (3)`. An action is a click, a typed entry, a key press or a
+  navigation; reading and scrolling are not. When the tester reported no count (a task it gave up
+  on), write `not reported (3)`.
 - **Kind** is one of: `fresh-agent task test, plus accessibility scan: <tool>`;
   `fresh-agent task test, plus accessibility-tree check`; `fresh-agent task test (not a web page:
   <what it is>)`; or `Not run — <why the test couldn't run>`. The section 1 `Not applicable` line
@@ -155,8 +158,8 @@ In the PR body, under `## Usability evidence`:
   it: `yes (first run: partly)`, `1 (1) (first run: 2)`.
 - **Result** in the accessibility table is `pass`, `partial` (holds for some of the page, not all),
   `fail` or `not checked`.
-- A hesitation the session judges a real problem gets its own row in the problem table, like a
-  reported problem.
+- A hesitation or a wrong turn the session judges a real problem gets its own row in the problem
+  table, like a reported problem.
 - **Evidence** in the accessibility table quotes what the tester or scanner saw, for a pass as for a
   failure (`"Approve merge", "Hold" named`).
 - **Disposition** is `fixed in <sha>, task re-run`, `filed #N`, `none: not confirmed`, or `none: not
