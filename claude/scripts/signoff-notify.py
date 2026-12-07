@@ -14,8 +14,10 @@ Either URL form names the same PR: the stop file and the notification's tag are 
 owner, repo and PR number, so `--stop` with the PR URL stops a watcher started with the readout's.
 Each repeat replaces the previous notification instead of stacking another.
 
-Clicking the notification, or its Open Claude button, opens the Claude app (`claude:`), where the
-approve/hold dialog waits; Read on GitHub opens --url.
+Clicking the notification, or its Open Claude button, opens the Claude session that started this
+script (`claude://code/continue?session=<CLAUDE_CODE_HOST_SESSION_ID>`), where the approve/hold
+dialog waits, or just the app (`claude:`) when that variable holds no desktop session id; Read on
+GitHub opens --url.
 
 Not Windows: prints a line and exits 0. Toasts go through `_toast.py`; a failed one is logged in
 `~/.claude/scratch/signoff-notify/notify.log`.
@@ -38,9 +40,13 @@ MAX_MINUTES = 30         # The dialog can sit unanswered; stop reminding after t
 POLL = 5                 # Seconds between stop-file checks.
 DIR_OVERRIDE_ENV = "SIGNOFF_NOTIFY_DIR_OVERRIDE"
 GROUP = "signoff"
-# The Claude desktop app registers the `claude:` URL scheme; opening it brings the app forward. No
-# link to a specific session is known, so the toast's text names the PR instead.
+# The Claude desktop app registers the `claude:` URL scheme; opening it brings the app forward.
+# `claude://code/continue?session=<id>` also opens one session, by the `local_` id the app gives
+# every desktop session in CLAUDE_CODE_HOST_SESSION_ID (dev-env#1492). The link is undocumented
+# (read from the app's URL handler, 18.19841.1), so anything else falls back to `claude:`.
 CLAUDE_URI = "claude:"
+SESSION_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
+_SESSION_RE = re.compile(r"^local_[A-Za-z0-9-]{1,64}$")  # The app's own check on ?session=.
 _PR_RE = re.compile(r"github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)", re.IGNORECASE)
 
 
@@ -88,11 +94,18 @@ def idle_seconds():
     return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0
 
 
-def toast_for(title: str, url: str) -> str:
-    """The approval happens in the Claude session or on the readout, so clicking opens Claude."""
+def session_uri(environ=None) -> str:
+    """A link to the session that asked for sign-off, or `claude:` outside a desktop session."""
+    sid = (os.environ if environ is None else environ).get(SESSION_ENV, "")
+    return f"claude://code/continue?session={sid}" if _SESSION_RE.match(sid) else CLAUDE_URI
+
+
+def toast_for(title: str, url: str, environ=None) -> str:
+    """The approval happens in the Claude session or on the readout, so clicking opens that session."""
+    target = session_uri(environ)
     return _toast.toast_xml(f"Sign-off waiting: {title}",
                             "Approve in the Claude session, or tick Approve merge in the readout on GitHub.",
-                            launch=CLAUDE_URI, actions=[("Open Claude", CLAUDE_URI), ("Read on GitHub", url)],
+                            launch=target, actions=[("Open Claude", target), ("Read on GitHub", url)],
                             reminder=True)
 
 

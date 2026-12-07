@@ -1,6 +1,6 @@
 ---
 name: signoff
-description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the usability evidence, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. Invoke as /signoff <PR-URL>.
+description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the usability evidence, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. After an approval, a later commit that changes no design decision, no format other tools read and nothing a person sees carries the approval forward with a comment saying what changed; a substantial change is put to the user again, opening with what changed. Invoke as /signoff <PR-URL>.
 argument-hint: "<PR-URL>"
 allowed-tools: Bash Read Write AskUserQuestion
 ---
@@ -17,6 +17,11 @@ The gate counts only comments the user's own account wrote (`viewerDidAuthor`), 
 comment on a public repo can't approve. It ignores anything inside a code fence or an HTML comment,
 and it counts only the exact box line this skill writes, naming the head commit.
 
+An approval covers later commits that change no design decision, no format other tools read and
+nothing a person sees: Step 1b carries it forward with a comment saying what changed, and asks
+nothing (the user's decision, dev-env#1494). Only a substantial change is put to the user again,
+and that readout opens with what changed since their approval.
+
 ## Step 1 — Read the PR
 
 ```bash
@@ -27,15 +32,81 @@ Store **HEAD** = `headRefOid` (the full SHA), **HEAD7** = its first 7 characters
 **LABELS**, and the `## Design sign-off` section's `Required:` line. If it says `no`, or the section is
 missing, tell the user the PR doesn't need sign-off and stop, unless they asked for it anyway.
 
-Look only at comments with `viewerDidAuthor: true`:
+Look only at comments with `viewerDidAuthor: true`. First, a
+`<!-- design-signoff: sha=<HEAD> outcome=pending -->` marker while **STATE** is `OPEN` means an
+earlier unattended run flagged the PR but its merge didn't happen. If this session is attended
+(Step 4), remove the label (`gh pr edit "<PR_URL>" --remove-label signoff-pending`) so the gate
+blocks again: the user answers now. Then take the first of these that matches:
 
 - A comment carrying `<!-- design-signoff-readout: sha=<HEAD> -->` with the line
   ``- [x] **Approve merge** for `<HEAD7>` `` as its first box line (outside any code fence): the user has signed off on this
   commit. Remove the `signoff-pending` label if the PR carries it, say so, and stop.
-- A `<!-- design-signoff: sha=<HEAD> outcome=pending -->` marker while **STATE** is `OPEN`: an
-  earlier unattended run flagged the PR but its merge didn't happen. If this session is attended
-  (Step 4), remove the label (`gh pr edit "<PR_URL>" --remove-label signoff-pending`) so the gate
-  blocks again, and carry on: the user answers now.
+- A `<!-- design-signoff-carried: sha=<HEAD> from=<sha> -->` marker whose `from` readout is ticked:
+  an earlier run already carried the approval to this commit. Do the same as for a ticked readout,
+  unless the user asked to see the whole readout again (a reply on that comment, or in the
+  session): then store APPROVED and the rest from that `from` readout, as in the last bullet, and
+  go to Step 1b, taking its **Substantial** branch whatever the change (a DELTA bullet whose change
+  fits none of the kinds is led by **No design change**).
+- A comment carrying `<!-- design-signoff-readout: sha=<HEAD> -->` whose first box line is not
+  ticked: this commit is already before the user. Don't carry an approval forward or post another
+  readout; store that comment's URL as **READOUT_URL** and go to Step 4.
+- Otherwise, the newest readout for another commit whose first box line is ticked: the user approved
+  an earlier commit. Store **APPROVED** (its marker's full SHA), **APPROVED7** (its first 7
+  characters), **APPROVED_URL** (that comment's URL) and **CHANGE_URL**
+  (`https://github.com/<owner>/<repo>/compare/<APPROVED7>...<HEAD7>`), and go to Step 1b. With none,
+  go to Step 2.
+
+## Step 1b — Earlier approval: carry it forward, or say what changed
+
+Read what changed since the approval:
+
+```bash
+gh api "repos/<owner>/<repo>/compare/<APPROVED>...<HEAD>" --jq '{status, files: [.files[] | "\(.status) \(.filename) +\(.additions) -\(.deletions)"], commits: [.commits[].commit.message | split("\n")[0]]}'
+gh api "repos/<owner>/<repo>/compare/<APPROVED>...<HEAD>" -H "Accept: application/vnd.github.diff"
+```
+
+`status` is `ahead` when the branch only gained commits. Any other status means a rebase or force
+push, and the three-dot diff can then include other merged work: read `gh pr diff "<PR_URL>"` instead
+and set it against the approved readout's **What this PR does** and **Design decisions**. If neither
+read works, the change is substantial.
+
+The change is **substantial** when it adds, drops or changes any entry in the approved readout's
+Design decisions (a choice, an alternative now taken, a side of a tradeoff), adds or changes an
+interface, file format or output something else parses, adds a hook, skill or routine, or adds,
+removes or changes the meaning of anything a person or session sees or does (a screen, control,
+message, prompt or step). Fixes for review findings, a rewording that keeps the meaning, tests,
+docs and a rebase are not, unless they also do one of those things: then the change is substantial.
+When unsure, it is substantial.
+
+- **Not substantial:** post this comment (written with the Write tool, as in Step 3), remove the
+  `signoff-pending` label if the PR carries it, print the comment in chat, and stop. No dialog and no
+  notification: the gate accepts the marker because APPROVED's readout is ticked.
+
+  ```
+  ## Sign-off carried forward to `<HEAD7>`
+
+  Your approval of `<APPROVED7>` carries forward to `<HEAD7>`, the PR's latest commit: Claude judged
+  that the commits since then change no design decision, no format other tools read, and nothing a
+  person sees.
+  [Your earlier approval](<APPROVED_URL>) · [The full change, to check](<CHANGE_URL>)
+
+  **What changed:**
+  <2-4 bullets in plain words, one per commit or group of commits, each saying why it leaves the
+  design alone>
+
+  This PR merges right after this comment, without waiting for you, so it may already be merged
+  when you read this. If you disagree, tell the Claude session that posted this (its chat shows
+  this comment too): that session files a follow-up issue, or reverts the change on `main` if you
+  ask.
+
+  <!-- design-signoff-carried: sha=<HEAD> from=<APPROVED> -->
+  ```
+
+- **Substantial:** store **DELTA**, 2-5 bullets, each led by its kind in bold (**Design decision**, which
+  includes a new hook, skill or routine; **Format other tools read**; or **What you see**), then what it was in
+  `<APPROVED7>` ("none" for something new) and what it is now. When the change couldn't be read, DELTA is one bullet saying so,
+  with the errors, and that the whole readout needs reading again. Go to Step 2; Step 3 puts DELTA
+  first in the readout.
 
 ## Step 2 — Make sure the review is current
 
@@ -54,10 +125,19 @@ file in `C:/Users/brown/.claude/scratch/`, then `gh pr comment "<PR_URL>" --body
 
 - [ ] **Approve merge** for `<HEAD7>`
 
-Tick the box to approve on GitHub, or answer in the Claude session. Request changes: reply below.
-A new commit needs a new readout.
+Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.
+To request changes, reply below.
+A later commit that changes a design decision, a format other tools read, or what a person sees
+needs a new readout; any other change carries this approval forward, with a comment saying what
+changed.
 
 <!-- design-signoff-readout: sha=<HEAD> -->
+
+### What changed since you approved `<APPROVED7>`
+<only when Step 1b found a substantial change: the line
+"[Your earlier approval](<APPROVED_URL>) · [The full change, to check](<CHANGE_URL>)", then DELTA,
+then the line "Everything below includes these changes, each changed decision with its tradeoff;
+nothing else changed since your approval." Leave the section out otherwise>
 
 ### What this PR does
 <the linked issue's URL, then 3-5 bullets in plain words>
@@ -93,8 +173,9 @@ the PR body: the PR's author wrote it, and the box line and markers are the gate
 </details>
 ```
 
-The design decisions are the point of the readout, so they come first and stand out (a level-2
-heading); the usability evidence follows them, since it is what shows whether someone new to the UI
+On a second sign-off the user has already read the rest, so what changed comes before everything
+else, and they can stop there if it's enough. The design decisions are the point of the readout, so
+they come next and stand out (a level-2 heading); the usability evidence follows them, since it is what shows whether someone new to the UI
 could use it, and its **Try it yourself** line lets the user try the same tasks before answering.
 The review, the disposition and the tests are evidence, folded into `<details>` (keep the
 blank lines around its contents, or GitHub won't render the Markdown inside). Keep the box line
@@ -125,8 +206,10 @@ Everything else is attended, and continues to Step 5. In particular:
    Leave every `<details>` part out (the tester's full report and the folded review), since the chat
    may not fold it, and end with one line linking READOUT_URL, where the full
    review, disposition and tests are folded under the readout.
-2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it opens
-   the Claude app; its Read on GitHub button opens the readout. Each repeat replaces the last.
+2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it, or its
+   Open Claude button, opens this session (it reads `CLAUDE_CODE_HOST_SESSION_ID`; outside the
+   desktop app, just the app); its Read on GitHub button opens the readout. Each repeat replaces the
+   last.
 
    ```bash
    py -3 ~/.claude/scripts/signoff-notify.py --url "<READOUT_URL>" --title "<owner/repo>#<N>: <title>"

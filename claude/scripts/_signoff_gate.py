@@ -36,9 +36,15 @@ How it decides, in `decide()`:
   2. `Required: no` in every reading that has one -> allow.
   3. `Required: yes`, but the viewer couldn't be read (`viewerUnknown`, a token refused
      `GET /user`) -> block: no comment can be shown to be the user's.
-  4. `Required: yes` -> allow when the viewer's readout for the head commit has its box ticked, or
-     the viewer's pending marker for the head commit exists and the PR carries the
-     `signoff-pending` label. Otherwise block.
+  4. `Required: yes` -> allow when the viewer's readout for the head commit has its box ticked; or
+     the viewer's carried-forward marker for the head commit names a `from` commit whose readout
+     has its box ticked; or the viewer's pending marker for the head commit exists and the PR
+     carries the `signoff-pending` label. Otherwise block.
+
+A carried-forward marker, `<!-- design-signoff-carried: sha=<head> from=<approved commit> -->`, is
+what `/signoff` posts when the commits since the user's approval change no design decision, no
+format other tools read and nothing a person sees (dev-env#1494): the approval of `from` then covers the head commit. The gate
+can't judge that; it checks that the approval being carried exists.
 
 Limit (ADR-170): Claude runs `gh` with the user's token, so it could tick the box itself. The gate
 proves the sign-off record exists for this commit, not that a human made it.
@@ -52,6 +58,7 @@ PENDING_LABEL = "signoff-pending"
 
 PENDING_REASON = "unattended merge, flagged for sign-off"
 SIGNED_OFF_REASON = "signed off"
+CARRIED_REASON = "signed off on an earlier commit, carried forward"
 NO_APPROVAL_REASON = "no approval recorded for the head commit"
 VIEWER_UNKNOWN_REASON = ("no way to tell which comments are the user's: GitHub refused to say "
                          "which account `gh` runs as")
@@ -76,6 +83,8 @@ UNTICKED_BOX_RE = re.compile(_BOX_LINE % " ", re.MULTILINE)
 # (the usability evidence, a tester's quotes) could carry a ticked box line below it (dev-env#1478).
 _ANY_BOX_RE = re.compile(_BOX_LINE % "[ xX]", re.MULTILINE)
 _PENDING_RE = re.compile(r"<!--\s*design-signoff:\s*sha=([0-9a-fA-F]{7,40})\s+outcome=pending\s*-->")
+_CARRIED_RE = re.compile(
+    r"<!--\s*design-signoff-carried:\s*sha=([0-9a-fA-F]{7,40})\s+from=([0-9a-fA-F]{7,40})\s*-->")
 # An opener left unclosed: GitHub runs the fence to the end of the text.
 _OPEN_FENCE_RE = re.compile(r"^ {0,3}(?:`{3,}[^`\n]*|~{3,}[^\n]*)$.*", re.MULTILINE | re.DOTALL)
 _NAIVE_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -236,6 +245,18 @@ def approved_in(comments, head_sha):
     return approved(_signoff_bodies(comments), head_sha)
 
 
+def carried(bodies, head_sha):
+    """True when the viewer's carried-forward marker for head_sha names a commit the viewer's
+    readout approves. The marker alone approves nothing."""
+    return any(_same_commit(sha, head_sha) and approved(bodies, frm)
+               for _, markers, _ in bodies for m in markers for sha, frm in _CARRIED_RE.findall(m))
+
+
+def carried_in(comments, head_sha):
+    """`carried` over raw comments ({body, viewerDidAuthor}), as `decide` reads them."""
+    return carried(_signoff_bodies(comments), head_sha)
+
+
 def readout_comment(comments, head_sha):
     """The viewer's latest comment carrying the readout marker for head_sha, or None."""
     for c in reversed(comments or []):
@@ -264,6 +285,8 @@ def decide(pr):
     labels = {(lb or {}).get("name", "") for lb in (pr.get("labels") or [])}
     if approved(bodies, head):
         return True, SIGNED_OFF_REASON
+    if carried(bodies, head):
+        return True, CARRIED_REASON
     if _yes_is_hidden(pr.get("body")):
         return False, HIDDEN_YES_REASON
     if pending(bodies, head):

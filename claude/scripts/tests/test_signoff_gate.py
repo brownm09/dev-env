@@ -52,6 +52,13 @@ def pending_marker(sha, mine=True):
             "body": f"Design sign-off: pending.\n\n<!-- design-signoff: sha={sha} outcome=pending -->"}
 
 
+def carried_marker(sha, frm, mine=True, wrap=None):
+    marker = f"<!-- design-signoff-carried: sha={sha} from={frm} -->"
+    return {"viewerDidAuthor": mine,
+            "body": (f"## Sign-off carried forward to `{sha[:7]}`\n\nYour approval of `{frm[:7]}` "
+                     f"carries forward: review fixes only.\n\n{wrap(marker) if wrap else marker}")}
+
+
 def pr(body, comments=(), labels=(), head=HEAD):
     return {"body": body, "comments": list(comments), "labels": [{"name": n} for n in labels],
             "headRefOid": head, "url": "https://github.com/o/r/pull/1", "number": 1}
@@ -311,6 +318,55 @@ class Decide(unittest.TestCase):
     def test_old_readouts_box_with_head_marker_quoted_blocks(self):
         c = readout(OLD, True, extra=f"\n{FENCE}\n<!-- design-signoff-readout: sha={HEAD} -->\n{FENCE}\n")
         self.assertFalse(gate.decide(pr(YES, [c]))[0])
+
+
+class CarriedForward(unittest.TestCase):
+    """dev-env#1494: an approval of an earlier commit covers the head commit when `/signoff`
+    judged the change since then not to touch the design, and recorded it with a marker."""
+
+    # Known-good.
+    def test_marker_from_an_approved_commit_allows(self):
+        allow, reason = gate.decide(pr(YES, [readout(OLD, True), carried_marker(HEAD, OLD)]))
+        self.assertTrue(allow)
+        self.assertEqual(reason, gate.CARRIED_REASON)
+
+    def test_short_shas_in_the_marker_allow(self):
+        self.assertTrue(gate.decide(pr(YES, [readout(OLD, True), carried_marker(HEAD[:7], OLD[:7])]))[0])
+
+    def test_a_ticked_head_readout_still_reads_as_signed_off(self):
+        c = [readout(OLD, True), carried_marker(HEAD, OLD), readout(HEAD, True)]
+        self.assertEqual(gate.decide(pr(YES, c))[1], gate.SIGNED_OFF_REASON)
+
+    def test_carried_in_reads_raw_comments(self):
+        self.assertTrue(gate.carried_in([readout(OLD, True), carried_marker(HEAD, OLD)], HEAD))
+        self.assertFalse(gate.carried_in([readout(OLD, False), carried_marker(HEAD, OLD)], HEAD))
+
+    # Known-bad.
+    def test_marker_alone_blocks(self):
+        self.assertFalse(gate.decide(pr(YES, [carried_marker(HEAD, OLD)]))[0])
+
+    def test_marker_from_an_unticked_readout_blocks(self):
+        self.assertFalse(gate.decide(pr(YES, [readout(OLD, False), carried_marker(HEAD, OLD)]))[0])
+
+    def test_marker_from_a_strangers_ticked_readout_blocks(self):
+        c = [readout(OLD, True, mine=False), carried_marker(HEAD, OLD)]
+        self.assertFalse(gate.decide(pr(YES, c))[0])
+
+    def test_strangers_marker_blocks(self):
+        c = [readout(OLD, True), carried_marker(HEAD, OLD, mine=False)]
+        self.assertFalse(gate.decide(pr(YES, c))[0])
+
+    def test_marker_for_another_commit_blocks(self):
+        other = "1111111111111111111111111111111111111111"
+        self.assertFalse(gate.decide(pr(YES, [readout(OLD, True), carried_marker(other, OLD)]))[0])
+
+    def test_marker_quoted_in_a_fence_blocks(self):
+        c = [readout(OLD, True), carried_marker(HEAD, OLD, wrap=lambda m: f"{FENCE}\n{m}\n{FENCE}")]
+        self.assertFalse(gate.decide(pr(YES, c))[0])
+
+    def test_marker_in_backticks_blocks(self):
+        c = [readout(OLD, True), carried_marker(HEAD, OLD, wrap=lambda m: f"`{m}`")]
+        self.assertFalse(gate.decide(pr(YES, c))[0])
 
 
 def _hook_timeouts(scripts):
