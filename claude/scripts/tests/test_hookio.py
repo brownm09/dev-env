@@ -375,9 +375,13 @@ def test_resolve_merge_dir_background_ampersand() -> str:
     assert resolve_merge_dir(f"sleep 1 & cd {r}; gh pr merge 5", SESSION) == REPO_DIR
     assert resolve_merge_dir(f"sleep 1 & cd {r} && gh pr merge 5", SESSION) == REPO_DIR
     assert resolve_merge_dir(f"cd {r} & gh pr merge 5", SESSION) == SESSION
-    # `&` applies to the whole `&&` chain, so its cd runs in the background too.
-    assert resolve_merge_dir(f"cd {r} && sleep 1 & gh pr merge 5", SESSION) == SESSION
-    assert resolve_merge_dir(f"cd {r}; cd .. && sleep 1 & gh pr merge 5", SESSION) == REPO_DIR
+    # A `&` backgrounds the `&&` chain before it, unless it sits in a `{ ... }` group (review
+    # finding: restoring the chain's start directory read the session repo there), so a cd
+    # earlier in the chain is unresolved. A cd before a `;` isn't in the chain.
+    for cmd in (f"cd {r} && sleep 1 & gh pr merge 5", f"cd {r} && {{ sleep 1 & }} && gh pr merge 5"):
+        assert resolve_merge_dir(cmd, SESSION) is UNRESOLVED_DIR, cmd
+    assert resolve_merge_dir(f"cd {r}; sleep 1 & gh pr merge 5", SESSION) == REPO_DIR
+    assert resolve_merge_dir(f"cd {r} && (sleep 1 &) && gh pr merge 5", SESSION) == REPO_DIR
     # A redirection's `&` is not a statement end.
     assert resolve_merge_dir(f"cd {r} 2>&1 && gh pr merge 5", SESSION) == REPO_DIR
     assert resolve_merge_dir(f"cd {r} &>/dev/null && gh pr merge 5", SESSION) == REPO_DIR

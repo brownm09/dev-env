@@ -267,8 +267,11 @@ whose PR number is a variable (`gh api -X PUT .../pulls/$N/merge`), and that `GH
    not at a redirection's `&` (`2>&1`, `&>x`, `>&2`, `<&3`, `|&`) or an escaped `\&`
    (`_hookio.BACKGROUND_AMP_RE`). So every gate sees the merge in `sleep 1 & gh pr merge 5`, which
    none did before, and `resolve_merge_dir` follows the `cd` in `sleep 1 & cd X; gh pr merge 5`. A
-   backgrounded `&&`/`||` chain runs in a subshell, so a `cd` in it (`cd X & gh pr merge 5`,
-   `cd X && sleep 1 & gh pr merge 5`) leaves the directory where the chain started.
+   backgrounded `cd` runs in a subshell, so `cd X & gh pr merge 5` merges in the session
+   directory. A `cd` earlier in a chain a `&` ends (`cd X && sleep 1 & gh pr merge 5`) is
+   unresolved: the `&` backgrounds the whole chain, unless it sits inside a `{ ... }` group or a
+   block, which the statement list doesn't show (`cd X && { sleep 1 & } && gh pr merge 5` merges
+   in X).
    `rest_merge_endpoints`, `_parse_merge_target` and the `--auto` gate's `_merge_tail` stop at the
    same `&`. The findings gate reads one PR, so it **blocks** a command holding more than one
    merge (`gh pr merge` statements other than `--help`, plus REST merge endpoints) with the same
@@ -299,9 +302,9 @@ with a fix the session can always apply, and a hook that acts on the merged repo
   hook inside its timeout, and the fix (one merge per command) is always available.
 
 **Residual gaps.** `export GH_REPO=o/r; gh pr merge 5` (a separate statement) is still read in
-the session repo. The post-merge hooks don't read `GH_REPO` either, and with two REST merges in
-one command they act on the first one's PR. `(cd X) | cat; gh pr merge 5` is unresolved and
-blocks, though the merge runs in the session directory. `split_top_level` doesn't track
+the session repo. The post-merge hooks don't read `GH_REPO` either. `(cd X) | cat; gh pr merge 5`
+and `cd X && sleep 1 & gh pr merge 5` are unresolved and block, though the merge runs in the
+session directory. `split_top_level` doesn't track
 `${...}`, so a `&` inside one (`${x//&/y}`) splits the statement, as its `{` already did.
 
 **References:** Issues [#1465](https://github.com/brownm09/dev-env/issues/1465),

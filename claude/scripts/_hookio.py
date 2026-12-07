@@ -367,7 +367,8 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
     relative one against the one before, with Git Bash `/c/...` and `~` forms translated. A change
     inside a `( ... )` subshell lasts until the subshell closes, so `(cd X && gh pr merge 5)` merges
     in X and `(cd X) 2>&1; gh pr merge 5` doesn't; so does one in a statement a background `&` ends,
-    so `cd X & gh pr merge 5` merges here and `sleep 1 & cd X; gh pr merge 5` in X (dev-env#1474).
+    so `cd X & gh pr merge 5` merges here and `sleep 1 & cd X; gh pr merge 5` in X, while a `cd`
+    earlier in a backgrounded chain (`cd X && sleep 1 & ...`) is unresolved (dev-env#1474).
     A change this can't follow (a variable, `cd -`,
     `popd`, a path that doesn't exist, a form it doesn't parse, or a `cd` that may not run: after
     `||`, in an `if`/`while`/`for`/`case` block, or after `&&` in a chain the merge isn't part of)
@@ -414,11 +415,12 @@ def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], b
                 break
             tail = trimmed
         core = len(tail)
-        # A background `&` runs the whole chain before it in a subshell, so no `cd` in it moves
-        # anything here.
+        # A background `&` runs its statement in a subshell, so a `cd` there moves nothing here. It
+        # also backgrounds the `&&`/`||` chain before it, unless the `&` is inside a `{ ... }` or a
+        # block, which `split_top_level` doesn't show; so a chain that moved the directory is unknown.
         background = at >= 0 and BACKGROUND_AMP_RE.match(command, pos) is not None
-        if background:
-            cwd, pending = chain_cwd, False
+        if background and cwd != chain_cwd:
+            cwd, pending = None, False
         m = None if background else _CD_RE.match(body[:core])
         if m:
             verb, rest = m.group(1).lower(), (m.group(2) or "").strip()

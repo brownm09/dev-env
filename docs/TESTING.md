@@ -441,8 +441,10 @@ For a one-line navigational map of the older tests, see
     background `&` ends a statement in `split_top_level`, while a redirection's (`2>&1`, `&>x`,
     `>&2`, `<&3`, `|&`), an escaped `\&`, and one inside quotes or `$()` don't; so
     `sleep 1 & gh pr merge 5` is a merge for every gate, `resolve_merge_dir` follows the `cd` in
-    `sleep 1 & cd X; gh pr merge 5`, ignores one in a backgrounded chain (`cd X & ...`,
-    `cd X && sleep 1 & ...`), and a GET before a `&` doesn't borrow the next statement's `-X PUT`
+    `sleep 1 & cd X; gh pr merge 5`, ignores a backgrounded one (`cd X & ...`), and leaves a `cd`
+    earlier in a backgrounded chain unresolved (`cd X && sleep 1 & ...`, and
+    `cd X && { sleep 1 & } && ...`, whose `&` backgrounds only `sleep 1`), while
+    `cd X && (sleep 1 &) && gh pr merge 5` stays X; and a GET before a `&` doesn't borrow the next statement's `-X PUT`
     in `rest_merge_endpoints`. The gates' own parsers are pinned in items 38 and 52, and the stop-tile gate's
     first-word match in item 48. `created_item_url` (dev-env#1243) counts only a line holding nothing
     but an item URL: not a URL in prose, a `#issuecomment-` URL, or a sub-page. It also pins the *kind*
