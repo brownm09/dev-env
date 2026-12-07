@@ -89,8 +89,8 @@ When unsure, it is substantial.
   design alone>
 
   This PR merges right after this comment; it does not wait for you. If you disagree, tell the
-  Claude session that posted this: it files a follow-up issue, or reverts the merged change if you
-  ask.
+  Claude session that posted this (its chat shows this comment too): that session files a
+  follow-up issue, or reverts the change on `main` if you ask.
 
   <!-- design-signoff-carried: sha=<HEAD> from=<APPROVED> -->
   ```
@@ -118,7 +118,7 @@ file in `C:/Users/brown/.claude/scratch/`, then `gh pr comment "<PR_URL>" --body
 
 - [ ] **Approve merge** for `<HEAD7>`
 
-Tick the box to approve on GitHub, or answer in the Claude session. Request changes: reply below.
+Tick the box to approve on GitHub, or answer in the Claude session. To request changes, reply below.
 A later commit that changes a design decision, a format other tools read, or what a person sees
 needs a new readout; any other change carries this approval forward, with a comment saying what
 changed.
