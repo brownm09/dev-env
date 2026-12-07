@@ -41,12 +41,17 @@ How it decides, in `decide()`:
 
 Limit (ADR-170): Claude runs `gh` with the user's token, so it could tick the box itself. The gate
 proves the sign-off record exists for this commit, not that a human made it.
+
+`signoff-queue.py` (dev-env#1462) reads approvals through this module's public `approved_in`,
+`readout_comment` and `UNTICKED_BOX_RE`, so the queue and the gate read the record the same way.
 """
 import re
 
 PENDING_LABEL = "signoff-pending"
 
 PENDING_REASON = "unattended merge, flagged for sign-off"
+SIGNED_OFF_REASON = "signed off"
+NO_APPROVAL_REASON = "no approval recorded for the head commit"
 VIEWER_UNKNOWN_REASON = ("no way to tell which comments are the user's: GitHub refused to say "
                          "which account `gh` runs as")
 HIDDEN_YES_REASON = ("a `Required: yes` only in text GitHub may not show (a code fence or HTML "
@@ -60,7 +65,12 @@ _FENCE_RE = re.compile(
 _SECTION_RE = re.compile(r"^(#{2,3})\s+design sign-off\b.*$", re.IGNORECASE | re.MULTILINE)
 _REQUIRED_RE = re.compile(r"^\s*[-*]?\s*\**required\**\s*:\s*\**\s*`?(yes|no)\b", re.IGNORECASE | re.MULTILINE)
 _READOUT_RE = re.compile(r"<!--\s*design-signoff-readout:\s*sha=([0-9a-fA-F]{7,40})\s*-->")
-_BOX_RE = re.compile(r"^- \[[xX]\] \*\*Approve merge\*\* for `([0-9a-fA-F]{7,40})`[ \t]*$", re.MULTILINE)
+# The box line `/signoff` writes. `\r?` matters only for a raw comment body: the gate reads text
+# with line endings already normalized.
+_BOX_LINE = r"^- \[%s\] \*\*Approve merge\*\* for `([0-9a-fA-F]{7,40})`[ \t]*\r?$"
+_BOX_RE = re.compile(_BOX_LINE % "[xX]", re.MULTILINE)
+# The same line unticked, as posted; `signoff-queue.py` ticks it.
+UNTICKED_BOX_RE = re.compile(_BOX_LINE % " ", re.MULTILINE)
 _PENDING_RE = re.compile(r"<!--\s*design-signoff:\s*sha=([0-9a-fA-F]{7,40})\s+outcome=pending\s*-->")
 # An opener left unclosed: GitHub runs the fence to the end of the text.
 _OPEN_FENCE_RE = re.compile(r"^ {0,3}(?:`{3,}[^`\n]*|~{3,}[^\n]*)$.*", re.MULTILINE | re.DOTALL)
@@ -195,16 +205,35 @@ def _signoff_bodies(comments):
     return out
 
 
+def _is_readout_for(markers, head_sha):
+    """True when one of a comment's HTML comments is the readout marker for head_sha."""
+    return any(_same_commit(sha, head_sha) for m in markers for sha in _READOUT_RE.findall(m))
+
+
 def approved(bodies, head_sha):
     """True when the viewer's readout for head_sha has its Approve merge box ticked, shown in both
     readings."""
     for visible, markers, naive in bodies:
-        if not any(_same_commit(sha, head_sha) for m in markers for sha in _READOUT_RE.findall(m)):
+        if not _is_readout_for(markers, head_sha):
             continue
         if (any(_same_commit(sha, head_sha) for sha in _BOX_RE.findall(visible))
                 and any(_same_commit(sha, head_sha) for sha in _BOX_RE.findall(naive))):
             return True
     return False
+
+
+def approved_in(comments, head_sha):
+    """`approved` over raw comments ({body, viewerDidAuthor}), as `decide` reads them."""
+    return approved(_signoff_bodies(comments), head_sha)
+
+
+def readout_comment(comments, head_sha):
+    """The viewer's latest comment carrying the readout marker for head_sha, or None."""
+    for c in reversed(comments or []):
+        if (c or {}).get("viewerDidAuthor") is True and "design-signoff" in (c.get("body") or ""):
+            if _is_readout_for(split_comments(strip_fences(c["body"]))[1], head_sha):
+                return c
+    return None
 
 
 def pending(bodies, head_sha):
@@ -225,14 +254,14 @@ def decide(pr):
     bodies, head = _signoff_bodies(pr.get("comments")), pr.get("headRefOid")
     labels = {(lb or {}).get("name", "") for lb in (pr.get("labels") or [])}
     if approved(bodies, head):
-        return True, "signed off"
+        return True, SIGNED_OFF_REASON
     if _yes_is_hidden(pr.get("body")):
         return False, HIDDEN_YES_REASON
     if pending(bodies, head):
         if PENDING_LABEL in labels:
             return True, PENDING_REASON
         return False, f"a pending sign-off marker without the `{PENDING_LABEL}` label"
-    return False, "no approval recorded for the head commit"
+    return False, NO_APPROVAL_REASON
 
 
 def block_message(url, reason):

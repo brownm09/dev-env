@@ -188,6 +188,11 @@ applies.
    the label at once, `gh pr edit "<PR_URL>" --remove-label signoff-pending`, so a later merge of the
    same commit can't pass on this record, and reply on the PR that the pending sign-off was withdrawn.
 
-After the fact, the user approves by ticking the readout's box on GitHub; the next `/signoff` run on
-the PR (or the queue in dev-env#1462) sees the tick and removes the label. To find PRs still waiting:
-`gh search prs --owner brownm09 --label signoff-pending --state merged` (and `--owner merickvaughn`).
+After the fact, the user approves by ticking the readout's box on GitHub, or through the sign-off
+queue; the next `/signoff` run on the PR (or the queue) sees the tick and removes the label.
+
+**Several waiting at once.** When the user wants to work through every PR awaiting sign-off, across
+repos, point them to the queue rather than running this skill per PR:
+`py -3 ~/.claude/scripts/signoff-queue.py` (`--list` to print it). It shows each readout and records
+Approve merge / Request changes / Hold exactly as Step 6 does. It can only approve a PR that already
+has a readout for its head commit, so post readouts with this skill first.

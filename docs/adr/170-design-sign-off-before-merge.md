@@ -132,7 +132,28 @@ As an interim fix for in-session merges, the user decided:
   [dev-env#1464](https://github.com/brownm09/dev-env/issues/1464) applies the same author filter.
 - The notification is Windows-only; elsewhere `signoff-notify.py` prints a line and exits 0.
 - Working through several sign-offs across projects is still one session at a time; a queue for it is
-  [dev-env#1462](https://github.com/brownm09/dev-env/issues/1462).
+  [dev-env#1462](https://github.com/brownm09/dev-env/issues/1462) (Amendment 1).
+
+## Amendment 1 (2026-12-06): the sign-off queue
+
+[dev-env#1462](https://github.com/brownm09/dev-env/issues/1462) adds `signoff-queue.py`, a local web
+page that lists every PR awaiting sign-off across `brownm09/*` and `merickvaughn/lifting-logbook`
+(open `Required: yes` PRs without an approval, and `signoff-pending` PRs) and shows each readout as
+GitHub renders it, with Approve merge, Request changes and Hold. It writes only the records `/signoff`
+writes: Approve re-reads the PR and the readout and writes nothing if a new commit was pushed, the
+readout changed since the page showed it, or the box was unticked on GitHub. Otherwise it ticks the
+box unless it is already ticked, then removes the `signoff-pending` label if the PR still carries
+it, then checks the result with this gate's own `_signoff_gate` reading; Request changes posts the user's words; Hold writes
+nothing. Each approval is a click on the page, so it is the user's, not Claude's, and it approves
+the readout the page showed.
+
+Chosen over a terminal interface (long readouts don't fit one screen as raw Markdown), an Artifact
+page (it would need the user's GitHub token in a published page) and a desktop-app mod (tied to the
+app's mod interface, which this repo's tests can't exercise); the comparison is the design record on
+the issue. The page holds the user's `gh` token, so it listens on 127.0.0.1 only, behind a per-run
+secret in every URL, refuses a foreign `Host` or `Origin`, runs no JavaScript, and sends
+`Referrer-Policy: same-origin` (`no-referrer` would make the page's own form posts carry
+`Origin: null`). On the phone the user still ticks the box on GitHub, which is the same record.
 
 ## References
 
