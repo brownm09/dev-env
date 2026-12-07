@@ -505,7 +505,9 @@ class Page(unittest.TestCase):
         self.assertEqual(screens, [11, 12, 13])
         r, page = self.request("GET", "/s3cret/")
         self.assertIn("Sign-off queue: done", page)
-        self.assertIn("3 of 3 answered", page)
+        # Hold writes nothing, so it isn't counted with the decisions (dev-env#1479).
+        self.assertIn("Of 3: 2 decided, 1 held. Nothing was written for it, and it stays", page)
+        self.assertNotIn("answered", page)
         self.assertEqual(gate.decide(self.g.gate_json("brownm09/dev-env", 11)), (True, "signed off"))
         self.assertFalse(gate.decide(self.g.gate_json("brownm09/dev-env", 12))[0])
         self.assertEqual([(m, p) for m, p, _ in self.g.writes],
@@ -603,6 +605,95 @@ class Page(unittest.TestCase):
                 conn.request("GET", "/s3cret/", headers={"Host": self.host})
                 conn.getresponse()
         self.assertEqual(self.request("GET", "/s3cret/")[0].status, 200)
+
+    # The five problems a fresh-agent task test found on this page (dev-env#1479).
+
+    def rendered(self, state="open", labels=(), ticked=False):
+        """One PR whose readout carries GitHub's rendering of the /signoff template, drawn by the page."""
+        g = FakeGh()
+        g.add_pr("brownm09/dev-env", 40, YES, state=state, labels=labels)
+        html_ = DEMO_HTML.format(title="t", sha7=HEAD[:7])
+        g.comment("brownm09/dev-env", 40, readout(HEAD, ticked=ticked),
+                  rendered=html_.replace("disabled>", "checked disabled>") if ticked else html_)
+        viewer, (item,) = build(g)
+        return item, sq.render_item(sq.Queue(g, viewer, [item], token="t"), 0)
+
+    def test_done_screen_counts_holds_apart_from_decisions(self):
+        q = sq.Queue(self.g, self.q.viewer, self.q.items, token="t")
+        q.done = {0: ("Approved", [], ""), 1: ("Held", [], ""), 2: ("Skipped", [], "")}
+        page = sq.render_summary(q)
+        self.assertIn("Of 3: 1 decided, 1 held, 1 skipped. Nothing was written for them, and they stay", page)
+        q.done = {0: ("Approved", [], ""), 1: ("Changes requested", [], ""), 2: ("Approved", [], "")}
+        page = sq.render_summary(q)
+        self.assertIn("<p>Of 3: 3 decided.</p>", page)
+        self.assertNotIn("held", page.split("<table")[0])
+        # The one control left says it discards nothing (a hesitation in the task test).
+        self.assertRegex(page, r'aria-describedby="what-quit"[^>]*>Stop the queue</button><span class="what" '
+                               r'id="what-quit">What your answers wrote is already on GitHub')
+
+    def test_one_approve_control_the_readouts_own_box_is_not_drawn(self):
+        for ticked in (False, True):
+            item, page = self.rendered(labels=[gate.PENDING_LABEL] if ticked else [], ticked=ticked)
+            self.assertIn('class="task-list-item-checkbox"', item["readout"]["html"])  # GitHub draws one
+            self.assertNotIn("<input type=\"checkbox\"", page)
+            self.assertIsNone(re.search(r"<input\b[^>]*checkbox", page, re.IGNORECASE))
+            self.assertEqual(len(re.findall(r'value="approve"', page)), 1)
+            self.assertIn("The readout as posted on GitHub, without its Approve merge box: "
+                          + ("it is already ticked." if ticked else "the Approve button above ticks it."), page)
+
+    def test_only_the_approve_box_is_left_out(self):
+        # A checklist the readout copies from the PR body keeps its boxes and their state.
+        later = '<ul><li><input type="checkbox" class="task-list-item-checkbox" checked disabled> Docs</li></ul>'
+        html_ = sq.readout_html({"html": DEMO_HTML.format(title="t", sha7=HEAD[:7]) + later, "body": ""})
+        self.assertEqual(len(re.findall(r"<input\b[^>]*checkbox", html_)), 1)
+        self.assertIn("checked disabled> Docs", html_)
+        # With no rendering from GitHub, the raw text loses the box line, as the caption says.
+        raw = sq.readout_html({"html": "", "body": readout(HEAD)})
+        self.assertTrue(raw.startswith("<pre>"))
+        self.assertNotIn("**Approve merge**", raw)
+        self.assertIn("Sign-off readout for", raw)
+
+    def test_readout_directions_for_github_are_reworded(self):
+        _, page = self.rendered()
+        self.assertNotIn("reply below", page)
+        self.assertNotIn("Tick the box to approve on GitHub", page)
+        self.assertIn("To request changes, use the Request changes box above.", page)
+        self.assertIn("On this page, answer with the controls above.", page)
+        # The rewording matches only while /signoff writes these exact sentences.
+        skill = os.path.join(SCRIPTS, "..", "skills", "signoff", "SKILL.md")
+        with open(skill, encoding="utf-8") as f:
+            template = f.read()
+        for sentence in sq.READOUT_REWORD:
+            self.assertIn(sentence, template)
+            self.assertIn(sentence, DEMO_HTML)  # so the demo shows the rewording too
+
+    def test_merged_pr_approve_says_it_records_the_sign_off_and_clears_the_label(self):
+        _, page = self.rendered(state="merged", labels=[gate.PENDING_LABEL])
+        self.assertIn('accesskey="a">Approve (already merged)</button>', page)
+        self.assertIn("The PR has merged, so this records your sign-off: it ticks the Approve merge box "
+                      f"in your readout on GitHub and removes the {gate.PENDING_LABEL} label.", page)
+        _, page = self.rendered()  # an open PR keeps the button's name
+        self.assertIn('accesskey="a">Approve merge</button>', page)
+        self.assertNotIn("already merged", page)
+
+    def test_what_each_button_writes_is_said_beside_it(self):
+        _, page = self.rendered()
+        for key, words in (("approve", "Ticks the Approve merge box in your readout on GitHub, the record "
+                                       "the merge gate reads."),
+                           ("hold", "Writes nothing: the PR stays in the queue for next time."),
+                           ("changes", "Posts your words as a reply on the PR.")):
+            # The button names its description, which follows it in the same group...
+            self.assertRegex(page, rf'<button [^>]*aria-describedby="what-{key}"[^>]*>[^<]*</button>'
+                                   rf'(</span>)?<span class="what" id="what-{key}">{re.escape(words)}</span>')
+        # ...and the small help line is left with the keys alone.
+        help_line = re.search(r'<p class="help">(.*?)</p>', page).group(1)
+        self.assertNotIn("writes", help_line.lower())
+        self.assertNotIn("ticks", help_line.lower())
+
+    def test_approved_pr_says_only_the_label_is_left(self):
+        _, page = self.rendered(state="merged", labels=[gate.PENDING_LABEL], ticked=True)
+        self.assertIn(f'accesskey="a">Remove the {gate.PENDING_LABEL} label</button>', page)
+        self.assertIn("Your readout&#x27;s box is already ticked on GitHub, so this removes the label", page)
 
     def test_accessible_controls(self):
         _, page = self.request("GET", "/s3cret/")
