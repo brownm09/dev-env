@@ -490,22 +490,26 @@ def make_handler(q):
             self._send(200, render_item(q, i))
 
         def do_POST(self):
-            rest = self._route()
-            if rest is None:
-                return
-            origin = self.headers.get("Origin")
-            if origin not in (None, "null", f"http://{self.host}") or \
-                    self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
-                self._send(403, "Refused: the request came from another site.")
-                return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
             if not 0 <= length <= MAX_FORM:
+                self.close_connection = True
                 self._send(413, "Refused: form too large.")
                 return
-            form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+            # Read the body before any refusal: replying with it unread can reset the connection.
+            raw = self.rfile.read(length)
+            rest = self._route()
+            if rest is None:
+                return
+            # A browser always sends Origin on a cross-site POST; `null` comes from sandboxed frames
+            # on any site, so only this page's own origin (or none, from a non-browser) is allowed.
+            if self.headers.get("Origin") not in (None, f"http://{self.host}") or \
+                    self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+                self._send(403, "Refused: the request came from another site.")
+                return
+            form = parse_qs(raw.decode("utf-8", "replace"))
             action = (form.get("action") or [""])[0]
             if rest == ["quit"]:
                 self._send(200, _page("Sign-off queue stopped", "<h1>The sign-off queue has stopped.</h1>",

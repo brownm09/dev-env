@@ -403,7 +403,7 @@ class Page(unittest.TestCase):
         self.assertEqual(self.request("GET", "/s3cret/", headers={"Host": "evil.example"})[0].status, 403)
 
     def test_cross_site_post_refused(self):
-        for hdr in ({"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
+        for hdr in ({"Origin": "https://evil.example"}, {"Origin": "null"}, {"Sec-Fetch-Site": "cross-site"}):
             r, _ = self.request("POST", "/s3cret/item/0", {"action": "approve"}, headers=hdr)
             self.assertEqual(r.status, 403)
         self.assertEqual(self.g.writes, [])
