@@ -46,8 +46,10 @@ Look only at comments with `viewerDidAuthor: true`:
   (Step 4), remove the label (`gh pr edit "<PR_URL>" --remove-label signoff-pending`) so the gate
   blocks again, and carry on: the user answers now.
 - Otherwise, the newest readout for another commit whose first box line is ticked: the user approved
-  an earlier commit. Store **APPROVED** (its marker's full SHA), **APPROVED7** and
-  **APPROVED_URL** (that comment's URL), and go to Step 1b. With none, go to Step 2.
+  an earlier commit. Store **APPROVED** (its marker's full SHA), **APPROVED7** (its first 7
+  characters), **APPROVED_URL** (that comment's URL) and **CHANGE_URL**
+  (`https://github.com/<owner>/<repo>/compare/<APPROVED7>...<HEAD7>`), and go to Step 1b. With none,
+  go to Step 2.
 
 ## Step 1b — Earlier approval: carry it forward, or say what changed
 
@@ -68,7 +70,8 @@ Design decisions (a choice, an alternative now taken, a side of a tradeoff), add
 interface, file format or output something else parses, adds a hook, skill or routine, or adds,
 removes or changes the meaning of anything a person or session sees or does (a screen, control,
 message, prompt or step). Fixes for review findings, a rewording that keeps the meaning, tests,
-docs and a rebase are not. When unsure, it is substantial.
+docs and a rebase are not, unless they also do one of those things: then the change is substantial.
+When unsure, it is substantial.
 
 - **Not substantial:** post this comment (written with the Write tool, as in Step 3), remove the
   `signoff-pending` label if the PR carries it, print the comment in chat, and stop. No dialog and no
@@ -77,23 +80,24 @@ docs and a rebase are not. When unsure, it is substantial.
   ```
   ## Sign-off carried forward to `<HEAD7>`
 
-  Your approval of `<APPROVED7>` (<APPROVED_URL>) carries forward: the commits since then change no
-  design decision and nothing a person sees.
+  Your approval of `<APPROVED7>` carries forward: the commits since then change no design decision
+  and nothing a person sees. [Your approval](<APPROVED_URL>) · [The full change](<CHANGE_URL>)
 
   **What changed:**
   <2-4 bullets in plain words, one per commit or group of commits, each saying why it leaves the
   design alone>
 
-  The PR can merge as soon as this is posted. Disagree? Reply here, or tell the Claude session:
-  before the merge, the PR gets a new readout to approve; after it, the change becomes a follow-up
-  issue.
+  This PR merges without asking you again. If you disagree, say so in the Claude session: a change
+  already merged gets a follow-up issue, or a revert if you ask for one.
 
   <!-- design-signoff-carried: sha=<HEAD> from=<APPROVED> -->
   ```
 
-- **Substantial:** store **DELTA**, 2-5 bullets naming each decision or visible behaviour that
-  changed, what it was in `<APPROVED7>` and what it is now. Go to Step 2; Step 3 puts DELTA first in
-  the readout.
+- **Substantial:** store **DELTA**, 2-5 bullets, each led by its kind in bold (**Design decision**,
+  **Format others read**, **New hook, skill or routine**, or **What you see**), then what it was in
+  `<APPROVED7>` and what it is now. When the change couldn't be read, DELTA is one bullet saying so,
+  with the errors, and that the whole readout needs reading again. Go to Step 2; Step 3 puts DELTA
+  first in the readout.
 
 ## Step 2 — Make sure the review is current
 
@@ -119,8 +123,9 @@ change carries this approval forward, with a comment saying what changed.
 <!-- design-signoff-readout: sha=<HEAD> -->
 
 ### What changed since you approved `<APPROVED7>`
-<only when Step 1b found a substantial change: APPROVED_URL, then DELTA. Leave the section out
-otherwise>
+<only when Step 1b found a substantial change: the line
+"[Your approval](<APPROVED_URL>) · [The full change](<CHANGE_URL>)", then DELTA. Leave the section
+out otherwise>
 
 ### What this PR does
 <the linked issue's URL, then 3-5 bullets in plain words>
