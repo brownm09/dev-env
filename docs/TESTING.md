@@ -423,7 +423,13 @@ For a one-line navigational map of the older tests, see
     heredoc and `$()` mentions. Two tests pin agreement: `is_merge_help_only` and
     `is_pr_merge_command` classify every spelling the same way, and the argument parsers built on
     `GH_PR_MERGE` (`merge_args`, `effective_merge_dir`) find the merge in every spelling the
-    predicate admits. The gates' own parsers are pinned in items 38 and 52, and the stop-tile gate's
+    predicate admits. Also pins (dev-env#1465, #1467, #1468) `resolve_merge_dir` against real
+    directories: Git Bash `/c/Users`, `~`, quoted, relative and chained `cd`s are followed; a `cd`
+    inside quotes or a heredoc and `echo abcd` are not a `cd`; and an unfollowable one is
+    `UNRESOLVED_DIR` while `effective_merge_dir` falls back to the session directory. That
+    `is_pr_merge_command` matches a merge inside `( ... )` or an `if`/`while` block but not
+    `iffy gh pr merge`; and that `is_rest_merge_command(..., any_number=True)` matches a `$N`,
+    `${N}` or `$(...)` PR number while the default stays literal-only. The gates' own parsers are pinned in items 38 and 52, and the stop-tile gate's
     first-word match in item 48. `created_item_url` (dev-env#1243) counts only a line holding nothing
     but an item URL: not a URL in prose, a `#issuecomment-` URL, or a sub-page. It also pins the *kind*
     and *repo* filters, last-match-wins, and skipping gh's "already exists" error.
@@ -1335,7 +1341,9 @@ For a one-line navigational map of the older tests, see
     this hook's git/subprocess orchestration is exercised directly rather than left as a
     documented gap ([ADR-074](adr/074-pre-merge-numbering-collision-check.md); dev-env#516). The
     block message tells a Testing-section collision not to renumber, since a new test takes no
-    number (dev-env#1309).
+    number (dev-env#1309). Two end-to-end cases pin the directory resolution (dev-env#1467): a merge
+    after a `cd` the hook can't follow (a variable, a missing path) blocks with the literal-path fix,
+    and the same `cd` before a merge naming another repo (`--repo o/r`, a PR URL) exits 0.
 
     ```bash
     py -3 claude/scripts/tests/test_pre_merge_numbering_check.py
@@ -1362,6 +1370,10 @@ For a one-line navigational map of the older tests, see
     multi-line `gh pr merge` whose `--repo`/PR-number sits on a backslash-newline-continued line
     (its inline `re.split` now strips continuations first via `_hookio.strip_line_continuations`),
     while a real top-level `&&` after the continuation is still excluded.
+    The pure-helper file also pins (dev-env#1468) that `_parse_merge_target` reads `GH_REPO=o/r`
+    before the merge and the attached `-Ro/r` as the repo, with `--repo` overriding `GH_REPO` and a
+    `GH_REPO=` inside a quoted value ignored, and that it stops at the `)` closing a subshell, so
+    `(gh pr merge 5)` reads ref `5`, not `5)`.
 
     ```bash
     py -3 claude/scripts/tests/test_pre_merge_findings_gate.py

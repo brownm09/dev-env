@@ -343,6 +343,32 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("/signoff", r.stderr)
 
+    def test_rest_merge_with_a_variable_number_blocks_with_the_fix(self):
+        # dev-env#1465: the hook can't expand the number, so it can't read the PR; it used to skip.
+        for num in ("$N", "${N}", "$(cat n)"):
+            with self.subTest(num=num):
+                r = run_hook(f'gh api -X PUT "repos/o/r/pulls/{num}/merge" -f merge_method=squash', pr(NO))
+                self.assertEqual(r.returncode, 2, r.stdout)
+                self.assertIn("write the PR number literally", r.stderr)
+
+    def test_rest_read_with_a_variable_number_is_not_a_merge(self):
+        r = run_hook('gh api "repos/o/r/pulls/$N/merge"', pr(YES))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def test_merge_in_a_subshell_or_if_block_is_gated(self):
+        # dev-env#1468: neither gate ran on these.
+        for cmd in ("(gh pr merge 1 --squash)", "if true; then gh pr merge 1; fi",
+                    "GH_REPO=o/r gh pr merge 1", "gh pr merge 1 -Ro/r"):
+            with self.subTest(cmd=cmd):
+                r = run_hook(cmd, pr(YES))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("/signoff", r.stderr)
+
+    def test_auto_merge_in_a_subshell_is_gated(self):
+        r = run_hook("(gh pr merge 1 --squash --auto)", pr(YES), hook=AUTO_HOOK)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("[auto-merge-gate]", r.stderr)
+
     def test_findings_and_signoff_block_together(self):
         p = pr(YES, [{"body": "<!-- review-findings: blocking=1 non_blocking=0 -->"}])
         r = run_hook("gh pr merge 1 --squash", p)

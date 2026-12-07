@@ -180,7 +180,8 @@ def _merge_tail(command):
     if not m:
         return ""
     tail = strip_line_continuations(m.group(1))  # join shell line-continuations (dev-env#823, #831)
-    boundary = len(re.split(r"&&|\|\||;|\n", mask_quoted_spans(tail))[0])
+    # A `)` closes a subshell around the merge, `(gh pr merge 5 --auto)` (dev-env#1468).
+    boundary = len(re.split(r"&&|\|\||;|\n|\)", mask_quoted_spans(tail))[0])
     return tail[:boundary]
 
 

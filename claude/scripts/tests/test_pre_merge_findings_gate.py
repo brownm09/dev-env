@@ -72,6 +72,25 @@ def test_parse_merge_target_every_predicate_spelling():
         assert is_pr_merge_command(command), command
         assert mod._parse_merge_target(command) == ("42", "o/r"), command
 
+def test_parse_merge_target_gh_repo_and_attached_r():
+    # dev-env#1468: these name the repo, so the gate must read that repo's PR.
+    for command in ("GH_REPO=o/r gh pr merge 5", "gh pr merge 5 -Ro/r", "GH_REPO='o/r' gh pr merge 5",
+                    "X=1 GH_REPO=o/r gh pr merge 5 --squash", "cd /x && GH_REPO=o/r gh pr merge 5"):
+        assert mod._parse_merge_target(command) == ("5", "o/r"), command
+    # gh lets --repo override GH_REPO.
+    assert mod._parse_merge_target("GH_REPO=a/b gh pr merge 5 --repo o/r") == ("5", "o/r")
+    # Known-good: no repo named, or the name only appears in prose.
+    assert mod._parse_merge_target("gh pr merge 5 -r") == ("5", None)
+    assert mod._parse_merge_target('gh pr merge 5 --subject "GH_REPO=o/r"') == ("5", None)
+
+
+def test_parse_merge_target_stops_at_subshell_close():
+    # dev-env#1468: `(gh pr merge 5)` read the ref as "5)".
+    assert mod._parse_merge_target("(gh pr merge 5 --squash)") == ("5", None)
+    assert mod._parse_merge_target("(gh pr merge 5 -R o/r) && echo done") == ("5", "o/r")
+    assert mod._parse_merge_target('gh pr merge 5 --subject "fix (x)" --repo o/r') == ("5", "o/r")
+
+
 def test_merge_heredoc_body_not_matched():
     # dev-env#499: a "gh pr merge" mentioned only inside a heredoc body
     # (e.g. as prose in a commit message) must not count as a genuine

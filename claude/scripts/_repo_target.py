@@ -129,7 +129,8 @@ _POS_NUM_RE = re.compile(r"(?<!\S)(\d+)(?=\s|$)")
 # extraction.  Group 1 is the args span.  The negated class has no quote-awareness
 # of its own, which is why _invocation_args searches a mask_quoted_spans copy
 # (ADR-050 Amendment 20).
-_MERGE_ARGS_RE = re.compile(r"\b" + GH_PR_MERGE + r"([^\n;|&]*)", re.IGNORECASE)
+# A `)` also ends a merge's args: it closes a subshell, `(gh pr merge 5)` (dev-env#1468).
+_MERGE_ARGS_RE = re.compile(r"\b" + GH_PR_MERGE + r"([^\n;|&)]*)", re.IGNORECASE)
 _CREATE_ARGS_RE = re.compile(r"\bgh\s+pr\s+create\b([^\n;|&]*)")
 _ISSUE_CREATE_ARGS_RE = re.compile(r"\bgh\s+issue\s+create\b([^\n;|&]*)")
 

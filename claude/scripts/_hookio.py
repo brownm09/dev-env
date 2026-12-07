@@ -9,10 +9,10 @@ Centralising the correct read here — plus the merge-success-marker detection t
 ``post-pr-merge-*`` hooks share — means every hook depends on one implementation
 instead of re-deriving (and re-breaking) the field precedence or the marker set.
 
-``effective_merge_dir`` (ADR-067) mirrors ``_effective_push_dir`` from
-``pr-merge-reminder.py`` (ADR-065) but scans to ``gh pr merge`` instead of
-``git push``.  It is shared here because both ``post-pr-merge-pull.py`` and
-``pr-merge-reminder.py`` need it.
+``resolve_merge_dir`` (ADR-067, dev-env#1467) follows the top-level directory
+changes before a merge to the directory it runs in, or returns ``UNRESOLVED_DIR``;
+the merge gates block on that, and the advisory merge hooks use
+``effective_merge_dir``, which falls back to the session directory.
 
 ``split_top_level`` / ``scan_top_level`` (dev-env#499, ADR-050 Amendment 5; the
 split/scan extraction is dev-env#511, ADR-050 Amendment 7) are a stack-based
@@ -296,11 +296,18 @@ def strip_env_prefix(statement: str) -> str:
     return statement[_ENV_PREFIX_RE.match(statement).end():]
 
 
-# Locates the `gh pr merge` token so the pre-merge region can be bounded.
-_BARE_MERGE_RE = re.compile(r"\b" + GH_PR_MERGE, re.IGNORECASE)
-# Matches a `cd <path>` followed by `&&` or `;` — identical pattern to the push
-# equivalent in pr-merge-reminder.py but scoped to merge commands here.
-_MERGE_CD_CHAIN_RE = re.compile(r"""cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*(?:&&|;)""")
+# Returned by `resolve_merge_dir` when a directory change before the merge can't be followed.
+UNRESOLVED_DIR = object()
+
+# A statement that changes directory: bash `cd`/`pushd`/`popd` (optionally after `builtin` or
+# `command`), and the PowerShell forms. Group 1 is a leading `(`, group 2 the command, group 3 the
+# rest.
+_CD_RE = re.compile(r"^\s*(\(\s*)?(?:(?:builtin|command)\s+)?"
+                    r"(cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)\b(?:\s+(.*?))?\s*$",
+                    re.DOTALL | re.IGNORECASE)
+# Trailing redirections (`2>/dev/null`, `>nul`, `&>x`) and leading `cd` options (`-P`, `-L`, `--`).
+_REDIRECT_RE = re.compile(r"\s+(?:\d*>>?|&>>?|\d*>&)\s*\S+\s*$")
+_CD_OPTION_RE = re.compile(r"^(?:-[PLe@]+|--)(?:\s+|$)")
 
 
 def is_absolute_path(path: str) -> bool:
@@ -323,32 +330,71 @@ def is_absolute_path(path: str) -> bool:
     return path.startswith(("/", "\\")) or os.path.isabs(path)
 
 
-def effective_merge_dir(command: str, cwd: str) -> str:
-    """Best-effort directory a top-level ``gh pr merge`` in *command* runs in.
-
-    When a ``cd <path> &&`` (or ``;``) prefix chains into the merge — e.g.
-    ``cd /other/repo && gh pr merge --squash`` — return <path> (resolved
-    against *cwd* when relative), so operations that key off the merge target
-    use the repo that was actually merged, not the session cwd.  A bare
-    ``gh pr merge`` returns *cwd*.
-
-    Conservative by design: any shape it cannot parse falls back to *cwd* so
-    the worst case is the pre-ADR-067 behaviour — under-corrects rather than
-    mis-fires.  Mirrors ``_effective_push_dir`` in ``pr-merge-reminder.py``
-    (ADR-065); shared here so both ``post-pr-merge-pull.py`` and
-    ``pr-merge-reminder.py`` use one implementation.
-    """
-    merge = _BARE_MERGE_RE.search(command)
-    region = command[: merge.start()] if merge else command
-    target = None
-    for m in _MERGE_CD_CHAIN_RE.finditer(region):
-        target = m.group(1)  # last cd before the merge governs it
+def _cd_path(target: str, cwd: str | None) -> str | None:
+    """The directory a literal `cd <target>` run in `cwd` changes to, or None when it can't be
+    known here (`cwd` None means the directory before it is already unknown)."""
+    while True:
+        stripped = _REDIRECT_RE.sub("", target)
+        stripped = _CD_OPTION_RE.sub("", stripped)
+        if stripped == target:
+            break
+        target = stripped
     if not target:
-        return cwd
-    path = target.strip("\"'")
+        return os.path.expanduser("~")
+    quoted = len(target) > 1 and target[0] == target[-1] and target[0] in "\"'"
+    if quoted:
+        target = target[1:-1]
+    if target == "-" or re.search(r"[$`%*?\"']", target) or (not quoted and re.search(r"\s", target)):
+        return None  # a variable, `cd -`, a glob, or quoting this doesn't follow
+    path = os.path.expanduser(target)
+    drive = re.match(r"^/([A-Za-z])(?:/(.*))?$", path)
+    if drive and os.name == "nt":
+        path = f"{drive.group(1).upper()}:/{drive.group(2) or ''}"  # Git Bash /c/... form
     if not is_absolute_path(path):
-        path = os.path.normpath(os.path.join(cwd, path))
-    return path
+        if not cwd:
+            return None
+        path = os.path.join(cwd, path)
+    path = os.path.normpath(path)
+    return path if os.path.isdir(path) else None
+
+
+def resolve_merge_dir(command: str, cwd: str | None, is_merge: Callable[[str], bool] | None = None):
+    """The directory the merge in *command* runs in, or UNRESOLVED_DIR (dev-env#1467).
+
+    Only top-level statements count (`split_top_level`), so a `cd` inside quotes, a heredoc or
+    `$()` is ignored, and so is text that merely contains `cd` (`echo abcd`). Each directory change
+    before the merge statement (*is_merge*, default `is_pr_merge_command`) is applied in order, a
+    relative one against the one before, with Git Bash `/c/...` and `~` forms translated. A change
+    this can't follow (a variable, `cd -`, `popd`, a path that doesn't exist, a form it doesn't
+    parse, or a change inside a `( ... )` subshell, which may or may not enclose the merge) returns
+    UNRESOLVED_DIR, unless a later absolute one replaces it. Gates block on UNRESOLVED_DIR;
+    advisory hooks use `effective_merge_dir`, which falls back to *cwd*.
+    """
+    is_merge = is_merge or is_pr_merge_command
+    for stmt in split_top_level(command):
+        if is_merge(stmt):
+            break
+        m = _CD_RE.match(stmt)
+        if not m:
+            continue
+        verb, rest = m.group(2).lower(), (m.group(3) or "").strip()
+        if m.group(1) or verb in ("popd", "pop-location") or (verb == "pushd" and not rest):
+            cwd = None
+        elif verb in ("cd", "chdir", "pushd"):
+            cwd = _cd_path(rest, cwd)
+        else:  # PowerShell: only a plain path argument is followed
+            cwd = None if (not rest or rest.startswith("-")) else _cd_path(rest, cwd)
+    return UNRESOLVED_DIR if cwd is None else cwd
+
+
+def effective_merge_dir(command: str, cwd: str) -> str:
+    """Best-effort directory a top-level ``gh pr merge`` in *command* runs in, for advisory hooks.
+
+    `resolve_merge_dir`, falling back to *cwd* when a directory change can't be followed: an
+    advisory hook reports on the session repo rather than blocking (ADR-067).
+    """
+    path = resolve_merge_dir(command, cwd)
+    return cwd if path is UNRESOLVED_DIR else path
 
 
 def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | None:
@@ -826,6 +872,11 @@ _GH_API_PUT_FLAG_RE = re.compile(r"(?:-X|--method)(?:=|\s+)PUT\b|-XPUT\b", re.IG
 # unlike the `{owner}`/`{repo}` case, which is the documented, expected form
 # of this exact command.
 _PULLS_MERGE_PATH_RE = re.compile(r"/pulls/\d+/merge\b")
+# The same path with the PR number given as a shell or PowerShell variable or command substitution
+# (`$N`, `${N}`, `$(...)`, `$pr.number`, a backtick substitution, `%N%`), which no hook can expand
+# (dev-env#1465).
+_PULLS_MERGE_ANY_PATH_RE = re.compile(
+    r"/pulls/(?:\d+|\$\([^)]*\)|\$\{[^}]*\}|\$[^/\s\"']+|`[^`]*`|%\w+%)/merge\b")
 _MERGED_TRUE_RE = re.compile(r'"merged"\s*:\s*true')
 
 
@@ -836,7 +887,7 @@ def _check_gh_api_put_stmt(token: str) -> bool:
     return bool(_GH_API_PUT_FLAG_RE.search(token))
 
 
-def is_rest_merge_command(command: str) -> bool:
+def is_rest_merge_command(command: str, *, any_number: bool = False) -> bool:
     """True iff *command* contains a top-level `gh api` statement carrying a
     PUT/`-X PUT` method flag (excluding gh's read-only "check if merged" GET
     variant of the identical path) AND the raw command contains a
@@ -846,10 +897,16 @@ def is_rest_merge_command(command: str) -> bool:
     quoted string doesn't count as an invocation); the path search itself is
     not segment-scoped — see `_PULLS_MERGE_PATH_RE`'s own comment above for
     why, and the residual gap that acceptance carries.
+
+    By default `<N>` must be a literal number, which the post-merge hooks need to name the PR.
+    `any_number=True` also matches a variable or command substitution there
+    (`_PULLS_MERGE_ANY_PATH_RE`), for the merge gate, which must see every merge even when it
+    can't tell which PR it is (dev-env#1465).
     """
     if not scan_top_level(command, _check_gh_api_put_stmt):
         return False
-    return bool(_PULLS_MERGE_PATH_RE.search(command))
+    path_re = _PULLS_MERGE_ANY_PATH_RE if any_number else _PULLS_MERGE_PATH_RE
+    return bool(path_re.search(command))
 
 
 def output_has_rest_merge_marker(output: str) -> bool:
@@ -1253,14 +1310,21 @@ def mask_prose_flag_values(command: str) -> str:
 # it with its pre-existing signature/behavior unchanged.
 # ---------------------------------------------------------------------------
 
-# A statement that starts with `gh pr merge`, after any `NAME=value` prefix.
-_GH_MERGE_INVOCATION_RE = re.compile(_ENV_PREFIX_RE.pattern + GH_PR_MERGE, re.IGNORECASE)
+# What can open a statement before its command: a `( ... )` subshell and the compound-command
+# keywords, as in `(gh pr merge 5)`, `if gh pr merge 5; then` and `then gh pr merge 5; fi`
+# (dev-env#1468). `split_top_level` already splits off a `{` group.
+_COMPOUND_PREFIX_RE = re.compile(r"(?:\(\s*|(?:if|then|elif|else|do|while|until|time|!)\s+)*")
+# A statement that starts with `gh pr merge`, after any compound-command opener and `NAME=value`
+# prefix.
+_GH_MERGE_INVOCATION_RE = re.compile(
+    _COMPOUND_PREFIX_RE.pattern + _ENV_PREFIX_RE.pattern + GH_PR_MERGE, re.IGNORECASE)
 
 # A standalone --help/-h flag token: bounded by whitespace/start/end so it
 # can't be mistaken for part of a longer token (e.g. `--helpful`, a branch
 # named `-help-me`) or for the "--help" substring inside a longer flag value.
-# Case-insensitive to match _GH_MERGE_INVOCATION_RE's leniency above.
-_HELP_FLAG_RE = re.compile(r"(?:^|\s)(?:--help|-h)(?:\s|$)", re.IGNORECASE)
+# Case-insensitive to match _GH_MERGE_INVOCATION_RE's leniency above. A `)` may close a subshell
+# right after it, `(gh pr merge --help)` (dev-env#1468).
+_HELP_FLAG_RE = re.compile(r"(?:^|\s)(?:--help|-h)(?:\s|\)|$)", re.IGNORECASE)
 
 
 def _first_line(segment: str) -> str:
@@ -1333,7 +1397,9 @@ def is_pr_merge_command(command: str) -> bool:
     merely mentioned inside a quoted string, $() subshell or heredoc body
     (dev-env#499). Matches `gh.exe`, any case, and a leading `NAME=value`
     prefix, with the same compiled pattern `is_merge_help_only` uses, so a
-    gate and its help-only check always agree on what a merge is. The one copy
+    gate and its help-only check always agree on what a merge is. A merge
+    inside a `( ... )` subshell or an `if`/`while` block counts too
+    (dev-env#1468). The one copy
     every merge hook imports (dev-env#1168); ten hooks used to carry their own,
     in four regex variants. Unanchored merge parsers build from `GH_PR_MERGE`."""
     return scan_top_level(command, _check_merge_stmt)

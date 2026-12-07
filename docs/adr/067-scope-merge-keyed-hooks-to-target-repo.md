@@ -212,3 +212,57 @@ follow-ups [#569](https://github.com/brownm09/dev-env/issues/569),
 [#571](https://github.com/brownm09/dev-env/issues/571); `claude/scripts/post-pr-merge-project.py`;
 `claude/scripts/tests/test_post_pr_merge_project.py`;
 [ADR-077](077-cross-repo-config-resolution-for-issue-pr-create.md).
+
+## Amendment 2 (2026-12-07) — one statement-aware resolver; gates block where advisories fall back (dev-env#1465, #1467, #1468)
+
+**Symptom.** PR [#1463](https://github.com/brownm09/dev-env/pull/1463)'s reviews found that
+`effective_merge_dir`'s regex read `cd /c/Users` as `C:\c\Users`, didn't expand `~`, and took
+`echo abcd foo; gh pr merge 5` or a `cd` inside a quoted commit message as a directory change. That
+PR gave the findings gate its own statement-aware `_merge_dir`, leaving the six other merge hooks,
+including the blocking `pre-merge-numbering-check.py`, on the old regex. The same reviews found
+that no merge gate saw `(gh pr merge 5)`, `if true; then gh pr merge 5; fi`, or a REST merge
+whose PR number is a variable (`gh api -X PUT .../pulls/$N/merge`), and that `GH_REPO=o/r` and
+`-Ro/r` weren't read as naming the repo.
+
+**Decision.**
+
+1. `_hookio.resolve_merge_dir` is the one resolver: top-level statements from `split_top_level`,
+   each directory change before the merge applied in order, Git Bash `/c/` and `~` translated, and
+   `UNRESOLVED_DIR` for a change it can't follow. `effective_merge_dir` wraps it for the advisory
+   hooks and falls back to the session directory. The findings gate (and through it the `--auto`
+   gate) and the numbering check use the sentinel. A `cd` is followed only to a directory that
+   exists.
+2. The numbering check **blocks** on `UNRESOLVED_DIR` with the fix (a literal path), unless the
+   merge names a repo other than dev-env.
+3. `is_pr_merge_command` accepts a `( ... )` subshell opener and the compound-command keywords
+   (`if`, `then`, `elif`, `else`, `do`, `while`, `until`, `time`, `!`) before `gh pr merge`; the
+   argument parsers stop at the `)` that closes a subshell.
+4. `is_rest_merge_command(command, any_number=True)` also matches a variable or command
+   substitution as the PR number. Only the findings gate passes it, and it **blocks** such a merge
+   with the fix (write the number). The post-merge hooks keep the literal-only default.
+5. The findings gate reads `GH_REPO=o/r` before `gh pr merge` as naming the repo, with `--repo`
+   taking precedence as in `gh`, and the attached `-Ro/r` form.
+
+**The rule these follow:** when unsure which PR or checkout a merge acts on, a blocking gate blocks
+with a fix the session can always apply, and an advisory hook reports on what it can resolve.
+
+**Alternatives rejected.**
+
+- *An advisory for the variable-number REST merge*, as #1465 first proposed. The fix (a literal
+  number) is always available, and the gate already blocks an unresolvable `cd` for the same
+  reason: letting the merge through means its findings and sign-off go unchecked.
+- *Widening `is_rest_merge_command` for every hook.* The post-merge hooks need the number to name
+  the PR; with none, `post-pr-merge-project.py` could act on the session branch's PR instead.
+- *Keeping the regex resolver for the advisory hooks and fixing only its three gaps.* That keeps
+  two resolvers that already disagreed once.
+
+**Residual gaps.** `export GH_REPO=o/r; gh pr merge 5` (a separate statement) and a variable repo
+in a REST path (`repos/$R/pulls/5/merge`) are still read in the session repo. The advisory hooks'
+`_repo_target.repo_from_flag` doesn't read `-Ro/r` or `GH_REPO`.
+
+**References:** Issues [#1465](https://github.com/brownm09/dev-env/issues/1465),
+[#1467](https://github.com/brownm09/dev-env/issues/1467),
+[#1468](https://github.com/brownm09/dev-env/issues/1468); `claude/scripts/_hookio.py`;
+`claude/scripts/pre-merge-findings-gate.py`; `claude/scripts/pre-merge-numbering-check.py`;
+`claude/scripts/pre-auto-merge-checkpoint-gate.py`; tests in `test_hookio.py`,
+`test_pre_merge_findings_gate.py`, `test_pre_merge_numbering_check.py`, `test_signoff_gate.py`.

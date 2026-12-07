@@ -14,8 +14,10 @@ Usage:
 Exit 0 = all pass.
 """
 
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 # tests/ -> scripts/ -> claude/ -> repo root
@@ -38,6 +40,8 @@ from _hookio import (  # noqa: E402
     output_has_merge_marker,
     output_has_rest_merge_marker,
     read_command,
+    resolve_merge_dir,
+    UNRESOLVED_DIR,
     read_command_output,
     read_cwd,
     read_tool_input_field,
@@ -253,39 +257,83 @@ def test_merge_dir_bare_merge_is_cwd() -> str:
     return "bare gh pr merge -> session cwd"
 
 
+# A `cd` is followed only to a directory that exists (dev-env#1467), so these use real ones.
+REPO_DIR = os.path.normpath(REPO_ROOT)
+SCRIPTS = os.path.normpath(SCRIPTS_DIR)
+SESSION = os.path.normpath(REPO_ROOT / "docs")
+
+
 def test_merge_dir_cd_chain_redirects() -> str:
-    out = effective_merge_dir("cd /Git/dev-env && gh pr merge --squash", "/Git/lifting-logbook")
-    assert out == "/Git/dev-env", f"expected /Git/dev-env, got {out!r}"
+    out = effective_merge_dir(f"cd {Path(REPO_DIR).as_posix()} && gh pr merge --squash", SESSION)
+    assert out == REPO_DIR, f"expected {REPO_DIR}, got {out!r}"
     return "cd <repo> && gh pr merge -> that repo, not session cwd"
 
 
 def test_merge_dir_cd_chain_multi_segment() -> str:
     # The merge is usually the tail of a longer chain.
     out = effective_merge_dir(
-        "cd /Git/dev-env && git add . && gh pr merge --squash --delete-branch",
-        "/Git/lifting-logbook",
+        f"cd {Path(REPO_DIR).as_posix()} && git add . && gh pr merge --squash --delete-branch",
+        SESSION,
     )
-    assert out == "/Git/dev-env", f"got {out!r}"
+    assert out == REPO_DIR, f"got {out!r}"
     return "cd <repo> && ... && gh pr merge -> the repo dir"
 
 
 def test_merge_dir_quoted_path() -> str:
-    out = effective_merge_dir('cd "/Git/dir with spaces" && gh pr merge --squash', "/base")
-    assert out == "/Git/dir with spaces", f"got {out!r}"
+    with tempfile.TemporaryDirectory() as tmp:
+        spaced = os.path.join(tmp, "dir with spaces")
+        os.mkdir(spaced)
+        out = effective_merge_dir(f'cd "{spaced}" && gh pr merge --squash', SESSION)
+        assert out == os.path.normpath(spaced), f"got {out!r}"
     return "quoted cd path -> unquoted target dir"
 
 
 def test_merge_dir_relative_resolved_against_cwd() -> str:
-    import os
-    out = effective_merge_dir("cd sub/repo && gh pr merge --squash", "/base")
+    out = effective_merge_dir("cd claude/scripts && gh pr merge --squash", REPO_DIR)
     # is_absolute_path (not os.path.isabs) so the "was the relative target
     # resolved to a rooted path?" check is itself version-agnostic: on 3.13
     # os.path.isabs("\\base\\sub\\repo") is False, which broke this assertion
     # independently of the effective_merge_dir fix (dev-env#732).
     assert is_absolute_path(out), f"relative target not resolved: {out!r}"
-    assert os.path.basename(out) == "repo"
-    assert out == os.path.normpath(os.path.join("/base", "sub/repo"))
+    assert out == SCRIPTS, f"got {out!r}"
     return "relative cd path -> normalized join under cwd"
+
+
+def test_merge_dir_git_bash_drive_path() -> str:
+    # dev-env#1467: `/c/Users` read as C:\c\Users on Windows Python.
+    out = effective_merge_dir("cd /c/Users && gh pr merge 5", SESSION)
+    if os.name != "nt":
+        assert out == SESSION, f"got {out!r}"
+        return "non-Windows: /c/Users doesn't exist -> cwd"
+    assert out == os.path.normpath("C:/Users"), f"got {out!r}"
+    return "cd /c/Users -> C:\\Users (Git Bash drive form translated)"
+
+
+def test_merge_dir_home_expanded() -> str:
+    out = effective_merge_dir("cd ~ && gh pr merge 5", SESSION)
+    assert out == os.path.normpath(os.path.expanduser("~")), f"got {out!r}"
+    return "cd ~ -> the home directory"
+
+
+def test_merge_dir_text_that_mentions_cd_is_not_a_cd() -> str:
+    # dev-env#1467: the old regex had no word boundary and no quote awareness.
+    for cmd in ('git commit -m "run cd build; make" && gh pr merge 5',
+                "echo abcd foo; gh pr merge 5",
+                f"echo x; cat <<'EOF'\ncd {REPO_DIR}\nEOF\ngh pr merge 5"):
+        out = effective_merge_dir(cmd, SESSION)
+        assert out == SESSION, f"{cmd!r} -> {out!r}"
+    return "a cd inside quotes, a heredoc, or a longer word -> cwd"
+
+
+def test_resolve_merge_dir_unresolved_vs_fallback() -> str:
+    # Gates get the sentinel; advisory hooks get the session directory.
+    for cmd in ('cd "$REPO" && gh pr merge 5', "cd /no/such/dir && gh pr merge 5",
+                "cd - && gh pr merge 5", f'(cd "{REPO_DIR}" && ls) && gh pr merge 5'):
+        assert resolve_merge_dir(cmd, SESSION) is UNRESOLVED_DIR, cmd
+        assert effective_merge_dir(cmd, SESSION) == SESSION, cmd
+    # A later absolute cd replaces an unresolved one.
+    assert resolve_merge_dir(f'cd "$X"; cd "{REPO_DIR}" && gh pr merge 5', SESSION) == REPO_DIR
+    return "unfollowable cd -> UNRESOLVED_DIR for gates, cwd for effective_merge_dir"
 
 
 # ---------------------------------------------------------------------------
@@ -346,15 +394,15 @@ def test_is_absolute_path_simulates_py313_isabs() -> str:
 
 
 def test_merge_dir_semicolon_chain() -> str:
-    out = effective_merge_dir("cd /Git/dev-env ; gh pr merge --squash", "/base")
-    assert out == "/Git/dev-env", f"got {out!r}"
+    out = effective_merge_dir(f"cd {Path(REPO_DIR).as_posix()} ; gh pr merge --squash", SESSION)
+    assert out == REPO_DIR, f"got {out!r}"
     return "cd <repo> ; gh pr merge -> that repo (semicolon chain)"
 
 
 def test_merge_dir_cd_after_merge_ignored() -> str:
     # A cd appearing only AFTER the merge does not govern it -> fall back to cwd.
-    out = effective_merge_dir("gh pr merge --squash && cd /Git/elsewhere", "/base")
-    assert out == "/base", f"cd after merge must not redirect: {out!r}"
+    out = effective_merge_dir(f"gh pr merge --squash && cd {Path(REPO_DIR).as_posix()}", SESSION)
+    assert out == SESSION, f"cd after merge must not redirect: {out!r}"
     return "cd after the merge -> cwd (merge region excludes it)"
 
 
@@ -1233,6 +1281,22 @@ def test_is_rest_merge_command_unquoted_placeholder_form() -> str:
     return "gh api -X PUT repos/{owner}/{repo}/pulls/N/merge (unquoted) -> True (dev-env#986)"
 
 
+def test_is_rest_merge_command_variable_number() -> str:
+    # dev-env#1465: the merge gate must see a REST merge whose PR number it can't read; the
+    # post-merge hooks, which need the number, keep matching only a literal one.
+    for num in ("$N", "${N}", "$(gh pr view --json number -q .number)", "$pr.number", "$($pr.number)",
+                "`cat n`", "%N%"):
+        cmd = f'gh api -X PUT "repos/brownm09/dev-env/pulls/{num}/merge" -f merge_method=squash'
+        assert is_rest_merge_command(cmd, any_number=True), cmd
+        assert not is_rest_merge_command(cmd), f"default must stay literal-only: {cmd!r}"
+    literal = "gh api -X PUT repos/o/r/pulls/42/merge"
+    assert is_rest_merge_command(literal) and is_rest_merge_command(literal, any_number=True)
+    # Still needs the PUT: the read-only "check if merged" GET shares the path.
+    assert not is_rest_merge_command('gh api "repos/o/r/pulls/$N/merge"', any_number=True)
+    assert not is_rest_merge_command('gh api -X PUT "repos/o/r/pulls/$N/files"', any_number=True)
+    return "$N / ${N} / $(...) REST merge -> True with any_number, False by default"
+
+
 def test_is_rest_merge_command_quoted_placeholder_form() -> str:
     cmd = 'gh api -X PUT "repos/{owner}/{repo}/pulls/42/merge"'
     assert is_rest_merge_command(cmd)
@@ -1358,6 +1422,21 @@ def test_is_pr_merge_command_shapes() -> str:
     return "top-level gh/gh.exe pr merge in any case matches; quoted, heredoc and $() mentions do not"
 
 
+def test_is_pr_merge_command_subshell_and_compound() -> str:
+    # dev-env#1468: neither merge gate ran on these.
+    for cmd in ("(gh pr merge 5 --squash)", "if true; then gh pr merge 5; fi",
+                "if gh pr merge 5 --squash; then echo ok; fi", "while false; do gh pr merge 5; done",
+                "if false; then :; else gh pr merge 5; fi", "! gh pr merge 5", "( X=1 gh pr merge 5 )",
+                "(cd /r && gh pr merge 5)"):
+        assert is_pr_merge_command(cmd), f"{cmd!r} should be a merge"
+    for cmd in ("(echo hi)", "iffy gh pr merge 5", "then_x gh pr merge 5", 'echo "(gh pr merge 5)"',
+                "cat <<'EOF'\n(gh pr merge 5)\nEOF", "if true; then echo gh pr merge 5; fi"):
+        assert not is_pr_merge_command(cmd), f"{cmd!r} should not be a merge"
+    assert is_merge_help_only("(gh pr merge --help)")
+    assert not is_merge_help_only("(gh pr merge 5)")
+    return "a merge inside ( ... ) or an if/while block matches; prose and lookalike words do not"
+
+
 def test_is_pr_merge_command_agrees_with_help_only() -> str:
     for cmd in ("gh.exe pr merge --help", "GH pr merge -h", "gh pr merge --help", "X=1 gh pr merge --help"):
         assert is_pr_merge_command(cmd) and is_merge_help_only(cmd), cmd
@@ -1373,7 +1452,8 @@ def test_merge_parsers_accept_every_predicate_spelling() -> str:
 
     for cmd in ("gh.exe pr merge 42 --repo o/r", "GH PR MERGE 42 -R o/r", "X=1 gh pr merge 42 --repo o/r"):
         assert repo_from_flag(merge_args(cmd) or "") == "o/r", cmd
-    assert effective_merge_dir("cd /a && gh.exe pr merge 42 && cd /b; ls", "/cwd") == "/a"
+    assert effective_merge_dir(f"cd {Path(REPO_DIR).as_posix()} && gh.exe pr merge 42 && cd /b; ls",
+                               SESSION) == REPO_DIR
     return "merge_args and effective_merge_dir locate gh.exe, uppercase and env-prefixed merges"
 
 
@@ -1464,6 +1544,14 @@ def main() -> int:
         ("merge dir: relative path resolved vs cwd", test_merge_dir_relative_resolved_against_cwd),
         ("merge dir: semicolon chain", test_merge_dir_semicolon_chain),
         ("merge dir: cd after merge ignored", test_merge_dir_cd_after_merge_ignored),
+        ("merge dir: Git Bash /c/ path translated (dev-env#1467)", test_merge_dir_git_bash_drive_path),
+        ("merge dir: ~ expanded (dev-env#1467)", test_merge_dir_home_expanded),
+        ("merge dir: text mentioning cd is not a cd (dev-env#1467)", test_merge_dir_text_that_mentions_cd_is_not_a_cd),
+        ("resolve_merge_dir: sentinel for gates, cwd for advisories (dev-env#1467)",
+         test_resolve_merge_dir_unresolved_vs_fallback),
+        ("is_pr_merge_command: subshell and compound blocks (dev-env#1468)",
+         test_is_pr_merge_command_subshell_and_compound),
+        ("is_rest_merge_command: variable PR number (dev-env#1465)", test_is_rest_merge_command_variable_number),
         ("is_absolute_path: forward-slash rooted (dev-env#732)", test_is_absolute_path_forward_slash_rooted),
         ("is_absolute_path: backslash / UNC rooted", test_is_absolute_path_backslash_rooted),
         ("is_absolute_path: drive-absolute", test_is_absolute_path_drive_absolute),
