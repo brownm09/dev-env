@@ -183,6 +183,10 @@ Consequences:
 - The mod API is early access. If an app update breaks the mod, the page still works.
 - Sessions share one queue build through the mod store and rebuild it unasked at most every 10
   minutes, since each build spends 6 of GitHub's 30 searches a minute.
+- The pane draws its own copy of the queue, which changes only when it opens, on Refresh, or
+  after the user's own answer. A background read updates the row above the prompt, never the PR
+  under the user's finger: an approval always carries the head commit and the readout
+  fingerprint of what was drawn, and the script refuses it if either has changed.
 
 ## References
 
