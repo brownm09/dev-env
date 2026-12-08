@@ -570,6 +570,7 @@ def test_test_push_approve_is_refused_on_the_phone():
     gh, toasts, ntfy = _push_one(run_id=42)
     with contextlib.redirect_stdout(io.StringIO()):
         _eq(notifier.test_push(runner=gh, fetch=ntfy), 0)
+    assert ntfy.pushes[-1]["title"].startswith("Test: "), ntfy.pushes[-1]["title"]
     ntfy.tap_approve(ntfy.pushes[-1])
     notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
     _eq(gh.posts, [], "the test push never approves")

@@ -261,14 +261,15 @@ def push(cfg: dict, title: str, body: str, url: "str | None", actions=(), fetch=
     return True
 
 
-def push_waiting(cfg: dict, repo: str, run: dict, nonce: str, fetch=http_request) -> bool:
+def push_waiting(cfg: dict, repo: str, run: dict, nonce: str, fetch=http_request, test=False) -> bool:
     title, body = waiting_text(repo, run)
     url = run_url(repo, run["id"])
     approve_action = {"action": "http", "label": "Approve", "url": f"{cfg['server']}/{cfg['reply_topic']}",
                       "method": "POST", "body": f"approve {repo}/{run['id']}/{nonce}", "clear": True}
     review_action = {"action": "view", "label": "Review", "url": url}
-    return push(cfg, title, f"{body}\nApprove takes effect within about 2 minutes.", url,
-                actions=[approve_action, review_action], fetch=fetch)
+    return push(cfg, ("Test: " if test else "") + title,
+                f"{body}\nApprove takes effect within about 2 minutes, and a second notification confirms it.",
+                url, actions=[approve_action, review_action], fetch=fetch)
 
 
 def handle_replies(cfg: dict, runner, toaster, fetch=http_request) -> None:
@@ -505,7 +506,7 @@ def test_push(runner=run, fetch=http_request) -> int:
     repo, latest = latest_run(runner)
     if latest is None:
         return 1
-    if not push_waiting(cfg, repo, latest, TEST_NONCE, fetch):
+    if not push_waiting(cfg, repo, latest, TEST_NONCE, fetch, test=True):
         print("Test push FAILED (see notifier.log).")
         return 1
     print(f"Test push sent to topic {cfg['topic']} for {run_url(repo, latest['id'])}.\n"
@@ -555,7 +556,7 @@ def ntfy_setup() -> int:
         print(f"Wrote {path} but couldn't read the topics back; check the file.")
         return 1
     log("phone pushes set up")
-    print(f"Phone pushes are on ({path}). On your Android phone:\n"
+    print(f"Phone pushes are set up ({path}). To receive them on your Android phone:\n"
           "  1. Install ntfy: https://play.google.com/store/apps/details?id=io.heckel.ntfy\n"
           f"  2. Tap +, enter the topic {cfg['topic']} (server ntfy.sh, the default), and tap Subscribe.\n"
           "  3. Back here, run: py -3 ~/.claude/scripts/deploy-approval-notifier.py --test-push\n"
