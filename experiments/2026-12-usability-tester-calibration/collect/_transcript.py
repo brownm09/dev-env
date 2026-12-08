@@ -4,11 +4,16 @@ from pathlib import Path
 
 
 def records(path):
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    """Each JSON record, one per line. Exits on a line that doesn't parse (a transcript still being
+    written, or a damaged one) rather than skip it and return an earlier message as the final one."""
+    # Split on "\n" only: str.splitlines() also breaks on U+2028, U+2029 and U+0085 inside a record.
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").split("\n"), 1):
+        if not line.strip():
+            continue
         try:
             yield json.loads(line)
         except ValueError:
-            continue
+            raise SystemExit(f"{path}: line {n} is not JSON; is the transcript complete?")
 
 
 def last_text(path):

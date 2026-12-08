@@ -13,7 +13,7 @@ The template has a fresh subagent use a finished UI and report what confused it.
 | 1 | `corpus.py` | The three UIs and the 14 planted defects, each an exact text replacement on the real source; builds either variant into a folder |
 | 2 | `serve_signoff.py` | Serves one variant of the sign-off queue page over its test file's demo fixture |
 | 3 | `prompts.md` | The tester, scorer and checker prompts, frozen with the pre-registration |
-| 4 | `render.py` | Fills the prompts' placeholders (added after the freeze; it changes no prompt text) |
+| 4 | `render.py` | Fills the prompts' placeholders (added after the freeze; it changes no prompt's own text, though the `{source}` text it fills in differs in wording, see `results.md` deviation 6) |
 | 5 | `plan.py`, `plan.json` | The seeded run plan: 18 runs, neutral IDs, run and scoring order |
 | 6 | `calibration/` | Scorer and checker calibration fixtures, `expected.json` written before any call, and `results.json` |
 | 7 | `reports/` | Each tester's final message, verbatim, copied from its transcript by script |
@@ -34,22 +34,49 @@ Two instruments score the reports, and both were calibrated before any real repo
 
 ## Reproduce
 
-The runs used the harness as frozen at commit `8ebd637`. To rerun against the same corpus and the template at `acd61e9`, check that commit out in its own worktree and run from its root:
+A rerun writes `reports/`, `scores/`, `runs.json`, `results.json` and the ledgers, so do it in a fresh worktree, never in this folder on `main`. The runs used the harness frozen at `8ebd637` (whose parent, `acd61e9`, holds the template under test). `render.py` and the `collect/` scripts came later. Take them from `main`, but not the ledgers, which hold this run's subagent IDs:
 
 ```bash
 git worktree add <path> 8ebd637
-py -3 experiments/2026-12-usability-tester-calibration/corpus.py <folder> signoff bad
-py -3 experiments/2026-12-usability-tester-calibration/serve_signoff.py <folder>
-py -3 experiments/2026-12-usability-tester-calibration/render.py tester signoff <url> <out.txt>
-py -3 experiments/2026-12-usability-tester-calibration/score.py
+cd <path>/experiments/2026-12-usability-tester-calibration
+git checkout origin/main -- render.py collect/_transcript.py collect/extract.py collect/savejson.py collect/build_runs.py
 ```
 
-`render.py` came after `8ebd637`; take it from this folder on `main`. The tester runs themselves need a Claude Code session: each is a `general-purpose` subagent given `<out.txt>` verbatim. To collect a run's outputs from that session's transcripts, where `<subagents-dir>` is the session's `subagents` folder under `~/.claude/projects/`:
+Run everything below from that folder.
 
-```bash
-py -3 collect/extract.py <run> <subagents-dir>/agent-<id>.jsonl reports
-py -3 collect/savejson.py <run> <detect|check> <subagents-dir>/agent-<id>.jsonl scores
-py -3 collect/build_runs.py <subagents-dir>
-```
+1. **Build and serve each variant**, one run at a time, for each tester run, in `plan.json`'s `run_order`. `plan.json` gives each run's UI and variant.
 
-`build_runs.py` reads the token ledgers in `collect/`, which the session fills in from each subagent's reported usage.
+   ```bash
+   py -3 corpus.py <folder> <signoff|timing|hookmsg> <good|bad>
+   py -3 serve_signoff.py <folder>      # signoff only; prints the page's URL
+   ```
+
+2. **Render the tester prompt.** The second argument is the URL for signoff, `<folder>` for timing, and the folder holding `message.txt` for hookmsg.
+
+   ```bash
+   py -3 render.py tester <ui> <url-or-folder> <prompt.txt>
+   ```
+
+   Give `<prompt.txt>`, verbatim, to a fresh `general-purpose` subagent on Sonnet in a Claude Code session. Then save its final message to `reports/`. `<subagents-dir>` is that session's `subagents` folder under `~/.claude/projects/`.
+
+   ```bash
+   py -3 collect/extract.py <run> <subagents-dir>/agent-<id>.jsonl reports
+   ```
+
+3. **Score and check each report** in `plan.json`'s `score_order`. Each gets a fresh subagent on Opus, given the rendered prompt verbatim.
+
+   ```bash
+   py -3 render.py scorer <ui> reports/<run>.md <scorer.txt>
+   py -3 render.py checker <ui> <folder> reports/<run>.md <checker.txt>
+   py -3 collect/savejson.py <run> detect <subagents-dir>/agent-<id>.jsonl scores
+   py -3 collect/savejson.py <run> check <subagents-dir>/agent-<id>.jsonl scores
+   ```
+
+4. **Record each subagent's tokens** in two ledgers. Each subagent reports its own tokens. `collect/ledger-testers.txt` starts with the header `run agent tokens tool_uses duration_ms`, and `collect/ledger-scoring.txt` starts with `run kind agent tokens`. Then build `runs.json` and compute the outcome:
+
+   ```bash
+   py -3 collect/build_runs.py <subagents-dir>
+   py -3 score.py
+   ```
+
+Before step 1, calibrate the scorer and checker on `calibration/` as `preregistration.md` section 7 describes, and stop at each stage boundary as section 11 describes.

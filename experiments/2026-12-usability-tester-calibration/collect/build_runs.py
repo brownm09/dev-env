@@ -22,6 +22,17 @@ SUB = Path(sys.argv[1])
 plan = {r["run"]: r for r in json.loads((EXP / "plan.json").read_text(encoding="utf-8"))["runs"]}
 
 
+def models(agent):
+    """The model IDs a subagent's responses carry, and how many distinct responses it gave."""
+    seen, ids = set(), set()
+    for rec in records(SUB / f"agent-{agent}.jsonl"):
+        msg = rec.get("message") or {}
+        if rec.get("type") == "assistant" and msg.get("model"):
+            seen.add(msg["model"])
+            ids.add(msg.get("id"))
+    return {"models": sorted(seen), "responses": len(ids)}
+
+
 def audit(agent):
     names, urls, commands, failed = Counter(), [], [], []
     seen_use, seen_result, pending = set(), set(), {}
@@ -48,21 +59,25 @@ def audit(agent):
     return {"tools": dict(names), "urls": urls, "commands": commands, "errored_calls": failed}
 
 
-def ledger(name):
+def ledger(name, header):
+    """The ledger's rows after its header line, which must read exactly `header`."""
     path = HERE / name
     if not path.is_file():
         raise SystemExit(f"missing ledger: {path}")
-    return [line.split() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = [line.split() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not rows or rows[0] != header.split():
+        raise SystemExit(f"{path}: first line must be the header `{header}`")
+    return rows[1:]
 
 
 runs = {}
-for run, agent, tokens, tools, ms in ledger("ledger-testers.txt")[1:]:
+for run, agent, tokens, tools, ms in ledger("ledger-testers.txt", "run agent tokens tool_uses duration_ms"):
     runs[run] = {"ui": plan[run]["ui"], "variant": plan[run]["variant"], "rep": plan[run]["rep"],
-                 "tester": {"agent": agent, "model": "sonnet", "tokens": int(tokens), "tool_uses": int(tools),
+                 "tester": {"agent": agent, **models(agent), "tokens": int(tokens), "tool_uses": int(tools),
                             "duration_ms": int(ms), "audit": audit(agent)}}
 role = {"detect": "detection_scorer", "check": "problem_checker"}
-for run, kind, agent, tokens in ledger("ledger-scoring.txt"):
-    runs[run][role[kind]] = {"agent": agent, "tokens": int(tokens), "model": "opus"}
+for run, kind, agent, tokens in ledger("ledger-scoring.txt", "run kind agent tokens"):
+    runs[run][role[kind]] = {"agent": agent, **models(agent), "tokens": int(tokens)}
 missing = [r for r, v in runs.items() if set(role.values()) - set(v)]
 if missing:
     raise SystemExit(f"no scorer or checker entry for {missing}")
@@ -72,4 +87,6 @@ for r, v in sorted(runs.items()):
     a = v["tester"]["audit"]
     hosts = sorted({u.split("/")[2] for u in a["urls"]})
     print(r, v["ui"], v["variant"], sum(a["tools"].values()), v["tester"]["tool_uses"], hosts,
-          len(a["errored_calls"]))
+          len(a["errored_calls"]), v["tester"]["models"], v["detection_scorer"]["models"],
+          v["problem_checker"]["models"])
+print("tester responses:", sum(v["tester"]["responses"] for v in runs.values()))

@@ -117,9 +117,9 @@ Opus scorer, calibrated first, counted which defects each report identified.
 - **False reports:** about one in eight problems a tester raised about the UI was wrong (0.128 on
   the clean UIs, between about 0.11 and 0.17 depending on how the checker's inconsistent classes of
   repeated reports are read). Of the 11 on the clean UIs, 5 misread the page as the tools showed it
-  (a label not shown as tied to its text box, `<code>` text dropped), 3 misread what the timing
-  report's numbers mean, 2 hesitated over a control its own description explains, and 1 judged a
-  correct pointer wrong. That supports decision 3: check every reported problem against the code
+  (a label not shown as tied to its text box, `<code>` text dropped), 2 misread what the timing
+  report's numbers mean, 3 were hesitations the tester resolved correctly (twice over a control its
+  own description explains, once over the report's window), and 1 judged a correct pointer wrong. That supports decision 3: check every reported problem against the code
   before acting on it.
 - **Cost:** 90,000 to 110,000 subagent tokens per tester run on the subscription; most of it is
   the fixed context every subagent loads.

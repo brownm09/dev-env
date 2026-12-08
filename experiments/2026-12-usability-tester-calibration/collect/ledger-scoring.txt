@@ -1,3 +1,4 @@
+run kind agent tokens
 r04 detect ad3b811b7a5956741 95450
 r06 detect ac0b4734557590c3d 94685
 r18 detect ae5c39d29c9542eb7 94655

@@ -5,7 +5,10 @@
   "rep": 2,
   "tester": {
    "agent": "ab56137fca70529e2",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 13,
    "tokens": 108922,
    "tool_uses": 24,
    "duration_ms": 42502,
@@ -38,13 +41,19 @@
   },
   "detection_scorer": {
    "agent": "a4fb884f46301b898",
-   "tokens": 95656,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95656
   },
   "problem_checker": {
    "agent": "a3fffb19e060d094d",
-   "tokens": 174500,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 174500
   }
  },
  "r02": {
@@ -53,7 +62,10 @@
   "rep": 2,
   "tester": {
    "agent": "a8cf4155feb7361dc",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
    "tokens": 90599,
    "tool_uses": 0,
    "duration_ms": 15886,
@@ -66,13 +78,19 @@
   },
   "detection_scorer": {
    "agent": "a6aa5215fa0b7d9eb",
-   "tokens": 94628,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94628
   },
   "problem_checker": {
    "agent": "a1671dcb793b0d4bd",
-   "tokens": 97006,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 97006
   }
  },
  "r03": {
@@ -81,7 +99,10 @@
   "rep": 1,
   "tester": {
    "agent": "abce35f564376a91a",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 8,
    "tokens": 104025,
    "tool_uses": 15,
    "duration_ms": 32540,
@@ -105,13 +126,19 @@
   },
   "detection_scorer": {
    "agent": "a33231ffdee4e584a",
-   "tokens": 95084,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95084
   },
   "problem_checker": {
    "agent": "ae1b5e1fdb02a7fc3",
-   "tokens": 173983,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 173983
   }
  },
  "r04": {
@@ -120,7 +147,10 @@
   "rep": 1,
   "tester": {
    "agent": "a835827727c5ea239",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 6,
    "tokens": 96738,
    "tool_uses": 7,
    "duration_ms": 77411,
@@ -143,13 +173,19 @@
   },
   "detection_scorer": {
    "agent": "ad3b811b7a5956741",
-   "tokens": 95450,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95450
   },
   "problem_checker": {
    "agent": "a50b71a68c5b8aa58",
-   "tokens": 101860,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 101860
   }
  },
  "r05": {
@@ -158,7 +194,10 @@
   "rep": 1,
   "tester": {
    "agent": "a5748319ed9543b19",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
    "tokens": 90806,
    "tool_uses": 0,
    "duration_ms": 16482,
@@ -171,13 +210,19 @@
   },
   "detection_scorer": {
    "agent": "a8aca61f8f023fe2b",
-   "tokens": 94798,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94798
   },
   "problem_checker": {
    "agent": "acac24c381aa76bdf",
-   "tokens": 97045,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 97045
   }
  },
  "r06": {
@@ -186,7 +231,10 @@
   "rep": 3,
   "tester": {
    "agent": "a7b011b611767327a",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
    "tokens": 90627,
    "tool_uses": 0,
    "duration_ms": 16382,
@@ -199,13 +247,19 @@
   },
   "detection_scorer": {
    "agent": "ac0b4734557590c3d",
-   "tokens": 94685,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94685
   },
   "problem_checker": {
    "agent": "a6c2a3e944246a6be",
-   "tokens": 97064,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 97064
   }
  },
  "r07": {
@@ -214,7 +268,10 @@
   "rep": 3,
   "tester": {
    "agent": "a908e8e3496cb280c",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 5,
    "tokens": 96735,
    "tool_uses": 7,
    "duration_ms": 77945,
@@ -237,13 +294,19 @@
   },
   "detection_scorer": {
    "agent": "a5ff043e30eba93ce",
-   "tokens": 95168,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95168
   },
   "problem_checker": {
    "agent": "a1ecb130087790037",
-   "tokens": 102028,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 102028
   }
  },
  "r08": {
@@ -252,7 +315,10 @@
   "rep": 3,
   "tester": {
    "agent": "a7eb3a2e7935f5921",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 5,
    "tokens": 95720,
    "tool_uses": 5,
    "duration_ms": 59569,
@@ -282,13 +348,19 @@
   },
   "detection_scorer": {
    "agent": "adec2c37285058100",
-   "tokens": 95091,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95091
   },
   "problem_checker": {
    "agent": "a7a0126ac8b7a3aa4",
-   "tokens": 100462,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 100462
   }
  },
  "r09": {
@@ -297,7 +369,10 @@
   "rep": 3,
   "tester": {
    "agent": "ad91a63c9c5fbbdd7",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 9,
    "tokens": 104699,
    "tool_uses": 15,
    "duration_ms": 35005,
@@ -316,13 +391,19 @@
   },
   "detection_scorer": {
    "agent": "a6bb2135039d8ca14",
-   "tokens": 95083,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95083
   },
   "problem_checker": {
    "agent": "abe1d7066a5f9f3dc",
-   "tokens": 173827,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 173827
   }
  },
  "r10": {
@@ -331,7 +412,10 @@
   "rep": 2,
   "tester": {
    "agent": "a442afe835640f78e",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
    "tokens": 90741,
    "tool_uses": 0,
    "duration_ms": 18692,
@@ -344,13 +428,19 @@
   },
   "detection_scorer": {
    "agent": "a827d28f1e7a47142",
-   "tokens": 94880,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94880
   },
   "problem_checker": {
    "agent": "aa6f1b99a0916f70f",
-   "tokens": 96584,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 96584
   }
  },
  "r11": {
@@ -359,7 +449,10 @@
   "rep": 2,
   "tester": {
    "agent": "a5b5725b9f8a1e748",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 13,
    "tokens": 107608,
    "tool_uses": 20,
    "duration_ms": 43684,
@@ -385,13 +478,19 @@
   },
   "detection_scorer": {
    "agent": "a8fd3246311334409",
-   "tokens": 95246,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95246
   },
   "problem_checker": {
    "agent": "a73c0df3785044685",
-   "tokens": 174802,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 174802
   }
  },
  "r12": {
@@ -400,7 +499,10 @@
   "rep": 1,
   "tester": {
    "agent": "aa45aac6b7fc884b9",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 4,
    "tokens": 95320,
    "tool_uses": 4,
    "duration_ms": 50217,
@@ -425,13 +527,19 @@
   },
   "detection_scorer": {
    "agent": "a826eebd3a0931937",
-   "tokens": 94994,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94994
   },
   "problem_checker": {
    "agent": "ae265e7d9bc7b95b0",
-   "tokens": 100438,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 100438
   }
  },
  "r13": {
@@ -440,7 +548,10 @@
   "rep": 1,
   "tester": {
    "agent": "a7c26d2fc1ed4ea0a",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
    "tokens": 90515,
    "tool_uses": 0,
    "duration_ms": 15305,
@@ -453,13 +564,19 @@
   },
   "detection_scorer": {
    "agent": "a90fdac96822898d2",
-   "tokens": 94653,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94653
   },
   "problem_checker": {
    "agent": "ae1a5e306f3696a59",
-   "tokens": 97130,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 97130
   }
  },
  "r14": {
@@ -468,7 +585,10 @@
   "rep": 3,
   "tester": {
    "agent": "abc18e7b48b58defa",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 11,
    "tokens": 108082,
    "tool_uses": 23,
    "duration_ms": 42962,
@@ -502,13 +622,19 @@
   },
   "detection_scorer": {
    "agent": "ac4f0487dd60c0905",
-   "tokens": 96188,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 96188
   },
   "problem_checker": {
    "agent": "a5d8f1049d44a4d95",
-   "tokens": 174021,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 174021
   }
  },
  "r15": {
@@ -517,7 +643,10 @@
   "rep": 1,
   "tester": {
    "agent": "adcbf7c7fb3ab1457",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 12,
    "tokens": 109539,
    "tool_uses": 23,
    "duration_ms": 54088,
@@ -536,13 +665,19 @@
   },
   "detection_scorer": {
    "agent": "a6d7d0c31fa5134f6",
-   "tokens": 95557,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95557
   },
   "problem_checker": {
    "agent": "a526f713592ad3379",
-   "tokens": 174585,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 174585
   }
  },
  "r16": {
@@ -551,7 +686,10 @@
   "rep": 2,
   "tester": {
    "agent": "a949dcdeb5615c9f4",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 6,
    "tokens": 96661,
    "tool_uses": 7,
    "duration_ms": 76488,
@@ -574,13 +712,19 @@
   },
   "detection_scorer": {
    "agent": "a1db7a161d3b6cd48",
-   "tokens": 94826,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94826
   },
   "problem_checker": {
    "agent": "a52e249032fa2d82f",
-   "tokens": 100915,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 100915
   }
  },
  "r17": {
@@ -589,7 +733,10 @@
   "rep": 3,
   "tester": {
    "agent": "acf93ca6a7c4dab29",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
    "tokens": 90607,
    "tool_uses": 0,
    "duration_ms": 16833,
@@ -602,13 +749,19 @@
   },
   "detection_scorer": {
    "agent": "ac87e66fa662906b1",
-   "tokens": 94849,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94849
   },
   "problem_checker": {
    "agent": "a267cf61be6dcdd43",
-   "tokens": 96362,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 96362
   }
  },
  "r18": {
@@ -617,7 +770,10 @@
   "rep": 2,
   "tester": {
    "agent": "a70db5b7a1a3c59d6",
-   "model": "sonnet",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 4,
    "tokens": 95136,
    "tool_uses": 4,
    "duration_ms": 46462,
@@ -642,13 +798,19 @@
   },
   "detection_scorer": {
    "agent": "ae5c39d29c9542eb7",
-   "tokens": 94655,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94655
   },
   "problem_checker": {
    "agent": "a9917aeb6fdbea8e9",
-   "tokens": 99946,
-   "model": "opus"
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 99946
   }
  }
 }
