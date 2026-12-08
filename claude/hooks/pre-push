@@ -64,6 +64,10 @@ while read -r _ local_sha remote_ref remote_sha; do
     [ -n "$base" ] && pkg_range="$base..$local_sha" || pkg_range=""
   else
     pkg_range="$remote_sha..$local_sha"
+    # Count only the branch's own changes: after a rebase or a merge of main, remote_sha..local_sha
+    # also holds main's commits and their package.json edits (dev-env#1200).
+    mb=$(git merge-base origin/main "$local_sha" 2>/dev/null)
+    [ -n "$mb" ] && pkg_range="$mb..$local_sha"
   fi
   if [ -n "$pkg_range" ] && \
      git diff --name-only "$pkg_range" 2>/dev/null | grep -qE '(^|/)package\.json$'; then
@@ -89,14 +93,42 @@ if [ "$PKG_TOUCHED" = "1" ] && command -v npm >/dev/null 2>&1; then
     restore_lock() { [ -n "$backup" ] && cp "$backup" "$lock" 2>/dev/null; rm -f "$backup" 2>/dev/null; }
     trap 'restore_lock' EXIT
     trap 'restore_lock; exit 1' INT TERM
-    ( cd "$repo_root" && npm install --package-lock-only --ignore-scripts >/dev/null 2>&1 )
+    # Run the npm the repo pins, not whatever is on PATH: npm 11 rewrites a lockfile that
+    # CI's npm 10 accepts (dev-env#1200). Pin = package.json packageManager, else the npm
+    # bundled with the .nvmrc Node (nodejs.org dist index, unless PATH's node already matches).
+    path_npm=$(npm --version 2>/dev/null)
+    pinned=$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"npm@\([0-9][0-9.]*\).*/\1/p' "$repo_root/package.json" | head -n 1)
+    if [ -z "$pinned" ] && [ -f "$repo_root/.nvmrc" ]; then
+      nv=$(tr -d 'v \r\n' < "$repo_root/.nvmrc")
+      path_node=$(node --version 2>/dev/null)
+      if echo "$nv" | grep -qE '^[0-9]+(\.[0-9]+){0,2}$'; then
+        case "$path_node" in
+          "v$nv"|"v$nv".*) pinned="$path_npm" ;;
+          *) pinned=$(curl -fsS --max-time 10 https://nodejs.org/dist/index.json 2>/dev/null |
+               tr '{' '\n' | grep -E "\"version\":\"v${nv//./\\.}(\.[0-9]+)*\"" | head -n 1 |
+               sed -n 's/.*"npm":"\([^"]*\)".*/\1/p') ;;
+        esac
+      fi
+    fi
+    if [ -z "$pinned" ]; then
+      npm_used="PATH npm ${path_npm:-unknown} (repo's pinned npm could not be determined)"
+      npm_cmd=(npm)
+    elif [ "$pinned" = "$path_npm" ]; then
+      npm_used="npm $pinned (pinned by the repo)"
+      npm_cmd=(npm)
+    else
+      npm_used="npm $pinned (pinned by the repo; PATH has ${path_npm:-none})"
+      npm_cmd=(npx --yes "npm@$pinned")
+    fi
+    ( cd "$repo_root" && "${npm_cmd[@]}" install --package-lock-only --ignore-scripts >/dev/null 2>&1 )
     npm_rc=$?
     if [ "$npm_rc" -ne 0 ]; then
-      echo "WARNING: pre-push lockfile-drift check skipped (npm exited $npm_rc; offline?)." >&2
+      echo "WARNING: pre-push lockfile-drift check skipped ($npm_used exited $npm_rc; offline?)." >&2
     elif ! diff -q "$lock" "$backup" >/dev/null 2>&1; then
       echo "ERROR: package-lock.json is out of sync with package.json in $repo_root." >&2
+      echo "Checked with $npm_used." >&2
       echo "A dependency was changed without regenerating the lockfile; CI 'npm ci' will fail." >&2
-      echo "Fix: run 'npm install' in that repo and commit the updated package-lock.json, then re-push." >&2
+      echo "Fix: run 'npx npm@<pinned> install' in that repo and commit the updated package-lock.json, then re-push." >&2
       exit 1  # trap restores the working-tree lockfile; push is fully blocked
     fi
     # Success or skip: the EXIT trap restores the lockfile and removes the backup.

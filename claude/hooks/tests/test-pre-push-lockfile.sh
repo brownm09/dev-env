@@ -38,11 +38,11 @@ make_fixture() {
     git config user.email t@t.test
     git config user.name test
     git config commit.gpgsign false
-    printf '{\n  "name": "fix",\n  "version": "1.0.0",\n  "dependencies": { "left-pad": "^1.0.0" }\n}\n' > package.json
+    printf '{\n  "name": "fix",\n  "version": "1.0.0",%s\n  "dependencies": { "left-pad": "^1.0.0" }\n}\n' "${FIXTURE_PM:-}" > package.json
     printf '{\n  "name": "fix",\n  "lockfileVersion": 3,\n  "packages": {}\n}\n' > package-lock.json
     git add -A && git commit -qm c1
     # C2 changes package.json so the push range trips PKG_TOUCHED.
-    printf '{\n  "name": "fix",\n  "version": "1.0.0",\n  "dependencies": { "left-pad": "^1.1.0" }\n}\n' > package.json
+    printf '{\n  "name": "fix",\n  "version": "1.0.0",%s\n  "dependencies": { "left-pad": "^1.1.0" }\n}\n' "${FIXTURE_PM:-}" > package.json
     git add -A && git commit -qm c2
   ) >/dev/null 2>&1 || return 1
   local c1 c2
@@ -67,6 +67,18 @@ case "${TEST_NPM_MODE:-pass}" in
 esac
 NPM
   chmod +x "$bindir/npm"
+  # `npm --version` reports $TEST_NPM_VERSION; npx stands for the pinned npm and behaves per
+  # $TEST_NPX_MODE, logging its args to $TEST_NPX_LOG.
+  sed -i 's|^case "\${TEST_NPM_MODE|[ "$1" = "--version" ] \&\& { echo "${TEST_NPM_VERSION:-}"; exit 0; }\ncase "${TEST_NPM_MODE|' "$bindir/npm"
+  cat > "$bindir/npx" <<'NPX'
+#!/bin/bash
+echo "$*" >> "${TEST_NPX_LOG:-/dev/null}"
+case "${TEST_NPX_MODE:-pass}" in
+  drift) printf '\n{"_drift":true}\n' >> package-lock.json; exit 0 ;;
+  *)     exit 0 ;;
+esac
+NPX
+  chmod +x "$bindir/npx"
   echo "$bindir"
 }
 
@@ -273,6 +285,51 @@ echo "[12] draft-named branch outside the journal repo, behind origin/main -> wa
 run_behind_main_push draft/2020-01-02 https://example.test/other-repo.git
 [ "$RC" = "0" ] && ok "exit 0 (warning does not block)" || bad "expected exit 0, got $RC"
 echo "$HOOK_ERR" | grep -q "$WARNING" && ok "merge-base warning printed" || bad "merge-base warning missing"
+
+# --- Scenarios 13-15: the guard runs the repo's pinned npm, not PATH's (dev-env#1200) ---
+# Fixture pins npm@10.2.4 via packageManager; PATH npm is 11.6.2 and would drift on any lockfile.
+# Args: npx_mode. Sets RC, HOOK_ERR and NPX_LOG.
+run_pinned_push() {
+  local repo c1 c2 bin
+  read -r repo c1 c2 <<<"$(FIXTURE_PM=' "packageManager": "npm@10.2.4",' make_fixture)"
+  bin=$(make_stub_npm "$repo")
+  (
+    cd "$repo" || exit 99
+    echo "refs/heads/main $c2 refs/heads/main $c1" | \
+      PATH="$bin:$PATH" TEST_NPM_MODE=drift TEST_NPM_VERSION=11.6.2 TEST_NPX_MODE="$1" \
+      TEST_NPX_LOG="$repo/.npx-log" bash "$HOOK" origin "file://$repo" >/dev/null 2>"$repo/.hook-stderr"
+  )
+  RC=$?
+  HOOK_ERR=$(cat "$repo/.hook-stderr" 2>/dev/null)
+  NPX_LOG=$(cat "$repo/.npx-log" 2>/dev/null)
+  rm -rf "$repo" "$(dirname "$bin")"
+}
+
+echo "[13] pinned npm leaves lockfile alone while PATH npm 11 would drift -> PASS"
+run_pinned_push pass
+[ "$RC" = "0" ] && ok "exit 0 (not blocked by PATH npm's churn)" || bad "expected exit 0, got $RC: $HOOK_ERR"
+echo "$NPX_LOG" | grep -q "npm@10.2.4 install --package-lock-only" && ok "ran npm@10.2.4" || bad "pinned npm not run: $NPX_LOG"
+
+echo "[14] real drift under the pinned npm -> BLOCK, message names the npm"
+run_pinned_push drift
+[ "$RC" = "1" ] && ok "exit 1 (push blocked)" || bad "expected exit 1, got $RC"
+echo "$HOOK_ERR" | grep -q "npm 10.2.4 (pinned by the repo; PATH has 11.6.2)" && ok "block names the npm used" || bad "npm version missing: $HOOK_ERR"
+
+echo "[15] no pin determinable -> PATH npm used and the block names it"
+read -r REPO C1 C2 <<<"$(make_fixture)"
+BIN=$(make_stub_npm "$REPO")
+ERR=$(cd "$REPO" && echo "refs/heads/main $C2 refs/heads/main $C1" | \
+  PATH="$BIN:$PATH" TEST_NPM_MODE=drift TEST_NPM_VERSION=11.6.2 bash "$HOOK" origin "file://$REPO" 2>&1 >/dev/null)
+echo "$ERR" | grep -q "PATH npm 11.6.2 (repo's pinned npm could not be determined)" && ok "block names PATH npm" || bad "message: $ERR"
+rm -rf "$REPO" "$(dirname "$BIN")"
+
+echo "[16] package.json change that is already in origin/main (rebase/merge of main) -> guard not triggered"
+read -r REPO C1 C2 <<<"$(make_fixture)"
+git -C "$REPO" update-ref refs/remotes/origin/main "$C2"
+BIN=$(make_stub_npm "$REPO")
+RC=$(run_hook "$REPO" "$C1" "$C2" "$BIN:$PATH" drift)
+[ "$RC" = "0" ] && ok "exit 0 (main's package.json change not attributed to the branch)" || bad "expected exit 0, got $RC"
+rm -rf "$REPO" "$(dirname "$BIN")"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
