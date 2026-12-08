@@ -110,7 +110,7 @@ template in a row ([PR #1496](https://github.com/brownm09/dev-env/pull/1496), pr
 and 29) asked whether a trivial one, such as a small help line the tester paused over, really costs
 an issue. The user decided ([dev-env#1495](https://github.com/brownm09/dev-env/issues/1495)) to add
 a third disposition, `accepted: <why>`, for a confirmed problem that stopped no task, cost no wrong
-action, loses or writes nothing, and isn't an accessibility `fail`. The reason is carried into the
+action, loses or writes nothing, and isn't from a `fail` or `partial` accessibility check. The reason is carried into the
 `/signoff` readout, where the user can still ask for the fix; `/review` Step 2h reports an
 `accepted` problem that doesn't meet that bar.
 

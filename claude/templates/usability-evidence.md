@@ -90,11 +90,10 @@ re-run. Record the commit each re-run used (section 3).
    goes in the problem table as `confirmed`, `not confirmed: <why>`, or `not a UI problem: <why>`.
    Fix a confirmed one in the PR and re-run that task, or file it and link the issue. A trivial one
    may instead be accepted as it is, with a one-line reason: trivial means it stopped no task, cost
-   no wrong action and loses or writes nothing, and it isn't an accessibility `fail` (a small help
-   line the tester paused over, say). The user reads that reason in the `/signoff` readout and can
-   ask for the fix. A confirmed problem, accessibility included, needs a disposition like any other;
-   none blocks the merge by itself. A
-   problem in content the page embeds from elsewhere (GitHub's rendered `body_html`, a third-party
+   no wrong action and loses or writes nothing, and it isn't from a `fail` or `partial` accessibility
+   check (a small help line the tester paused over, say). The user reads that reason in the
+   `/signoff` readout and can ask for the fix. A confirmed problem, accessibility included, needs a
+   disposition like any other; none blocks the merge by itself. A problem in content the page embeds from elsewhere (GitHub's rendered `body_html`, a third-party
    widget) is in the UI the user sees: record it as `confirmed: <where that content comes from>`,
    and file it where that content is written (`filed #N`), even when that is outside this PR's code.
 6. **Read a pass with care.** A model tester finishes tasks that people fail and reads text people

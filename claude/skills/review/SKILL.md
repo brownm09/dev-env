@@ -627,8 +627,8 @@ though the diff changes what a person or session sees or does; it says `Not run`
 shown the code, design, issue or PR (for session-facing output, the text under test is the UI and
 doesn't count); its tasks name the controls to use instead of the user's goals;
 a reported problem, or a hesitation or wrong turn judged real, has no disposition; a problem is
-`accepted` though it stopped a task, cost a wrong action, loses or writes something, or is an
-accessibility `fail`; a web page has no
+`accepted` though it stopped a task, cost a wrong action, loses or writes something, or comes from
+a `fail` or `partial` accessibility check; a web page has no
 accessibility table; there is no **Try it yourself** line; or the commit it tested is older than a later change in the
 diff to what the user sees. Non-blocking for the same reason as above.
 
