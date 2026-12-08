@@ -73,6 +73,9 @@ posts on company engineering blogs, and books with canonical URLs.
 - **API Versioning** | Phil Sturgeon | https://apisyouwonthate.com/blog/api-versioning-has-no-right-way/ |
   Practitioner analysis of versioning strategies (URL path, header, query param) with tradeoffs; not a primary spec but a well-regarded practitioner reference.
 
+- **Designing robust and predictable APIs with idempotency** | Brandur Leach, Stripe | https://stripe.com/blog/idempotency |
+  Stripe's standard treatment of scoping an idempotency key to one logical operation and retrying only when the outcome is ambiguous but safe; cite for any retry-safety or duplicate-prevention decision on a side-effecting API.
+
 ---
 
 ## Monorepo & Build Systems
