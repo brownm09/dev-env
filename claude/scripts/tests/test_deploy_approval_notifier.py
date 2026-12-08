@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for deploy-approval-notifier.py and register-deploy-approval-notifier.ps1
-(dev-env#1380, ADR-163).
+(dev-env#1380, dev-env#1511, ADR-163).
 
 Required when changing `deploy-approval-notifier.py` or `register-deploy-approval-notifier.ps1`.
 Run: py -3 claude/scripts/tests/test_deploy_approval_notifier.py
@@ -14,12 +14,18 @@ forgetting runs that stopped waiting, every refusal path of the Approve handler
 (no POST), the approval payload, XML escaping and control-character stripping,
 saving each nonce as soon as its toast shows, the one-time "can't reach GitHub"
 alert, logging of a crash or an unreadable state file, and the registration
-script's settings.
+script's settings. For phone pushes, a FakeNtfy stands in for HTTP: it pins
+no HTTP call without an "ntfy" block, one push per waiting run with its Approve
+and Review actions, retry of a failed push, a reply tap approving through the
+same checks and reporting back, forged and junk replies never approving, the
+reply cursor and per-tick limit, invalid blocks turning pushes off, and
+--ntfy-setup keeping other keys, backing up and never replacing topics.
 
 Scope gap: whether Windows shows the toast and routes its buttons can only be
 seen on a real desktop. When changing the toast or the URL scheme, run
 `py -3 claude/scripts/deploy-approval-notifier.py --test-toast` and check that
-Review opens the run and Approve ends in a "Deploy not approved" toast.
+Review opens the run and Approve ends in a "Deploy not approved" toast. The
+same goes for the phone: run --test-push and tap Approve on the phone.
 
 Exit 0 = all pass.
 """
@@ -368,6 +374,215 @@ def test_a_crash_is_logged_and_an_approve_click_is_told():
     before = len(toasts.shown)
     _eq(notifier.guarded_main(["--tick"], entry=boom, toaster=toasts), 1)
     _eq(len(toasts.shown), before, "a crashed tick doesn't toast")
+
+
+# --- Phone pushes (ntfy, dev-env#1511) --------------------------------------
+
+NTFY = {"server": "https://ntfy.example", "topic": "push-topic", "reply_topic": "reply-topic"}
+
+
+class FakeNtfy:
+    """Stands in for http_request: records pushes and serves reply-topic polls, honouring since=<id>."""
+
+    def __init__(self, ok=True):
+        self.ok = ok
+        self.poll_ok = True
+        self.pushes = []
+        self.polls = []
+        self.replies = []
+
+    def reply(self, body):
+        self.replies.append({"id": f"m{len(self.replies) + 1:04d}", "event": "message", "message": body})
+
+    def tap_approve(self, push):
+        self.reply(next(a for a in push["actions"] if a["label"] == "Approve")["body"])
+
+    def __call__(self, method, url, body=None):
+        if method == "POST":
+            if not self.ok:
+                return 503, "unavailable"
+            assert url == NTFY["server"], url
+            self.pushes.append(json.loads(body))
+            return 200, "{}"
+        self.polls.append(url)
+        if not self.poll_ok:
+            return 0, "timed out"
+        assert url.startswith(f"{NTFY['server']}/{NTFY['reply_topic']}/json?poll=1&since="), url
+        since = url.rsplit("since=", 1)[1]
+        ids = [m["id"] for m in self.replies]
+        messages = self.replies[ids.index(since) + 1:] if since in ids else self.replies
+        return 200, "\n".join([json.dumps({"id": "open1", "event": "open"})] + [json.dumps(m) for m in messages])
+
+
+def _ntfy_on(block=None):
+    _reset(repos=[REPO])
+    (_TMP / "config.json").write_text(json.dumps({"repos": [REPO], "ntfy": block or NTFY}), encoding="utf-8")
+
+
+def _push_one(run_id=7, ntfy=None, toasts=None):
+    """With phone pushes on, tick once with one waiting run; return (gh, toasts, ntfy)."""
+    _ntfy_on()
+    gh = FakeGh(waiting={REPO: [_run(run_id)]}, pending={run_id: _pending()})
+    ntfy = ntfy or FakeNtfy()
+    toasts = toasts or Toasts()
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    return gh, toasts, ntfy
+
+
+def test_without_an_ntfy_block_no_http_call_is_made():
+    _reset()
+
+    def no_http(*args, **kwargs):
+        raise AssertionError("HTTP call with phone pushes off")
+
+    gh = FakeGh(waiting={REPO: [_run(7)]}, pending={7: _pending()})
+    toasts = Toasts()
+    notifier.tick(runner=gh, toaster=toasts, fetch=no_http)
+    _eq(len(toasts.shown), 1, "the toast path is unchanged")
+
+
+def test_waiting_run_is_pushed_once_with_approve_and_review():
+    gh, toasts, ntfy = _push_one()
+    _eq(len(ntfy.pushes), 1)
+    push = ntfy.pushes[0]
+    _eq((push["topic"], push["title"], push["priority"]),
+        ("push-topic", f"Production deploy waiting: {REPO}", 4))
+    assert push["message"].startswith("Fix the thing (abcdef1)"), push["message"]
+    _eq(push["click"], f"https://github.com/{REPO}/actions/runs/7")
+    approve_action, review_action = push["actions"]
+    nonce = notifier.load_state()["runs"][f"{REPO}#7"]["nonce"]
+    _eq(approve_action, {"action": "http", "label": "Approve", "url": "https://ntfy.example/reply-topic",
+                         "method": "POST", "body": f"approve {REPO}/7/{nonce}", "clear": True})
+    _eq(review_action, {"action": "view", "label": "Review", "url": f"https://github.com/{REPO}/actions/runs/7"})
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq((len(ntfy.pushes), len(toasts.shown)), (1, 1), "second tick neither pushes nor toasts again")
+
+
+def test_failed_push_is_retried_next_tick():
+    gh, toasts, ntfy = _push_one(ntfy=FakeNtfy(ok=False))
+    _eq(notifier.load_state()["runs"][f"{REPO}#7"]["pushed"], False, "toasted, so recorded, but not pushed")
+    ntfy.ok = True
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(len(ntfy.pushes), 1, "retried")
+    _eq(len(toasts.shown), 1, "the toast is not repeated")
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(len(ntfy.pushes), 1, "not pushed a third time")
+
+
+def test_a_push_alone_records_the_run_when_the_toast_fails():
+    _, _, ntfy = _push_one(toasts=Toasts(ok=False))
+    _eq(len(ntfy.pushes), 1)
+    assert f"{REPO}#7" in notifier.load_state()["runs"], "the phone's Approve needs the nonce on record"
+
+
+def test_phone_approve_tap_approves_once_and_reports_to_the_phone():
+    gh, toasts, ntfy = _push_one()
+    ntfy.tap_approve(ntfy.pushes[0])
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(gh.posts, [(f"repos/{REPO}/actions/runs/7/pending_deployments",
+                    {"environment_ids": [111], "state": "approved", "comment": notifier.APPROVE_COMMENT})])
+    _eq(ntfy.pushes[-1]["title"], "Production deploy approved")
+    assert "approved" in toasts.shown[-1], "the desktop hears about it too"
+    _eq(notifier.load_state()["ntfy_since"], "m0001")
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(len(gh.posts), 1, "a reply is handled once")
+
+
+def test_forged_or_malformed_replies_never_approve():
+    gh, toasts, ntfy = _push_one()
+    for body in (f"approve {REPO}/7/forged", "approve evil/repo/7/abc", "hello", f"approve {REPO}/7/../x"):
+        ntfy.reply(body)
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(gh.posts, [], "no POST")
+    titles = [p["title"] for p in ntfy.pushes[1:]]
+    _eq(titles, ["Deploy not approved", "Deploy not approved"],
+        "a well-formed reply that fails a check is reported; junk is only logged")
+    _eq(notifier.load_state()["ntfy_since"], "m0004", "every reply is consumed")
+
+
+def test_at_most_ten_replies_per_tick():
+    gh, toasts, ntfy = _push_one()
+    for i in range(12):
+        ntfy.reply(f"junk {i}")
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(notifier.load_state()["ntfy_since"], f"m{notifier.NTFY_REPLY_LIMIT:04d}")
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(notifier.load_state()["ntfy_since"], "m0012", "the rest wait for the next tick")
+
+
+def test_first_poll_looks_back_ten_minutes_then_uses_the_cursor():
+    gh, toasts, ntfy = _push_one()
+    assert ntfy.polls[0].endswith("since=10m"), ntfy.polls[0]
+    ntfy.reply("junk")
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    assert ntfy.polls[-1].endswith("since=m0001"), ntfy.polls[-1]
+
+
+def test_a_failed_reply_poll_does_not_stop_the_github_poll():
+    _ntfy_on()
+    ntfy = FakeNtfy()
+    ntfy.poll_ok = False
+    gh = FakeGh(waiting={REPO: [_run(7)]}, pending={7: _pending()})
+    toasts = Toasts()
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq((len(toasts.shown), len(ntfy.pushes)), (1, 1))
+    assert "ntfy reply poll failed" in (_TMP / "state" / "notifier.log").read_text(encoding="utf-8")
+
+
+def test_invalid_ntfy_blocks_turn_phone_pushes_off():
+    for block in ({"topic": "same", "reply_topic": "same"}, {"topic": "a b", "reply_topic": "c"},
+                  {"server": "http://ntfy.example", "topic": "a", "reply_topic": "b"}, {"topic": "a"}):
+        _ntfy_on(block)
+        _eq(notifier.ntfy_config(), None, f"block={block}")
+    _ntfy_on({"topic": "a", "reply_topic": "b"})
+    _eq(notifier.ntfy_config(), {"server": "https://ntfy.sh", "topic": "a", "reply_topic": "b"}, "server defaults")
+
+
+def test_ntfy_setup_adds_topics_keeps_keys_and_backs_up():
+    _reset(repos=[REPO, "other/repo"])
+    original = (_TMP / "config.json").read_text(encoding="utf-8")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        _eq(notifier.ntfy_setup(), 0)
+    data = json.loads((_TMP / "config.json").read_text(encoding="utf-8"))
+    _eq(data["repos"], [REPO, "other/repo"], "other keys kept")
+    cfg = notifier.ntfy_config()
+    assert cfg and cfg["topic"] != cfg["reply_topic"] and len(cfg["topic"]) > 20, cfg
+    _eq((_TMP / "config.json.bak").read_text(encoding="utf-8"), original, "backup of the previous file")
+    assert cfg["topic"] in out.getvalue() and cfg["reply_topic"] not in out.getvalue(), \
+        "prints the topic to subscribe to, not the reply topic"
+    with contextlib.redirect_stdout(io.StringIO()):
+        _eq(notifier.ntfy_setup(), 0, "second run reports the existing setup")
+    _eq(notifier.ntfy_config(), cfg, "existing topics are not replaced")
+    (_TMP / "config.json.bak").unlink()
+
+
+def test_ntfy_setup_refuses_an_unreadable_config():
+    _reset()
+    (_TMP / "config.json").write_text("{torn", encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        _eq(notifier.ntfy_setup(), 1)
+    _eq((_TMP / "config.json").read_text(encoding="utf-8"), "{torn", "unchanged")
+
+
+def test_test_push_approve_is_refused_on_the_phone():
+    gh, toasts, ntfy = _push_one(run_id=42)
+    with contextlib.redirect_stdout(io.StringIO()):
+        _eq(notifier.test_push(runner=gh, fetch=ntfy), 0)
+    ntfy.tap_approve(ntfy.pushes[-1])
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(gh.posts, [], "the test push never approves")
+    _eq(ntfy.pushes[-1]["title"], "Deploy not approved")
+    assert "doesn't match" in ntfy.pushes[-1]["message"]
+
+
+def test_test_push_needs_setup():
+    _reset()
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        _eq(notifier.test_push(runner=FakeGh(), fetch=FakeNtfy()), 1)
+    assert "--ntfy-setup" in out.getvalue()
 
 
 # --- Config and registration ------------------------------------------------
