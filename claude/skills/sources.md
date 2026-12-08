@@ -154,6 +154,9 @@ posts on company engineering blogs, and books with canonical URLs.
 - **Logging vs. Instrumentation** | Peter Bourgon | https://peter.bourgon.org/blog/2016/02/07/logging-v-instrumentation.html |
   Concise practitioner post distinguishing logs (discrete events) from metrics (aggregated measurements) and when to use each; cite for any logging/metrics architecture decision.
 
+- **Timeouts, retries, and backoff with jitter** | Marc Brooker, AWS Builders' Library | https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/ |
+  States that a side-effecting call is not safe to retry unless it is idempotent, and that a timeout alone never proves the side effect didn't happen; cite for any retry/backoff policy or retry-safety decision.
+
 ---
 
 ## Engineering Management & Team Process
