@@ -320,6 +320,34 @@ def test_link_results_reports_missing_real_elsewhere_and_dangling():
     return detail
 
 
+def test_link_results_untrusted_junction_is_not_called_dangling():
+    # dev-env#1514: an elevated process can't follow a junction made without elevation.
+    # realpath() and stat() both raise WinError 448 there, and exists() is False.
+    repo, claude_home, home = Path("R:/repo"), Path("H:/home/.claude"), Path("H:/home")
+    mapping = _link_fixture(repo, claude_home, home)
+    blocked = str(claude_home / "templates")
+
+    def refuse_blocked(p, otherwise=None):
+        if p == blocked:
+            err = OSError(22, "untrusted mount point")
+            err.winerror = 448
+            raise err
+        return otherwise
+
+    results = doc.link_results(
+        claude_home, home, repo, resolve=lambda p: refuse_blocked(p, mapping.get(p, p)),
+        lexists=_always(True), exists=lambda p: p != blocked, stat=refuse_blocked,
+    )
+    assert _statuses(results) == [FAIL], results
+    detail = results[0].detail.replace("\\", "/")
+    assert detail.startswith("1 of 7 wrong"), detail
+    assert "templates is blocked for elevated processes" in detail and "448" in detail, detail
+    # The remedy names the link and the script, so it can be run as printed.
+    assert "os.rmdir(r'H:/home/.claude/templates')" in detail and "bash R:/repo/setup.sh" in detail, detail
+    assert "dangles" not in detail, detail
+    return detail
+
+
 def test_link_results_real_dangling_junction():
     # The live failure: realpath() of a dangling link returns its missing target, so a
     # comparison with the expected target alone reads it as correct.
@@ -621,6 +649,7 @@ def main() -> int:
         ("a command with no .py -> WARN", test_hook_commands_unparsed_warns),
         ("all links resolve into the repo -> PASS", test_link_results_all_correct),
         ("missing, real, misdirected and dangling links -> one FAIL", test_link_results_reports_missing_real_elsewhere_and_dangling),
+        ("an untrusted junction -> FAIL naming error 448", test_link_results_untrusted_junction_is_not_called_dangling),
         ("a real dangling junction -> FAIL", test_link_results_real_dangling_junction),
         ("dev-env checkout location, existence and branch", test_checkout_results),
         ("compile results by severity, across Python versions", test_compile_results),

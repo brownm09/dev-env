@@ -5207,7 +5207,10 @@ For a one-line navigational map of the older tests, see
      only — temp files, fake path resolvers, injected `which`/`is_file`/`exists` callables — so
      nothing reads this machine's real `~/.claude`, git config, clones or network. One case
      builds a real dangling junction (a symlink off Windows) in a temp directory, because a
-     dangling link passing is a property of the real `realpath()`. `collect()`, `_run()` and
+     dangling link passing is a property of the real `realpath()`. The untrusted-junction case
+     (WinError 448, [dev-env#1514](https://github.com/brownm09/dev-env/issues/1514)) uses fake
+     `resolve`/`stat` callables: a real one needs a junction made without elevation and a read
+     from an elevated process, which one test process can't do. `collect()`, `_run()` and
      `_kill_tree()`, the thin I/O layer around the helpers, are deliberately untested, per the
      repo's no-subprocess-mock convention; the whole script was run live on this machine, online
      and offline, and in a sandboxed `HOME` for
