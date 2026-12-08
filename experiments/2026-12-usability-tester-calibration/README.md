@@ -28,13 +28,28 @@ The template has a fresh subagent use a finished UI and report what confused it.
 
 Supported: the tester reported 41 of 42 defects planted on its tasks' paths (0.976, bar 0.60), and about one in eight problems it raised was false. ADR-173's rule is kept; see [`results.md`](results.md).
 
+## Instruments
+
+Two instruments score the reports, and both were calibrated before any real report was scored. The detection scorer decides which planted defects a report identified; the problem checker classes each problem a report raises as confirmed, not confirmed, or not a UI problem. Their known-good and known-bad fixtures are in `calibration/`, with `expected.json` written before any call and the outcome in `calibration/results.json`. The calibration design is [`preregistration.md`](preregistration.md) section 7.
+
 ## Reproduce
 
+The runs used the harness as frozen at commit `8ebd637`. To rerun against the same corpus and the template at `acd61e9`, check that commit out in its own worktree and run from its root:
+
 ```bash
+git worktree add <path> 8ebd637
 py -3 experiments/2026-12-usability-tester-calibration/corpus.py <folder> signoff bad
 py -3 experiments/2026-12-usability-tester-calibration/serve_signoff.py <folder>
 py -3 experiments/2026-12-usability-tester-calibration/render.py tester signoff <url> <out.txt>
 py -3 experiments/2026-12-usability-tester-calibration/score.py
 ```
 
-The tester runs themselves need a Claude Code session: each is a `general-purpose` subagent given `<out.txt>` verbatim.
+`render.py` came after `8ebd637`; take it from this folder on `main`. The tester runs themselves need a Claude Code session: each is a `general-purpose` subagent given `<out.txt>` verbatim. To collect a run's outputs from that session's transcripts, where `<subagents-dir>` is the session's `subagents` folder under `~/.claude/projects/`:
+
+```bash
+py -3 collect/extract.py <run> <subagents-dir>/agent-<id>.jsonl reports
+py -3 collect/savejson.py <run> <detect|check> <subagents-dir>/agent-<id>.jsonl scores
+py -3 collect/build_runs.py <subagents-dir>
+```
+
+`build_runs.py` reads the token ledgers in `collect/`, which the session fills in from each subagent's reported usage.

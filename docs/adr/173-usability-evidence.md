@@ -108,15 +108,19 @@ costs in tokens and in the user's attention, with primary sources. Two facts sha
 [dev-env#1481](https://github.com/brownm09/dev-env/issues/1481) ran the Tier 1 calibration that
 alternative 7 deferred, pre-registered on the issue before any run. Fresh Sonnet testers used three
 dev-env UIs (the sign-off queue page, `hook-timing-report.py` and the canonical-mutate-guard's block
-message), each as on main and with 14 planted defects of five kinds, three runs of each. A blinded
+message), each as on main and with planted defects (14 in all, of five kinds), three runs of each. A blinded
 Opus scorer, calibrated first, counted which defects each report identified.
 
 - **Verdict: supported.** The testers reported 41 of 42 defects on their tasks' paths (0.976,
   against a bar of 0.60). The scorer matched 3 of 42 cells on the clean UIs, and all three matched
   a real problem on main.
 - **False reports:** about one in eight problems a tester raised about the UI was wrong (0.128 on
-  the clean UIs), mostly misreadings of the accessibility tree. That supports decision 3: check every
-  reported problem against the code before acting on it.
+  the clean UIs, between about 0.11 and 0.17 depending on how the checker's inconsistent classes of
+  repeated reports are read). Of the 11 on the clean UIs, 5 misread the page as the tools showed it
+  (a label not shown as tied to its text box, `<code>` text dropped), 3 misread what the timing
+  report's numbers mean, 2 hesitated over a control its own description explains, and 1 judged a
+  correct pointer wrong. That supports decision 3: check every reported problem against the code
+  before acting on it.
 - **Cost:** 90,000 to 110,000 subagent tokens per tester run on the subscription; most of it is
   the fixed context every subagent loads.
 - **Decision: keep the rule unchanged.** No defect kind fell to the pre-registered tightening bar

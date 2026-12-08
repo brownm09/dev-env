@@ -49,9 +49,17 @@ The checker classified every problem each report raised against the variant's so
 | 1 | Good | 99 | 75 | 11 | 13 | 0.128 |
 | 2 | Bad | 98 | 82 | 9 | 7 | 0.099 |
 
-About one problem in eight that a tester raises about the UI itself is wrong, which supports ADR-173's step "every reported problem is checked against the code". The false reports were mostly accessibility-tree readings: a native `<details>` read as a generic element, a `type=hidden` input read as an unnamed text box, a label the tree didn't show as tied to its text box, and `<code>` text dropped from extracted page text. "Not a UI problem" covered the tester's own tools (a denied script call, a console's code page garbling an em dash) and fixture data.
+About one problem in eight that a tester raises about the UI itself is wrong, which supports ADR-173's step "every reported problem is checked against the code". The 11 false reports on the clean UIs were:
+- 5 misreadings of the page as the tools presented it: a label the accessibility tree didn't show as tied to its text box (r03, r09, r11), and `<code>` text dropped from extracted page text, read as "fixed in ." (r09, r11);
+- 3 misreadings of what the timing report's numbers mean (r04 twice, r07);
+- 2 hesitations over whether Hold was the right control, which its own description answers (r03, r11);
+- 1 "above" pointer judged wrong, though the controls are above (r11).
 
-**The good variants carry real problems on main.** 75 confirmed problems across the nine good-variant reports, with repeats across runs. Examples: `hook-timing-report.py --help` describes neither option and the table has no legend; the guard's message never says the command didn't run and cites issues without links; the sign-off page keeps a bare "Approve merge for a1b2c3d" line after removing its box, links "nothing written" to the PR, and its stopped page doesn't say how to run the queue again. These are filed as follow-up work, not fixed here.
+On the bad variants, two more misreadings joined these: a native `<details>` read as a generic element (r01, r14, r15) and a `type=hidden` input read as an unnamed text box (r01). "Not a UI problem" covered the tester's own tools (a denied script call, a console's code page garbling an em dash, the hidden input in four of its five appearances) and fixture data.
+
+**The checker didn't class repeats consistently.** "fixed in ." is "not a UI problem" in r03 but "not confirmed" in r01, r09, r11 and r15, and the hidden input is "not confirmed" in r01 but "not a UI problem" elsewhere. Classed one way or the other throughout, the clean-UI rate falls between about 0.107 and 0.167. Either way it is far under the 0.5 that would tighten the reading guidance, so the decision doesn't move, but the rate is a rough figure, not an exact one.
+
+**The good variants carry real problems on main.** 75 confirmed problems across the nine good-variant reports, with repeats across runs. Examples: `hook-timing-report.py --help` describes neither option and the table has no legend; the guard's message never says the command didn't run and cites issues without links; the sign-off page keeps a bare "Approve merge for a1b2c3d" line after removing its box, links "nothing written" to the PR, and its stopped page doesn't say how to run the queue again. These are filed as [dev-env#1505](https://github.com/brownm09/dev-env/issues/1505), not fixed here.
 
 ## Per run
 
@@ -76,7 +84,12 @@ About one problem in eight that a tester raises about the UI itself is wrong, wh
 | 17 | r17 | hookmsg | bad | 4/4 | 9 / 1 / 0 | 90,607 | 0 |
 | 18 | r18 | timing | bad | 5/5 | 7 / 0 / 1 | 95,136 | 4 |
 
-**Tool-call audit (all 18 runs, from each transcript; `collect/build_runs.py`):** the message testers made no tool calls. The timing testers ran only `hook-timing-report.py` with its own options. The sign-off testers used only the built-in browser, on `127.0.0.1`, and never left it. Three calls failed without effect: r11 tried the page-script tool and was denied by permissions, and r01 and r14 each called a screenshot tool that doesn't exist. No run read a file, repository or issue, so **no run was discarded**.
+**Tool-call audit (all 18 runs, from each transcript; `collect/build_runs.py`):** the message testers made no tool calls. The timing testers ran only `hook-timing-report.py` with its own options. The sign-off testers used only the built-in browser, on `127.0.0.1`, and never left it. Eight browser calls failed without effect, none reaching outside the page:
+- r01 and r14 each had a click refused because another element covered the control, and each called a screenshot tool that doesn't exist;
+- r01 and r03 each read the page while it was loading, and r14 read it while it changed;
+- r11 tried the page-script tool and was denied by permissions.
+
+Four timing runs had a command exit non-zero (r08 twice, r12, r18). Those exits are the report's own error output, which tasks 3 and 5 lead the tester to. No run read a file, repository or issue, so **no run was discarded**.
 
 [experiment-audit] Verdict audit — usability-tester-calibration
 
@@ -89,10 +102,12 @@ About one problem in eight that a tester raises about the UI itself is wrong, wh
 | # | Deviation | Disclosed when | Impact |
 |---|---|---|---|
 | 1 | Token cap raised from 3.0M to 7.0M at the first stage boundary. Every subagent carries about 90k tokens of fixed context, which the cost model left out. The owner chose to raise it, and the design was not changed. | At the boundary, in `stage-boundaries.md` | None on the result: no scope, n or k changed, and the boundary read only spend |
-| 2 | `render.py` was added after the freeze to fill the frozen prompts' placeholders. | README, files table | None: it changes no prompt text |
+| 2 | `render.py` was added after the freeze to fill the frozen prompts' placeholders. | README, files table | None: it changes no prompt's own text, though the `{source}` text it fills in differs in wording from the table (row 6) |
 | 3 | Testers without the browser (timing and hookmsg) ran in parallel, not one at a time in `run_order`; scorers and checkers were launched in batches of six in `score_order`, not one at a time. | Here | None expected: each call is a fresh subagent with its own folder and no shared state; the browser runs, which do share a pane, ran one at a time on fresh servers as registered |
 | 4 | Reports, scores and the run ledger were collected by small scripts not in the frozen harness (`collect/`). | Here | None: they copy each subagent's final message verbatim and parse it |
-| 5 | Field 10 asked for model IDs "from each subagent's result". The Agent tool's result doesn't carry one, so they were read from the transcripts: all 278 tester responses came from `claude-sonnet-5-5`, and scorer and checker responses from `claude-opus-5-5`. | Here | None |
+| 5 | Field 10 asked for model IDs "from each subagent's result". The Agent tool's result doesn't carry one, so they were read from the transcripts: all 102 tester responses (278 transcript records) came from `claude-sonnet-5-5`, and scorer and checker responses from `claude-opus-5-5`. | Here | None |
+| 6 | The checker's `{source}` text, as `render.py` filled it, differs in wording from `prompts.md`'s table: the timing checker was told "and whether `{dir}/ledger-old` exists" in place of "and the absence of `{dir}/ledger-old`", and the signoff checker was given the test fixture's absolute path in place of the repository-relative one. | Here (found in the #1507 review) | None expected: both name the same files, and "whether ... exists" gives the checker less, not more |
+| 7 | After the runs, `serve_signoff.py` gained a check that it really serves the variant (it refuses to run if `test_signoff_queue.demo()` stops building the page through `sq.`), and the `collect/` scripts gained a shared transcript reader and arguments in place of a hard-coded transcript folder. `build_runs.py` now counts each tool call once by its id; the earlier `runs.json` counted two calls twice in r11 and r15. | Here (#1507 review) | None on the result: `runs.json` was regenerated, and the refactored scripts reproduce a saved report and a saved check byte for byte |
 
 No undisclosed deviation was found.
 
@@ -141,4 +156,4 @@ Total: 6,191,172 subagent tokens on the subscription, against an estimate of 2,1
 
 **Verdict: supported**, read off pooled detection (41/42, 0.976, bar 0.60). It holds for the scope stated above.
 
-**Decision: keep** ADR-173's rule unchanged, which is a decision the pre-registered map allows for a supported Tier 1 result. Legality: the decision doesn't replace a standing process, so the adoption rider doesn't apply, as registered. The numbers recorded in ADR-173 are: on-path detection 0.976, a false-report rate of about 0.1, and about 90k to 110k tokens per tester run.
+**Decision: keep** ADR-173's rule unchanged, which is a decision the pre-registered map allows for a supported Tier 1 result. Legality: the decision doesn't replace a standing process, so the adoption rider doesn't apply, as registered. The numbers recorded in ADR-173 are on-path detection of 0.976, a false-report rate of about one in eight (0.128 on the clean UIs, between about 0.11 and 0.17 depending on how the checker's inconsistent classes are read), and about 90k to 110k tokens per tester run.

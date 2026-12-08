@@ -366,8 +366,8 @@
    "audit": {
     "tools": {
      "mcp__Claude_Browser__navigate": 1,
-     "mcp__Claude_Browser__read_page": 7,
-     "mcp__Claude_Browser__computer": 11,
+     "mcp__Claude_Browser__read_page": 6,
+     "mcp__Claude_Browser__computer": 10,
      "mcp__Claude_Browser__get_page_text": 2,
      "mcp__Claude_Browser__javascript_tool": 1
     },
@@ -524,8 +524,8 @@
    "audit": {
     "tools": {
      "mcp__Claude_Browser__navigate": 1,
-     "mcp__Claude_Browser__read_page": 7,
-     "mcp__Claude_Browser__computer": 17
+     "mcp__Claude_Browser__read_page": 6,
+     "mcp__Claude_Browser__computer": 16
     },
     "urls": [
      "http://127.0.0.1:63358/ZMUIh_qpSa1QT9OzYHIjtmJBC-zqOKya/"
