@@ -436,7 +436,7 @@ export const register: Register = on => {
           submitLabel="post request"
           onSubmit={text => act($, it, 'changes', text)}
         />
-        <Text>Posts your words as a reply on the PR; the PR stays in the queue until you approve it.</Text>
+        <Text>Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.</Text>
         <Box>{refreshButton}</Box>
         <Text dimColor>
           Below is the readout as posted on GitHub. Its Approve merge checkbox is left out here:{' '}

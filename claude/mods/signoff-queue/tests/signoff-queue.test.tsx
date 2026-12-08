@@ -141,7 +141,7 @@ for (const surface of SURFACES) {
     expect((await ui.find({ type: 'Text', text: /^ Ticks the Approve merge box/ }))?.text)
       .toBe(' Ticks the Approve merge box in your readout on GitHub, the record the merge gate reads.')
     expect(await ui.find({ type: 'Text', text: ' Writes nothing: the PR stays in the queue, and Start over on the last screen shows it again.' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Posts your words as a reply on the PR; the PR stays in the queue until you approve it.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Approve merge ticks the readout's box/ })).toBeUndefined() // the old dim line
     await ui.press({ key: 'approve' })
     const approve = runs.find(r => r.argv.includes('--approve'))
