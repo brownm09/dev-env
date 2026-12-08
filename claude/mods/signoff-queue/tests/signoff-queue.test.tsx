@@ -135,7 +135,7 @@ for (const surface of SURFACES) {
     // The readout's directions for the PR page point at the pane's controls instead.
     expect(md).not.toContain('Tick the box')
     expect(md).not.toContain('reply below')
-    expect(md).toContain('In this pane, answer with the buttons above.')
+    expect(md).toContain('In this pane, answer with the controls above.')
     expect(md).toContain('To request changes, type in the Request changes field above.')
     // What each control writes is said beside it.
     expect((await ui.find({ type: 'Text', text: /^ Ticks the Approve merge box/ }))?.text)
@@ -186,7 +186,7 @@ test('a readout posted before the template changed is reworded too', async ($, o
   await start($, on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Markdown' }))?.text).toContain(
-    'In this pane, answer with the buttons above. To request changes, type in the Request changes field above.',
+    'In this pane, answer with the controls above. To request changes, type in the Request changes field above.',
   )
   await ui.unmount()
 })

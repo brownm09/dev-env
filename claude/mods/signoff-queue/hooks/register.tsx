@@ -248,10 +248,10 @@ async function openPane($: EngineInterface): Promise<void> {
 // signoff-queue.py does on the queue's page; test_signoff_queue.py checks that every sentence the
 // page rewords is reworded here too (dev-env#1493).
 const READOUT_REWORD: [string, string][] = [
-  ['Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.', 'In this pane, answer with the buttons above.'],
+  ['Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.', 'In this pane, answer with the controls above.'],
   ['To request changes, reply below.', 'To request changes, type in the Request changes field above.'],
   // The same directions in readouts posted before dev-env#1494 changed the template.
-  ['Tick the box to approve on GitHub, or answer in the Claude session.', 'In this pane, answer with the buttons above.'],
+  ['Tick the box to approve on GitHub, or answer in the Claude session.', 'In this pane, answer with the controls above.'],
   ['Request changes: reply below.', 'To request changes, type in the Request changes field above.'],
 ]
 
