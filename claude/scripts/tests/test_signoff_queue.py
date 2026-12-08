@@ -923,7 +923,7 @@ class ModBackend(unittest.TestCase):
 DEMO_HTML = """<h2>Sign-off readout for <code>{sha7}</code></h2>
 <ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled>
 <strong>Approve merge</strong> for <code>{sha7}</code></li></ul>
-<p>Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.
+<p>Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.<br>
 To request changes, reply below.</p>
 <h2>Review: {title}</h2><h3>Summary</h3><p>Fixture review text. No blocking findings; two non-blocking, both fixed.</p>
 <h3>For the approver</h3><p>Mainly about: usability of the approval step, reliability of the gate.</p>
