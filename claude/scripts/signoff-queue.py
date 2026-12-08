@@ -461,9 +461,9 @@ def approve_wording(it):
 # it, so its directions for GitHub are reworded, and its own Approve merge box, which only the
 # Approve button ticks here, is not drawn (dev-env#1479). The test pins these to /signoff's template.
 READOUT_REWORD = {
-    "Tick the box to approve on GitHub, or answer in the Claude session.":
+    "Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.":
         "On this page, answer with the controls above.",
-    "Request changes: reply below.": "To request changes, use the Request changes box above.",
+    "To request changes, reply below.": "To request changes, use the Request changes box above.",
 }
 # Only the first box: the gate reads the readout's first box line, and /signoff puts it at the top.
 CHECKBOX_RE = re.compile(r"<input\b[^>]*\btype=[\"']?checkbox\b[^>]*>", re.IGNORECASE)

@@ -59,7 +59,8 @@ def readout(head, ticked=False, quoted_example=False):
     example = (f"\n{FENCE}\n- [ ] **Approve merge** for `{head[:7]}`\n{FENCE}\n" if quoted_example else "")
     return (f"## Sign-off readout for `{head[:7]}`\n{example}\n"
             f"- [{box}] **Approve merge** for `{head[:7]}`\n\n"
-            "Tick the box to approve on GitHub, or answer in the Claude session.\n\n"
+            "Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.\n"
+            "To request changes, reply below.\n\n"
             f"<!-- design-signoff-readout: sha={head} -->\n\n"
             "## Review\n\nNo blocking findings.\n\n### For the approver\n\n| # | Tradeoff |\n|---|---|\n| 1 | x |\n")
 
@@ -922,7 +923,8 @@ class ModBackend(unittest.TestCase):
 DEMO_HTML = """<h2>Sign-off readout for <code>{sha7}</code></h2>
 <ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled>
 <strong>Approve merge</strong> for <code>{sha7}</code></li></ul>
-<p>Tick the box to approve on GitHub, or answer in the Claude session. Request changes: reply below.</p>
+<p>Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.
+To request changes, reply below.</p>
 <h2>Review: {title}</h2><h3>Summary</h3><p>Fixture review text. No blocking findings; two non-blocking, both fixed.</p>
 <h3>For the approver</h3><p>Mainly about: usability of the approval step, reliability of the gate.</p>
 <table><thead><tr><th>#</th><th>Tradeoff</th><th>Improves</th><th>Costs</th><th>Why acceptable</th></tr></thead>
