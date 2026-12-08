@@ -39,6 +39,7 @@ the nonce every Approve button needs.
 import argparse
 import contextlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -61,6 +62,7 @@ DEFAULT_REPOS = ["merickvaughn/lifting-logbook"]
 ENVIRONMENT = "production"
 SCHEME = "deploy-approve"
 APPROVE_COMMENT = "Approved from Windows notification (deploy-approval-notifier)"
+APPROVE_COMMENT_PHONE = "Approved from phone notification (deploy-approval-notifier, ntfy)"
 DIR_OVERRIDE_ENV = "DEPLOY_NOTIFIER_DIR_OVERRIDE"
 CONFIG_OVERRIDE_ENV = "DEPLOY_NOTIFIER_CONFIG"
 LOG_MAX_BYTES = 256 * 1024
@@ -69,7 +71,9 @@ FAILED_POLL_ALERT = 5    # Ticks in a row (2 minutes apart) that couldn't reach 
 RUN_FAILED = -1
 NTFY_SERVER = "https://ntfy.sh"
 NTFY_TIMEOUT = 15        # Seconds per ntfy request.
-NTFY_REPLY_LIMIT = 10    # Replies handled per tick; the rest wait for the next one.
+NTFY_REPLY_LIMIT = 10    # Replies handled per tick; any beyond it are skipped as a flood, not queued.
+NTFY_REPLY_BUDGET = 90   # Seconds of reply handling per tick, leaving the GitHub poll most of the task's 5 minutes.
+NTFY_PUSH_ATTEMPTS = 5   # Pushes tried per run (one per tick, about 10 minutes) before giving up on the phone.
 NTFY_FIRST_SINCE = "10m" # How far back the first reply poll looks, before any cursor exists.
 TEST_NONCE = "test-nonce-matches-nothing"
 
@@ -221,7 +225,7 @@ def http_request(method: str, url: str, body: "str | None" = None) -> "tuple[int
             return response.status, response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         return exc.code, str(exc)
-    except (OSError, ValueError) as exc:  # URLError and timeouts are OSErrors
+    except (OSError, ValueError, http.client.HTTPException) as exc:  # URLError and timeouts are OSErrors
         return 0, str(exc)
 
 
@@ -267,8 +271,10 @@ def push_waiting(cfg: dict, repo: str, run: dict, nonce: str, fetch=http_request
     approve_action = {"action": "http", "label": "Approve", "url": f"{cfg['server']}/{cfg['reply_topic']}",
                       "method": "POST", "body": f"approve {repo}/{run['id']}/{nonce}", "clear": True}
     review_action = {"action": "view", "label": "Review", "url": url}
-    return push(cfg, ("Test: " if test else "") + title,
-                f"{body}\nApprove takes effect within about 2 minutes, and a second notification confirms it.",
+    after_tap = ("This is a test: Approve here approves nothing, and a \"not approved\" notification "
+                 "follows within about 2 minutes." if test else
+                 "Approve takes effect within about 2 minutes, and a second notification confirms it.")
+    return push(cfg, ("Test: " if test else "") + title, f"{body}\n{after_tap}",
                 url, actions=[approve_action, review_action], fetch=fetch)
 
 
@@ -289,7 +295,11 @@ def handle_replies(cfg: dict, runner, toaster, fetch=http_request) -> None:
             if (isinstance(message, dict) and message.get("event") == "message"
                     and isinstance(message.get("id"), str) and _MESSAGE_ID.match(message["id"])):
                 messages.append(message)
+    started = time.monotonic()
     for message in messages[:NTFY_REPLY_LIMIT]:
+        if time.monotonic() - started > NTFY_REPLY_BUDGET:
+            log("ntfy reply budget spent; the rest wait for the next tick")
+            return
         # Advance the cursor first: a reply that crashes the handler is dropped, not retried forever.
         state = load_state()
         state["ntfy_since"] = message["id"]
@@ -301,6 +311,12 @@ def handle_replies(cfg: dict, runner, toaster, fetch=http_request) -> None:
         log(f"ntfy reply {message['id']}: {match.group(1).rsplit('/', 1)[0]}")
         approve(f"{SCHEME}:{match.group(1)}", runner=runner, toaster=toaster,
                 pusher=lambda title, body, url: push(cfg, title, body, url, fetch=fetch))
+    if len(messages) > NTFY_REPLY_LIMIT:
+        # More taps than one person makes in 2 minutes: skip the rest rather than re-read them every tick.
+        state = load_state()
+        state["ntfy_since"] = messages[-1]["id"]
+        save_state(state)
+        log(f"skipped {len(messages) - NTFY_REPLY_LIMIT} ntfy replies over the per-tick limit")
 
 
 # --- Tick -------------------------------------------------------------------
@@ -333,10 +349,34 @@ def record_poll_result(state: dict, error: "str | None", toaster, runner) -> Non
             state["alerted"] = True
 
 
+def retry_notifications(record: dict, key: str, repo: str, run_info: dict, cfg, state: dict,
+                        runner, toaster, fetch) -> None:
+    """Re-send whichever notification failed for a run on record, with the nonce already issued."""
+    nonce = record.get("nonce")
+    if not nonce:
+        return  # Approved already: its buttons are spent.
+    if not record.get("toasted", True) and toaster(waiting_toast(repo, run_info, nonce), runner):
+        record["toasted"] = True
+        save_state(state)
+        log(f"toasted {key}")
+    attempts = record.get("push_attempts", 0)
+    if cfg and not record.get("pushed") and attempts < NTFY_PUSH_ATTEMPTS:
+        record["push_attempts"] = attempts + 1
+        record["pushed"] = push_waiting(cfg, repo, run_info, nonce, fetch)
+        save_state(state)
+        if record["pushed"]:
+            log(f"pushed {key}")
+        elif record["push_attempts"] >= NTFY_PUSH_ATTEMPTS:
+            log(f"gave up pushing {key} after {NTFY_PUSH_ATTEMPTS} attempts")
+
+
 def tick(runner=run, toaster=show_toast, fetch=http_request) -> int:
     cfg = ntfy_config()
     if cfg:
-        handle_replies(cfg, runner, toaster, fetch)  # First, so a tap waits at most one tick.
+        try:
+            handle_replies(cfg, runner, toaster, fetch)  # First, so a tap waits at most one tick.
+        except Exception:  # The phone path must never stop the GitHub poll and the toasts below.
+            log("ntfy reply handling crashed: " + traceback.format_exc().strip().replace("\n", " | "))
     state = load_state()
     runs = state["runs"]
     watched = watched_repos()
@@ -358,11 +398,7 @@ def tick(runner=run, toaster=show_toast, fetch=http_request) -> int:
             key = run_key(repo, run_id)
             waiting.add(key)
             if key in runs:
-                record = runs[key]
-                if cfg and not record.get("pushed") and push_waiting(cfg, repo, run_info, record["nonce"], fetch):
-                    record["pushed"] = True
-                    save_state(state)
-                    log(f"pushed {key}")
+                retry_notifications(runs[key], key, repo, run_info, cfg, state, runner, toaster, fetch)
                 continue
             pending, error = gh_json(runner, f"repos/{repo}/actions/runs/{run_id}/pending_deployments")
             if pending is None:
@@ -376,7 +412,8 @@ def tick(runner=run, toaster=show_toast, fetch=http_request) -> int:
             pushed = bool(cfg) and push_waiting(cfg, repo, run_info, nonce, fetch)
             if toasted or pushed:
                 runs[key] = {"repo": repo, "run_id": run_id, "environment_id": env_id, "nonce": nonce,
-                             "notified_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "pushed": pushed}
+                             "notified_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "toasted": toasted,
+                             "pushed": pushed, "push_attempts": 1 if cfg else 0}
                 save_state(state)  # Now, so the Approve buttons work even if this tick dies later.
                 if toasted:
                     log(f"toasted {key}")
@@ -394,11 +431,12 @@ def tick(runner=run, toaster=show_toast, fetch=http_request) -> int:
 # --- Approve ----------------------------------------------------------------
 
 
-def tell(title: str, body: str, url: "str | None", toaster, runner, pusher=None) -> None:
+def tell(title: str, body: str, url: "str | None", toaster, runner, pusher=None,
+         phone_body: "str | None" = None) -> None:
     """Report an Approve outcome as a toast, and to the phone when the tap came from there."""
     toaster(toast_xml(title, body, launch=url), runner)
     if pusher is not None:
-        pusher(title, body, url)
+        pusher(title, phone_body or body, url)
 
 
 def refuse(reason: str, url: "str | None", toaster, runner, pusher=None) -> int:
@@ -421,6 +459,8 @@ def approve(uri: str, runner=run, toaster=show_toast, pusher=None) -> int:
     state = load_state()
     key = run_key(repo, run_id)
     record = state["runs"].get(key)
+    if record and record.get("approved_at"):
+        return refuse("This deploy was already approved from a notification.", url, toaster, runner, pusher)
     if not record or not hmac.compare_digest(str(record.get("nonce", "")), nonce):
         return refuse("This button doesn't match a notification on record. Open the run to approve it.",
                       url, toaster, runner, pusher)
@@ -436,14 +476,21 @@ def approve(uri: str, runner=run, toaster=show_toast, pusher=None) -> int:
     if env_id is None:
         return refuse("The run is no longer waiting on production, or you can't approve it.",
                       url, toaster, runner, pusher)
-    payload = json.dumps({"environment_ids": [env_id], "state": "approved", "comment": APPROVE_COMMENT})
+    # Only a reply from the phone passes a pusher, so it also marks where the approval came from.
+    comment = APPROVE_COMMENT_PHONE if pusher is not None else APPROVE_COMMENT
+    payload = json.dumps({"environment_ids": [env_id], "state": "approved", "comment": comment})
     code, _, err = runner(["gh", "api", "-X", "POST",
                            f"repos/{repo}/actions/runs/{run_id}/pending_deployments", "--input", "-"],
                           input_text=payload)
     if code != 0:
         log(f"approve POST failed for {repo}#{run_id} rc={code}: {err.strip()[:300]}")
-        tell("Approval failed", f"GitHub refused the approval: {err.strip()[:150]}", url, toaster, runner, pusher)
+        tell("Approval failed", f"GitHub refused the approval: {err.strip()[:150]}", url, toaster, runner, pusher,
+             phone_body="GitHub refused the approval (details in notifier.log on the PC). Open the run to approve it.")
         return 1
+    # Spend the nonce, so a replayed or leaked button can't approve this run again.
+    record.pop("nonce", None)
+    record["approved_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    save_state(state)
     log(f"approved {repo}#{run_id} environment {env_id}")
     tell("Production deploy approved", f"{repo} run {run_id} is deploying.", url, toaster, runner, pusher)
     return 0

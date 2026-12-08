@@ -62,6 +62,8 @@ def _eq(actual, expected, message=""):
 
 def _reset(repos=None):
     shutil.rmtree(_TMP / "state", ignore_errors=True)
+    for leftover in ("config.json.bak", "config.tmp"):
+        (_TMP / leftover).unlink(missing_ok=True)
     config = _TMP / "config.json"
     if repos is None:
         config.unlink(missing_ok=True)
@@ -387,6 +389,7 @@ class FakeNtfy:
     def __init__(self, ok=True):
         self.ok = ok
         self.poll_ok = True
+        self.failed_posts = 0
         self.pushes = []
         self.polls = []
         self.replies = []
@@ -400,6 +403,7 @@ class FakeNtfy:
     def __call__(self, method, url, body=None):
         if method == "POST":
             if not self.ok:
+                self.failed_posts += 1
                 return 503, "unavailable"
             assert url == NTFY["server"], url
             self.pushes.append(json.loads(body))
@@ -480,12 +484,95 @@ def test_phone_approve_tap_approves_once_and_reports_to_the_phone():
     ntfy.tap_approve(ntfy.pushes[0])
     notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
     _eq(gh.posts, [(f"repos/{REPO}/actions/runs/7/pending_deployments",
-                    {"environment_ids": [111], "state": "approved", "comment": notifier.APPROVE_COMMENT})])
+                    {"environment_ids": [111], "state": "approved", "comment": notifier.APPROVE_COMMENT_PHONE})])
     _eq(ntfy.pushes[-1]["title"], "Production deploy approved")
     assert "approved" in toasts.shown[-1], "the desktop hears about it too"
     _eq(notifier.load_state()["ntfy_since"], "m0001")
     notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
     _eq(len(gh.posts), 1, "a reply is handled once")
+
+
+def test_a_spent_nonce_cannot_approve_again():
+    gh, toasts, ntfy = _push_one()
+    ntfy.tap_approve(ntfy.pushes[0])
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(len(gh.posts), 1)
+    ntfy.tap_approve(ntfy.pushes[0])  # The same button again: a replay, or a leaked topic.
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(len(gh.posts), 1, "no second approval while the run still waits")
+    _eq(ntfy.pushes[-1]["message"], "This deploy was already approved from a notification.")
+    toast_uri = _approve_uri(toasts.shown[0])
+    _eq(notifier.approve(toast_uri, runner=gh, toaster=toasts), 1, "the toast's button is spent too")
+    _eq(len(gh.posts), 1)
+
+
+def test_phone_hears_a_generic_message_when_github_refuses():
+    gh, toasts, ntfy = _push_one()
+    gh.post_rc = 1
+    ntfy.tap_approve(ntfy.pushes[0])
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(ntfy.pushes[-1]["title"], "Approval failed")
+    assert "HTTP 422" not in ntfy.pushes[-1]["message"], "gh's error text stays on the PC"
+    assert "HTTP 422" in toasts.shown[-1], "the desktop toast keeps the detail"
+
+
+def test_a_failed_toast_is_retried_when_the_push_worked():
+    _, _, ntfy = _push_one(toasts=Toasts(ok=False))
+    record = notifier.load_state()["runs"][f"{REPO}#7"]
+    gh = FakeGh(waiting={REPO: [_run(7)]}, pending={7: _pending()})
+    toasts = Toasts()
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(len(toasts.shown), 1, "toast retried")
+    _eq(_approve_uri(toasts.shown[0]), f"deploy-approve:{REPO}/7/{record['nonce']}", "with the nonce already pushed")
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq((len(toasts.shown), len(ntfy.pushes)), (1, 1), "nothing repeated once both went out")
+
+
+def test_records_from_before_phone_pushes_are_not_re_toasted():
+    _ntfy_on()
+    notifier.save_state({"runs": {f"{REPO}#7": {"repo": REPO, "run_id": 7, "environment_id": 111, "nonce": "old"}}})
+    gh = FakeGh(waiting={REPO: [_run(7)]}, pending={7: _pending()})
+    toasts, ntfy = Toasts(), FakeNtfy()
+    notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(toasts.shown, [], "an old record was toasted when it was made")
+    _eq(len(ntfy.pushes), 1, "but it is pushed once phone pushes are on")
+
+
+def test_push_retries_stop_after_the_attempt_limit():
+    gh, toasts, ntfy = _push_one(ntfy=FakeNtfy(ok=False))
+    for _ in range(notifier.NTFY_PUSH_ATTEMPTS + 2):
+        notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    _eq(ntfy.failed_posts, notifier.NTFY_PUSH_ATTEMPTS)
+    assert "gave up pushing" in (_TMP / "state" / "notifier.log").read_text(encoding="utf-8")
+
+
+def test_a_crash_in_reply_handling_does_not_stop_the_github_poll():
+    _ntfy_on()
+
+    def broken(method, url, body=None):
+        if method == "GET":
+            raise RuntimeError("unexpected")
+        return 200, "{}"
+
+    gh = FakeGh(waiting={REPO: [_run(7)]}, pending={7: _pending()})
+    toasts = Toasts()
+    notifier.tick(runner=gh, toaster=toasts, fetch=broken)
+    _eq(len(toasts.shown), 1, "the waiting run is still toasted")
+    assert "ntfy reply handling crashed" in (_TMP / "state" / "notifier.log").read_text(encoding="utf-8")
+
+
+def test_http_request_turns_protocol_errors_into_status_zero():
+    original = notifier.urllib.request.urlopen
+
+    def incomplete(*args, **kwargs):
+        raise notifier.http.client.IncompleteRead(b"")
+
+    notifier.urllib.request.urlopen = incomplete
+    try:
+        status, _ = notifier.http_request("GET", "https://ntfy.example/x")
+    finally:
+        notifier.urllib.request.urlopen = original
+    _eq(status, 0)
 
 
 def test_forged_or_malformed_replies_never_approve():
@@ -500,14 +587,32 @@ def test_forged_or_malformed_replies_never_approve():
     _eq(notifier.load_state()["ntfy_since"], "m0004", "every reply is consumed")
 
 
-def test_at_most_ten_replies_per_tick():
+def test_replies_over_the_limit_are_skipped_not_queued():
     gh, toasts, ntfy = _push_one()
-    for i in range(12):
-        ntfy.reply(f"junk {i}")
+    nonce = notifier.load_state()["runs"][f"{REPO}#7"]["nonce"]
+    for _ in range(notifier.NTFY_REPLY_LIMIT):
+        ntfy.reply(f"approve {REPO}/7/forged")
+    ntfy.reply(f"approve {REPO}/7/{nonce}")  # 11th: past the limit, so skipped
+    ntfy.reply("junk")
     notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
-    _eq(notifier.load_state()["ntfy_since"], f"m{notifier.NTFY_REPLY_LIMIT:04d}")
+    _eq(notifier.load_state()["ntfy_since"], "m0012", "the cursor passes the whole backlog")
+    _eq(len(ntfy.pushes), 1 + notifier.NTFY_REPLY_LIMIT, "one refusal per handled reply, none for skipped ones")
+    _eq(gh.posts, [], "the skipped reply is not acted on")
+    assert "skipped 2 ntfy replies" in (_TMP / "state" / "notifier.log").read_text(encoding="utf-8")
+
+
+def test_reply_handling_stops_when_its_time_budget_is_spent():
+    gh, toasts, ntfy = _push_one()
+    ntfy.reply("junk")
+    budget = notifier.NTFY_REPLY_BUDGET
+    notifier.NTFY_REPLY_BUDGET = -1
+    try:
+        notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
+    finally:
+        notifier.NTFY_REPLY_BUDGET = budget
+    assert "ntfy_since" not in notifier.load_state(), "an unhandled reply keeps its place"
     notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
-    _eq(notifier.load_state()["ntfy_since"], "m0012", "the rest wait for the next tick")
+    _eq(notifier.load_state()["ntfy_since"], "m0001", "handled on the next tick")
 
 
 def test_first_poll_looks_back_ten_minutes_then_uses_the_cursor():
@@ -555,7 +660,6 @@ def test_ntfy_setup_adds_topics_keeps_keys_and_backs_up():
     with contextlib.redirect_stdout(io.StringIO()):
         _eq(notifier.ntfy_setup(), 0, "second run reports the existing setup")
     _eq(notifier.ntfy_config(), cfg, "existing topics are not replaced")
-    (_TMP / "config.json.bak").unlink()
 
 
 def test_ntfy_setup_refuses_an_unreadable_config():
@@ -571,6 +675,7 @@ def test_test_push_approve_is_refused_on_the_phone():
     with contextlib.redirect_stdout(io.StringIO()):
         _eq(notifier.test_push(runner=gh, fetch=ntfy), 0)
     assert ntfy.pushes[-1]["title"].startswith("Test: "), ntfy.pushes[-1]["title"]
+    assert "approves nothing" in ntfy.pushes[-1]["message"], ntfy.pushes[-1]["message"]
     ntfy.tap_approve(ntfy.pushes[-1])
     notifier.tick(runner=gh, toaster=toasts, fetch=ntfy)
     _eq(gh.posts, [], "the test push never approves")
