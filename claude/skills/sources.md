@@ -237,3 +237,15 @@ posts on company engineering blogs, and books with canonical URLs.
 
 - **Controlled experiments on the web: survey and practical guide** | Ron Kohavi, Roger Longbotham, Dan Sommerfield, Randal M. Henne, Data Mining and Knowledge Discovery 18(1), 2009 (DOI: 10.1007/s10618-008-0114-1) | https://exp-platform.com/hippo_long.aspx |
   Canonical practitioner reference for holdout/controlled-comparison design — pre-specifying the success metric before looking at results, randomization, and guarding against post-hoc metric selection; cite for the general discipline of running a calibration arm against a baseline under a fixed, pre-declared evaluation criterion.
+
+---
+
+## Security & Trust Boundaries
+
+**tags: security, confused-deputy, trust-boundary, authorization, github-actions, authentication**
+
+- **The Confused Deputy (or why capabilities might have been invented)** | Norm Hardy, ACM SIGOPS Operating Systems Review 22(4), 1988 | https://doi.org/10.1145/54289.871709 |
+  The original description of a privileged agent acting on an unverified assertion rather than checking the authority behind it; cite whenever a gate or automated approval trusts a marker, token, or comment without verifying who actually produced it.
+
+- **Keeping your GitHub Actions and workflows secure Part 1: Preventing pwn requests** | Jaroslav Lobačevski, GitHub Security Lab | https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/ |
+  GitHub-specific trust-boundary guidance: treat outside PR/comment content as untrusted input and never let privileged automation act on it unchecked; cite for any CI/CD gate, bot, or workflow that reads repository-supplied content before deciding to merge or deploy.
