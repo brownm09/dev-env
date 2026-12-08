@@ -3,7 +3,7 @@
 **Date:** 2026-11-18
 **Status:** Accepted
 **Closes:** [dev-env#1380](https://github.com/brownm09/dev-env/issues/1380) (part of [dev-env#1379](https://github.com/brownm09/dev-env/issues/1379))
-**Tags:** notifications, scheduled-task, windows, github-actions, deploy, url-scheme, adr-041, adr-079
+**Tags:** notifications, scheduled-task, windows, github-actions, deploy, url-scheme, ntfy, android, adr-041, adr-079
 **Related:** [ADR-041](041-no-terminal-spawn-in-windows-scripts.md), [ADR-079](079-backup-restore-convention.md), [ADR-158](158-docker-lifecycle-outside-the-app-process-tree.md)
 
 ---
@@ -49,9 +49,28 @@ A Claude desktop session's `HKCU` writes stay private to the app (global `CLAUDE
 
 **Review already brings Chrome forward.** A watcher logged the foreground window while each button was clicked from the notification centre: Chrome became the foreground window within about a second, whether Windows opened the link itself or a helper script opened it. It still looked as if nothing happened, because the Claude desktop window was [topmost](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#topmost-windows) at the time, and a topmost window stays above every other window even when another one is active. So the Review button is unchanged. A helper script that calls [`AllowSetForegroundWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-allowsetforegroundwindow) changed nothing here.
 
+## Addendum (2026-12-08): approving from the Android phone ([#1511](https://github.com/brownm09/dev-env/issues/1511))
+
+Away from the desktop, the owner still had to open the GitHub app to approve, so they asked for an Approve button on a phone notification.
+
+**The same notifier also pushes to the [ntfy](https://docs.ntfy.sh/) Android app when the config has an `ntfy` block.** `--ntfy-setup` adds one, with two topic names on the public `ntfy.sh` server. Each name is `secrets.token_urlsafe(16)` (128 random bits) behind a fixed prefix. Each waiting run the user can approve gets one push alongside its toast. The push carries an [`http` action](https://docs.ntfy.sh/publish/#send-http-request) labelled **Approve**, which publishes `approve <owner>/<repo>/<run-id>/<nonce>` to the second, reply topic, and a `view` action labelled **Review**. Every tick first [polls](https://docs.ntfy.sh/subscribe/api/#poll-for-messages) the reply topic from a stored message-ID cursor, handling at most 10 replies. Each well-formed reply is passed through the same handler as the toast's Approve button, so the repo, nonce and still-waiting checks are unchanged, and the outcome is pushed back to the phone as well as toasted. A reply that doesn't parse is only logged. The cursor advances before each reply is handled, so a reply that crashes the handler is dropped rather than retried every tick. Reply handling is also wrapped, so no failure on the phone path stops the GitHub poll. A tick spends at most 90 seconds on replies, leaving the GitHub poll room within the task's 5-minute limit. Replies past the 10-per-tick limit are skipped, not queued, because that many taps in 2 minutes is a flood, not a person. **A successful approval spends the run's nonce,** so neither a replayed reply nor a leaked push can approve that run a second time. Phone approvals post their own comment on the deployment review ("Approved from phone notification"), so GitHub's history shows which channel approved. `gh`'s error text stays in the toast and the log, and the phone only hears that GitHub refused. A push that fails is retried on later ticks, up to 5 attempts. A toast that fails is retried with the nonce already issued. With no `ntfy` block, the notifier makes no HTTP call.
+
+The GitHub token never leaves the PC: the phone only publishes a message, and the PC approves with its own `gh` login. The cost is latency. The approval lands on the tick after the tap, up to about 2 minutes later, and the push says so. ntfy.sh can also take a moment to make a new message readable, so a tap just before a tick waits one tick more. As with the toast, nothing happens while the PC is off.
+
+**Whoever can read the push topic can approve a waiting deploy,** because the Approve action carries the reply topic's address and the nonce. The owner chose the free public server on that basis (2026-12-07): the topic names act as passwords, `--ntfy-setup` prints only the push topic, and the deploy is one the owner already pushed to `main`. The repo name and commit subject pass through ntfy.sh.
+
+Alternatives rejected:
+
+1. **A push from the Claude app.** Its [Remote Control pushes](https://code.claude.com/docs/en/remote-control.md#mobile-push-notifications) document no action buttons. Tapping one opens the app, and it needs a live session.
+2. **A cloud relay** (for example a small hosted function) that holds a GitHub token and approves on tap. It works with the PC off, but it puts a token that can approve production deploys in the cloud, and it's more infrastructure to run.
+3. **ntfy.sh reserved topics with an access token** (a [paid tier](https://ntfy.sh/#pricing)). It closes the leaked-topic risk, and the owner declined it for now. Moving to it later only changes the config and adds an `Authorization` header.
+4. **A self-hosted ntfy server.** The most control, but it means a public endpoint to run and Android delivery to configure.
+5. **A long-running subscriber instead of polling on the tick.** It would approve within seconds, but it's another process to register and keep alive, for a gate that waits minutes to hours.
+
 ## References
 
 - GitHub Docs, [Reviewing deployments](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments)
 - GitHub REST API, [Workflow runs: pending deployments](https://docs.github.com/en/rest/actions/workflow-runs#get-pending-deployments-for-a-workflow-run)
 - Microsoft Learn, [App notification content schema](https://learn.microsoft.com/en-us/windows/apps/design/shell/tiles-and-notifications/toast-schema)
 - Microsoft Learn, [Registering an Application to a URI Scheme](https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/platform-apis/aa767914(v=vs.85))
+- ntfy docs, [Publishing: action buttons](https://docs.ntfy.sh/publish/#action-buttons) and [Subscribe API: polling](https://docs.ntfy.sh/subscribe/api/#poll-for-messages)
