@@ -16,9 +16,13 @@ const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
 const NEWER = '0f0e0d0c0b0a09080706050403020100ffeeddcc'
 const DIGEST = 'd'.repeat(64)
 
-function readout(head: string): string {
+// The directions `/signoff` Step 3 writes for the PR page, and those in readouts posted before dev-env#1494.
+const DIRECTIONS = 'Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.\nTo request changes, reply below.'
+const OLD_DIRECTIONS = 'Tick the box to approve on GitHub, or answer in the Claude session. Request changes: reply below.'
+
+function readout(head: string, directions = DIRECTIONS): string {
   return (
-    `## Sign-off readout for \`${head.slice(0, 7)}\`\n\n- [ ] **Approve merge** for \`${head.slice(0, 7)}\`\n\n` +
+    `## Sign-off readout for \`${head.slice(0, 7)}\`\n\n- [ ] **Approve merge** for \`${head.slice(0, 7)}\`\n\n${directions}\n\n` +
     `<!-- design-signoff-readout: sha=${head} -->\n\n## Design decisions\n\n### Pane, not page\n\nTradeoff text.\n\n` +
     '<details>\n<summary>Full review</summary>\n\nFolded review text.\n\n</details>\n'
   )
@@ -36,7 +40,10 @@ function item(repo: string, number: number, over: Partial<QueueItem> = {}): Queu
 const THREE = [
   item('brownm09/dev-env', 1463),
   item('brownm09/dev-env', 1464),
-  item('merickvaughn/lifting-logbook', 12, { state: 'merged', labels: ['signoff-pending'], stateLine: 'Merged before sign-off, flagged signoff-pending' }),
+  item('merickvaughn/lifting-logbook', 12, {
+    state: 'merged', labels: ['signoff-pending'],
+    stateLine: 'Merged, not yet signed off by you (labelled signoff-pending)',
+  }),
 ]
 
 type Run = { argv: readonly string[]; stdin?: string }
@@ -125,6 +132,17 @@ for (const surface of SURFACES) {
     expect(md).not.toContain('**Approve merge** for') // the button ticks it; a drawn box would do nothing
     expect(md).not.toMatch(/\n\n\n/)
     expect(md).toContain('[Full review, findings disposition and tests](https://github.com/brownm09/dev-env/pull/1463#issuecomment-1)')
+    // The readout's directions for the PR page point at the pane's controls instead.
+    expect(md).not.toContain('Tick the box')
+    expect(md).not.toContain('reply below')
+    expect(md).toContain('In this pane, answer with the controls above.')
+    expect(md).toContain('To request changes, type in the Request changes field above.')
+    // What each control writes is said beside it.
+    expect((await ui.find({ type: 'Text', text: /^ Ticks the Approve merge box/ }))?.text)
+      .toBe(' Ticks the Approve merge box in your readout on GitHub, the record the merge gate reads.')
+    expect(await ui.find({ type: 'Text', text: ' Writes nothing: the PR stays in the queue, and Start over on the last screen shows it again.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Approve merge ticks the readout's box/ })).toBeUndefined() // the old dim line
     await ui.press({ key: 'approve' })
     const approve = runs.find(r => r.argv.includes('--approve'))
     expect(approve?.argv.slice(3)).toEqual(['--approve', 'brownm09/dev-env#1463', '--head', HEAD, '--shown', DIGEST])
@@ -138,18 +156,52 @@ for (const surface of SURFACES) {
 
     // Screen 3: the request typed in the open field, posted with Enter.
     expect((await ui.find({ type: 'Text', text: /3 of 3/ }))?.text).toContain('3 of 3')
-    expect((await ui.find({ type: 'Text', text: /Merged before sign-off/ }))?.text).toContain('flagged signoff-pending')
+    expect((await ui.find({ type: 'Text', text: /^Merged, / }))?.text)
+      .toContain('Merged, not yet signed off by you (labelled signoff-pending)')
+    // A merged PR's approve says what approving does now.
+    expect((await ui.find({ key: 'approve' }))?.props.label).toBe('Approve (already merged)')
+    expect((await ui.find({ type: 'Text', text: /The PR has merged/ }))?.text).toBe(
+      ' The PR has merged, so this records your sign-off: it ticks the Approve merge box in your readout on GitHub and removes the signoff-pending label.',
+    )
     await ui.input({ key: `changes-merickvaughn/lifting-logbook#12@${HEAD}`, text: 'Rename the column.' })
     const changes = runs.find(r => r.argv.includes('--request-changes'))
     expect(changes?.argv.slice(3)).toEqual(['--request-changes', 'merickvaughn/lifting-logbook#12', '--head', HEAD])
     expect(changes?.stdin).toBe('Rename the column.')
 
-    // The summary: what each answer wrote.
-    expect((await ui.find({ type: 'Text', text: /Done: 3 answered/ }))?.text).toBe('Done: 3 answered.')
+    // The summary: decisions counted apart from the Hold, which wrote nothing, then what each answer wrote.
+    expect(await ui.find({ type: 'Text', text: 'End of the queue.' })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /^Of 3/ }))?.text).toBe(
+      'Of 3: 2 decided, 1 held. Nothing was written for it: it stays in the queue, and Start over shows it again.',
+    )
     expect((await ui.find({ type: 'Text', text: /2\. brownm09\/dev-env#1464: Held/ }))?.text).toContain('nothing written')
     await ui.unmount()
   })
 }
+
+test('a readout posted before the template changed is reworded too', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  const url = 'https://github.com/brownm09/dev-env/pull/1463'
+  fakeScript(on, [item('brownm09/dev-env', 1463, { readout: { url: `${url}#issuecomment-1`, body: readout(HEAD, OLD_DIRECTIONS), digest: DIGEST } })])
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Markdown' }))?.text).toContain(
+    'In this pane, answer with the controls above. To request changes, type in the Request changes field above.',
+  )
+  await ui.unmount()
+})
+
+test('a PR whose box is already ticked offers only to remove the label, and says so', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, [item('brownm09/dev-env', 9, { status: 'approved', labels: ['signoff-pending'] })])
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ key: 'approve' }))?.props.label).toBe('Remove the signoff-pending label')
+  expect(await ui.find({ type: 'Text', text: " Your readout's box is already ticked on GitHub, so this removes the label and writes nothing else." })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /Its Approve merge checkbox is left out here/ }))?.text).toContain('it is already ticked.')
+  await ui.unmount()
+})
 
 test('the script is the one beside the mod, run with pyw -3 on Windows', async ($, on) => {
   const clock = mock.clock(on)

@@ -432,9 +432,11 @@ GATE_TEXT = {
 def state_line(it):
     """The PR's state in the merge gate's own words (`sg.decide`'s reason), so the page can't
     contradict the gate."""
-    if it["state"] == "merged":
-        flagged = f"flagged {sg.PENDING_LABEL}" if sg.PENDING_LABEL in it["labels"] else "not flagged"
-        return f"Merged before sign-off, {flagged}"
+    if it["state"] == "merged":  # in plain words: no gate reason applies after a merge (dev-env#1493)
+        signed = "then signed off by you" if it.get("status") == "approved" else "not yet signed off by you"
+        label = (f"labelled {sg.PENDING_LABEL}" if sg.PENDING_LABEL in it["labels"]
+                 else f"no {sg.PENDING_LABEL} label")
+        return f"Merged, {signed} ({label})"
     if it["state"] != "open":
         return it["state"]
     reason = it.get("gate") or ""
@@ -459,11 +461,16 @@ def approve_wording(it):
 
 # The readout is written for the PR page (`/signoff` Step 3). Here the answers are the controls above
 # it, so its directions for GitHub are reworded, and its own Approve merge box, which only the
-# Approve button ticks here, is not drawn (dev-env#1479). The test pins these to /signoff's template.
+# Approve button ticks here, is not drawn (dev-env#1479). The test pins the first two to /signoff's
+# template, and the mod's pane rewords the same sentences (dev-env#1493).
 READOUT_REWORD = {
     "Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.":
         "On this page, answer with the controls above.",
     "To request changes, reply below.": "To request changes, use the Request changes box above.",
+    # The same directions in readouts posted before dev-env#1494 changed the template.
+    "Tick the box to approve on GitHub, or answer in the Claude session.":
+        "On this page, answer with the controls above.",
+    "Request changes: reply below.": "To request changes, use the Request changes box above.",
 }
 # Only the first box: the gate reads the readout's first box line, and /signoff puts it at the top.
 CHECKBOX_RE = re.compile(r"<input\b[^>]*\btype=[\"']?checkbox\b[^>]*>", re.IGNORECASE)
@@ -529,7 +536,8 @@ def render_item(q, i):
                    '(Alt+Shift in Firefox).</p>')
         box = ("it is already ticked" if it["status"] == "approved"
                else "the Approve button above ticks it")
-        body = (f'<p class="what">The readout as posted on GitHub, without its Approve merge box: {box}.</p>'
+        body = (f'<p class="what">Below is the readout as posted on GitHub. Its Approve merge checkbox is left out '
+                f'here: {box}.</p>'
                 + readout_html(readout))
     else:
         why = {"no-readout": f"There is no readout for the head commit {head7} yet.",

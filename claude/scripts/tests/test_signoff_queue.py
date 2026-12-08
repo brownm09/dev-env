@@ -655,7 +655,7 @@ class Page(unittest.TestCase):
             self.assertNotIn("<input type=\"checkbox\"", page)
             self.assertIsNone(re.search(r"<input\b[^>]*checkbox", page, re.IGNORECASE))
             self.assertEqual(len(re.findall(r'value="approve"', page)), 1)
-            self.assertIn("The readout as posted on GitHub, without its Approve merge box: "
+            self.assertIn("Below is the readout as posted on GitHub. Its Approve merge checkbox is left out here: "
                           + ("it is already ticked." if ticked else "the Approve button above ticks it."), page)
 
     def test_only_the_approve_box_is_left_out(self):
@@ -680,9 +680,22 @@ class Page(unittest.TestCase):
         skill = os.path.join(SCRIPTS, "..", "skills", "signoff", "SKILL.md")
         with open(skill, encoding="utf-8") as f:
             template = f.read()
-        for sentence in sq.READOUT_REWORD:
+        current = list(sq.READOUT_REWORD)[:2]
+        for sentence in current:
             self.assertIn(sentence, template)
             self.assertIn(sentence, DEMO_HTML)  # so the demo shows the rewording too
+        # A readout posted before dev-env#1494 changed the template is reworded too.
+        old = ("<p>Tick the box to approve on GitHub, or answer in the Claude session. "
+               "Request changes: reply below.</p>")
+        self.assertEqual(sq.readout_html({"html": old}),
+                         "<p>On this page, answer with the controls above. "
+                         "To request changes, use the Request changes box above.</p>")
+        # The mod's pane rewords the same sentences, old and new (dev-env#1493).
+        with open(os.path.join(SCRIPTS, "..", "mods", "signoff-queue", "hooks", "register.tsx"),
+                  encoding="utf-8") as f:
+            mod = f.read()
+        for sentence in sq.READOUT_REWORD:
+            self.assertTrue(f"'{sentence}'" in mod, f"register.tsx does not reword: {sentence}")
 
     def test_merged_pr_approve_says_it_records_the_sign_off_and_clears_the_label(self):
         _, page = self.rendered(state="merged", labels=[gate.PENDING_LABEL])
@@ -784,10 +797,16 @@ class ModBackend(unittest.TestCase):
         self.assertEqual(it["readout"]["body"], body)
         self.assertEqual(it["readout"]["digest"], sq.digest(body))
         self.assertEqual((it["status"], it["head"], it["state"]), ("ready", HEAD, "merged"))
-        self.assertEqual(it["stateLine"], f"Merged before sign-off, flagged {gate.PENDING_LABEL}")
+        self.assertEqual(it["stateLine"], f"Merged, not yet signed off by you (labelled {gate.PENDING_LABEL})")
         self.assertIsNone(self.items["brownm09/dev-env#8"]["readout"])
         self.assertEqual(self.items["brownm09/dev-env#1"]["stateLine"],
                          "Open: the merge is blocked until you approve")
+
+    def test_merged_state_line_says_whether_the_sign_off_still_waits(self):
+        merged = {"state": "merged", "labels": [gate.PENDING_LABEL], "status": "approved"}
+        self.assertEqual(sq.state_line(merged), f"Merged, then signed off by you (labelled {gate.PENDING_LABEL})")
+        self.assertEqual(sq.state_line({**merged, "labels": [], "status": "ready"}),
+                         f"Merged, not yet signed off by you (no {gate.PENDING_LABEL} label)")
 
     def test_json_says_why_the_queue_could_not_be_built(self):
         g = world()
