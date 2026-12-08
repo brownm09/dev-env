@@ -432,9 +432,12 @@ GATE_TEXT = {
 def state_line(it):
     """The PR's state in the merge gate's own words (`sg.decide`'s reason), so the page can't
     contradict the gate."""
-    if it["state"] == "merged":
-        flagged = f"flagged {sg.PENDING_LABEL}" if sg.PENDING_LABEL in it["labels"] else "not flagged"
-        return f"Merged before sign-off, {flagged}"
+    if it["state"] == "merged":  # in plain words: no gate reason applies after a merge (dev-env#1493)
+        signed = ("you have signed it off since" if it.get("status") == "approved"
+                  else "it still waits for your sign-off")
+        label = (f"labelled {sg.PENDING_LABEL}" if sg.PENDING_LABEL in it["labels"]
+                 else f"no {sg.PENDING_LABEL} label")
+        return f"Merged before you signed it off; {signed} ({label})"
     if it["state"] != "open":
         return it["state"]
     reason = it.get("gate") or ""
@@ -459,8 +462,13 @@ def approve_wording(it):
 
 # The readout is written for the PR page (`/signoff` Step 3). Here the answers are the controls above
 # it, so its directions for GitHub are reworded, and its own Approve merge box, which only the
-# Approve button ticks here, is not drawn (dev-env#1479). The test pins these to /signoff's template.
+# Approve button ticks here, is not drawn (dev-env#1479). The test pins the first two to /signoff's
+# template, and the mod's pane rewords the same sentences (dev-env#1493).
 READOUT_REWORD = {
+    "Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.":
+        "On this page, answer with the controls above.",
+    "To request changes, reply below.": "To request changes, use the Request changes box above.",
+    # The same directions in readouts posted before dev-env#1494 changed the template.
     "Tick the box to approve on GitHub, or answer in the Claude session.":
         "On this page, answer with the controls above.",
     "Request changes: reply below.": "To request changes, use the Request changes box above.",

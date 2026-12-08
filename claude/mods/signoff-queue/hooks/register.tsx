@@ -243,16 +243,56 @@ async function openPane($: EngineInterface): Promise<void> {
   refreshPaneInBackground($, OPEN_FRESH_MS)
 }
 
+// The readout is written for the PR page (`/signoff` Step 3). In the pane the answers are the
+// controls above it, so its directions for GitHub are reworded, as `READOUT_REWORD` in
+// signoff-queue.py does on the queue's page; test_signoff_queue.py checks that every sentence the
+// page rewords is reworded here too (dev-env#1493).
+const READOUT_REWORD: [string, string][] = [
+  ['Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.', 'In this pane, answer with the buttons above.'],
+  ['To request changes, reply below.', 'To request changes, type in the Request changes field above.'],
+  // The same directions in readouts posted before dev-env#1494 changed the template.
+  ['Tick the box to approve on GitHub, or answer in the Claude session.', 'In this pane, answer with the buttons above.'],
+  ['Request changes: reply below.', 'To request changes, type in the Request changes field above.'],
+]
+
 /** The part of a readout the user signs: everything above its folded review, as `/signoff` Step 5
- * prints it in chat, without HTML comments, and without the Approve merge box, which would draw as
- * a checkbox that does nothing here: the Approve merge button above it is the one that ticks it. */
+ * prints it in chat, without HTML comments, without the Approve merge box, which would draw as
+ * a checkbox that does nothing here (the Approve button above it is the one that ticks it), and with
+ * its directions for the PR page reworded for the pane. */
 function readoutTop(body: string): string {
   const cut = body.replace(/\r\n/g, '\n').split(/^<details>/m)[0] ?? ''
-  return cut
+  let top = cut
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/^- \[[ xX]\] \*\*Approve merge\*\* for .*$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
+  for (const [old, now] of READOUT_REWORD) top = top.split(old).join(now)
+  return top
+}
+
+/** The approve button's label and what pressing it writes, said beside it, as `approve_wording` in
+ * signoff-queue.py says it on the page (dev-env#1479, dev-env#1493). */
+function approveWording(it: QueueItem): [string, string] {
+  const labelToo = it.labels.includes(PENDING_LABEL) ? ` and removes the ${PENDING_LABEL} label` : ''
+  if (it.status === 'approved') {
+    return [`Remove the ${PENDING_LABEL} label`, "Your readout's box is already ticked on GitHub, so this removes the label and writes nothing else."]
+  }
+  if (it.state === 'merged') {
+    return ['Approve (already merged)', `The PR has merged, so this records your sign-off: it ticks the Approve merge box in your readout on GitHub${labelToo}.`]
+  }
+  return ['Approve merge', `Ticks the Approve merge box in your readout on GitHub, the record the merge gate reads${labelToo}.`]
+}
+
+/** What the answers came to, counting decisions apart from Holds and Skips, which write nothing, as
+ * `tally` in signoff-queue.py does on the page: "Of 3: 2 decided, 1 held. Nothing was written ...". */
+function tally(rows: Answer[]): string {
+  const held = rows.filter(a => a.decision === 'Held').length
+  const skipped = rows.filter(a => a.decision === 'Skipped').length
+  const parts = [`${rows.length - held - skipped} decided`, ...(held ? [`${held} held`] : []), ...(skipped ? [`${skipped} skipped`] : [])]
+  const text = `Of ${rows.length}: ${parts.join(', ')}.`
+  if (held + skipped === 0) return text
+  const [them, stay] = held + skipped === 1 ? ['it', 'it stays'] : ['them', 'they stay']
+  return `${text} Nothing was written for ${them}: ${stay} in the queue, and Start over shows ${them} again.`
 }
 
 export const register: Register = on => {
@@ -320,12 +360,11 @@ export const register: Register = on => {
 
     if (!it) {
       const rows = Object.values(done)
-      const held = rows.filter(a => a.decision === 'Held' || a.decision === 'Skipped').length
       return (
         <Box flexDirection="column">
           {head}
-          <Text bold>{items.length === 0 ? 'Nothing awaits your sign-off.' : `Done: ${rows.length} answered.`}</Text>
-          {held > 0 && <Text>{held} held or skipped: they stay in the queue, and Start over shows them again.</Text>}
+          <Text bold>{items.length === 0 ? 'Nothing awaits your sign-off.' : 'Done.'}</Text>
+          {rows.length > 0 && <Text>{tally(rows)}</Text>}
           {rows.map((a, n) => (
             <Box key={`row-${n}`}>
               <Text>{n + 1}. {a.name}: {a.decision} ({a.notes.join('; ')}) </Text>
@@ -375,7 +414,8 @@ export const register: Register = on => {
       )
     }
 
-    const approveLabel = it.status === 'ready' ? 'Approve merge' : `Remove the ${PENDING_LABEL} label`
+    // What each control writes is said beside it, not in one line below them all (dev-env#1493).
+    const [approveLabel, approveWhat] = approveWording(it)
     return (
       <Box flexDirection="column">
         {head}
@@ -383,8 +423,11 @@ export const register: Register = on => {
         {facts}
         <Box>
           <Button key="approve" label={approveLabel} hotkey="a" variant="primary" onPress={() => act($, it, 'approve')} />
+          <Text> {approveWhat}</Text>
+        </Box>
+        <Box>
           <Button key="hold" label="Hold" hotkey="h" onPress={() => act($, it, 'hold')} />
-          {refreshButton}
+          <Text> Writes nothing: the PR stays in the queue, and Start over shows it again.</Text>
         </Box>
         <Input
           key={`changes-${keyOf(it)}`}
@@ -393,9 +436,11 @@ export const register: Register = on => {
           submitLabel="post request"
           onSubmit={text => act($, it, 'changes', text)}
         />
+        <Text>Posts your words as a reply on the PR.</Text>
+        <Box>{refreshButton}</Box>
         <Text dimColor>
-          Approve merge ticks the readout's box on GitHub, the record the merge gate reads; Hold writes nothing.
-          {it.status === 'approved' ? ' You already ticked the box on GitHub; only the label is left.' : ''}
+          The readout as posted on GitHub, without its Approve merge box:{' '}
+          {it.status === 'approved' ? 'it is already ticked.' : 'the Approve button above ticks it.'}
         </Text>
         <Markdown text={`${readoutTop(it.readout?.body ?? '')}\n\n[Full review, findings disposition and tests](${it.readout?.url ?? it.url})`} />
       </Box>

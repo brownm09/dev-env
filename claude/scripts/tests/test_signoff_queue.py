@@ -59,7 +59,8 @@ def readout(head, ticked=False, quoted_example=False):
     example = (f"\n{FENCE}\n- [ ] **Approve merge** for `{head[:7]}`\n{FENCE}\n" if quoted_example else "")
     return (f"## Sign-off readout for `{head[:7]}`\n{example}\n"
             f"- [{box}] **Approve merge** for `{head[:7]}`\n\n"
-            "Tick the box to approve on GitHub, or answer in the Claude session.\n\n"
+            "Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.\n"
+            "To request changes, reply below.\n\n"
             f"<!-- design-signoff-readout: sha={head} -->\n\n"
             "## Review\n\nNo blocking findings.\n\n### For the approver\n\n| # | Tradeoff |\n|---|---|\n| 1 | x |\n")
 
@@ -679,9 +680,22 @@ class Page(unittest.TestCase):
         skill = os.path.join(SCRIPTS, "..", "skills", "signoff", "SKILL.md")
         with open(skill, encoding="utf-8") as f:
             template = f.read()
-        for sentence in sq.READOUT_REWORD:
+        current = list(sq.READOUT_REWORD)[:2]
+        for sentence in current:
             self.assertIn(sentence, template)
             self.assertIn(sentence, DEMO_HTML)  # so the demo shows the rewording too
+        # A readout posted before dev-env#1494 changed the template is reworded too.
+        old = ("<p>Tick the box to approve on GitHub, or answer in the Claude session. "
+               "Request changes: reply below.</p>")
+        self.assertEqual(sq.readout_html({"html": old}),
+                         "<p>On this page, answer with the controls above. "
+                         "To request changes, use the Request changes box above.</p>")
+        # The mod's pane rewords the same sentences, old and new (dev-env#1493).
+        with open(os.path.join(SCRIPTS, "..", "mods", "signoff-queue", "hooks", "register.tsx"),
+                  encoding="utf-8") as f:
+            mod = f.read()
+        for sentence in sq.READOUT_REWORD:
+            self.assertTrue(f"'{sentence}'" in mod, f"register.tsx does not reword: {sentence}")
 
     def test_merged_pr_approve_says_it_records_the_sign_off_and_clears_the_label(self):
         _, page = self.rendered(state="merged", labels=[gate.PENDING_LABEL])
@@ -783,10 +797,19 @@ class ModBackend(unittest.TestCase):
         self.assertEqual(it["readout"]["body"], body)
         self.assertEqual(it["readout"]["digest"], sq.digest(body))
         self.assertEqual((it["status"], it["head"], it["state"]), ("ready", HEAD, "merged"))
-        self.assertEqual(it["stateLine"], f"Merged before sign-off, flagged {gate.PENDING_LABEL}")
+        self.assertEqual(it["stateLine"], "Merged before you signed it off; it still waits for your "
+                                          f"sign-off (labelled {gate.PENDING_LABEL})")
         self.assertIsNone(self.items["brownm09/dev-env#8"]["readout"])
         self.assertEqual(self.items["brownm09/dev-env#1"]["stateLine"],
                          "Open: the merge is blocked until you approve")
+
+    def test_merged_state_line_says_whether_the_sign_off_still_waits(self):
+        merged = {"state": "merged", "labels": [gate.PENDING_LABEL], "status": "approved"}
+        self.assertEqual(sq.state_line(merged), "Merged before you signed it off; you have signed it off "
+                                                f"since (labelled {gate.PENDING_LABEL})")
+        self.assertEqual(sq.state_line({**merged, "labels": [], "status": "ready"}),
+                         "Merged before you signed it off; it still waits for your sign-off "
+                         f"(no {gate.PENDING_LABEL} label)")
 
     def test_json_says_why_the_queue_could_not_be_built(self):
         g = world()
@@ -922,7 +945,8 @@ class ModBackend(unittest.TestCase):
 DEMO_HTML = """<h2>Sign-off readout for <code>{sha7}</code></h2>
 <ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled>
 <strong>Approve merge</strong> for <code>{sha7}</code></li></ul>
-<p>Tick the box to approve on GitHub, or answer in the Claude session. Request changes: reply below.</p>
+<p>Tick the box to approve on GitHub, or answer in the Claude session; either one records the approval.<br>
+To request changes, reply below.</p>
 <h2>Review: {title}</h2><h3>Summary</h3><p>Fixture review text. No blocking findings; two non-blocking, both fixed.</p>
 <h3>For the approver</h3><p>Mainly about: usability of the approval step, reliability of the gate.</p>
 <table><thead><tr><th>#</th><th>Tradeoff</th><th>Improves</th><th>Costs</th><th>Why acceptable</th></tr></thead>
