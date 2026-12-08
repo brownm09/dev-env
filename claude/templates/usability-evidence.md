@@ -69,7 +69,8 @@ re-run. Record the commit each re-run used (section 3).
    - the report form: a task table with `# | Task | Done? (yes / partly / no) | Actions you took |
      Errors or wrong turns | Hesitations`, an accessibility table with `# | Check | Result |
      Evidence` (one row per check), the think-aloud lines, and "Anything confusing", quoting the
-     UI's words.
+     UI's words; and section 3's definition of an action (a click, a typed entry, a key press or a
+     navigation; reading and scrolling are not), so its counts mean what the record's do.
 
    Never put the code, the design record, the issue, the PR or the shortest path in its prompt. For
    session-facing output, the text under test is the UI, not code: give it (a skill's or template's
@@ -84,11 +85,15 @@ re-run. Record the commit each re-run used (section 3).
    contrast, screen-reader behaviour). No tool can establish WCAG 2.2 conformance on its own; this is
    a partial check, recorded as one.
 5. **Check every problem the tester reports against the code** before acting on it, including each
-   failed accessibility check: a model tester reports some problems that aren't there. Each goes in
-   the problem table as `confirmed`, `not confirmed: <why>`, or `not a UI problem: <why>`. Fix a
-   confirmed one in the PR and re-run that task, or file it and link the issue. A confirmed problem,
-   accessibility included, needs a disposition like any other; none blocks the merge by itself. A
-   problem in content the page embeds from elsewhere (GitHub's rendered `body_html`, a third-party
+   accessibility check that came back `fail` or `partial` (a `partial` is a failure on part of the
+   page, so it gets a problem row too): a model tester reports some problems that aren't there. Each
+   goes in the problem table as `confirmed`, `not confirmed: <why>`, or `not a UI problem: <why>`.
+   Fix a confirmed one in the PR and re-run that task, or file it and link the issue. A trivial one
+   may instead be accepted as it is, with a one-line reason: trivial means it stopped no task, cost
+   no wrong action and loses or writes nothing, and it isn't from a `fail` or `partial` accessibility
+   check (a small help line the tester paused over, say). The user reads that reason in the
+   `/signoff` readout and can ask for the fix. A confirmed problem, accessibility included, needs a
+   disposition like any other; none blocks the merge by itself. A problem in content the page embeds from elsewhere (GitHub's rendered `body_html`, a third-party
    widget) is in the UI the user sees: record it as `confirmed: <where that content comes from>`,
    and file it where that content is written (`filed #N`), even when that is outside this PR's code.
 6. **Read a pass with care.** A model tester finishes tasks that people fail and reads text people
@@ -101,7 +106,7 @@ In the PR body, under `## Usability evidence`:
 ```
 - **Kind:** <one of the four lines listed below the form>
 - **UI tested:** <how it was opened: command, URL, fixture>, at `<sha7>`
-- **Tester:** <model> subagent, given only <what>, a scenario and the tasks below; never shown the code, design, issue or PR
+- **Tester:** <model> subagent, given only what section 2 step 3 lists (<how it reached the UI>, a scenario, the tasks below, the rules and the report form); never shown the code, design, issue or PR
 - **Cost:** <N> tokens (subscription | API), <M> tool calls
 - **Try it yourself:** `<the exact command, with absolute paths, or the URL that opens the same UI>`
 - **Edge paths not tested:** <claimed edge paths no task covered, or none>
@@ -162,8 +167,11 @@ In the PR body, under `## Usability evidence`:
   table, like a reported problem.
 - **Evidence** in the accessibility table quotes what the tester or scanner saw, for a pass as for a
   failure (`"Approve merge", "Hold" named`).
-- **Disposition** is `fixed in <sha>, task re-run`, `filed #N`, `none: not confirmed`, or `none: not
-  a UI problem` (a real problem outside this UI, filed where it belongs, is `filed #N`).
+- **Disposition** is `fixed in <sha>, task re-run`, `filed #N`, `accepted: <why>`, `none: not
+  confirmed`, or `none: not a UI problem` (a real problem outside this UI, filed where it belongs, is
+  `filed #N`). In `fixed in <sha>`, `<sha>` is the commit that holds the fix; the commit the task was
+  re-run at goes on **UI tested**, and may be a later one. `accepted: <why>` is only for a trivial
+  confirmed problem, as section 2 step 5 defines it.
 - **First action right?** is the session's call: `yes` when the tester's first action is on the
   shortest path, `no` when it isn't, `none needed` for a task that needs no action (`0 (0)`), and
   `not known` when the tester didn't say what it did first.

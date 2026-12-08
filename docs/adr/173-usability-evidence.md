@@ -103,6 +103,24 @@ costs in tokens and in the user's attention, with primary sources. Two facts sha
 - **Revisit** when dev-env#1481's calibration reports, or if ten UI/UX PRs in a row record no
   confirmed problem.
 
+## Amendment (2026-12-07) — a trivial confirmed problem may be accepted
+
+Decision 3 said every confirmed problem is fixed in the PR or filed. Three fresh-agent runs of the
+template in a row ([PR #1496](https://github.com/brownm09/dev-env/pull/1496), problem rows 10, 15
+and 29) asked whether a trivial one, such as a small help line the tester paused over, really costs
+an issue. The user decided ([dev-env#1495](https://github.com/brownm09/dev-env/issues/1495)) to add
+a third disposition, `accepted: <why>`, for a confirmed problem that stopped no task, cost no wrong
+action, loses or writes nothing, and isn't from a `fail` or `partial` accessibility check. The reason is carried into the
+`/signoff` readout, where the user can still ask for the fix; `/review` Step 2h reports an
+`accepted` problem that doesn't meet that bar.
+
+- **Rejected: keep fix-or-file and say so plainly.** Nothing slips through, but every cosmetic
+  nit becomes an issue nobody will prioritise, and the backlog grows with noise.
+- **Rejected: always fix a trivial one in the PR.** Keeps the backlog clean, but forces another
+  commit and task re-run for cosmetic points, the loop #1496 had to stop by rule.
+- **Cost of the choice:** a session could use `accepted` to skip a fix it should make. The bar
+  above, the user reading each reason before approving, and Step 2h's check bound that.
+
 ## References
 
 The full source list, with each source's load status and the searches run, is section 6 of the
