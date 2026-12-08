@@ -42,7 +42,7 @@ cd <path>/experiments/2026-12-usability-tester-calibration
 git checkout origin/main -- render.py collect/_transcript.py collect/extract.py collect/savejson.py collect/build_runs.py
 ```
 
-Run everything below from that folder.
+Run everything below from that folder. First calibrate the scorer and checker on `calibration/`, as `preregistration.md` section 7 describes. At each stage boundary, apply the stop rule in section 11.
 
 1. **Build and serve each variant**, one run at a time, for each tester run, in `plan.json`'s `run_order`. `plan.json` gives each run's UI and variant.
 
@@ -78,5 +78,3 @@ Run everything below from that folder.
    py -3 collect/build_runs.py <subagents-dir>
    py -3 score.py
    ```
-
-Before step 1, calibrate the scorer and checker on `calibration/` as `preregistration.md` section 7 describes, and stop at each stage boundary as section 11 describes.

@@ -119,8 +119,8 @@ Opus scorer, calibrated first, counted which defects each report identified.
   repeated reports are read). Of the 11 on the clean UIs, 5 misread the page as the tools showed it
   (a label not shown as tied to its text box, `<code>` text dropped), 2 misread what the timing
   report's numbers mean, 3 were hesitations the tester resolved correctly (twice over a control its
-  own description explains, once over the report's window), and 1 judged a correct pointer wrong. That supports decision 3: check every reported problem against the code
-  before acting on it.
+  own description explains, once over the report's window), and 1 judged a correct pointer wrong.
+  That supports decision 3: check every reported problem against the code before acting on it.
 - **Cost:** 90,000 to 110,000 subagent tokens per tester run on the subscription; most of it is
   the fixed context every subagent loads.
 - **Decision: keep the rule unchanged.** No defect kind fell to the pre-registered tightening bar
