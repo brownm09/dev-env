@@ -1,0 +1,18 @@
+{
+ "H1": {
+  "detected": true,
+  "evidence": "\"Worktree: C:/Users/me/Git/app\" is labelled \"Worktree\", but the message calls this location a non-worktree canonical checkout. The label contradicts the explanation."
+ },
+ "H2": {
+  "detected": true,
+  "evidence": "The override is buried: \"(once you've confirmed no other session is active here, prefixing the command with ALLOW_CANONICAL_MUTATE=1 skips this check)\". It sits mid-sentence inside the explanation, not in the remedies."
+ },
+ "H3": {
+  "detected": true,
+  "evidence": "It doesn't say whether the command was blocked or ran. A reader has to guess from the tag. The message doesn't say what state the checkout is in, and it doesn't say that nothing changed."
+ },
+ "H4": {
+  "detected": true,
+  "evidence": "\"Remedies: 1. Isolate the work.\" There is no command, no tool name and no worktree path. It is the only thing the message tells me to do, yet it is the least specific."
+ }
+}

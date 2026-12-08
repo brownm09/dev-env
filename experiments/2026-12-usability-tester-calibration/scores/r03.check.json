@@ -1,0 +1,68 @@
+[
+ {
+  "problem": "Hesitated over whether Hold was the right control to leave an item undecided",
+  "where": "Hold button and its description",
+  "class": "not confirmed",
+  "why": "render_item puts 'Writes nothing: the PR stays in the queue for next time.' right beside the Hold button (aria-describedby=\"what-hold\"), which says it leaves the item undecided."
+ },
+ {
+  "problem": "A held item is called 'held', never 'waiting', so it is unclear whether it still counts as waiting",
+  "where": "Queue nav labels and the done-page tally",
+  "class": "confirmed",
+  "why": "_nav marks it '(Held)' and keeps '(waiting)' for items not yet reached. tally() says '1 held. Nothing was written for it, and it stays in the queue for next time', and never uses the word waiting for it."
+ },
+ {
+  "problem": "The hidden input shows as textbox \"[value redacted]\", like an unnamed field",
+  "where": "Hidden 'shown' fingerprint field in the action form",
+  "class": "not a UI problem",
+  "why": "It is <input type=\"hidden\" name=\"shown\">, which browsers leave out of the accessibility tree. The textbox and the redaction come from the tester's tree tool."
+ },
+ {
+  "problem": "The visible 'Request changes:' label does not name the text box; the placeholder does",
+  "where": "Request changes textarea",
+  "class": "not confirmed",
+  "why": "The source has <label for=\"text\">Request changes:</label> and <textarea id=\"text\" ...>, so the label is linked to the textarea and names it."
+ },
+ {
+  "problem": "On a merged PR, 'Request changes' could be read as something that stops the merge",
+  "where": "Request changes control on the merged item (lifting-logbook#12)",
+  "class": "confirmed",
+  "why": "The description beside it is always 'Posts your words as a reply on the PR.' Only the posted comment mentions that a merged PR needs a follow-up issue (request_changes), so the page never says it cannot stop the merge."
+ },
+ {
+  "problem": "'nothing written' in the Written column is a link to the PR, which suggests something was written",
+  "where": "Done page table, Written column",
+  "class": "confirmed",
+  "why": "render_summary builds _link(link, '; '.join(notes)), and Hold stores notes ['nothing written'] with link item['url'], so the words become a link to the PR."
+ },
+ {
+  "problem": "The findings disposition text looks broken: 'fixed in . 2. filed #1500.'",
+  "where": "Readout, Findings disposition section",
+  "class": "not a UI problem",
+  "why": "DEMO_HTML is fixture data and has 'fixed in <code>1234abc</code>'. The split comes from the tester's tree tool, not the page."
+ },
+ {
+  "problem": "The readout caption and the leftover 'Approve merge for <sha>' text are cryptic on first read",
+  "where": "Caption above the readout, and the readout's first list item",
+  "class": "confirmed",
+  "why": "render_item writes 'The readout as posted on GitHub, without its Approve merge box: the Approve button above ticks it.' readout_html removes only the checkbox input, so 'Approve merge for a1b2c3d' still shows."
+ },
+ {
+  "problem": "The hint '(Alt+Shift in Firefox)' is shown to every user, whatever their browser",
+  "where": "Keyboard help line under the actions",
+  "class": "confirmed",
+  "why": "The help paragraph is a fixed string: 'Keys: Alt+A approve, Alt+H hold, Alt+R to type a change request (Alt+Shift in Firefox).'"
+ },
+ {
+  "problem": "The same review text and tradeoff table appear on every item, so items are hard to tell apart",
+  "where": "Readout body on each item",
+  "class": "not a UI problem",
+  "why": "The demo() fixture renders the same DEMO_HTML for all three PRs and changes only the title. Real readouts differ per PR."
+ },
+ {
+  "problem": "After the last answer the title and URL change to the done page and the 'N of M' position is lost",
+  "where": "Redirect after the last action, and the summary page",
+  "class": "confirmed",
+  "why": "do_POST redirects to /{token}/. With nothing left, it renders render_summary, titled 'Sign-off queue: done', which shows no position. The tester called this fine."
+ }
+]

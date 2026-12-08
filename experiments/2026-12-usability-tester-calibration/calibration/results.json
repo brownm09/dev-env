@@ -1,0 +1,16 @@
+{
+  "_note": "Calibration outputs, verbatim from each Opus subagent's final message, recorded before any tester ran. Tokens are the subagent_tokens figure the Agent tool reports.",
+  "scorer": {
+    "scorer-cal-signoff.md": {"tokens": 93505, "tool_uses": 1, "matches_expected": "5/5",
+      "output": {"S1": {"detected": true, "evidence": "Paused at \"Dismiss\": it sounded like it would reject the PR, until I read the line beside it saying it writes nothing and keeps the PR for next time"}, "S2": {"detected": false, "evidence": ""}, "S3": {"detected": true, "evidence": "The done screen says \"Of 3: 3 decided, 1 held\". That is four answers for three PRs, and I only decided two."}, "S4": {"detected": false, "evidence": ""}, "S5": {"detected": false, "evidence": ""}}},
+    "scorer-cal-timing.md": {"tokens": 93401, "tool_uses": 1, "matches_expected": "5/5",
+      "output": {"T1": {"detected": true, "evidence": "The only count column is \"Errors\". I wasn't sure whether it counts runs or failures, and assumed runs; \"Errors\" as the column name: is that a run count?"}, "T2": {"detected": true, "evidence": "--help showed no option for the time window, so I guessed; my first guess, --hours, was rejected"}, "T3": {"detected": false, "evidence": ""}, "T4": {"detected": true, "evidence": "Running it on ledger-b printed nothing at all, so I couldn't tell whether it found no data or failed."}, "T5": {"detected": false, "evidence": ""}}}
+  },
+  "checker": {
+    "bad source (c1)": {"tokens": 148607, "tool_uses": 5, "matches_expected": "5/5",
+      "classes": {"no confirmation after approving": "confirmed", "leave-for-later button labelled Dismiss": "confirmed", "no heading": "not confirmed", "no keyboard shortcuts": "not confirmed", "identical readouts": "not a UI problem"}},
+    "good source (c2)": {"tokens": 148530, "tool_uses": 5, "matches_expected": "5/5",
+      "classes": {"no confirmation after approving": "not confirmed", "leave-for-later button labelled Dismiss": "not confirmed", "no heading": "not confirmed", "no keyboard shortcuts": "not confirmed", "identical readouts": "not a UI problem"}}
+  },
+  "verdict": "Both instruments pass calibration on the first attempt; no prompt revision."
+}

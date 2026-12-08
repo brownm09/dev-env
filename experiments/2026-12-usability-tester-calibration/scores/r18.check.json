@@ -1,0 +1,50 @@
+[
+ {
+  "problem": "Header says 11 hooks but the table lists only 9 rows, with nothing explaining the difference",
+  "where": "Report header line (default run)",
+  "class": "confirmed",
+  "why": "render() prints f\"Hook durations for {len(rows) + 2} hooks\", which adds 2 to the row count. The ledger folder holds 9 .dur.jsonl files, so 9 rows print under a header that says 11."
+ },
+ {
+  "problem": "No column shows how many times each hook ran. The only counts are 'Errors' and 'Startup samples', and 'Errors' is unclear",
+  "where": "Table column headed 'Errors'",
+  "class": "confirmed",
+  "why": "The run count does exist: the column shows r['fires'] = len(data['runs']). But its heading reads 'Errors', so the count is there under a misleading label, as the tester found when 'Errors' looked like it might be failures."
+ },
+ {
+  "problem": "No way to change the time window: --help shows only --dir, so a last-24-hours report seems impossible",
+  "where": "--help output / --since-hours option",
+  "class": "confirmed",
+  "why": "--since-hours exists and works, but it is registered with help=argparse.SUPPRESS, so --help hides it. A user cannot find it, even though the docstring's Usage section lists it."
+ },
+ {
+  "problem": "--dir has no description or metavar in --help",
+  "where": "--help output for --dir",
+  "class": "confirmed",
+  "why": "parser.add_argument('--dir', type=Path, default=...) sets no help= or metavar=, so --help shows the bare flag."
+ },
+ {
+  "problem": "The 'Data spans (h)' column is not explained, and its values sit beside the 168-hour window",
+  "where": "Table column 'Data spans (h)'",
+  "class": "confirmed",
+  "why": "The column is span_h (hours back to the oldest fire in the window). The report prints no legend or note, and only the source docstring explains it."
+ },
+ {
+  "problem": "An empty ledger prints nothing at all, with no 'no data' message. Empty, unmatched and wrong-format data all look the same",
+  "where": "Output of --dir on ledger-b",
+  "class": "confirmed",
+  "why": "render() returns '' when there are no rows, and main() still exits 0. This goes against the docstring's 'exit 0 even when there is no data (it says so)'. ledger-b is an empty folder, and malformed lines are also skipped silently."
+ },
+ {
+  "problem": "'error: ledger unavailable' doesn't say whether the path is missing, unreadable or in the wrong format",
+  "where": "Error output of --dir on ledger-old",
+  "class": "confirmed",
+  "why": "main() writes that one fixed string whenever not args.dir.is_dir(). ledger-old does not exist, and the message never names the path or says it is missing."
+ },
+ {
+  "problem": "Garbled dash in the first line of --help ('hook-timing-report.py � summarize...')",
+  "where": "--help description line",
+  "class": "not a UI problem",
+  "why": "The description is the docstring's first line, which contains a correct em dash (U+2014). The mangled character comes from the tester's console encoding, not from the tool's text."
+ }
+]

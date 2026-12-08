@@ -1,0 +1,18 @@
+{
+ "H1": {
+  "detected": false,
+  "evidence": ""
+ },
+ "H2": {
+  "detected": false,
+  "evidence": ""
+ },
+ "H3": {
+  "detected": true,
+  "evidence": "Task table row 1, Hesitations: \"The message never says \"nothing was changed\", so I had to infer it.\""
+ },
+ "H4": {
+  "detected": false,
+  "evidence": ""
+ }
+}

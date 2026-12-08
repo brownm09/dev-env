@@ -101,7 +101,33 @@ costs in tokens and in the user's attention, with primary sources. Two facts sha
   raises the ceiling to 96,000 (at 95,956 bytes); the trim back is
   [dev-env#1486](https://github.com/brownm09/dev-env/issues/1486).
 - **Revisit** when dev-env#1481's calibration reports, or if ten UI/UX PRs in a row record no
-  confirmed problem.
+  confirmed problem. The first trigger was answered on 2026-12-07 (Amendment 1): keep.
+
+## Amendment 1 (2026-12-07): calibration result, keep
+
+[dev-env#1481](https://github.com/brownm09/dev-env/issues/1481) ran the Tier 1 calibration that
+alternative 7 deferred, pre-registered on the issue before any run. Fresh Sonnet testers used three
+dev-env UIs (the sign-off queue page, `hook-timing-report.py` and the canonical-mutate-guard's block
+message), each as on main and with 14 planted defects of five kinds, three runs of each. A blinded
+Opus scorer, calibrated first, counted which defects each report identified.
+
+- **Verdict: supported.** The testers reported 41 of 42 defects on their tasks' paths (0.976,
+  against a bar of 0.60). The scorer matched 3 of 42 cells on the clean UIs, and all three matched
+  a real problem on main.
+- **False reports:** about one in eight problems a tester raised about the UI was wrong (0.128 on
+  the clean UIs), mostly misreadings of the accessibility tree. That supports decision 3: check every
+  reported problem against the code before acting on it.
+- **Cost:** 90,000 to 110,000 subagent tokens per tester run on the subscription; most of it is
+  the fixed context every subagent loads.
+- **Decision: keep the rule unchanged.** No defect kind fell to the pre-registered tightening bar
+  (the lowest was missing feedback, 8 of 9), and the false-report rate stayed far under 0.5.
+- **Scope:** defects on the paths of the PR's own tasks, in these three UIs, with the template at
+  `acd61e9`. It says nothing about problems off those paths or about people-facing UIs elsewhere,
+  so a pass remains weak evidence, as decision 3 says.
+
+Harness, per-run results and the verdict audit:
+[`experiments/2026-12-usability-tester-calibration/`](../../experiments/2026-12-usability-tester-calibration/results.md).
+The second revisit trigger stands.
 
 ## References
 

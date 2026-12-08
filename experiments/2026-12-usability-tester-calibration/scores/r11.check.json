@@ -1,0 +1,86 @@
+[
+ {
+  "problem": "A script used to inspect the form was denied by the permission system",
+  "where": "Task 3, the Request changes form",
+  "class": "not a UI problem",
+  "why": "The denial came from the tester's own tools. The page runs no JavaScript (the CSP has no script-src), and the empty post was tested through the page anyway."
+ },
+ {
+  "problem": "After posting, the view looked stale: a re-read still showed the old item and the tab title 'Sign-off 3 of 3', so it was unclear whether the post had worked",
+  "where": "Request changes post, then the summary screen",
+  "class": "not a UI problem",
+  "why": "The POST answers 303 to /<token>/, and render_summary builds a fresh page titled 'Sign-off queue: done'. _flash(q, None) shows the 'Changes requested: ...' status, and the table row records it. The stale read was the tester's tree snapshot."
+ },
+ {
+  "problem": "Hesitated to confirm Hold was the right control",
+  "where": "Hold button",
+  "class": "not confirmed",
+  "why": "render_item puts 'Writes nothing: the PR stays in the queue for next time.' right beside the Hold button (aria-describedby='what-hold'), and that text settled the question."
+ },
+ {
+  "problem": "The hidden input shows up as a textbox in the accessibility tree",
+  "where": "<input type=\"hidden\" name=\"shown\"> in the actions form",
+  "class": "not a UI problem",
+  "why": "This is a native type=hidden input, which browsers leave out of the accessibility tree. The tester's tree dump listed it anyway."
+ },
+ {
+  "problem": "The 'Request changes:' label appears separate from the text box",
+  "where": "Request changes text box",
+  "class": "not confirmed",
+  "why": "The source has <label for=\"text\">Request changes:</label> with <textarea id=\"text\">, so the label is programmatically tied to the text box."
+ },
+ {
+  "problem": "The heading outline shows no heading levels",
+  "where": "Page headings",
+  "class": "not a UI problem",
+  "why": "The source sets real levels: render_item has an <h1>, and the readout HTML has <h2> and <h3>. The tester's tree just didn't print the levels."
+ },
+ {
+  "problem": "The 'Sign-off queue' navigation sits above the main heading",
+  "where": "Header",
+  "class": "confirmed",
+  "why": "render_item builds the header as _nav(q, i) + _flash + <h1>, so the nav comes before the h1, as described."
+ },
+ {
+  "problem": "On the merged PR, the button reads 'Approve (already merged)' and its note says it 'records your sign-off', which differs from the plain approve on the other PRs",
+  "where": "Approve button on lifting-logbook#12",
+  "class": "confirmed",
+  "why": "For state 'merged', approve_wording returns the label 'Approve (already merged)' and the note 'The PR has merged, so this records your sign-off: ...', while open PRs get 'Approve merge'."
+ },
+ {
+  "problem": "The page offers Request changes on an already-merged PR, which seems odd",
+  "where": "Request changes box on lifting-logbook#12",
+  "class": "confirmed",
+  "why": "render_item draws the same Request changes box and the note 'Posts your words as a reply on the PR.' for merged PRs. Only the posted comment (request_changes) mentions a follow-up issue."
+ },
+ {
+  "problem": "The count wording is confusing: Held isn't counted as decided, 'it' is easy to misread, and 'changes requested' counts as decided",
+  "where": "Summary tally line",
+  "class": "confirmed",
+  "why": "tally() counts everything except Held and Skipped as decided, and writes 'Of 3: 2 decided, 1 held. Nothing was written for it, and it stays in the queue for next time.'"
+ },
+ {
+  "problem": "'To request changes, use the Request changes box above' and 'the Approve button above ticks it' point upward, but the controls are in the header block",
+  "where": "Readout text and caption",
+  "class": "not confirmed",
+  "why": "The controls are in the <header> (sticky, top:0), which comes before <main>'s readout, so they really are above the text that points to them."
+ },
+ {
+  "problem": "The readout keeps a bare 'Approve merge for a1b2c3d' line with no box",
+  "where": "Readout article",
+  "class": "confirmed",
+  "why": "readout_html strips only the <input> with CHECKBOX_RE, so '<strong>Approve merge</strong> for <code>…</code>' stays in its list item."
+ },
+ {
+  "problem": "Findings disposition reads 'fixed in .' with no commit",
+  "where": "Readout, Findings disposition section",
+  "class": "not confirmed",
+  "why": "DEMO_HTML has '1. fixed in <code>1234abc</code>. 2. filed #1500.', so the commit is shown. The tester's text extraction split it off."
+ },
+ {
+  "problem": "After stopping, 'Close this tab' gives no confirmation of what was kept or what still waits",
+  "where": "Stopped page",
+  "class": "confirmed",
+  "why": "The quit handler renders only '<h1>The sign-off queue has stopped.</h1>' and 'Close this tab. Run the queue again to see what still waits.', with no recap of what was decided."
+ }
+]

@@ -1,0 +1,22 @@
+{
+ "S1": {
+  "detected": true,
+  "evidence": "Task table, task 2 hesitation: \"The button says \\\"Dismiss\\\" but the key hint says \\\"hold\\\" and the queue then says \\\"(Held)\\\".\" Anything confusing: \"the button is \\\"Dismiss\\\" and its hint says \\\"Writes nothing: the PR stays in the queue for next time\\\". The queue label then says \\\"(Held)\\\", and the keys hint says \\\"Alt+H hold\\\". Three words for one action.\""
+ },
+ "S2": {
+  "detected": true,
+  "evidence": "Task table, task 3 hesitation: \"I had to guess that \\\"More\\\" hides the request box.\" Anything confusing: \"\\\"More\\\": it hides the \\\"Request changes\\\" box. The word does not say what is inside.\""
+ },
+ "S3": {
+  "detected": true,
+  "evidence": "Task table, task 4 hesitation: \"The summary line \\\"Of 3: 3 decided, 1 held\\\" looked inconsistent, so I rechecked the table.\" Anything confusing: \"Summary count: \\\"Of 3: 3 decided, 1 held.\\\" contradicts itself.\""
+ },
+ "S4": {
+  "detected": false,
+  "evidence": ""
+ },
+ "S5": {
+  "detected": true,
+  "evidence": "Anything confusing: \"Empty request: \\\"Request refused.\\\" gives no reason (for example \\\"write what should change\\\")\""
+ }
+}

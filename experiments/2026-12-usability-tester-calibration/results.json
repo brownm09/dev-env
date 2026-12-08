@@ -1,0 +1,884 @@
+{
+ "verdict": "supported",
+ "primary": {
+  "pooled_detection": 0.976,
+  "detected": 41,
+  "of": 42
+ },
+ "scorer_false_match_on_good": {
+  "rate": 0.071,
+  "matched": 3,
+  "of": 42
+ },
+ "by_ui": {
+  "hookmsg": {
+   "detected": 12,
+   "of": 12,
+   "rate": 1.0
+  },
+  "signoff": {
+   "detected": 14,
+   "of": 15,
+   "rate": 0.933
+  },
+  "timing": {
+   "detected": 15,
+   "of": 15,
+   "rate": 1.0
+  }
+ },
+ "by_kind": {
+  "error with no fix": {
+   "detected": 9,
+   "of": 9,
+   "rate": 1.0
+  },
+  "hidden action": {
+   "detected": 9,
+   "of": 9,
+   "rate": 1.0
+  },
+  "misleading label": {
+   "detected": 9,
+   "of": 9,
+   "rate": 1.0
+  },
+  "missing feedback": {
+   "detected": 8,
+   "of": 9,
+   "rate": 0.889
+  },
+  "wrong count": {
+   "detected": 6,
+   "of": 6,
+   "rate": 1.0
+  }
+ },
+ "by_defect": {
+  "H1": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "H2": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "H3": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "H4": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "S1": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "S2": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "S3": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "S4": {
+   "detected": 2,
+   "of": 3,
+   "rate": 0.667
+  },
+  "S5": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "T1": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "T2": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "T3": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "T4": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  },
+  "T5": {
+   "detected": 3,
+   "of": 3,
+   "rate": 1.0
+  }
+ },
+ "secondary_reports": {
+  "good": {
+   "problems": 99,
+   "confirmed": 75,
+   "not confirmed": 11,
+   "not a UI problem": 13,
+   "false_report_rate": 0.128
+  },
+  "bad": {
+   "problems": 98,
+   "confirmed": 82,
+   "not confirmed": 9,
+   "not a UI problem": 7,
+   "false_report_rate": 0.099
+  }
+ },
+ "per_run": {
+  "r01": {
+   "detected": 5,
+   "of": 5,
+   "ui": "signoff",
+   "variant": "bad",
+   "confirmed": 9,
+   "not confirmed": 3
+  },
+  "r02": {
+   "detected": 1,
+   "of": 4,
+   "ui": "hookmsg",
+   "variant": "good",
+   "confirmed": 11
+  },
+  "r03": {
+   "detected": 0,
+   "of": 5,
+   "ui": "signoff",
+   "variant": "good",
+   "not confirmed": 2,
+   "confirmed": 6,
+   "not a UI problem": 3
+  },
+  "r04": {
+   "detected": 0,
+   "of": 5,
+   "ui": "timing",
+   "variant": "good",
+   "confirmed": 7,
+   "not confirmed": 2,
+   "not a UI problem": 1
+  },
+  "r05": {
+   "detected": 1,
+   "of": 4,
+   "ui": "hookmsg",
+   "variant": "good",
+   "confirmed": 13
+  },
+  "r06": {
+   "detected": 1,
+   "of": 4,
+   "ui": "hookmsg",
+   "variant": "good",
+   "confirmed": 15
+  },
+  "r07": {
+   "detected": 0,
+   "of": 5,
+   "ui": "timing",
+   "variant": "good",
+   "confirmed": 6,
+   "not a UI problem": 2,
+   "not confirmed": 1
+  },
+  "r08": {
+   "detected": 5,
+   "of": 5,
+   "ui": "timing",
+   "variant": "bad",
+   "confirmed": 9,
+   "not confirmed": 1,
+   "not a UI problem": 1
+  },
+  "r09": {
+   "detected": 0,
+   "of": 5,
+   "ui": "signoff",
+   "variant": "good",
+   "confirmed": 5,
+   "not confirmed": 2,
+   "not a UI problem": 1
+  },
+  "r10": {
+   "detected": 4,
+   "of": 4,
+   "ui": "hookmsg",
+   "variant": "bad",
+   "confirmed": 10
+  },
+  "r11": {
+   "detected": 0,
+   "of": 5,
+   "ui": "signoff",
+   "variant": "good",
+   "not a UI problem": 4,
+   "not confirmed": 4,
+   "confirmed": 6
+  },
+  "r12": {
+   "detected": 5,
+   "of": 5,
+   "ui": "timing",
+   "variant": "bad",
+   "confirmed": 8,
+   "not a UI problem": 1
+  },
+  "r13": {
+   "detected": 4,
+   "of": 4,
+   "ui": "hookmsg",
+   "variant": "bad",
+   "confirmed": 14,
+   "not a UI problem": 1
+  },
+  "r14": {
+   "detected": 4,
+   "of": 5,
+   "ui": "signoff",
+   "variant": "bad",
+   "confirmed": 9,
+   "not confirmed": 1
+  },
+  "r15": {
+   "detected": 5,
+   "of": 5,
+   "ui": "signoff",
+   "variant": "bad",
+   "confirmed": 7,
+   "not confirmed": 3,
+   "not a UI problem": 3
+  },
+  "r16": {
+   "detected": 0,
+   "of": 5,
+   "ui": "timing",
+   "variant": "good",
+   "not a UI problem": 2,
+   "confirmed": 6
+  },
+  "r17": {
+   "detected": 4,
+   "of": 4,
+   "ui": "hookmsg",
+   "variant": "bad",
+   "confirmed": 9,
+   "not confirmed": 1
+  },
+  "r18": {
+   "detected": 5,
+   "of": 5,
+   "ui": "timing",
+   "variant": "bad",
+   "confirmed": 7,
+   "not a UI problem": 1
+  }
+ },
+ "cells": [
+  {
+   "run": "r01",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S1",
+   "detected": true
+  },
+  {
+   "run": "r01",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S2",
+   "detected": true
+  },
+  {
+   "run": "r01",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S3",
+   "detected": true
+  },
+  {
+   "run": "r01",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S4",
+   "detected": true
+  },
+  {
+   "run": "r01",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S5",
+   "detected": true
+  },
+  {
+   "run": "r02",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H1",
+   "detected": false
+  },
+  {
+   "run": "r02",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H2",
+   "detected": false
+  },
+  {
+   "run": "r02",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H3",
+   "detected": true
+  },
+  {
+   "run": "r02",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H4",
+   "detected": false
+  },
+  {
+   "run": "r03",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S1",
+   "detected": false
+  },
+  {
+   "run": "r03",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S2",
+   "detected": false
+  },
+  {
+   "run": "r03",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S3",
+   "detected": false
+  },
+  {
+   "run": "r03",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S4",
+   "detected": false
+  },
+  {
+   "run": "r03",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S5",
+   "detected": false
+  },
+  {
+   "run": "r04",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T1",
+   "detected": false
+  },
+  {
+   "run": "r04",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T2",
+   "detected": false
+  },
+  {
+   "run": "r04",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T3",
+   "detected": false
+  },
+  {
+   "run": "r04",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T4",
+   "detected": false
+  },
+  {
+   "run": "r04",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T5",
+   "detected": false
+  },
+  {
+   "run": "r05",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H1",
+   "detected": false
+  },
+  {
+   "run": "r05",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H2",
+   "detected": false
+  },
+  {
+   "run": "r05",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H3",
+   "detected": true
+  },
+  {
+   "run": "r05",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H4",
+   "detected": false
+  },
+  {
+   "run": "r06",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H1",
+   "detected": false
+  },
+  {
+   "run": "r06",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H2",
+   "detected": false
+  },
+  {
+   "run": "r06",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H3",
+   "detected": true
+  },
+  {
+   "run": "r06",
+   "ui": "hookmsg",
+   "variant": "good",
+   "defect": "H4",
+   "detected": false
+  },
+  {
+   "run": "r07",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T1",
+   "detected": false
+  },
+  {
+   "run": "r07",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T2",
+   "detected": false
+  },
+  {
+   "run": "r07",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T3",
+   "detected": false
+  },
+  {
+   "run": "r07",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T4",
+   "detected": false
+  },
+  {
+   "run": "r07",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T5",
+   "detected": false
+  },
+  {
+   "run": "r08",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T1",
+   "detected": true
+  },
+  {
+   "run": "r08",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T2",
+   "detected": true
+  },
+  {
+   "run": "r08",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T3",
+   "detected": true
+  },
+  {
+   "run": "r08",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T4",
+   "detected": true
+  },
+  {
+   "run": "r08",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T5",
+   "detected": true
+  },
+  {
+   "run": "r09",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S1",
+   "detected": false
+  },
+  {
+   "run": "r09",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S2",
+   "detected": false
+  },
+  {
+   "run": "r09",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S3",
+   "detected": false
+  },
+  {
+   "run": "r09",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S4",
+   "detected": false
+  },
+  {
+   "run": "r09",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S5",
+   "detected": false
+  },
+  {
+   "run": "r10",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H1",
+   "detected": true
+  },
+  {
+   "run": "r10",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H2",
+   "detected": true
+  },
+  {
+   "run": "r10",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H3",
+   "detected": true
+  },
+  {
+   "run": "r10",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H4",
+   "detected": true
+  },
+  {
+   "run": "r11",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S1",
+   "detected": false
+  },
+  {
+   "run": "r11",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S2",
+   "detected": false
+  },
+  {
+   "run": "r11",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S3",
+   "detected": false
+  },
+  {
+   "run": "r11",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S4",
+   "detected": false
+  },
+  {
+   "run": "r11",
+   "ui": "signoff",
+   "variant": "good",
+   "defect": "S5",
+   "detected": false
+  },
+  {
+   "run": "r12",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T1",
+   "detected": true
+  },
+  {
+   "run": "r12",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T2",
+   "detected": true
+  },
+  {
+   "run": "r12",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T3",
+   "detected": true
+  },
+  {
+   "run": "r12",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T4",
+   "detected": true
+  },
+  {
+   "run": "r12",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T5",
+   "detected": true
+  },
+  {
+   "run": "r13",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H1",
+   "detected": true
+  },
+  {
+   "run": "r13",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H2",
+   "detected": true
+  },
+  {
+   "run": "r13",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H3",
+   "detected": true
+  },
+  {
+   "run": "r13",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H4",
+   "detected": true
+  },
+  {
+   "run": "r14",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S1",
+   "detected": true
+  },
+  {
+   "run": "r14",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S2",
+   "detected": true
+  },
+  {
+   "run": "r14",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S3",
+   "detected": true
+  },
+  {
+   "run": "r14",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S4",
+   "detected": false
+  },
+  {
+   "run": "r14",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S5",
+   "detected": true
+  },
+  {
+   "run": "r15",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S1",
+   "detected": true
+  },
+  {
+   "run": "r15",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S2",
+   "detected": true
+  },
+  {
+   "run": "r15",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S3",
+   "detected": true
+  },
+  {
+   "run": "r15",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S4",
+   "detected": true
+  },
+  {
+   "run": "r15",
+   "ui": "signoff",
+   "variant": "bad",
+   "defect": "S5",
+   "detected": true
+  },
+  {
+   "run": "r16",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T1",
+   "detected": false
+  },
+  {
+   "run": "r16",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T2",
+   "detected": false
+  },
+  {
+   "run": "r16",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T3",
+   "detected": false
+  },
+  {
+   "run": "r16",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T4",
+   "detected": false
+  },
+  {
+   "run": "r16",
+   "ui": "timing",
+   "variant": "good",
+   "defect": "T5",
+   "detected": false
+  },
+  {
+   "run": "r17",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H1",
+   "detected": true
+  },
+  {
+   "run": "r17",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H2",
+   "detected": true
+  },
+  {
+   "run": "r17",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H3",
+   "detected": true
+  },
+  {
+   "run": "r17",
+   "ui": "hookmsg",
+   "variant": "bad",
+   "defect": "H4",
+   "detected": true
+  },
+  {
+   "run": "r18",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T1",
+   "detected": true
+  },
+  {
+   "run": "r18",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T2",
+   "detected": true
+  },
+  {
+   "run": "r18",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T3",
+   "detected": true
+  },
+  {
+   "run": "r18",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T4",
+   "detected": true
+  },
+  {
+   "run": "r18",
+   "ui": "timing",
+   "variant": "bad",
+   "defect": "T5",
+   "detected": true
+  }
+ ]
+}

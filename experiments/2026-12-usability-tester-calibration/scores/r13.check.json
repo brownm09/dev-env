@@ -1,0 +1,92 @@
+[
+ {
+  "problem": "The message never says whether the command was blocked or ran, or that nothing changed. \"Was issued\" could mean it ran.",
+  "where": "First sentence of the opening paragraph",
+  "class": "confirmed",
+  "why": "The text says a mutating command \"was issued\" and never says it was blocked or not run. Only \"skips this check\" in the parenthetical hints that it was stopped."
+ },
+ {
+  "problem": "The message does not show the current state of the checkout, such as which branch it is on.",
+  "where": "Command/Worktree detail block",
+  "class": "confirmed",
+  "why": "The block lists only \"Command\" and \"Worktree\", with no current branch or HEAD state."
+ },
+ {
+  "problem": "The only remedy, \"Isolate the work.\", gives no command, tool name or worktree path.",
+  "where": "Remedies list, item 1",
+  "class": "confirmed",
+  "why": "The whole Remedies section is \"1. Isolate the work.\" with no command or tool."
+ },
+ {
+  "problem": "The message does not say which base branch the new branch should start from.",
+  "where": "Remedies list",
+  "class": "confirmed",
+  "why": "No base branch or ref appears anywhere in the message."
+ },
+ {
+  "problem": "The message does not say where the worktree folder should go.",
+  "where": "Remedies list",
+  "class": "confirmed",
+  "why": "No worktree path or location convention appears in the message."
+ },
+ {
+  "problem": "The message does not say whether a session tool, such as an enter-worktree tool, is the preferred way to isolate.",
+  "where": "Remedies list",
+  "class": "confirmed",
+  "why": "The message names no tool, only \"Isolate the work.\""
+ },
+ {
+  "problem": "A numbered Remedies list with a single item looks cut off.",
+  "where": "Remedies list",
+  "class": "confirmed",
+  "why": "\"Remedies:\" is followed by only \"1. Isolate the work.\" and nothing more."
+ },
+ {
+  "problem": "The override is buried in a parenthetical in the middle of the explanation, is missing from Remedies, and is not shown as a full example command.",
+  "where": "Parenthetical in the opening paragraph",
+  "class": "confirmed",
+  "why": "\"(once you've confirmed no other session is active here, prefixing the command with ALLOW_CANONICAL_MUTATE=1 skips this check)\" sits mid-paragraph, and Remedies does not list it."
+ },
+ {
+  "problem": "The override depends on confirming no other session is active, and the tester relied on the developer's statement for that.",
+  "where": "Override parenthetical",
+  "class": "not a UI problem",
+  "why": "The message states the condition plainly. Where the confirmation came from is part of the task scenario, not a defect in the message."
+ },
+ {
+  "problem": "\"dev-env#453\" and \"dev-env#576\" have no owner or URL, so the reader can't tell which repository they mean.",
+  "where": "Final sentence of the opening paragraph",
+  "class": "confirmed",
+  "why": "The text gives bare \"See dev-env#453 ... dev-env#576\" with no owner or link."
+ },
+ {
+  "problem": "The GitHub API rate-limit sentence does not apply to a branch checkout and distracts from the main reason.",
+  "where": "Opening paragraph",
+  "class": "confirmed",
+  "why": "\"A shared checkout also shares (and can exhaust) the GitHub API rate limit\" is unrelated to the HEAD collision the guard is about."
+ },
+ {
+  "problem": "The \"Worktree:\" label contradicts the message calling the location a non-worktree canonical checkout.",
+  "where": "Detail block, \"Worktree:\" line",
+  "class": "confirmed",
+  "why": "The block labels the path \"Worktree: C:/Users/me/Git/app\", while the first sentence says \"canonical (non-worktree) checkout\"."
+ },
+ {
+  "problem": "The text refers to \"the Root below\", but nothing below is labelled Root.",
+  "where": "Final sentence of the opening paragraph, and the detail block",
+  "class": "confirmed",
+  "why": "The text says \"the Root below may be a checkout reached via a redirect flag\", but the block shows only \"Command\" and \"Worktree\"."
+ },
+ {
+  "problem": "\"-C/--git-dir/--work-tree redirect-into-canonical extension\" is internal jargon.",
+  "where": "Final sentence of the opening paragraph",
+  "class": "confirmed",
+  "why": "The phrase appears verbatim with no explanation."
+ },
+ {
+  "problem": "What happened, why it matters and how to proceed are mixed in one dense paragraph, so the action is hard to find.",
+  "where": "Opening paragraph",
+  "class": "confirmed",
+  "why": "The event, the two risks, the override and the issue pointers all sit in one paragraph, and Remedies holds only a vague item."
+ }
+]
