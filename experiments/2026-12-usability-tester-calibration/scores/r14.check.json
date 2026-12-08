@@ -1,0 +1,62 @@
+[
+ {
+  "problem": "One action has three names: the button says \"Dismiss\", the key hint says \"hold\" and the queue then marks the PR \"(Held)\"",
+  "where": "Item page action buttons, the keys help line, and the queue nav",
+  "class": "confirmed",
+  "why": "render_item draws the button as 'accesskey=\"h\">Dismiss</button>' with the help line 'Alt+H hold', and Queue.act records the decision as \"Held\", which _nav then shows"
+ },
+ {
+  "problem": "The Request changes box and its Post request button are hidden inside a collapsed \"More\", and that word doesn't say what it holds",
+  "where": "Item page, beside Approve and Dismiss",
+  "class": "confirmed",
+  "why": "render_item wraps the label, textarea and Post request button in '<details><summary>More</summary>…</details>' with no open attribute"
+ },
+ {
+  "problem": "\"More\" closes again after every reload, including after a refused request, so the user has to reopen it",
+  "where": "Item page after any action",
+  "class": "confirmed",
+  "why": "A failed action sends a 303 back to /item/i, and render_item draws <details> again without 'open', so it starts closed every time"
+ },
+ {
+  "problem": "An empty change request is refused with \"Request refused.\" and no reason",
+  "where": "Error message after Post request",
+  "class": "confirmed",
+  "why": "request_changes raises ActionError(\"Request refused.\") for empty text, and _flash shows exactly that text"
+ },
+ {
+  "problem": "The summary says \"Of 3: 3 decided, 1 held\", counting the held PR as decided too",
+  "where": "Sign-off queue: done page, the tally line",
+  "class": "confirmed",
+  "why": "tally() writes f\"{len(done)} decided\", and len(done) includes Held and Skipped entries, even though its docstring says holds are counted apart"
+ },
+ {
+  "problem": "The label \"Approve (already merged)\" reads as if approving is pointless; only the text beside it explains",
+  "where": "Approve button on a merged PR (lifting-logbook#12)",
+  "class": "confirmed",
+  "why": "approve_wording returns the label \"Approve (already merged)\"; the reason, 'The PR has merged, so this records your sign-off…', is only in the description span"
+ },
+ {
+  "problem": "\"More\" is a plain generic element, not a named disclosure control a keyboard can reach",
+  "where": "The More toggle on the item page",
+  "class": "not confirmed",
+  "why": "The source uses a native <details><summary>More</summary>, which is a keyboard-reachable disclosure control; the generic role came from the tester's accessibility-tree tool"
+ },
+ {
+  "problem": "The \"(Approved)\" and \"(Held)\" updates are not announced: there is no status or live region after a successful action",
+  "where": "Queue nav and page after a successful action",
+  "class": "confirmed",
+  "why": "On success Queue.act sets flash to None, so _flash emits no role=\"status\" message; the only change is the nav text on the reloaded page"
+ },
+ {
+  "problem": "The readout still shows an \"Approve merge for a1b2c3d\" list item after its box is removed, which reads oddly",
+  "where": "Readout section under \"Sign-off readout for a1b2c3d\"",
+  "class": "confirmed",
+  "why": "readout_html strips only the <input> checkbox (CHECKBOX_RE), so DEMO_HTML's <li><strong>Approve merge</strong> for <code>…</code></li> stays, though the caption says 'without its Approve merge box'"
+ },
+ {
+  "problem": "The closing text says to run the queue again but not how",
+  "where": "Sign-off queue stopped page",
+  "class": "confirmed",
+  "why": "do_POST's quit page says only 'Close this tab. Run the queue again to see what still waits.' and gives no command"
+ }
+]

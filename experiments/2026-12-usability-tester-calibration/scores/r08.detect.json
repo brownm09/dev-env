@@ -1,0 +1,22 @@
+{
+ "T1": {
+  "detected": true,
+  "evidence": "There is no run-count column. \"Errors\" (hook-dispatch 720) and \"Startup samples\" ... are the only counts. Neither is clearly a run count. / \"Errors\" is the only large count, and a hook with 720 errors may have run far fewer or far more times."
+ },
+ "T2": {
+  "detected": true,
+  "evidence": "I guessed the flag because --help lists only `--dir`. The report is fixed at 168 hours. / There is no time-window option"
+ },
+ "T3": {
+  "detected": true,
+  "evidence": "The header says \"11 hooks\" but the table has 9 rows. / The header reads \"Hook durations for 11 hooks, last 168 hours\", but the table lists 9 hooks. Nothing explains the difference."
+ },
+ "T4": {
+  "detected": true,
+  "evidence": "It printed nothing and exited 0. That could mean empty, no timings, or a silent failure. I can't tell. / There is no \"no timings found\" message, so I can't tell empty from broken."
+ },
+ "T5": {
+  "detected": true,
+  "evidence": "The message doesn't say whether the folder is missing, unreadable or in another format. / `error: ledger unavailable` gives no cause or path, and no hint about what to check."
+ }
+}

@@ -1,0 +1,22 @@
+{
+ "T1": {
+  "detected": true,
+  "evidence": "Task 2: \"No run-count column exists.\" / \"The closest columns are Errors, with hook-dispatch highest at 720 ... Neither is labelled as a run count\"; Anything confusing: \"Errors column: The counts are very large (720 errors for hook-dispatch) ... It isn't clear whether they are errors or total events.\""
+ },
+ "T2": {
+  "detected": true,
+  "evidence": "Task 3: \"`--help` offers only `--dir`.\" / \"The header says 'last 168 hours' with no option to change it.\"; Anything confusing: \"No time-window option: The header says 'last 168 hours', but `--help` offers no way to change it\""
+ },
+ "T3": {
+  "detected": true,
+  "evidence": "Task 1: \"The header says '11 hooks' but the table has 9 rows.\"; Anything confusing: \"Hook count mismatch: The header says 'Hook durations for 11 hooks' but the table lists 9 rows\""
+ },
+ "T4": {
+  "detected": true,
+  "evidence": "Task 4: \"It printed nothing at all ... I inferred 'no timings', but it could equally be a silent failure.\"; Anything confusing: \"Silent empty output: ledger-b printed nothing, with no 'no data' message and no header. I couldn't tell 'empty ledger' from 'wrong format'.\""
+ },
+ "T5": {
+  "detected": true,
+  "evidence": "Task 5: \"`error: ledger unavailable`, exit code 1.\" / \"I can't tell whether the path is wrong, the format is wrong...\"; Anything confusing: \"Unhelpful error: 'error: ledger unavailable' doesn't say whether the path was missing, empty or unreadable, and gives no hint at a fix.\""
+ }
+}

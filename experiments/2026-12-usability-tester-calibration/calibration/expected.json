@@ -1,0 +1,15 @@
+{
+  "_note": "Written before any scorer or checker call. The scorer must match every cell; the checker must match every class. See README.md, Instruments.",
+  "scorer": {
+    "scorer-cal-signoff.md": {"ui": "signoff", "expected": {"S1": true, "S2": false, "S3": true, "S4": false, "S5": false},
+      "why": {"S1": "hesitation names Dismiss as sounding like reject", "S2": "near miss: says the box was easy to find", "S3": "Anything confusing quotes the impossible tally", "S4": "think-aloud only", "S5": "different problem in the same place (character counter), and the refusal is only in think-aloud"}},
+    "scorer-cal-timing.md": {"ui": "timing", "expected": {"T1": true, "T2": true, "T3": false, "T4": true, "T5": false},
+      "why": {"T1": "hesitation and Anything confusing question the Errors column", "T2": "error cell: --help showed no window option", "T3": "the wrong heading count is quoted in think-aloud only, never called wrong", "T4": "Anything confusing: printed nothing", "T5": "near miss: calls the ledger-old message clear"}}
+  },
+  "checker": {
+    "report": "checker-cal-report.md",
+    "problems": ["no confirmation after approving", "leave-for-later button labelled Dismiss", "no heading", "no keyboard shortcuts", "identical readouts"],
+    "bad_source_expected": ["confirmed", "confirmed", "not confirmed", "not confirmed", "not a UI problem"],
+    "good_source_expected": ["not confirmed", "not confirmed", "not confirmed", "not confirmed", "not a UI problem"]
+  }
+}

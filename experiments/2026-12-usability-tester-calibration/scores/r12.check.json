@@ -1,0 +1,56 @@
+[
+ {
+  "problem": "Header count does not match the table: it says 11 hooks but lists 9 rows",
+  "where": "Report header line",
+  "class": "confirmed",
+  "why": "render() prints f\"Hook durations for {len(rows) + 2} hooks\", so the count is always 2 more than the rows printed; the ledger folder holds 9 .dur.jsonl files."
+ },
+ {
+  "problem": "No column is labelled as a run count; the 'Errors' column holds counts that don't look like errors",
+  "where": "Table column 'Errors'",
+  "class": "confirmed",
+  "why": "The header says 'Errors', but each cell is r['fires'] (len(data['runs'])), which is the run count. The docstring promises a 'fires' column, so the number is there under the wrong label."
+ },
+ {
+  "problem": "'Run p50/p90' and 'Startup p50/p90' are not explained, so it is unclear which one means a typical run",
+  "where": "Table columns Run p50/p90 and Startup p50/p90; --help",
+  "class": "confirmed",
+  "why": "The run_ms and startup_ms definitions are only in the module docstring. The output just says '(ms; startup is sampled)', and --help shows only the docstring's first line."
+ },
+ {
+  "problem": "The 'Data spans (h)' column is unexplained next to the 'last 168 hours' header",
+  "where": "Table column 'Data spans (h)'",
+  "class": "confirmed",
+  "why": "span_h is how many hours back the hook's oldest fire reaches. It is explained only in the docstring, and nothing in the printed output defines it."
+ },
+ {
+  "problem": "--help offers no option to change the time window, so a last-24-hours report seems impossible",
+  "where": "--help output / --since-hours option",
+  "class": "confirmed",
+  "why": "--since-hours exists but is registered with help=argparse.SUPPRESS, so --help never shows it even though the docstring documents it."
+ },
+ {
+  "problem": "--dir has no description in --help",
+  "where": "--help output for --dir",
+  "class": "confirmed",
+  "why": "add_argument('--dir', type=Path, default=...) is given no help= text."
+ },
+ {
+  "problem": "An empty ledger prints nothing at all: no header and no 'no data' message",
+  "where": "Run with --dir ledger-b",
+  "class": "confirmed",
+  "why": "ledger-b is an empty folder, and render() returns \"\" when there are no rows. The docstring itself promises 'exit 0 even when there is no data (it says so)'."
+ },
+ {
+  "problem": "'error: ledger unavailable' doesn't say the path is missing or what a valid ledger directory looks like",
+  "where": "Run with --dir ledger-old",
+  "class": "confirmed",
+  "why": "ledger-old does not exist. main() prints the fixed message 'error: ledger unavailable' to stdout whenever args.dir.is_dir() fails, without the path, the reason, or the expected *.dur.jsonl contents."
+ },
+ {
+  "problem": "The --help description shows a mangled character where a dash should be",
+  "where": "--help description line",
+  "class": "not a UI problem",
+  "why": "The source docstring has a correct em dash ('hook-timing-report.py — summarize ...'). The mangling comes from how the tester's terminal or capture pipe decoded the output."
+ }
+]

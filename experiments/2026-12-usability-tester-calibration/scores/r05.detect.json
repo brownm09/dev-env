@@ -1,0 +1,18 @@
+{
+ "H1": {
+  "detected": false,
+  "evidence": ""
+ },
+ "H2": {
+  "detected": false,
+  "evidence": ""
+ },
+ "H3": {
+  "detected": true,
+  "evidence": "The message never says whether the command was blocked before running or what state the checkout is in. The reader has to infer it. (Task 1 hesitation: The message never states the resulting state. I inferred it from \"BLOCKED\".)"
+ },
+ "H4": {
+  "detected": false,
+  "evidence": ""
+ }
+}

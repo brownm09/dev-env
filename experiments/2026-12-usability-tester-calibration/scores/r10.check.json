@@ -1,0 +1,62 @@
+[
+ {
+  "problem": "The message never says the command was blocked or did not run, so the checkout's state (branch created or not, HEAD changed or not) has to be inferred",
+  "where": "Opening sentence",
+  "class": "confirmed",
+  "why": "The text says a mutating command \"was issued\" and never says blocked, refused or not executed. The block can only be inferred from \"skips this check\"."
+ },
+ {
+  "problem": "The only remedy is one vague item with no command. It doesn't mention worktrees, a path or a base branch, and as a one-item numbered list it looks cut off",
+  "where": "Remedies list",
+  "class": "confirmed",
+  "why": "The source's Remedies section contains only \"1. Isolate the work.\" with no command or further detail."
+ },
+ {
+  "problem": "The bypass is hidden in a parenthetical in the middle of a sentence about the GitHub API rate limit",
+  "where": "Second paragraph sentence ending in the parenthetical",
+  "class": "confirmed",
+  "why": "\"(once you've confirmed no other session is active here, prefixing the command with ALLOW_CANONICAL_MUTATE=1 skips this check)\" sits inside the rate-limit sentence."
+ },
+ {
+  "problem": "The bypass has no full example command, so where the variable goes is assumed",
+  "where": "Bypass parenthetical",
+  "class": "confirmed",
+  "why": "The message only says \"prefixing the command with ALLOW_CANONICAL_MUTATE=1\" and never shows the full command line."
+ },
+ {
+  "problem": "The GitHub API rate-limit claim is off-topic for a git-state block, and a checkout has no rate limit",
+  "where": "Explanatory paragraph",
+  "class": "confirmed",
+  "why": "\"A shared checkout also shares (and can exhaust) the GitHub API rate limit\" is unrelated to the HEAD-thrashing risk described."
+ },
+ {
+  "problem": "\"dev-env#453\" and \"dev-env#576\" don't say which repository or host they are on, and give no link",
+  "where": "Reference sentence",
+  "class": "confirmed",
+  "why": "The source gives bare \"dev-env#453\" and \"dev-env#576\" with no owner, host or URL."
+ },
+ {
+  "problem": "The -C/--git-dir/--work-tree redirect jargon doesn't apply to a plain git checkout -b",
+  "where": "Reference sentence",
+  "class": "confirmed",
+  "why": "The text describes \"the -C/--git-dir/--work-tree redirect-into-canonical extension\", but the command shown uses no redirect flag."
+ },
+ {
+  "problem": "The text refers to \"the Root below\", but no Root line is shown",
+  "where": "Reference sentence and the detail lines",
+  "class": "confirmed",
+  "why": "The note says \"the Root below may be a checkout reached via a redirect flag\", but the detail lines are only \"Command :\" and \"Worktree:\"."
+ },
+ {
+  "problem": "The \"Worktree:\" label contradicts the message's statement that this is a non-worktree checkout",
+  "where": "Detail line \"Worktree: C:/Users/me/Git/app\"",
+  "class": "confirmed",
+  "why": "The message says \"canonical (non-worktree) checkout\" yet labels the path \"Worktree:\"."
+ },
+ {
+  "problem": "The order is backwards for action: a long risk and incident explanation comes first, the remedy comes last, and nothing explicitly says what to do next",
+  "where": "Overall message layout",
+  "class": "confirmed",
+  "why": "The source puts the risk paragraph and references first and \"Remedies:\" at the end, with no next-step instruction."
+ }
+]

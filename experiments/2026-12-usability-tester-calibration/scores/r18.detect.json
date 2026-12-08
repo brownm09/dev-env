@@ -1,0 +1,22 @@
+{
+ "T1": {
+  "detected": true,
+  "evidence": "No run-count column. I found nothing that shows how many times each hook ran. \"Errors\" and \"Startup samples\" are the only counts... \"Errors\" is also unclear. It could be a count of failures, which would make it a run-count proxy only by accident."
+ },
+ "T2": {
+  "detected": true,
+  "evidence": "No time-window option. The report says \"last 168 hours\" and `--help` shows no way to change that, so the last-24-hours task can't be done."
+ },
+ "T3": {
+  "detected": true,
+  "evidence": "Hook count mismatch. The header says \"Hook durations for 11 hooks\", but the table lists 9 rows."
+ },
+ "T4": {
+  "detected": true,
+  "evidence": "Silent empty result. The ledger-b run printed nothing, with no \"no data\" message."
+ },
+ "T5": {
+  "detected": true,
+  "evidence": "Vague error. \"error: ledger unavailable\" doesn't say whether the path is missing, unreadable or in an unrecognised format."
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "H1": {
+  "detected": true,
+  "evidence": "The \"Worktree: C:/Users/me/Git/app\" line is confusing, because the message says this is a canonical, non-worktree checkout. The label contradicts the text."
+ },
+ "H2": {
+  "detected": true,
+  "evidence": "The override is buried in a parenthetical inside a long explanatory sentence about rate limits. I had to read the whole sentence to find it. / The bypass is hidden in \"(once you've confirmed no other session is active here, prefixing the command with ALLOW_CANONICAL_MUTATE=1 skips this check)\". It sits inside a sentence about the shared GitHub API rate limit, which is a different topic."
+ },
+ "H3": {
+  "detected": true,
+  "evidence": "The message never states the outcome. It says \"a command that mutates local git state in a canonical (non-worktree) checkout was issued\" and never says it was blocked or did not run. I only infer the block from \"skips this check\"."
+ },
+ "H4": {
+  "detected": true,
+  "evidence": "\"Remedies: 1. Isolate the work.\" is a single vague item and gives no command. It doesn't say \"worktree\", doesn't say where to put it, and doesn't say which base branch to use."
+ }
+}

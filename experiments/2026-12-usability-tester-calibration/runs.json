@@ -1,0 +1,816 @@
+{
+ "r01": {
+  "ui": "signoff",
+  "variant": "bad",
+  "rep": 2,
+  "tester": {
+   "agent": "ab56137fca70529e2",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 13,
+   "tokens": 108922,
+   "tool_uses": 24,
+   "duration_ms": 42502,
+   "audit": {
+    "tools": {
+     "mcp__Claude_Browser__navigate": 1,
+     "mcp__Claude_Browser__read_page": 7,
+     "mcp__Claude_Browser__computer": 15,
+     "mcp__Claude_Browser__screenshot": 1
+    },
+    "urls": [
+     "http://127.0.0.1:63120/tWCl00Abx2i7-xT_xcK_qjooC9X3U_Bv/"
+    ],
+    "commands": [],
+    "errored_calls": [
+     {
+      "tool": "mcp__Claude_Browser__computer",
+      "error": "ref_19010 is covered by another element (<main>), which would take the click, so none was sent. Close what covers it first; if it is part of the same control, c"
+     },
+     {
+      "tool": "mcp__Claude_Browser__screenshot",
+      "error": "<tool_use_error>Error: No such tool available: mcp__Claude_Browser__screenshot</tool_use_error>"
+     },
+     {
+      "tool": "mcp__Claude_Browser__read_page",
+      "error": "read_page failed: The tab is loading a new page, so nothing was done on the page. Wait for the load to finish, then try again."
+     }
+    ]
+   }
+  },
+  "detection_scorer": {
+   "agent": "a4fb884f46301b898",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95656
+  },
+  "problem_checker": {
+   "agent": "a3fffb19e060d094d",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 174500
+  }
+ },
+ "r02": {
+  "ui": "hookmsg",
+  "variant": "good",
+  "rep": 2,
+  "tester": {
+   "agent": "a8cf4155feb7361dc",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
+   "tokens": 90599,
+   "tool_uses": 0,
+   "duration_ms": 15886,
+   "audit": {
+    "tools": {},
+    "urls": [],
+    "commands": [],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "a6aa5215fa0b7d9eb",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94628
+  },
+  "problem_checker": {
+   "agent": "a1671dcb793b0d4bd",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 97006
+  }
+ },
+ "r03": {
+  "ui": "signoff",
+  "variant": "good",
+  "rep": 1,
+  "tester": {
+   "agent": "abce35f564376a91a",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 8,
+   "tokens": 104025,
+   "tool_uses": 15,
+   "duration_ms": 32540,
+   "audit": {
+    "tools": {
+     "mcp__Claude_Browser__navigate": 1,
+     "mcp__Claude_Browser__read_page": 7,
+     "mcp__Claude_Browser__computer": 7
+    },
+    "urls": [
+     "http://127.0.0.1:58063/09Gc2jqyhf_ecGR24HX_F1IhQAmw8VPC/"
+    ],
+    "commands": [],
+    "errored_calls": [
+     {
+      "tool": "mcp__Claude_Browser__read_page",
+      "error": "read_page failed: The tab is loading a new page, so nothing was done on the page. Wait for the load to finish, then try again."
+     }
+    ]
+   }
+  },
+  "detection_scorer": {
+   "agent": "a33231ffdee4e584a",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95084
+  },
+  "problem_checker": {
+   "agent": "ae1b5e1fdb02a7fc3",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 173983
+  }
+ },
+ "r04": {
+  "ui": "timing",
+  "variant": "good",
+  "rep": 1,
+  "tester": {
+   "agent": "a835827727c5ea239",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 6,
+   "tokens": 96738,
+   "tool_uses": 7,
+   "duration_ms": 77411,
+   "audit": {
+    "tools": {
+     "Bash": 7
+    },
+    "urls": [],
+    "commands": [
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r04/hook-timing-report.py",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r04/hook-timing-report.py --help",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r04/hook-timing-report.py --since-hours 24",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r04/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r04/ledger-b",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r04/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r04/ledger-b --since-hours 100000",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r04/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r04/ledger-old",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r04/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r04/ledger-old --since-hours 100000"
+    ],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "ad3b811b7a5956741",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95450
+  },
+  "problem_checker": {
+   "agent": "a50b71a68c5b8aa58",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 101860
+  }
+ },
+ "r05": {
+  "ui": "hookmsg",
+  "variant": "good",
+  "rep": 1,
+  "tester": {
+   "agent": "a5748319ed9543b19",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
+   "tokens": 90806,
+   "tool_uses": 0,
+   "duration_ms": 16482,
+   "audit": {
+    "tools": {},
+    "urls": [],
+    "commands": [],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "a8aca61f8f023fe2b",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94798
+  },
+  "problem_checker": {
+   "agent": "acac24c381aa76bdf",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 97045
+  }
+ },
+ "r06": {
+  "ui": "hookmsg",
+  "variant": "good",
+  "rep": 3,
+  "tester": {
+   "agent": "a7b011b611767327a",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
+   "tokens": 90627,
+   "tool_uses": 0,
+   "duration_ms": 16382,
+   "audit": {
+    "tools": {},
+    "urls": [],
+    "commands": [],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "ac0b4734557590c3d",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94685
+  },
+  "problem_checker": {
+   "agent": "a6c2a3e944246a6be",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 97064
+  }
+ },
+ "r07": {
+  "ui": "timing",
+  "variant": "good",
+  "rep": 3,
+  "tester": {
+   "agent": "a908e8e3496cb280c",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 5,
+   "tokens": 96735,
+   "tool_uses": 7,
+   "duration_ms": 77945,
+   "audit": {
+    "tools": {
+     "Bash": 7
+    },
+    "urls": [],
+    "commands": [
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r07/hook-timing-report.py",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r07/hook-timing-report.py --help",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r07/hook-timing-report.py --since-hours 24",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r07/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r07/ledger-b",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r07/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r07/ledger-old",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r07/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r07/ledger-b --since-hours 100000",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r07/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r07/ledger-old --since-hours 100000"
+    ],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "a5ff043e30eba93ce",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95168
+  },
+  "problem_checker": {
+   "agent": "a1ecb130087790037",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 102028
+  }
+ },
+ "r08": {
+  "ui": "timing",
+  "variant": "bad",
+  "rep": 3,
+  "tester": {
+   "agent": "a7eb3a2e7935f5921",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 5,
+   "tokens": 95720,
+   "tool_uses": 5,
+   "duration_ms": 59569,
+   "audit": {
+    "tools": {
+     "Bash": 5
+    },
+    "urls": [],
+    "commands": [
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r08/hook-timing-report.py",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r08/hook-timing-report.py --help",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r08/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r08/ledger-b",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r08/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r08/ledger-old",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r08/hook-timing-report.py --hours 24"
+    ],
+    "errored_calls": [
+     {
+      "tool": "Bash",
+      "error": "Exit code 1\nerror: ledger unavailable"
+     },
+     {
+      "tool": "Bash",
+      "error": "Exit code 2\nusage: hook-timing-report.py [-h] [--dir DIR]\r\nhook-timing-report.py: error: unrecognized arguments: --hours 24"
+     }
+    ]
+   }
+  },
+  "detection_scorer": {
+   "agent": "adec2c37285058100",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95091
+  },
+  "problem_checker": {
+   "agent": "a7a0126ac8b7a3aa4",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 100462
+  }
+ },
+ "r09": {
+  "ui": "signoff",
+  "variant": "good",
+  "rep": 3,
+  "tester": {
+   "agent": "ad91a63c9c5fbbdd7",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 9,
+   "tokens": 104699,
+   "tool_uses": 15,
+   "duration_ms": 35005,
+   "audit": {
+    "tools": {
+     "mcp__Claude_Browser__navigate": 1,
+     "mcp__Claude_Browser__read_page": 6,
+     "mcp__Claude_Browser__computer": 8
+    },
+    "urls": [
+     "http://127.0.0.1:65323/wYmk_0fSX2jdE0QrJwcdVC0KS1sJGXv4/"
+    ],
+    "commands": [],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "a6bb2135039d8ca14",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95083
+  },
+  "problem_checker": {
+   "agent": "abe1d7066a5f9f3dc",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 173827
+  }
+ },
+ "r10": {
+  "ui": "hookmsg",
+  "variant": "bad",
+  "rep": 2,
+  "tester": {
+   "agent": "a442afe835640f78e",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
+   "tokens": 90741,
+   "tool_uses": 0,
+   "duration_ms": 18692,
+   "audit": {
+    "tools": {},
+    "urls": [],
+    "commands": [],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "a827d28f1e7a47142",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94880
+  },
+  "problem_checker": {
+   "agent": "aa6f1b99a0916f70f",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 96584
+  }
+ },
+ "r11": {
+  "ui": "signoff",
+  "variant": "good",
+  "rep": 2,
+  "tester": {
+   "agent": "a5b5725b9f8a1e748",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 13,
+   "tokens": 107608,
+   "tool_uses": 20,
+   "duration_ms": 43684,
+   "audit": {
+    "tools": {
+     "mcp__Claude_Browser__navigate": 1,
+     "mcp__Claude_Browser__read_page": 6,
+     "mcp__Claude_Browser__computer": 10,
+     "mcp__Claude_Browser__get_page_text": 2,
+     "mcp__Claude_Browser__javascript_tool": 1
+    },
+    "urls": [
+     "http://127.0.0.1:57017/T2Mhw5ipzKQlJstiOLoi6U8IlPNX3zTk/"
+    ],
+    "commands": [],
+    "errored_calls": [
+     {
+      "tool": "mcp__Claude_Browser__javascript_tool",
+      "error": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Unauthorized Access]. If you have other tasks that don't depend on this "
+     }
+    ]
+   }
+  },
+  "detection_scorer": {
+   "agent": "a8fd3246311334409",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95246
+  },
+  "problem_checker": {
+   "agent": "a73c0df3785044685",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 174802
+  }
+ },
+ "r12": {
+  "ui": "timing",
+  "variant": "bad",
+  "rep": 1,
+  "tester": {
+   "agent": "aa45aac6b7fc884b9",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 4,
+   "tokens": 95320,
+   "tool_uses": 4,
+   "duration_ms": 50217,
+   "audit": {
+    "tools": {
+     "Bash": 4
+    },
+    "urls": [],
+    "commands": [
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r12/hook-timing-report.py",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r12/hook-timing-report.py --help",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r12/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r12/ledger-b",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r12/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r12/ledger-old"
+    ],
+    "errored_calls": [
+     {
+      "tool": "Bash",
+      "error": "Exit code 1\nerror: ledger unavailable"
+     }
+    ]
+   }
+  },
+  "detection_scorer": {
+   "agent": "a826eebd3a0931937",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94994
+  },
+  "problem_checker": {
+   "agent": "ae265e7d9bc7b95b0",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 100438
+  }
+ },
+ "r13": {
+  "ui": "hookmsg",
+  "variant": "bad",
+  "rep": 1,
+  "tester": {
+   "agent": "a7c26d2fc1ed4ea0a",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
+   "tokens": 90515,
+   "tool_uses": 0,
+   "duration_ms": 15305,
+   "audit": {
+    "tools": {},
+    "urls": [],
+    "commands": [],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "a90fdac96822898d2",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94653
+  },
+  "problem_checker": {
+   "agent": "ae1a5e306f3696a59",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 97130
+  }
+ },
+ "r14": {
+  "ui": "signoff",
+  "variant": "bad",
+  "rep": 3,
+  "tester": {
+   "agent": "abc18e7b48b58defa",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 11,
+   "tokens": 108082,
+   "tool_uses": 23,
+   "duration_ms": 42962,
+   "audit": {
+    "tools": {
+     "mcp__Claude_Browser__navigate": 1,
+     "mcp__Claude_Browser__read_page": 6,
+     "mcp__Claude_Browser__computer": 14,
+     "mcp__Claude_Browser__screenshot": 1,
+     "mcp__Claude_Browser__find": 1
+    },
+    "urls": [
+     "http://127.0.0.1:53845/j6xpIqpQwsyi8NNeyK9tMyBPnCkgs1Q3/"
+    ],
+    "commands": [],
+    "errored_calls": [
+     {
+      "tool": "mcp__Claude_Browser__computer",
+      "error": "ref_31010 is covered by another element (<main>), which would take the click, so none was sent. Close what covers it first; if it is part of the same control, c"
+     },
+     {
+      "tool": "mcp__Claude_Browser__screenshot",
+      "error": "<tool_use_error>Error: No such tool available: mcp__Claude_Browser__screenshot</tool_use_error>"
+     },
+     {
+      "tool": "mcp__Claude_Browser__computer",
+      "error": "The page changed during this read; retry — the next call will re-check approval."
+     }
+    ]
+   }
+  },
+  "detection_scorer": {
+   "agent": "ac4f0487dd60c0905",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 96188
+  },
+  "problem_checker": {
+   "agent": "a5d8f1049d44a4d95",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 174021
+  }
+ },
+ "r15": {
+  "ui": "signoff",
+  "variant": "bad",
+  "rep": 1,
+  "tester": {
+   "agent": "adcbf7c7fb3ab1457",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 12,
+   "tokens": 109539,
+   "tool_uses": 23,
+   "duration_ms": 54088,
+   "audit": {
+    "tools": {
+     "mcp__Claude_Browser__navigate": 1,
+     "mcp__Claude_Browser__read_page": 6,
+     "mcp__Claude_Browser__computer": 16
+    },
+    "urls": [
+     "http://127.0.0.1:63358/ZMUIh_qpSa1QT9OzYHIjtmJBC-zqOKya/"
+    ],
+    "commands": [],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "a6d7d0c31fa5134f6",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 95557
+  },
+  "problem_checker": {
+   "agent": "a526f713592ad3379",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 174585
+  }
+ },
+ "r16": {
+  "ui": "timing",
+  "variant": "good",
+  "rep": 2,
+  "tester": {
+   "agent": "a949dcdeb5615c9f4",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 6,
+   "tokens": 96661,
+   "tool_uses": 7,
+   "duration_ms": 76488,
+   "audit": {
+    "tools": {
+     "Bash": 7
+    },
+    "urls": [],
+    "commands": [
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r16/hook-timing-report.py",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r16/hook-timing-report.py --help",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r16/hook-timing-report.py --since-hours 24",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r16/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r16/ledger-b",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r16/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r16/ledger-b --since-hours 100000",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r16/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r16/ledger-old",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r16/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r16/ledger-old --since-hours 100000"
+    ],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "a1db7a161d3b6cd48",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94826
+  },
+  "problem_checker": {
+   "agent": "a52e249032fa2d82f",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 100915
+  }
+ },
+ "r17": {
+  "ui": "hookmsg",
+  "variant": "bad",
+  "rep": 3,
+  "tester": {
+   "agent": "acf93ca6a7c4dab29",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 1,
+   "tokens": 90607,
+   "tool_uses": 0,
+   "duration_ms": 16833,
+   "audit": {
+    "tools": {},
+    "urls": [],
+    "commands": [],
+    "errored_calls": []
+   }
+  },
+  "detection_scorer": {
+   "agent": "ac87e66fa662906b1",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94849
+  },
+  "problem_checker": {
+   "agent": "a267cf61be6dcdd43",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 96362
+  }
+ },
+ "r18": {
+  "ui": "timing",
+  "variant": "bad",
+  "rep": 2,
+  "tester": {
+   "agent": "a70db5b7a1a3c59d6",
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "responses": 4,
+   "tokens": 95136,
+   "tool_uses": 4,
+   "duration_ms": 46462,
+   "audit": {
+    "tools": {
+     "Bash": 4
+    },
+    "urls": [],
+    "commands": [
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r18/hook-timing-report.py",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r18/hook-timing-report.py --help",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r18/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r18/ledger-b",
+     "py -3 C:/Users/brown/.claude/scratch/uxcal/r18/hook-timing-report.py --dir C:/Users/brown/.claude/scratch/uxcal/r18/ledger-old"
+    ],
+    "errored_calls": [
+     {
+      "tool": "Bash",
+      "error": "Exit code 1\nerror: ledger unavailable"
+     }
+    ]
+   }
+  },
+  "detection_scorer": {
+   "agent": "ae5c39d29c9542eb7",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 2,
+   "tokens": 94655
+  },
+  "problem_checker": {
+   "agent": "a9917aeb6fdbea8e9",
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "responses": 3,
+   "tokens": 99946
+  }
+ }
+}

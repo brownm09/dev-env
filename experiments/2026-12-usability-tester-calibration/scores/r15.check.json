@@ -1,0 +1,80 @@
+[
+ {
+  "problem": "The done screen's count says \"3 decided, 1 held\", but its table shows 2 decided and 1 held. The held PR is counted both as decided and as held, so it is unclear whether held counts as decided.",
+  "where": "Done screen, the count line above the 'What was recorded' table",
+  "class": "confirmed",
+  "why": "tally() builds the count from f\"{len(done)} decided\", which counts every entry including Held, although its docstring says it counts decisions apart from Holds (\"Of 3: 2 decided, 1 held\")."
+ },
+ {
+  "problem": "The button is named \"Dismiss\", but the result says \"Held\" and the key hint says \"Alt+H hold\". \"Dismiss\" sounds like discarding the PR, and only the text beside it makes clear it keeps the PR.",
+  "where": "Item page action buttons, the key hint line, and the queue navigation label",
+  "class": "confirmed",
+  "why": "render_item draws the hold button as 'accesskey=\"h\">Dismiss</button>', the help line reads 'Alt+H hold', and Queue.act records the action as \"Held\"."
+ },
+ {
+  "problem": "The change-request box is hidden inside a collapsed \"More\", and nothing on the page says change requests are in there.",
+  "where": "Item page, below the Approve and Dismiss buttons",
+  "class": "confirmed",
+  "why": "The textarea and the 'Post request' button sit inside '<details><summary>More</summary>…</details>', and the summary text is only \"More\"."
+ },
+ {
+  "problem": "\"More\" collapses again after every reload, including after a refused request.",
+  "where": "Item page, the \"More\" section",
+  "class": "confirmed",
+  "why": "The <details> element is always drawn without the 'open' attribute, and a refused action redirects (303) to the item page, which redraws it closed."
+ },
+ {
+  "problem": "An empty request is refused with only \"Request refused.\" The message does not say why, or whether anything was posted.",
+  "where": "Item page, the error message shown after 'Post request'",
+  "class": "confirmed",
+  "why": "request_changes raises ActionError(\"Request refused.\") for empty text, and that text is shown as the flash message with no reason."
+ },
+ {
+  "problem": "The visible request box takes its accessible name from the placeholder, not from its \"Request changes:\" label.",
+  "where": "Item page, the request textarea",
+  "class": "not confirmed",
+  "why": "The label is tied to the box: '<label for=\"text\">Request changes:</label>' points at '<textarea id=\"text\" …>', so the label supplies the name."
+ },
+ {
+  "problem": "A hidden input appears in the tree as textbox \"[value redacted]\" with no name.",
+  "where": "Item page form, the hidden input named 'shown'",
+  "class": "not a UI problem",
+  "why": "'<input type=\"hidden\" name=\"shown\">' is not a control a user meets, and \"[value redacted]\" is the tester's tool masking its value."
+ },
+ {
+  "problem": "The heading nesting could not be checked because no heading levels were reported.",
+  "where": "Item page and done page headings",
+  "class": "not a UI problem",
+  "why": "The page uses real heading levels (an h1 per page, and h2/h3 in the readout); the missing levels are a limit of the tester's tool."
+ },
+ {
+  "problem": "\"More\" is a generic element rather than a button, so keyboard access is doubtful, and Tab order was not tested.",
+  "where": "Item page, the \"More\" control",
+  "class": "not confirmed",
+  "why": "It is '<details><summary>More</summary>', a native disclosure control that the keyboard reaches and opens."
+ },
+ {
+  "problem": "Approve and Dismiss give no status message or confirmation. The only sign of success is the navigation label changing (for example to \"(Held)\") and a new page, which is easy to miss.",
+  "where": "Item page, after Approve or Dismiss",
+  "class": "confirmed",
+  "why": "On success Queue.act sets self.flash = None and redirects to the next item, so _flash shows a message only for errors."
+ },
+ {
+  "problem": "The readout still says \"Approve merge\" but has no checkbox. The page explains this, but it is still odd.",
+  "where": "Item page, the readout below the controls",
+  "class": "confirmed",
+  "why": "readout_html removes the first checkbox with CHECKBOX_RE but leaves the '<strong>Approve merge</strong> for …' text, and the caption reads 'without its Approve merge box'."
+ },
+ {
+  "problem": "The third PR is already merged, so its button reads \"Approve (already merged)\" and approving only records the sign-off after the fact, unlike the other two items.",
+  "where": "Item 3 page, the Approve button",
+  "class": "not a UI problem",
+  "why": "demo() creates PR #12 with state=\"merged\", and approve_wording words a merged PR that way on purpose, with an explanation beside the button."
+ },
+ {
+  "problem": "The readout text \"1. fixed in . 2. filed #1500.\" has a blank where a commit should appear.",
+  "where": "Item page readout, the Findings disposition section",
+  "class": "not confirmed",
+  "why": "DEMO_HTML reads '<p>1. fixed in <code>1234abc</code>. 2. filed #1500.</p>', and readout_html removes only the checkbox, so the commit is in the page."
+ }
+]

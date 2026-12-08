@@ -1,0 +1,62 @@
+[
+ {
+  "problem": "The table doesn't say which column answers 'slowest on a typical run', and it doesn't explain Run versus Startup",
+  "where": "Report title and column headers",
+  "class": "confirmed",
+  "why": "render() prints only 'Hook durations, last N hours (ms; startup is sampled)' and bare headers 'Run p50 | Run p90 | Startup p50 | Startup p90' (lines 116-118). There is no legend saying what Run or Startup measures."
+ },
+ {
+  "problem": "Unsure whether the 168-hour title is the period that the 720 fires cover",
+  "where": "Report title",
+  "class": "not confirmed",
+  "why": "The title prints the window, f'Hook durations, last {since_hours:g} hours' (line 116), and fires counts only lines at or after `since` (lines 77, 98), so the tester's reading is correct."
+ },
+ {
+  "problem": "--help gives no description, unit or default for --since-hours, and doesn't say what --dir expects or defaults to",
+  "where": "--help output",
+  "class": "confirmed",
+  "why": "Both add_argument calls (lines 131-132) have no help= text, so argparse prints only '[--since-hours SINCE_HOURS] [--dir DIR]'. The Options text exists only in the module docstring, and the parser doesn't use it."
+ },
+ {
+  "problem": "The help text shows a garbled character where a dash belongs",
+  "where": "--help description line",
+  "class": "confirmed",
+  "why": "The description is __doc__.splitlines()[0] (line 130), which holds a non-ASCII em dash ('hook-timing-report.py — summarize', line 2). It is printed with no encoding handling, so a cp1252 or piped console garbles it."
+ },
+ {
+  "problem": "The 'No hook duration data' message doesn't tell an empty ledger from one with only old data, and doesn't say how many files it read",
+  "where": "Empty-result message",
+  "class": "confirmed",
+  "why": "render() returns the same 'No hook duration data in the last N hours.' whenever rows is empty (line 111), whether there are no files, the files have no valid lines, or all fires fall outside the window."
+ },
+ {
+  "problem": "'No heartbeat ledger at <path>' doesn't say whether the path is missing or not recognised, or what a ledger should contain",
+  "where": "Missing-directory message",
+  "class": "confirmed",
+  "why": "Line 136 only checks args.dir.is_dir() and prints 'No heartbeat ledger at {args.dir}.' (line 137). It doesn't say the folder doesn't exist, and it doesn't name the *.dur.jsonl files the tool looks for."
+ },
+ {
+  "problem": "Task 5 couldn't be finished: no report could be produced for ledger-old",
+  "where": "--dir ledger-old run",
+  "class": "not a UI problem",
+  "why": "The ledger-old folder doesn't exist in the fixture (only ledger and ledger-b are present), so the tool correctly took the is_dir() branch at line 136. There was no archive to read."
+ },
+ {
+  "problem": "The terms 'heartbeat ledger' and '--dir' are undefined and don't match the task's word 'ledger'",
+  "where": "Missing-directory message and the --dir option",
+  "class": "confirmed",
+  "why": "The message says 'heartbeat ledger' (line 137) and the option is a bare '--dir' (line 132). Neither is defined in the --help output, since there is no help= text."
+ },
+ {
+  "problem": "The 'Startup samples' and 'Data spans (h)' columns are unexplained, for example a 153.1 h span with only 3 startup samples",
+  "where": "Column headers",
+  "class": "confirmed",
+  "why": "The headers 'Startup samples | Data spans (h)' (line 118) have no legend. The fact that startup is sampled one fire in STARTUP_SAMPLE_EVERY, and what span measures, is explained only in the docstring (lines 15-21)."
+ },
+ {
+  "problem": "The Fires column may mix sampled and unsampled data, so it may not be a true count",
+  "where": "Fires column",
+  "class": "not confirmed",
+  "why": "Fires is len(data['runs']) (line 98), one entry per line carrying run_ms, which every fire records. Only startup_ms is sampled, as the title says (line 116)."
+ }
+]

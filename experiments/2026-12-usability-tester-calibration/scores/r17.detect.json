@@ -1,0 +1,18 @@
+{
+ "H1": {
+  "detected": true,
+  "evidence": "\"the Root below may be a checkout reached via a redirect flag\" refers to a \"Root\", but the block below shows \"Worktree:\", so the two don't match. The \"Worktree:\" label also names a path that is explicitly not a worktree, which is contradictory. It sits next to \"(non-worktree)\"."
+ },
+ "H2": {
+  "detected": true,
+  "evidence": "The override is buried. \"(once you've confirmed no other session is active here, prefixing the command with ALLOW_CANONICAL_MUTATE=1 skips this check)\" is a parenthetical inside a sentence about the shared GitHub API rate limit. It is the most actionable item and the hardest to find."
+ },
+ "H3": {
+  "detected": true,
+  "evidence": "It never says whether the command ran. \"a command that mutates local git state in a canonical (non-worktree) checkout was issued\" reads like a log line, not a \"blocked\" notice. Because \"skips this check\" implies enforcement, I had to infer the outcome."
+ },
+ "H4": {
+  "detected": true,
+  "evidence": "The only remedy has no command. \"Remedies: 1. Isolate the work.\" looks cut off or incomplete. It doesn't say how to isolate, what path to use, or what base branch to use."
+ }
+}

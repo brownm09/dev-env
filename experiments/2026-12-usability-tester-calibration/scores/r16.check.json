@@ -1,0 +1,50 @@
+[
+ {
+  "problem": "Unsure whether 'typical' duration means Run p50 or the startup columns",
+  "where": "Task 1 wording against the report's Run and Startup columns",
+  "class": "not a UI problem",
+  "why": "The word 'typical' comes from the task text. The report labels its columns plainly as 'Run p50' and 'Startup p50' (render(), line 118)."
+ },
+ {
+  "problem": "--help gives no description, unit, default or example for --since-hours or --dir, so the tester had to guess the option names and that --dir means a ledger folder",
+  "where": "--help output",
+  "class": "confirmed",
+  "why": "main() calls add_argument('--since-hours', ...) and add_argument('--dir', ...) without help=. The Options text in the docstring never reaches argparse, because only __doc__.splitlines()[0] is passed as the description."
+ },
+ {
+  "problem": "The dash in the --help heading prints as a replacement character",
+  "where": "--help description line",
+  "class": "not a UI problem",
+  "why": "The source line is a correct em dash in the docstring (line 2). The replacement character comes from the tester's capture decoding the Windows console code page as UTF-8, not from the script's text."
+ },
+ {
+  "problem": "The 168-hour window appears only in the title, and nothing says it is a default or can be changed",
+  "where": "Report title and --help",
+  "class": "confirmed",
+  "why": "render() states the window only in 'Hook durations, last {since_hours:g} hours'. The default=168.0 has no help text, so --help never mentions it."
+ },
+ {
+  "problem": "'No hook duration data in the last N hours.' does not say whether the ledger is empty, has no duration files, or only holds older data, even with a very wide window",
+  "where": "Empty-result message (--dir ledger-b)",
+  "class": "confirmed",
+  "why": "render() prints the same string whenever rows is empty. build_rows() gives no separate signal for no *.dur.jsonl files, files without run_ms, or data outside the window. ledger-b is in fact an empty folder."
+ },
+ {
+  "problem": "The 'Data spans (h)' column is unexplained",
+  "where": "Table header",
+  "class": "confirmed",
+  "why": "The header says only 'Data spans (h)'. It means hours from now back to the oldest run sample in the window (span_h, line 96), and no legend says so."
+ },
+ {
+  "problem": "The startup columns and the '-' for 0 samples are only partly explained",
+  "where": "Title and Startup p50, p90 and samples columns",
+  "class": "confirmed",
+  "why": "The only explanation is '(startup is sampled)' in the title. show() renders None as '-', and nothing in the output explains either."
+ },
+ {
+  "problem": "'No heartbeat ledger at <path>.' does not say what the tool expects: that the folder is missing, whether --dir wants a parent folder, or what a ledger looks like",
+  "where": "Missing-ledger message (--dir ledger-old)",
+  "class": "confirmed",
+  "why": "main() prints only 'No heartbeat ledger at {args.dir}.' when not args.dir.is_dir(). The message never says the directory does not exist or that it should hold *.dur.jsonl files. ledger-old does not exist."
+ }
+]
