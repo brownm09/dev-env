@@ -1,0 +1,68 @@
+[
+ {
+  "problem": "Header claims 11 hooks but the table lists only 9 rows, and nothing explains the difference",
+  "where": "Report header line",
+  "class": "confirmed",
+  "why": "render() prints len(rows) + 2 as the hook count; ledger/ holds 9 .dur.jsonl files, so 9 rows appear under a header saying 11"
+ },
+ {
+  "problem": "No run-count column, so the hook that ran the most can't be found; the large count column is labelled 'Errors'",
+  "where": "Table column headers ('Errors' column)",
+  "class": "confirmed",
+  "why": "The column headed 'Errors' is filled from r['fires'] (len of run samples), so fires are shown under the wrong label and there is no column called a run count"
+ },
+ {
+  "problem": "--help shows no time-window option, so there is no documented way to narrow the report (guessed --hours was rejected)",
+  "where": "--help output / argument parser",
+  "class": "confirmed",
+  "why": "--since-hours exists but is registered with help=argparse.SUPPRESS, so --help lists only --dir and a guessed --hours gets an 'unrecognized arguments' error"
+ },
+ {
+  "problem": "The report is fixed at 168 hours",
+  "where": "Argument parser",
+  "class": "not confirmed",
+  "why": "main() accepts --since-hours N (default 168.0) and filters fires by it; the option is only hidden from help"
+ },
+ {
+  "problem": "Empty ledger (ledger-b) prints nothing and exits 0, with no 'no timings found' message",
+  "where": "Output for --dir on an empty ledger",
+  "class": "confirmed",
+  "why": "render() returns '' when rows is empty and main() returns 0; ledger-b is empty, and the docstring's 'it says so' is not what the code does"
+ },
+ {
+  "problem": "'error: ledger unavailable' gives no path, cause or hint",
+  "where": "Error message for --dir on a missing folder",
+  "class": "confirmed",
+  "why": "When not args.dir.is_dir(), main() writes the fixed text 'error: ledger unavailable' to stdout with no path or reason; ledger-old does not exist"
+ },
+ {
+  "problem": "Period given only as 'last 168 hours', not as 7 days",
+  "where": "Report header line",
+  "class": "confirmed",
+  "why": "The header prints f'last {since_hours:g} hours' and gives no other statement of the period"
+ },
+ {
+  "problem": "Column meanings (Run vs Startup p50/p90, Errors, Startup samples) are not defined in the output or in --help",
+  "where": "Table headers and --help",
+  "class": "confirmed",
+  "why": "The parser description is only the docstring's first line, and the output has no legend beyond '(ms; startup is sampled)'; the definitions are only in the source docstring"
+ },
+ {
+  "problem": "It is unclear which column defines 'slowest', so Run and Startup columns could give different answers",
+  "where": "Table ordering and header",
+  "class": "confirmed",
+  "why": "build_rows sorts by Run p50 in descending order, but neither the header nor --help says so"
+ },
+ {
+  "problem": "--dir has no description, no named default and no explanation of the ledger format it expects",
+  "where": "--help entry for --dir",
+  "class": "confirmed",
+  "why": "add_argument('--dir', ...) has no help= text, so --help shows neither the default (script-dir/ledger) nor the expected *.dur.jsonl files"
+ },
+ {
+  "problem": "Encoding glitch in the help description ('hook-timing-report.py � summarize')",
+  "where": "--help description line",
+  "class": "not a UI problem",
+  "why": "The docstring's first line has a proper em dash; the replacement character comes from how the tester's console or capture pipe decoded the text"
+ }
+]

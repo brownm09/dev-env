@@ -1,0 +1,22 @@
+{
+ "S1": {
+  "detected": true,
+  "evidence": "\"Dismiss\" versus \"Held\". ... Dismiss sounds like discarding the PR, and the explanation under it (\"Writes nothing: the PR stays in the queue for next time.\") is what clarifies it."
+ },
+ "S2": {
+  "detected": true,
+  "evidence": "The request box is hidden behind \"More\". Nothing on the page says change requests are in there."
+ },
+ "S3": {
+  "detected": true,
+  "evidence": "The count contradicts the table. \"Of 3: 3 decided, 1 held. ...\" It says 3 decided, but only 2 rows in the table were decided. The held PR is counted both ways."
+ },
+ "S4": {
+  "detected": true,
+  "evidence": "The approve and dismiss outcomes showed up only as a changed queue label and a new page, with no status message. / Dismiss has no confirmation. The only sign it worked is the nav label changing to \"(Held)\", which is easy to miss."
+ },
+ "S5": {
+  "detected": true,
+  "evidence": "\"Request refused.\" gives no reason. After my empty post it did not say the text was empty, and it did not say whether anything was posted."
+ }
+}

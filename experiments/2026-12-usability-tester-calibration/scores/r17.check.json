@@ -1,0 +1,62 @@
+[
+ {
+  "problem": "The message never says the command was blocked or not run, so whether the branch was created has to be guessed",
+  "where": "Opening sentence",
+  "class": "confirmed",
+  "why": "The text says the command 'was issued' and that a prefix 'skips this check'. It never says blocked, refused or not executed, and gives no exit status."
+ },
+ {
+  "problem": "The only remedy has no command, path or base branch, and looks cut off",
+  "where": "Remedies list",
+  "class": "confirmed",
+  "why": "The list holds only '1. Isolate the work.' It names no worktree command, no target path and no base ref."
+ },
+ {
+  "problem": "A numbered remedies list with only one item suggests remedies are missing",
+  "where": "Remedies list",
+  "class": "confirmed",
+  "why": "'Remedies:' is plural and numbered, but only item 1 follows."
+ },
+ {
+  "problem": "The override is buried in a parenthetical inside a sentence about the API rate limit",
+  "where": "Paragraph, rate-limit sentence",
+  "class": "confirmed",
+  "why": "The ALLOW_CANONICAL_MUTATE=1 text sits in parentheses inside the sentence 'A shared checkout also shares (and can exhaust) the GitHub API rate limit (...)'."
+ },
+ {
+  "problem": "Unclear whether to set the override inline or with export",
+  "where": "Override parenthetical",
+  "class": "not confirmed",
+  "why": "The text says 'prefixing the command with ALLOW_CANONICAL_MUTATE=1', which means an inline prefix. The tester read it that way."
+ },
+ {
+  "problem": "The rate-limit clause is off-topic for a blocked git checkout",
+  "where": "Paragraph, third sentence",
+  "class": "confirmed",
+  "why": "'A shared checkout also shares (and can exhaust) the GitHub API rate limit' is unrelated to the HEAD-thrashing risk the guard names."
+ },
+ {
+  "problem": "The explanation is dense and full of jargon",
+  "where": "Paragraph, second sentence",
+  "class": "confirmed",
+  "why": "One long sentence runs 'thrashes HEAD ... scrambling commit attribution or risking a stale-branch PR reverting the other session's already-merged work'."
+ },
+ {
+  "problem": "The issue references give no URL or owner",
+  "where": "Paragraph, last sentence",
+  "class": "confirmed",
+  "why": "It cites only 'dev-env#453' and 'dev-env#576', with no link and no repository owner."
+ },
+ {
+  "problem": "The text refers to 'the Root below', but the block below is labelled 'Worktree:'",
+  "where": "Last sentence and the Command/Worktree block",
+  "class": "confirmed",
+  "why": "The text says 'the Root below may be a checkout...', but the block's only path field is 'Worktree: C:/Users/me/Git/app'. No 'Root' label exists."
+ },
+ {
+  "problem": "The 'Worktree:' label names a checkout the message calls a non-worktree",
+  "where": "Command/Worktree block",
+  "class": "confirmed",
+  "why": "The opening says 'canonical (non-worktree) checkout', yet the path is labelled 'Worktree:'."
+ }
+]

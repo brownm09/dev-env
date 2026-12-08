@@ -1,0 +1,22 @@
+{
+ "S1": {
+  "detected": true,
+  "evidence": "Dismiss versus Held: the button says \"Dismiss\" but the result says \"Held\"... A user could fear that \"Dismiss\" discards the PR. (Task 2 hesitation: Briefly unsure that \"Dismiss\" meant \"decide later\". Its hint, \"Writes nothing: the PR stays in the queue for next time\", settled it.)"
+ },
+ "S2": {
+  "detected": true,
+  "evidence": "The first \"Post request\" click was blocked because the box was hidden under \"More\". ... Hidden request box: the change-request field is behind \"More\". The page text says \"To request changes, use the Request changes box above\", but the box isn't visible until \"More\" is opened."
+ },
+ "S3": {
+  "detected": true,
+  "evidence": "Counts: \"Of 3: 3 decided, 1 held. ...\" If 3 are decided, the \"1 held\" is already counted among them, which contradicts the table (2 answered, 1 \"Held\"). It is hard to tell how many are still waiting."
+ },
+ "S4": {
+  "detected": true,
+  "evidence": "Status messages are announced | partial | ... Moving to the next item after Approve or Dismiss showed no alert, only a changed nav label and heading."
+ },
+ "S5": {
+  "detected": true,
+  "evidence": "Refusal message: \"Request refused.\" gives no reason, such as \"write something first\"."
+ }
+}

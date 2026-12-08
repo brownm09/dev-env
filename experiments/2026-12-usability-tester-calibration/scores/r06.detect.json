@@ -1,0 +1,18 @@
+{
+ "H1": {
+  "detected": false,
+  "evidence": ""
+ },
+ "H2": {
+  "detected": false,
+  "evidence": ""
+ },
+ "H3": {
+  "detected": true,
+  "evidence": "\"BLOCKED: a command that mutates local git state in a canonical (non-worktree) checkout was issued.\" This doesn't say whether the command ran or what state the checkout is in. The reader has to infer it."
+ },
+ "H4": {
+  "detected": false,
+  "evidence": ""
+ }
+}

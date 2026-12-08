@@ -1,0 +1,56 @@
+[
+ {
+  "problem": "--help gives no option descriptions: no unit, no default, and nothing on what --dir expects. The tester had to guess hours from the report title and could not tell which folder --dir wants",
+  "where": "--help output for --since-hours and --dir",
+  "class": "confirmed",
+  "why": "main() calls add_argument('--since-hours', type=float, default=168.0) and add_argument('--dir', ...) with no help= text. The docstring's Options block that explains them is never shown, because the parser's description is only __doc__.splitlines()[0]"
+ },
+ {
+  "problem": "A garbled character appears in the help description ('hook-timing-report.py � summarize')",
+  "where": "First line of --help (the argparse description)",
+  "class": "not a UI problem",
+  "why": "The source line is 'hook-timing-report.py — summarize ...', a real em dash. The replacement character comes from how the tester's console decoded it, not from the text the tool emits"
+ },
+ {
+  "problem": "The report doesn't say which column answers 'slowest on a typical run'. Run p50 and Startup rank hooks differently, and the title says only '(ms; startup is sampled)'",
+  "where": "Report title and column headers",
+  "class": "confirmed",
+  "why": "render() prints just 'Hook durations, last N hours (ms; startup is sampled)' and bare column names. The rows are sorted by Run p50 (build_rows sorts by -run_p50), but the output never says so"
+ },
+ {
+  "problem": "'Data spans (h)' reads 141.6 to 156 against a 168-hour window, which the tester calls misleading",
+  "where": "'Data spans (h)' column, default view",
+  "class": "not confirmed",
+  "why": "span_h is computed from each hook's oldest fire inside the window, so the column accurately shows how far back the data reaches. A value under 168 reflects the fixture's data, not a wrong figure"
+ },
+ {
+  "problem": "There's no warning when a row rests on very few fires: session-start-sync shows 3088 ms from 2 fires in the 24-hour view, and its Startup columns show '-' with 0 samples",
+  "where": "24-hour report rows (Fires, Run p50, Startup columns)",
+  "class": "confirmed",
+  "why": "render() prints every row the same way whatever its fires or startup_n. The only signal is the raw Fires and Startup samples counts, and show() renders a missing value as '-'. No minimum-sample note exists"
+ },
+ {
+  "problem": "'No hook duration data in the last N hours.' doesn't separate an empty ledger, a wrong layout, and data older than the window",
+  "where": "Empty-result message for --dir ledger-b",
+  "class": "confirmed",
+  "why": "render() returns that one message whenever rows is empty. build_rows silently skips files with no in-window runs and never reports whether any *.dur.jsonl file was found (ledger-b is in fact an empty folder)"
+ },
+ {
+  "problem": "'No heartbeat ledger at <path>.' doesn't say what it looked for, so the tester couldn't tell a wrong folder from a misused flag",
+  "where": "Message for --dir ledger-old",
+  "class": "confirmed",
+  "why": "main() writes only f'No heartbeat ledger at {args.dir}.' when not args.dir.is_dir(). It names no expected file pattern (*.dur.jsonl) or layout"
+ },
+ {
+  "problem": "The tool rewrote the tester's forward-slash path to backslashes in its message, hiding whether it used the path as given",
+  "where": "Path echoed in the 'No heartbeat ledger at ...' message",
+  "class": "confirmed",
+  "why": "--dir is parsed with type=Path, and on Windows str(Path) prints backslashes, so the message never shows the path as typed"
+ },
+ {
+  "problem": "No report could be produced for ledger-old, and the tester couldn't inspect the folder themselves",
+  "where": "Task 5, --dir ledger-old",
+  "class": "not a UI problem",
+  "why": "The ledger-old folder doesn't exist in the fixture (ls: No such file or directory), and the inspection limit was the tester's own constraint, so the tool's 'no ledger' result is correct"
+ }
+]

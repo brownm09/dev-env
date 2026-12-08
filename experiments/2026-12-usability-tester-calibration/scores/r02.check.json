@@ -1,0 +1,68 @@
+[
+ {
+  "problem": "The message never says outright that the command did not run, that the checkout is unchanged, or that the branch was not created; the tester had to infer this from 'BLOCKED'",
+  "where": "Opening line ('BLOCKED: a command ... was issued')",
+  "class": "confirmed",
+  "why": "The text says only 'BLOCKED: a command that mutates local git state ... was issued' and never states that nothing changed or that feat/retry-backoff does not exist"
+ },
+ {
+  "problem": "The worktree command leaves <path> for the reader to fill in, with no advice on a safe location or on whether it may sit inside the repo",
+  "where": "Remedy 1 command ('worktree add <path> -b <branch> origin/main')",
+  "class": "confirmed",
+  "why": "Remedy 1 gives the bare placeholder '<path>' and no other wording about where it should go"
+ },
+ {
+  "problem": "The message does not explain why the worktree is based on origin/main rather than the branch the checkout was on",
+  "where": "Remedy 1 command",
+  "class": "confirmed",
+  "why": "'origin/main' is hardcoded in 'worktree add <path> -b <branch> origin/main' with no explanation"
+ },
+ {
+  "problem": "The message does not say whether origin/main is current, whether to fetch first, or whether the guard would allow a fetch",
+  "where": "Remedy 1",
+  "class": "confirmed",
+  "why": "Fetch is never mentioned, and the message does not say which git commands the guard allows"
+ },
+ {
+  "problem": "EnterWorktree is named, but the message does not say it is a tool, what arguments it takes, what it does to the working directory, or whether to prefer it over the git command",
+  "where": "Remedy 1 ('Isolate into a worktree — EnterWorktree, or a worktree of the target repo')",
+  "class": "confirmed",
+  "why": "The bare word 'EnterWorktree' appears with no description or arguments"
+ },
+ {
+  "problem": "The issue references give no repo owner or URL, so the reader cannot open them from the text",
+  "where": "Opening paragraph ('See dev-env#453 ... dev-env#576')",
+  "class": "confirmed",
+  "why": "The text cites 'dev-env#453' and 'dev-env#576' only in shorthand, with no owner and no link"
+ },
+ {
+  "problem": "The opening paragraph is long and mixes several risks (HEAD thrashing, scrambled commit attribution, a stale-branch PR reverting merged work, the API rate limit) without saying which one matters most",
+  "where": "Opening paragraph",
+  "class": "confirmed",
+  "why": "That one paragraph lists all four risks in a row and gives none of them priority"
+ },
+ {
+  "problem": "Maintainer history (the -C/--git-dir/--work-tree redirect-into-canonical extension) is aimed at someone else and distracts from what the reader should do",
+  "where": "End of the opening paragraph ('dev-env#576 for the -C/--git-dir/--work-tree redirect-into-canonical extension ...')",
+  "class": "confirmed",
+  "why": "The text describes how the guard was extended and refers to 'redirect flag, not cwd', which reads as implementation history rather than a next step"
+ },
+ {
+  "problem": "'canonical (non-worktree) checkout' is jargon, and the message does not say plainly that C:/Users/me/Git/app counts as canonical or why",
+  "where": "Opening line and the Root line",
+  "class": "confirmed",
+  "why": "The only definition is the parenthetical '(non-worktree)'; the reader has to connect it to the path on the 'Root' line"
+ },
+ {
+  "problem": "The two remedies are not explicitly ranked; the reader learns that the worktree is preferred only from the condition on remedy 2",
+  "where": "Remedies list",
+  "class": "confirmed",
+  "why": "The remedies are numbered 1 and 2, but neither is called preferred; only remedy 2's 'If you've confirmed no other session is active' sets them apart"
+ },
+ {
+  "problem": "Nothing says what to do once the worktree exists: whether to change the working directory into it or to use -C",
+  "where": "Remedy 1",
+  "class": "confirmed",
+  "why": "Remedy 1 ends at the 'worktree add' command and gives no next step"
+ }
+]

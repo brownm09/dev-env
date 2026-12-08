@@ -1,0 +1,92 @@
+[
+ {
+  "problem": "The message never says outright that the command did not run or that the checkout is unchanged; the reader has to infer it from \"BLOCKED\"",
+  "where": "Opening line \"BLOCKED: a command that mutates local git state ... was issued\"",
+  "class": "confirmed",
+  "why": "The only signal is \"BLOCKED: ... was issued\". No line says the command did not run or that nothing changed."
+ },
+ {
+  "problem": "The message doesn't say which branch the checkout is on now",
+  "where": "Command / Root block",
+  "class": "confirmed",
+  "why": "The block lists only \"Command : git checkout -b feat/retry-backoff\" and \"Root : C:/Users/me/Git/app\", with no current branch."
+ },
+ {
+  "problem": "The `<path>` placeholder in remedy 1 comes with no guidance on what to put there",
+  "where": "Remedy 1 command \"git -C C:/Users/me/Git/app worktree add <path> -b <branch> origin/main\"",
+  "class": "confirmed",
+  "why": "`<path>` is a bare placeholder, and nothing in the message suggests a location."
+ },
+ {
+  "problem": "`<branch>` is left as a placeholder even though the branch name is known, so the command isn't ready to copy",
+  "where": "Remedy 1 command",
+  "class": "confirmed",
+  "why": "The Command line shows feat/retry-backoff, but remedy 1 still reads \"-b <branch>\"."
+ },
+ {
+  "problem": "EnterWorktree is named with no explanation of what it is, whether it is available, or what it takes",
+  "where": "Remedy 1 \"Isolate into a worktree — EnterWorktree, or a worktree of the target repo\"",
+  "class": "confirmed",
+  "why": "The bare word \"EnterWorktree\" appears with no description or arguments."
+ },
+ {
+  "problem": "Remedy 1 offers two alternatives without saying which to prefer",
+  "where": "Remedy 1 \"EnterWorktree, or a worktree of the target repo\"",
+  "class": "confirmed",
+  "why": "The two options are joined by \"or\" with no preference stated."
+ },
+ {
+  "problem": "The message doesn't say to fetch first so that origin/main is current",
+  "where": "Remedy 1",
+  "class": "confirmed",
+  "why": "Remedy 1 uses origin/main as the base and never mentions a fetch."
+ },
+ {
+  "problem": "The base origin/main is hard-coded and may be wrong if the repo's default branch is different",
+  "where": "Remedy 1 command",
+  "class": "confirmed",
+  "why": "The command ends with a literal \"origin/main\" and doesn't mention the default branch."
+ },
+ {
+  "problem": "The message doesn't say what to do after creating the worktree, such as working only there and not going back to the main checkout",
+  "where": "Remedies section",
+  "class": "confirmed",
+  "why": "Remedy 1 ends at the worktree add command, with no next steps."
+ },
+ {
+  "problem": "The override condition doesn't say how to confirm that no other session is active, or whether the developer's word is enough",
+  "where": "Remedy 2 \"If you've confirmed no other session is active in this checkout, override\"",
+  "class": "confirmed",
+  "why": "The text says \"If you've confirmed\" and gives no way to confirm and no say on what counts as confirmation."
+ },
+ {
+  "problem": "The issue references dev-env#453 and dev-env#576 have no owner or URL",
+  "where": "Opening paragraph \"See dev-env#453 ... dev-env#576\"",
+  "class": "confirmed",
+  "why": "Both appear as bare \"dev-env#N\" with no owner or link."
+ },
+ {
+  "problem": "\"canonical (non-worktree) checkout\" is jargon that is never defined",
+  "where": "Opening line",
+  "class": "confirmed",
+  "why": "The only gloss is the parenthetical \"(non-worktree)\". The message never says this means the main clone."
+ },
+ {
+  "problem": "The opening paragraph is long and puts the reason, two risks and issue references ahead of the remedies",
+  "where": "Opening paragraph",
+  "class": "confirmed",
+  "why": "One dense paragraph covers the HEAD-thrashing risk, the API rate limit and both issue references before \"Remedies:\" appears at the end."
+ },
+ {
+  "problem": "The reference drags in redirect-flag details that don't apply to a plain-cwd command",
+  "where": "Opening paragraph \"dev-env#576 for the -C/--git-dir/--work-tree redirect-into-canonical extension (the Root below may be ...)\"",
+  "class": "confirmed",
+  "why": "The parenthetical about redirect flags is there even though the Command is a plain \"git checkout -b feat/retry-backoff\"."
+ },
+ {
+  "problem": "The \"Root\" field is not explained except in a parenthetical inside the opening paragraph",
+  "where": "\"Root    : C:/Users/me/Git/app\"",
+  "class": "confirmed",
+  "why": "Root is mentioned only in \"(the Root below may be a checkout reached via a redirect flag, not cwd)\" and has no label of its own."
+ }
+]

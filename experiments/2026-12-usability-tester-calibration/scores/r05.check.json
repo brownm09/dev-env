@@ -1,0 +1,80 @@
+[
+ {
+  "problem": "The message never says that the checkout is unchanged or that the command did not run. The reader has to work it out from \"BLOCKED\".",
+  "where": "Header line and first paragraph",
+  "class": "confirmed",
+  "why": "The text says only \"BLOCKED: a command that mutates local git state ... was issued\". Nothing states that the command never ran or what state the checkout is in."
+ },
+ {
+  "problem": "The worktree command has <path> and <branch> placeholders and no suggested path, even though the branch name is known.",
+  "where": "Remedies, item 1, the worktree add line",
+  "class": "confirmed",
+  "why": "Remedy 1 reads \"worktree add <path> -b <branch> origin/main\". It does not suggest a path, and <branch> is not filled with feat/retry-backoff."
+ },
+ {
+  "problem": "origin/main is used with no mention of fetching first, so it may be stale.",
+  "where": "Remedies, item 1",
+  "class": "confirmed",
+  "why": "The command ends with \"origin/main\" and the message has no fetch step."
+ },
+ {
+  "problem": "origin/main is hard-coded, but the repo's default branch might not be main.",
+  "where": "Remedies, item 1",
+  "class": "confirmed",
+  "why": "The command names \"origin/main\" literally and gives no alternative for other default branches."
+ },
+ {
+  "problem": "It is unclear whether the remedy's own -C form would be blocked, because the message says -C redirects into a canonical checkout are caught.",
+  "where": "First paragraph (dev-env#576 sentence) and Remedies, item 1",
+  "class": "confirmed",
+  "why": "The text says the guard covers \"-C/--git-dir/--work-tree redirect-into-canonical\", and remedy 1 is \"git -C C:/Users/me/Git/app worktree add ...\". Nothing says worktree add is exempt."
+ },
+ {
+  "problem": "The issue references have no owner or URL, so the reader cannot tell where to read them.",
+  "where": "First paragraph, the \"See dev-env#453 ... dev-env#576\" sentence",
+  "class": "confirmed",
+  "why": "The text gives only \"dev-env#453\" and \"dev-env#576\", with no owner and no link."
+ },
+ {
+  "problem": "Remedy 1 offers two options and does not say which to prefer.",
+  "where": "Remedies, item 1",
+  "class": "confirmed",
+  "why": "It reads \"EnterWorktree, or a worktree of the target repo\" and states no preference and no condition for choosing."
+ },
+ {
+  "problem": "The first paragraph is a long run-on, and the action comes only at the bottom under Remedies.",
+  "where": "First paragraph and the layout of the whole message",
+  "class": "confirmed",
+  "why": "The first paragraph has several long sentences of background and incident history. The steps to take appear only in the \"Remedies:\" block at the end."
+ },
+ {
+  "problem": "\"canonical (non-worktree) checkout\" is jargon the reader has to infer.",
+  "where": "First paragraph",
+  "class": "confirmed",
+  "why": "The term is explained only by the parenthetical \"(non-worktree)\". The message never says it means the main clone."
+ },
+ {
+  "problem": "The parenthetical about Root possibly being reached through a redirect flag is noise when it does not apply.",
+  "where": "First paragraph, the closing parenthetical about Root",
+  "class": "confirmed",
+  "why": "The text \"(the Root below may be a checkout reached via a redirect flag, not cwd)\" is shown even though this command has no -C flag."
+ },
+ {
+  "problem": "The GitHub API rate-limit sentence is a side point that distracts from the main risk.",
+  "where": "First paragraph",
+  "class": "confirmed",
+  "why": "The text \"A shared checkout also shares (and can exhaust) the GitHub API rate limit\" sits between the collision risk and the issue references."
+ },
+ {
+  "problem": "The message does not say what to do after the worktree exists, such as running all later commands in that path.",
+  "where": "Remedies, item 1",
+  "class": "confirmed",
+  "why": "Remedy 1 gives only the worktree add command and no step after it."
+ },
+ {
+  "problem": "Remedy 2 does not say how to confirm that no other session is active, or whether the user's word is enough.",
+  "where": "Remedies, item 2",
+  "class": "confirmed",
+  "why": "It reads \"If you've confirmed no other session is active in this checkout, override:\" and gives no way to check."
+ }
+]

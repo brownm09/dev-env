@@ -1,0 +1,74 @@
+[
+ {
+  "problem": "The button says \"Dismiss\", but the result is labelled \"(Held)\" and the help line says \"Alt+H hold\". The tester briefly wondered whether Dismiss discards the PR",
+  "where": "Item page action row, nav label, and keys help line",
+  "class": "confirmed",
+  "why": "render_item labels the hold button 'Dismiss' (line 520); Queue.act records 'Held' (line 346); the help line reads 'Alt+H hold' (line 528)"
+ },
+ {
+  "problem": "The change-request box is hidden by default under a collapsed \"More\" disclosure, so the first \"Post request\" attempt could not be made, and the readout's \"use the Request changes box above\" points to a box the user can't see",
+  "where": "Item page action row and the reworded readout direction",
+  "class": "confirmed",
+  "why": "The textarea and Post request button sit inside '<details><summary>More</summary>' with no open attribute (line 522); READOUT_REWORD inserts 'To request changes, use the Request changes box above.' (line 466)"
+ },
+ {
+  "problem": "After a refused request the page reloads and \"More\" closes again, so the user has to reopen it",
+  "where": "Item page after a failed Post request",
+  "class": "confirmed",
+  "why": "A failed act returns False and do_POST redirects 303 to /item/i (line 665); the page is re-rendered with <details> closed, with no open attribute even when a flash is shown"
+ },
+ {
+  "problem": "The done-page count reads \"Of 3: 3 decided, 1 held\", which counts the held PR as decided and makes it unclear how many are still waiting",
+  "where": "Done page summary line",
+  "class": "confirmed",
+  "why": "tally() uses len(done), which includes Held and Skipped entries, as 'decided' (line 490), though its docstring intends '2 decided, 1 held'"
+ },
+ {
+  "problem": "\"Request refused.\" gives no reason, such as needing to write something first",
+  "where": "Error alert after an empty Post request",
+  "class": "confirmed",
+  "why": "request_changes raises ActionError('Request refused.') for empty text with no explanation (line 296)"
+ },
+ {
+  "problem": "No status message is announced after Approve or Dismiss succeeds; only the nav label and heading change",
+  "where": "Item page after a successful action",
+  "class": "confirmed",
+  "why": "On success Queue.act sets self.flash = None (line 358), so _flash renders no role=status message on the next page"
+ },
+ {
+  "problem": "The \"More\" disclosure shows up as a generic element, not a button, so it may not be a native control a keyboard reaches",
+  "where": "Item page \"More\" disclosure",
+  "class": "not confirmed",
+  "why": "It is a native <details><summary>More</summary> (line 522), which browsers make focusable and keyboard-operable as a disclosure button"
+ },
+ {
+  "problem": "There is an unnamed textbox showing \"[value redacted]\"",
+  "where": "Item page form",
+  "class": "not confirmed",
+  "why": "That element is <input type=\"hidden\" name=\"shown\"> (line 515), a hidden form field and not a user-facing control, so it needs no name"
+ },
+ {
+  "problem": "On the merged PR the button reads \"Approve (already merged)\", and why you would approve something already merged is explained only in small text",
+  "where": "Item page approve button and its description for the merged PR",
+  "class": "confirmed",
+  "why": "approve_wording returns 'Approve (already merged)', with the explanation in span.what (lines 453-455), which CSS sets to font-size .875rem (line 377)"
+ },
+ {
+  "problem": "The readout text \"1. fixed in . 2. filed #1500.\" is missing a commit reference",
+  "where": "Readout's Findings disposition section",
+  "class": "not confirmed",
+  "why": "DEMO_HTML has 'fixed in <code>1234abc</code>' (line 931), and readout_html passes it through unchanged, so the hash is on the page; the tester's text extraction dropped the <code> content"
+ },
+ {
+  "problem": "A stray \"for\" appears next to \"Approve merge\" in the readout with no clear meaning",
+  "where": "Top of the rendered readout",
+  "class": "confirmed",
+  "why": "CHECKBOX_RE strips only the <input> checkbox (line 477) and leaves '<strong>Approve merge</strong> for <code>sha7</code>' as a bare bullet. The caption says the box was removed, so a boxless 'Approve merge for a1b2c3d' line remains (the sha itself is present)"
+ },
+ {
+  "problem": "The done-page wording \"What your answers wrote is already on GitHub; this only stops this page.\" is hard to read at a glance",
+  "where": "Done page, description beside Stop the queue",
+  "class": "confirmed",
+  "why": "render_summary renders exactly that sentence in span#what-quit (lines 561-562)"
+ }
+]
