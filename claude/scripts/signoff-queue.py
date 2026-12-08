@@ -433,11 +433,10 @@ def state_line(it):
     """The PR's state in the merge gate's own words (`sg.decide`'s reason), so the page can't
     contradict the gate."""
     if it["state"] == "merged":  # in plain words: no gate reason applies after a merge (dev-env#1493)
-        signed = ("you have signed it off since" if it.get("status") == "approved"
-                  else "it still waits for your sign-off")
+        signed = "then signed off by you" if it.get("status") == "approved" else "not yet signed off by you"
         label = (f"labelled {sg.PENDING_LABEL}" if sg.PENDING_LABEL in it["labels"]
                  else f"no {sg.PENDING_LABEL} label")
-        return f"Merged before you signed it off; {signed} ({label})"
+        return f"Merged, {signed} ({label})"
     if it["state"] != "open":
         return it["state"]
     reason = it.get("gate") or ""
@@ -537,7 +536,8 @@ def render_item(q, i):
                    '(Alt+Shift in Firefox).</p>')
         box = ("it is already ticked" if it["status"] == "approved"
                else "the Approve button above ticks it")
-        body = (f'<p class="what">The readout as posted on GitHub, without its Approve merge box: {box}.</p>'
+        body = (f'<p class="what">Below is the readout as posted on GitHub. Its Approve merge checkbox is left out '
+                f'here: {box}.</p>'
                 + readout_html(readout))
     else:
         why = {"no-readout": f"There is no readout for the head commit {head7} yet.",

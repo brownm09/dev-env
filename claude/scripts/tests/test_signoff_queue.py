@@ -655,7 +655,7 @@ class Page(unittest.TestCase):
             self.assertNotIn("<input type=\"checkbox\"", page)
             self.assertIsNone(re.search(r"<input\b[^>]*checkbox", page, re.IGNORECASE))
             self.assertEqual(len(re.findall(r'value="approve"', page)), 1)
-            self.assertIn("The readout as posted on GitHub, without its Approve merge box: "
+            self.assertIn("Below is the readout as posted on GitHub. Its Approve merge checkbox is left out here: "
                           + ("it is already ticked." if ticked else "the Approve button above ticks it."), page)
 
     def test_only_the_approve_box_is_left_out(self):
@@ -797,19 +797,16 @@ class ModBackend(unittest.TestCase):
         self.assertEqual(it["readout"]["body"], body)
         self.assertEqual(it["readout"]["digest"], sq.digest(body))
         self.assertEqual((it["status"], it["head"], it["state"]), ("ready", HEAD, "merged"))
-        self.assertEqual(it["stateLine"], "Merged before you signed it off; it still waits for your "
-                                          f"sign-off (labelled {gate.PENDING_LABEL})")
+        self.assertEqual(it["stateLine"], f"Merged, not yet signed off by you (labelled {gate.PENDING_LABEL})")
         self.assertIsNone(self.items["brownm09/dev-env#8"]["readout"])
         self.assertEqual(self.items["brownm09/dev-env#1"]["stateLine"],
                          "Open: the merge is blocked until you approve")
 
     def test_merged_state_line_says_whether_the_sign_off_still_waits(self):
         merged = {"state": "merged", "labels": [gate.PENDING_LABEL], "status": "approved"}
-        self.assertEqual(sq.state_line(merged), "Merged before you signed it off; you have signed it off "
-                                                f"since (labelled {gate.PENDING_LABEL})")
+        self.assertEqual(sq.state_line(merged), f"Merged, then signed off by you (labelled {gate.PENDING_LABEL})")
         self.assertEqual(sq.state_line({**merged, "labels": [], "status": "ready"}),
-                         "Merged before you signed it off; it still waits for your sign-off "
-                         f"(no {gate.PENDING_LABEL} label)")
+                         f"Merged, not yet signed off by you (no {gate.PENDING_LABEL} label)")
 
     def test_json_says_why_the_queue_could_not_be_built(self):
         g = world()

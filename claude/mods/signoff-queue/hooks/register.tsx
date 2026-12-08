@@ -363,7 +363,7 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column">
           {head}
-          <Text bold>{items.length === 0 ? 'Nothing awaits your sign-off.' : 'Done.'}</Text>
+          <Text bold>{items.length === 0 ? 'Nothing awaits your sign-off.' : 'End of the queue.'}</Text>
           {rows.length > 0 && <Text>{tally(rows)}</Text>}
           {rows.map((a, n) => (
             <Box key={`row-${n}`}>
@@ -427,7 +427,7 @@ export const register: Register = on => {
         </Box>
         <Box>
           <Button key="hold" label="Hold" hotkey="h" onPress={() => act($, it, 'hold')} />
-          <Text> Writes nothing: the PR stays in the queue, and Start over shows it again.</Text>
+          <Text> Writes nothing: the PR stays in the queue, and Start over on the last screen shows it again.</Text>
         </Box>
         <Input
           key={`changes-${keyOf(it)}`}
@@ -436,10 +436,10 @@ export const register: Register = on => {
           submitLabel="post request"
           onSubmit={text => act($, it, 'changes', text)}
         />
-        <Text>Posts your words as a reply on the PR.</Text>
+        <Text>Posts your words as a reply on the PR; the PR stays in the queue until you approve it.</Text>
         <Box>{refreshButton}</Box>
         <Text dimColor>
-          The readout as posted on GitHub, without its Approve merge box:{' '}
+          Below is the readout as posted on GitHub. Its Approve merge checkbox is left out here:{' '}
           {it.status === 'approved' ? 'it is already ticked.' : 'the Approve button above ticks it.'}
         </Text>
         <Markdown text={`${readoutTop(it.readout?.body ?? '')}\n\n[Full review, findings disposition and tests](${it.readout?.url ?? it.url})`} />

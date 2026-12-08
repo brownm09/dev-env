@@ -42,7 +42,7 @@ const THREE = [
   item('brownm09/dev-env', 1464),
   item('merickvaughn/lifting-logbook', 12, {
     state: 'merged', labels: ['signoff-pending'],
-    stateLine: 'Merged before you signed it off; it still waits for your sign-off (labelled signoff-pending)',
+    stateLine: 'Merged, not yet signed off by you (labelled signoff-pending)',
   }),
 ]
 
@@ -140,8 +140,8 @@ for (const surface of SURFACES) {
     // What each control writes is said beside it.
     expect((await ui.find({ type: 'Text', text: /^ Ticks the Approve merge box/ }))?.text)
       .toBe(' Ticks the Approve merge box in your readout on GitHub, the record the merge gate reads.')
-    expect(await ui.find({ type: 'Text', text: ' Writes nothing: the PR stays in the queue, and Start over shows it again.' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Posts your words as a reply on the PR.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: ' Writes nothing: the PR stays in the queue, and Start over on the last screen shows it again.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Posts your words as a reply on the PR; the PR stays in the queue until you approve it.' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Approve merge ticks the readout's box/ })).toBeUndefined() // the old dim line
     await ui.press({ key: 'approve' })
     const approve = runs.find(r => r.argv.includes('--approve'))
@@ -156,8 +156,8 @@ for (const surface of SURFACES) {
 
     // Screen 3: the request typed in the open field, posted with Enter.
     expect((await ui.find({ type: 'Text', text: /3 of 3/ }))?.text).toContain('3 of 3')
-    expect((await ui.find({ type: 'Text', text: /Merged before you signed it off/ }))?.text)
-      .toContain('it still waits for your sign-off (labelled signoff-pending)')
+    expect((await ui.find({ type: 'Text', text: /^Merged, / }))?.text)
+      .toContain('Merged, not yet signed off by you (labelled signoff-pending)')
     // A merged PR's approve says what approving does now.
     expect((await ui.find({ key: 'approve' }))?.props.label).toBe('Approve (already merged)')
     expect((await ui.find({ type: 'Text', text: /The PR has merged/ }))?.text).toBe(
@@ -169,7 +169,7 @@ for (const surface of SURFACES) {
     expect(changes?.stdin).toBe('Rename the column.')
 
     // The summary: decisions counted apart from the Hold, which wrote nothing, then what each answer wrote.
-    expect(await ui.find({ type: 'Text', text: 'Done.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'End of the queue.' })).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /^Of 3/ }))?.text).toBe(
       'Of 3: 2 decided, 1 held. Nothing was written for it: it stays in the queue, and Start over shows it again.',
     )
@@ -199,7 +199,7 @@ test('a PR whose box is already ticked offers only to remove the label, and says
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ key: 'approve' }))?.props.label).toBe('Remove the signoff-pending label')
   expect(await ui.find({ type: 'Text', text: " Your readout's box is already ticked on GitHub, so this removes the label and writes nothing else." })).toBeDefined()
-  expect((await ui.find({ type: 'Text', text: /without its Approve merge box/ }))?.text).toContain('it is already ticked.')
+  expect((await ui.find({ type: 'Text', text: /Its Approve merge checkbox is left out here/ }))?.text).toContain('it is already ticked.')
   await ui.unmount()
 })
 
