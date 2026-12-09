@@ -19,7 +19,10 @@ What it checks, and why each one matters on a second machine (dev-env#1114, part
 - The ~/.claude links (the set setup.sh creates) and ~/bin exist, resolve, and point into
   the dev-env checkout, and that checkout is ~/Git/dev-env on `main` -- dev-env-sync.py
   and session-start-sync.py assume both. A dangling link FAILs: realpath() still returns
-  its missing target, which would otherwise compare equal to the expected one.
+  its missing target, which would otherwise compare equal to the expected one. A junction
+  made without administrator rights can't be followed by a process that enforces redirection
+  trust, as sshd.exe and the SSH sessions it starts do (Windows error 448, dev-env#1514); run
+  from such a process, the doctor names that instead of crashing.
 - Every file each hook command in the live ~/.claude/settings.json names exists: the hook
   launcher (~/.claude/hook-launch.py, ADR-148) and the hook script. A missing launcher makes
   pyw exit 2, which blocks every prompt and tool call; a missing script is skipped by the
@@ -149,6 +152,35 @@ def parse_ls_remote(stdout: str, ref: str) -> str:
 # --------------------------------------------------------------------------- decisions
 
 
+def _is_untrusted_mount_point(path: str, stat: Callable[[str], object]) -> bool:
+    """True when Windows refuses to follow the junction at path (ERROR_UNTRUSTED_MOUNT_POINT)."""
+    try:
+        stat(path)
+    except OSError as err:
+        return getattr(err, "winerror", None) == 448
+    return False
+
+
+def git_bash(
+    which: Callable[[str], str | None] = shutil.which,
+    is_file: Callable[[str], bool] = os.path.isfile,
+) -> str | None:
+    """Git for Windows' bin/bash.exe, found from git on PATH, or None.
+
+    A bare `bash` in cmd or PowerShell can start WSL's System32\\bash.exe instead (dev-env#1514).
+    git is Git\\cmd\\git.exe there and Git\\mingw64\\bin\\git.exe in Git Bash, so look up to
+    three levels above it.
+    """
+    git = which("git")
+    if not git:
+        return None
+    for root in list(Path(git).parents)[:3]:
+        candidate = root / "bin" / "bash.exe"
+        if is_file(str(candidate)):
+            return str(candidate)
+    return None
+
+
 def link_results(
     claude_home: Path,
     home: Path,
@@ -156,6 +188,8 @@ def link_results(
     resolve: Callable[[str], str] = os.path.realpath,
     lexists: Callable[[str], bool] = os.path.lexists,
     exists: Callable[[str], bool] = os.path.exists,
+    stat: Callable[[str], object] = os.stat,
+    find_bash: Callable[[], str | None] = git_bash,
 ) -> list[Result]:
     """Every link setup.sh creates must exist, resolve, and point into repo_root."""
     expected = [(claude_home / name, repo_root / "claude" / name) for name in LINKED_ITEMS]
@@ -164,6 +198,25 @@ def link_results(
     for link, target in expected:
         if not lexists(str(link)):
             wrong.append(f"{link} is missing")
+            continue
+        # Before resolve(): realpath() raises on a junction Windows refuses to follow.
+        if _is_untrusted_mount_point(str(link), stat):
+            setup = (repo_root / "setup.sh").as_posix()
+            bash = find_bash()
+            # A py -3 -c line runs the same in Git Bash, cmd and PowerShell; a quoted bash.exe
+            # path doesn't (PowerShell needs `&` before it).
+            rerun = (
+                f"py -3 -c \"import subprocess; subprocess.run([r'{bash}', '{setup}'], check=True)\""
+                if bash else f"bash {setup} in Git Bash"
+            )
+            wrong.append(
+                f"{link} can't be followed from this shell (Windows error 448, untrusted mount "
+                f"point): the link was made without administrator rights, and this shell enforces "
+                f"redirection trust, as SSH sessions do. The files it points to are untouched. From "
+                f"an elevated shell (an SSH session for an administrator account is one), remove "
+                f"only the link with py -3 -c \"import os; os.rmdir(r'{link}')\" and then re-run "
+                f"setup with {rerun}"
+            )
             continue
         real = resolve(str(link))
         if not exists(str(link)):
