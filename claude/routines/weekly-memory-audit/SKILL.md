@@ -293,8 +293,8 @@ rm -f "<the path from above>"
 Capture every filed issue URL, and keep a running count of **filed** vs **deduped** (skipped) per
 repo. If a repo has zero genuinely-new promote findings this run, file nothing for it.
 
-Stale, drift, index-drift, tracked-pending, unverified, and remain dispositions are **never** auto-actioned —
-they go to the report only (Step 5).
+Stale, drift, index-drift, tracked-pending, unverified, and remain dispositions are **never**
+auto-actioned — they go to the report only (Step 5).
 
 ---
 
