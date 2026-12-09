@@ -1,6 +1,6 @@
 ---
 name: reclaim-worktree-disk
-description: Strip regenerable node_modules/.turbo from idle Claude worktrees across all repos under C:/Users/brown/Git, reclaiming disk between weekly prune runs.
+description: Strip regenerable node_modules/.turbo from idle Claude worktrees across all repos under C:/Users/brown/Git, reclaiming disk between daily prune runs.
 schedule: "0 */6 * * *"
 ---
 
@@ -26,7 +26,7 @@ Reclaim regenerable disk artifacts from idle Claude session worktrees across all
 > pin is **inert** — the scheduler ignores it — making this imperative the sole effective, model-agnostic
 > mitigation). See the **Restorable live-copy imperative** at the bottom of this file.
 
-**Objective:** For every git repo directly under `C:/Users/brown/Git`, strip `node_modules` and `.turbo` from Claude-managed worktrees (those under `.claude/worktrees/`) that are **idle** — clean working tree **and** (branch merged into `origin/main` **or** zero commits ahead of `origin/main`). These artifacts are regenerable: `worktree-npm-install.py` (ADR-016) reinstalls `node_modules` on the next prompt in any Claude-managed worktree, so reclamation is self-healing. This reclaims the bulk of duplicated dependencies without removing the worktree, preventing C: saturation between the weekly `prune-stale-worktrees` runs (dev-env#306). Report reclaimed totals per repo and a combined total.
+**Objective:** For every git repo directly under `C:/Users/brown/Git`, strip `node_modules` and `.turbo` from Claude-managed worktrees (those under `.claude/worktrees/`) that are **idle** — clean working tree **and** (branch merged into `origin/main` **or** zero commits ahead of `origin/main`). These artifacts are regenerable: `worktree-npm-install.py` (ADR-016) reinstalls `node_modules` on the next prompt in any Claude-managed worktree, so reclamation is self-healing. This reclaims the bulk of duplicated dependencies without removing the worktree, preventing C: saturation between the daily `prune-stale-worktrees` runs (dev-env#306). Report reclaimed totals per repo and a combined total.
 
 **Steps:**
 0. Determine the current worktree's git root, then sync it to `origin/main`:

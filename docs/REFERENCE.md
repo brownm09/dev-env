@@ -1314,7 +1314,16 @@ git push origin --delete <branch>
 gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/<branch>"
 ```
 
-The local worktree directory and branch are cleaned up by the weekly `prune-merged-worktrees.py` run.
+The local worktree directory and branch are cleaned up by the daily `prune-stale-worktrees` routine,
+which runs `prune-merged-worktrees.py --include-named`. The script alone, without `--include-named`,
+skips any branch not starting with `claude/`, so a hand-named `feat/`/`fix/` worktree is pruned only
+through the routine ([ADR-078](adr/078-opt-in-named-branch-worktree-pruning.md)). For a worktree the
+routine skips (dirty, or a live session), clean up by hand once it is no longer in use:
+
+```bash
+git worktree remove <path>
+git branch -d <branch>
+```
 
 **If the canonical was itself off `main` (the squat case).** The `fatal: 'main' is already checked out`
 abort above is the *healthy* outcome — it keeps the worktree on its PR branch. If instead the canonical
