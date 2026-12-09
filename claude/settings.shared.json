@@ -277,6 +277,22 @@
             "timeout": 180
           }
         ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-install.py",
+            "async": true,
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-install.py --notice",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -330,6 +346,12 @@
           {
             "type": "command",
             "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-install.py",
+            "async": true,
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-install.py --notice",
             "timeout": 30
           },
           {

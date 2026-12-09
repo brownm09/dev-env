@@ -329,6 +329,124 @@ def test_install_lock_reclaims_a_stale_lock() -> str:
     return f"a lock older than {wni.INSTALL_LOCK_STALE_SECONDS}s is reclaimed, not honoured forever"
 
 
+def test_install_timeout_is_inside_the_stale_window() -> str:
+    # A lock older than the stale window is reclaimed. If an install could outlive
+    # it, a second install could start over a live one (dev-env#1072).
+    assert wni.INSTALL_TIMEOUT_SECONDS < wni.INSTALL_LOCK_STALE_SECONDS, (
+        f"install timeout {wni.INSTALL_TIMEOUT_SECONDS}s must be below the lock's "
+        f"stale window {wni.INSTALL_LOCK_STALE_SECONDS}s"
+    )
+    return "an install is stopped before its lock can be reclaimed"
+
+
+def test_sweep_removes_only_stale_locks() -> str:
+    with tempfile.TemporaryDirectory() as scratch_dir:
+        scratch = Path(scratch_dir)
+        live = Path("C:/repo/.claude/worktrees/live")
+        dead = Path("C:/repo/.claude/worktrees/dead")
+        assert acquire_install_lock(live, scratch=scratch)
+        assert acquire_install_lock(dead, scratch=scratch)
+        dead_lock = wni._scratch_marker(
+            wni.INSTALL_LOCK_PREFIX, wni._worktree_digest(str(dead)), scratch
+        )
+        stale = time.time() - (wni.INSTALL_LOCK_STALE_SECONDS + 60)
+        os.utime(dead_lock, (stale, stale))
+        removed = wni.sweep_stale_install_locks(scratch=scratch)
+        assert removed == 1, f"expected 1 stale lock removed, got {removed}"
+        assert not dead_lock.exists(), "the stale lock must be gone"
+        assert wni.install_running(live, scratch=scratch), "the live lock must survive"
+    return "stale locks are deleted; a live install's lock is kept"
+
+
+def test_install_notice_tracks_install_state() -> str:
+    with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as scratch_dir:
+        scratch = Path(scratch_dir)
+        wt = Path(root)
+        absent = wni.install_notice(wt, scratch=scratch)
+        assert absent and "absent" in absent, "no node_modules -> wait notice"
+        (wt / "node_modules").mkdir()
+        assert wni.install_notice(wt, scratch=scratch) is None, (
+            "node_modules present and no install running -> silent"
+        )
+        assert acquire_install_lock(wt, scratch=scratch)
+        running = wni.install_notice(wt, scratch=scratch)
+        assert running and "installing" in running, "install running -> wait notice"
+        lock = wni._scratch_marker(wni.INSTALL_LOCK_PREFIX, wni._worktree_digest(str(wt)), scratch)
+        assert lock.as_posix() in running, "the notice must name the lock to wait on"
+        stale = time.time() - (wni.INSTALL_LOCK_STALE_SECONDS + 60)
+        os.utime(lock, (stale, stale))
+        assert wni.install_notice(wt, scratch=scratch) is None, "a stale lock is not a running install"
+    return "notice while absent or installing; silent once installed or the lock is stale"
+
+
+def test_run_bounded_reports_exit_code() -> str:
+    with tempfile.TemporaryDirectory() as d:
+        log = Path(d) / "out.log"
+        code, elapsed = wni.run_bounded('py -3 -c "print(42); raise SystemExit(3)"', d, log, 60)
+        assert code == 3, f"expected exit 3, got {code}"
+        assert "42" in log.read_text(encoding="utf-8"), "output must reach the log file"
+        assert elapsed >= 0
+    return "exit code returned; output captured to the log file, not a pipe"
+
+
+def test_run_bounded_kills_the_whole_tree() -> str:
+    # dev-env#1072 point 4: killing only cmd.exe left npm's node processes running.
+    if os.name != "nt":
+        raise _Skip("taskkill /T is Windows-only")
+    with tempfile.TemporaryDirectory() as d:
+        pid_file = Path(d) / "pid.txt"
+        child = (
+            'py -3 -c "import os,time,pathlib; '
+            f"pathlib.Path(r'{pid_file}').write_text(str(os.getpid())); time.sleep(120)\""
+        )
+        code, elapsed = wni.run_bounded(child, d, Path(d) / "out.log", 5)
+        assert code is None, f"a timed-out run must report None, got {code}"
+        assert elapsed < 60, f"the kill must not wait out the child ({elapsed:.0f}s)"
+        pid = pid_file.read_text().strip()
+        alive = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True
+        ).stdout
+        assert pid not in alive, f"grandchild {pid} survived the timeout kill"
+    return "a timeout kills the shell and the process it started"
+
+
+def test_install_entries_are_async_and_notices_are_not() -> str:
+    import json as _json
+    settings = _json.loads(
+        (REPO_ROOT / "claude" / "settings.shared.json").read_text(encoding="utf-8")
+    )
+    seen = {}
+    for event, groups in settings["hooks"].items():
+        for group in groups:
+            for h in group["hooks"]:
+                if "worktree-npm-install.py" not in h.get("command", ""):
+                    continue
+                notice = h["command"].rstrip().endswith("--notice")
+                seen[(event, notice)] = bool(h.get("async"))
+    for event in ("SessionStart", "UserPromptSubmit"):
+        assert seen.get((event, False)) is True, f"{event}: the install entry must be async"
+        assert seen.get((event, True)) is False, (
+            f"{event}: the --notice entry must be synchronous, or its context arrives a turn late"
+        )
+    return "install async on SessionStart and UserPromptSubmit; --notice synchronous on both"
+
+
+def test_messages_print_as_one_json_object() -> str:
+    import io
+    import json as _json
+    wni._MESSAGES.clear()
+    wni._emit("first")
+    wni._emit("second")
+    buf = io.StringIO()
+    with mock.patch.object(sys, "stdout", buf):
+        wni._flush_messages()
+    wni._MESSAGES.clear()
+    lines = [l for l in buf.getvalue().splitlines() if l.strip()]
+    assert len(lines) == 1, f"expected one JSON line, got {len(lines)}"
+    assert _json.loads(lines[0])["systemMessage"] == "first\nsecond"
+    return "several messages reach Claude Code as a single JSON object"
+
+
 def test_scan_healthy_tree_is_clean() -> str:
     with _Tree() as t:
         t.package("react")
@@ -516,6 +634,13 @@ def main() -> int:
         ("sentinel key without session_id", test_sentinel_key_without_session_id_is_date_bounded),
         ("install lock is mutually exclusive", test_install_lock_is_mutually_exclusive),
         ("install lock reclaims a stale lock", test_install_lock_reclaims_a_stale_lock),
+        ("install timeout inside the lock's stale window", test_install_timeout_is_inside_the_stale_window),
+        ("stale lock sweep keeps live locks", test_sweep_removes_only_stale_locks),
+        ("--notice tracks install state", test_install_notice_tracks_install_state),
+        ("run_bounded: exit code and log", test_run_bounded_reports_exit_code),
+        ("run_bounded: timeout kills the tree", test_run_bounded_kills_the_whole_tree),
+        ("wiring: install async, notice sync", test_install_entries_are_async_and_notices_are_not),
+        ("messages print as one JSON object", test_messages_print_as_one_json_object),
         ("scan: healthy tree is clean", test_scan_healthy_tree_is_clean),
         ("scan: partial vs empty shell", test_scan_separates_partial_from_empty_shell),
         ("scan: staging not partial", test_scan_counts_staging_instead_of_partials),

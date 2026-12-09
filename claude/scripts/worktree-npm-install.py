@@ -62,7 +62,26 @@ silent truncation that costs hours. Reclamation is synchronous (not detached lik
 disk-space-check) precisely because the install that follows is synchronous — a
 detached reclaim would race the install it is meant to protect.
 
-Fires on every user prompt; exits silently when not applicable.
+Runs in the background (dev-env#1072)
+------------------------------------
+A large install takes minutes. The hook used to run it synchronously under a 30 s
+hook timeout, so Claude Code killed it mid-extract, and on this machine npm's whole
+process tree died with it: a lifting-logbook worktree was left with 860 of 1,189
+package directories partial, and 200 install locks were never released. The install
+entry is now wired with `"async": true`, which Claude Code runs in the background
+without enforcing its `timeout` and whose `systemMessage` arrives on the next turn
+(https://code.claude.com/docs/en/hooks#run-hooks-in-the-background). So the real
+bound is INSTALL_TIMEOUT_SECONDS below, and when it expires the hook kills npm's
+whole process tree rather than only the shell. It is wired on SessionStart
+(startup), which fires before the first prompt, and on UserPromptSubmit as the
+backstop; the install lock makes the second run a no-op.
+
+An async hook's output can't reach Claude until the next turn, so a second,
+synchronous entry runs this script with `--notice`. It only reads state: while an
+install is running here, or node_modules is absent, it tells Claude (through
+additionalContext) to wait before running anything that needs node_modules.
+
+Fires on session start and on every user prompt; exits silently when not applicable.
 
 Stdin JSON shape (UserPromptSubmit):
   {
@@ -84,6 +103,7 @@ import time
 from pathlib import Path
 
 from _hookinput import load_hook_input
+import _hookout
 import _hookutil
 
 # Drive whose free space gates reclamation, and the tree scanned for idle
@@ -117,6 +137,16 @@ ADVISE_MARKER_PREFIX = "nm_truncation_advised_"
 # reclaimed by age, since a hook killed mid-install cannot release its own.
 INSTALL_LOCK_PREFIX = "nm_install_lock_"
 INSTALL_LOCK_STALE_SECONDS = 900
+
+# Upper bound on one install. The hook runs async (dev-env#1072), so this, not the
+# wired `timeout`, is what bounds it. It must stay below INSTALL_LOCK_STALE_SECONDS,
+# or a live install's lock could be reclaimed by a second install.
+INSTALL_TIMEOUT_SECONDS = 600
+
+# --prefer-offline uses cached metadata instead of revalidating every package with
+# the registry; --no-audit and --no-fund skip two network calls nobody reads here.
+NPM_FLAGS = "--prefer-offline --no-audit --no-fund"
+INSTALL_LOG_PREFIX = "nm_install_"
 
 # Share of package dirs that must be entirely empty before the backstop speaks up.
 # Measured 2026-08-27 over 48 real trees: the worst *confirmed-benign* tree
@@ -364,9 +394,20 @@ def _free_gb(path: str) -> float:
     return shutil.disk_usage(path).free / (1024 ** 3)
 
 
+# Messages are collected and printed as ONE JSON object when main() ends: Claude Code
+# parses a hook's stdout as a single JSON value, so the two objects this hook used to
+# print (an opening line, then the outcome) could not both be read.
+_MESSAGES: "list[str]" = []
+
+
 def _emit(message: str) -> None:
-    print(json.dumps({"systemMessage": message}))
-    sys.stdout.flush()
+    _MESSAGES.append(message)
+
+
+def _flush_messages() -> None:
+    if _MESSAGES:
+        print(json.dumps({"systemMessage": "\n".join(_MESSAGES)}))
+        sys.stdout.flush()
 
 
 def _run_reclaim_ladder(protect_cwd: str) -> None:
@@ -524,51 +565,155 @@ def release_install_lock(cwd_path: Path, scratch: "Path | None" = None) -> None:
         pass
 
 
-def _run_install(cmd: str, cwd_path: Path, opening: str) -> None:
+def install_running(cwd_path: Path, scratch: "Path | None" = None) -> bool:
+    """True while a live (not stale) install lock is held for this worktree."""
+    lock = _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
+    age = _marker_age_seconds(lock)
+    return age is not None and age <= INSTALL_LOCK_STALE_SECONDS
+
+
+def sweep_stale_install_locks(scratch: "Path | None" = None) -> int:
+    """Delete install locks older than the stale window. Returns how many went.
+
+    Before dev-env#1072 every killed install left its lock behind, so scratch filled
+    with them. A stale lock is already ignored by acquire_install_lock(); this only
+    stops them piling up. Called just before an install, never on every prompt.
+    """
+    root = scratch if scratch is not None else _hookutil.SCRATCH
+    removed = 0
+    try:
+        locks = list(root.glob(INSTALL_LOCK_PREFIX + "*.flag"))
+    except OSError:
+        return 0
+    for lock in locks:
+        age = _marker_age_seconds(lock)
+        if age is not None and age > INSTALL_LOCK_STALE_SECONDS:
+            try:
+                lock.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def _kill_tree(proc: "subprocess.Popen") -> None:
+    """Kill a shell=True child and everything under it.
+
+    proc.kill() on Windows ends only cmd.exe and leaves npm's node processes running
+    (dev-env#1072 point 4), so the whole tree goes through taskkill /T.
+    """
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=30,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def run_bounded(cmd: str, cwd: str, log_path: Path, timeout: float) -> "tuple[int | None, float]":
+    """Run *cmd* with output to *log_path*, killing its whole tree after *timeout*.
+
+    Returns (exit code, elapsed seconds); the exit code is None when it timed out.
+    Output goes to a file, not a pipe: a pipe held open by an orphaned grandchild
+    would block the read forever (dev-env#1072 point 4).
+    """
+    start = time.monotonic()
+    with open(log_path, "w", encoding="utf-8", errors="replace") as log:
+        proc = subprocess.Popen(
+            cmd, cwd=cwd, shell=True, stdin=subprocess.DEVNULL,
+            stdout=log, stderr=subprocess.STDOUT,
+        )
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+            code = None
+    return code, time.monotonic() - start
+
+
+def _log_tail(log_path: Path, limit: int = 300) -> str:
+    try:
+        text = log_path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return "(no output captured)"
+    return text[-limit:] if text else "(no output)"
+
+
+def _run_install(cmd: str, cwd_path: Path, reason: str) -> None:
     """Run an install/repair command and report the outcome. Never raises.
 
     Shared by the absent-tree install and the truncation repair so the two report
     identically — the only difference a user should see is why it ran.
     """
+    sweep_stale_install_locks()
     if not acquire_install_lock(cwd_path):
-        # Another install is already running in this worktree — including one this
-        # hook started in an earlier prompt and was killed before it finished.
+        # Another install is already running in this worktree.
         return
 
+    log_path = _scratch_marker(INSTALL_LOG_PREFIX, _worktree_digest(str(cwd_path))).with_suffix(".log")
     try:
-        # Emit a progress message before starting — install can take 30–120 s on
-        # large monorepos and the first prompt would otherwise appear to hang
-        # without feedback.
-        _emit(opening)
-
         try:
-            result = subprocess.run(
-                cmd,
-                cwd=str(cwd_path),
-                capture_output=True,
-                text=True,
-                timeout=300,
-                shell=True,
-            )
-        except (subprocess.TimeoutExpired, OSError):
+            code, elapsed = run_bounded(cmd, str(cwd_path), log_path, INSTALL_TIMEOUT_SECONDS)
+        except OSError as e:
+            _emit(f"[worktree-npm-install] {reason} `{cmd}` could not start: {e}")
             return
 
-        if result.returncode == 0:
+        if code == 0:
             _emit(
-                f"[worktree-npm-install] `{cmd}` succeeded — "
-                "packages installed. node_modules is ready."
+                f"[worktree-npm-install] {reason} `{cmd}` finished in {elapsed:.0f} s. "
+                "node_modules is ready."
+            )
+        elif code is None:
+            _emit(
+                f"[worktree-npm-install] {reason} `{cmd}` was still running after "
+                f"{INSTALL_TIMEOUT_SECONDS} s and was stopped, so node_modules is "
+                f"incomplete. Run `npm ci` in this worktree before testing. Log: {log_path}"
             )
         else:
-            stderr_excerpt = (
-                result.stderr.strip()[:300] if result.stderr else "(no stderr)"
-            )
             _emit(
-                f"[worktree-npm-install] `{cmd}` failed "
-                f"(exit {result.returncode}). "
-                f"Run it manually before testing.\n{stderr_excerpt}"
+                f"[worktree-npm-install] {reason} `{cmd}` failed (exit {code}) after "
+                f"{elapsed:.0f} s. Run it manually before testing. Log: {log_path}\n"
+                f"{_log_tail(log_path)}"
             )
     finally:
         release_install_lock(cwd_path)
+
+
+def install_notice(cwd_path: Path, scratch: "Path | None" = None) -> "str | None":
+    """The model-facing wait notice for `--notice` mode, or None. Read-only.
+
+    Fires while an install is running here, or while node_modules is absent (the
+    async install entry starts at the same moment and may not hold the lock yet).
+    """
+    running = install_running(cwd_path, scratch)
+    if not running and (cwd_path / "node_modules").exists():
+        return None
+    lock = _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
+    state = (
+        "npm is installing packages in this worktree in the background"
+        if running else
+        "node_modules is absent here, and the background install hook starts on "
+        "this event (if the wait below ends at once with node_modules still absent, "
+        "the install did not start: run `npm ci` yourself)"
+    )
+    return (
+        f"[worktree-npm-install] {state}. Before running tests, builds, lint, a dev "
+        "server, `npx`, `npm install`, or `git commit` (its hook lints), wait for the "
+        f"install to finish: run `while [ -f '{lock.as_posix()}' ]; do sleep 10; done` "
+        "with run_in_background. A later message reports how the install ended."
+    )
 
 
 def audit_sentinel_key(cwd: str, session_id: str) -> str:
@@ -731,11 +876,10 @@ def _audit_existing_tree(cwd_path: Path, session_id: str) -> None:
         return  # the gate emitted its own refusal advisory
 
     _run_install(
-        "npm ci",
+        f"npm ci {NPM_FLAGS}",
         cwd_path,
-        f"[worktree-npm-install] node_modules is truncated — {len(partials)} "
-        f"package(s) present but missing their own package.json ({shown}). "
-        "Repairing with `npm ci`. This may take up to a few minutes on a large repo…",
+        f"node_modules was truncated ({len(partials)} package(s) missing their own "
+        f"package.json: {shown}); repair:",
     )
 
 
@@ -764,28 +908,37 @@ def main() -> None:
     if not (cwd_path / "package.json").exists():
         sys.exit(0)
 
+    if "--notice" in sys.argv[1:]:
+        _notice(cwd_path, payload.get("hook_event_name", ""))
+        return
+
     # node_modules present is necessary but not sufficient — a tree that exists can
     # still be truncated (dev-env#970, ADR-142). Audit it, then stop either way.
     if (cwd_path / "node_modules").exists():
         _audit_existing_tree(cwd_path, session_id)
-        sys.exit(0)
+        return
 
     # Choose npm ci (reproducible) when a lockfile exists, otherwise npm install.
     has_lockfile = (cwd_path / "package-lock.json").exists()
-    cmd = "npm ci" if has_lockfile else "npm install"
+    cmd = f"npm ci {NPM_FLAGS}" if has_lockfile else f"npm install {NPM_FLAGS}"
 
     # Pre-install free-space gate (dev-env#364) — refuse rather than truncate.
     if not _gate_install(cmd, cwd):
-        sys.exit(0)
+        return
 
-    _run_install(
-        cmd,
-        cwd_path,
-        f"[worktree-npm-install] node_modules absent — running `{cmd}`. "
-        "This may take up to a few minutes on a large repo…",
-    )
+    _run_install(cmd, cwd_path, "node_modules was absent;")
 
-    sys.exit(0)
+
+def _notice(cwd_path: Path, event: str) -> None:
+    """`--notice` mode: tell Claude to wait while an install runs. Read-only."""
+    text = install_notice(cwd_path)
+    if text is None:
+        return
+    # Literal events only (see _hookout.emit_advisory's migration note).
+    if event == "SessionStart":
+        _hookout.emit_advisory("SessionStart", text)
+    else:
+        _hookout.emit_advisory("UserPromptSubmit", text)
 
 
 if __name__ == "__main__":
@@ -793,4 +946,6 @@ if __name__ == "__main__":
         main()
     except Exception:
         # Safe-exit guard: an advisory hook must never block a prompt.
-        sys.exit(0)
+        pass
+    _flush_messages()
+    sys.exit(0)
