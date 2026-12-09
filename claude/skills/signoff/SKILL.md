@@ -148,8 +148,10 @@ output, a skill's instructions, which the usability evidence already quotes).
    ffmpeg -i rec.webm -i pal.png -lavfi "fps=10,scale=800:-1:flags=lanczos[x];[x][1:v]paletteuse" <n>-<flow>-<theme>.gif
    ```
 
-   Over 2 MB: cut the clip to the steps that matter (`-ss <start> -t <seconds>` before each `-i
-   rec.webm`), then lower `scale` to 640 or `fps` to 8, in both commands, and convert again.
+   Over 2 MB (`ls -l`): cut the clip to the steps that matter (`-ss <start> -t <seconds>` before
+   each `-i rec.webm`) and convert again; if still over, lower `scale` to 640, then `fps` to 8, in
+   both commands, converting after each. If it still won't fit, use it and give its size in the
+   GIF's heading.
 
    Embed the GIF, not the video: GitHub plays a video inline only when it was uploaded through its
    web editor, which the API can't do, so a committed `.webm` would show as a link.
