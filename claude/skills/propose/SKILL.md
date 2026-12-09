@@ -180,12 +180,12 @@ Subagent task (substitute `<proposals_dir>` with `config.proposals_dir` before p
 Collect the subagent's output. Show the draft to the user, then ask through `AskUserQuestion` (single-select):
 "Does this look right? Any edits before I write the file?" Options, in this order:
 **Write it (Recommended)**, **Edit first**. The question's free-text option carries requested
-edits. Apply any requested edits, then ask the same question once more before proceeding.
+edits. On **Edit first**, or on edits typed in the free-text option, apply them, show the revised
+draft, and ask the same question once more before proceeding.
 
 If no answer can be had (a declined answer, no response, or a non-interactive context, including
-a session without `AskUserQuestion`), or the answer is anything but **Write it**: stop. Write no
-file, create no issue, and tell the user the draft was not confirmed. Never write under an
-unconfirmed draft.
+a session without `AskUserQuestion`): stop. Write no file, create no issue, and tell the user the
+draft was not confirmed. Never write under an unconfirmed draft.
 
 ---
 
