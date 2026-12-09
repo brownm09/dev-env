@@ -338,16 +338,42 @@ def test_link_results_untrusted_junction_is_not_called_dangling():
     results = doc.link_results(
         claude_home, home, repo, resolve=lambda p: refuse_blocked(p, mapping.get(p, p)),
         lexists=_always(True), exists=lambda p: p != blocked, stat=refuse_blocked,
+        find_bash=lambda: "G:/Git/bin/bash.exe",
     )
     assert _statuses(results) == [FAIL], results
     detail = results[0].detail.replace("\\", "/")
     assert detail.startswith("1 of 7 wrong"), detail
     assert "templates can't be followed from this shell" in detail and "448" in detail, detail
     assert "redirection trust" in detail and "elevated processes" not in detail, detail
-    # The remedy names the link and the script, so it can be run as printed.
-    assert "os.rmdir(r'H:/home/.claude/templates')" in detail and "bash R:/repo/setup.sh" in detail, detail
+    # The remedy names the link, Git's own bash.exe and the script, so it can be run as printed
+    # from cmd or PowerShell, where a bare `bash` may be WSL's.
+    assert "os.rmdir(r'H:/home/.claude/templates')" in detail, detail
+    assert "subprocess.run([r'G:/Git/bin/bash.exe', 'R:/repo/setup.sh'], check=True)" in detail, detail
     assert "dangles" not in detail, detail
+
+    # With no Git for Windows bash found, it falls back to a plain bash command in Git Bash.
+    fallback = doc.link_results(
+        claude_home, home, repo, resolve=lambda p: refuse_blocked(p, mapping.get(p, p)),
+        lexists=_always(True), exists=lambda p: p != blocked, stat=refuse_blocked,
+        find_bash=lambda: None,
+    )[0].detail.replace("\\", "/")
+    assert "bash R:/repo/setup.sh in Git Bash" in fallback and "subprocess" not in fallback, fallback
     return detail
+
+
+def test_git_bash_found_from_git_on_path():
+    # dev-env#1514: in cmd or PowerShell a bare `bash` can be WSL's, so find Git's bin/bash.exe.
+    bash = str(Path("G:/Git/bin/bash.exe"))
+
+    def found(p):
+        return p == bash
+
+    # git.exe from Git\cmd (cmd and PowerShell PATH) and from Git\mingw64\bin (Git Bash PATH).
+    assert doc.git_bash(which=lambda _: "G:/Git/cmd/git.exe", is_file=found) == bash
+    assert doc.git_bash(which=lambda _: "G:/Git/mingw64/bin/git.exe", is_file=found) == bash
+    assert doc.git_bash(which=lambda _: None, is_file=found) is None
+    assert doc.git_bash(which=lambda _: "G:/Git/cmd/git.exe", is_file=lambda _: False) is None
+    return bash
 
 
 def test_link_results_real_dangling_junction():
@@ -652,6 +678,7 @@ def main() -> int:
         ("all links resolve into the repo -> PASS", test_link_results_all_correct),
         ("missing, real, misdirected and dangling links -> one FAIL", test_link_results_reports_missing_real_elsewhere_and_dangling),
         ("an untrusted junction -> FAIL naming error 448", test_link_results_untrusted_junction_is_not_called_dangling),
+        ("Git for Windows bash.exe found from git on PATH", test_git_bash_found_from_git_on_path),
         ("a real dangling junction -> FAIL", test_link_results_real_dangling_junction),
         ("dev-env checkout location, existence and branch", test_checkout_results),
         ("compile results by severity, across Python versions", test_compile_results),
