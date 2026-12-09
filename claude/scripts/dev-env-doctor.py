@@ -20,8 +20,9 @@ What it checks, and why each one matters on a second machine (dev-env#1114, part
   the dev-env checkout, and that checkout is ~/Git/dev-env on `main` -- dev-env-sync.py
   and session-start-sync.py assume both. A dangling link FAILs: realpath() still returns
   its missing target, which would otherwise compare equal to the expected one. A junction
-  made without elevation can't be followed by an elevated process, such as an SSH session
-  (dev-env#1514); run elevated, the doctor names that instead of calling the link dangling.
+  made without administrator rights can't be followed by a process that enforces redirection
+  trust, as sshd.exe and the SSH sessions it starts do (Windows error 448, dev-env#1514); run
+  from such a process, the doctor names that instead of crashing.
 - Every file each hook command in the live ~/.claude/settings.json names exists: the hook
   launcher (~/.claude/hook-launch.py, ADR-148) and the hook script. A missing launcher makes
   pyw exit 2, which blocks every prompt and tool call; a missing script is skipped by the
@@ -180,10 +181,11 @@ def link_results(
         # Before resolve(): realpath() raises on a junction Windows refuses to follow.
         if _is_untrusted_mount_point(str(link), stat):
             wrong.append(
-                f"{link} is blocked for elevated processes such as this one (Windows error 448, "
-                f"untrusted mount point), because the link was made without elevation. The files it "
-                f"points to are untouched. In this shell, remove only the link with "
-                f"py -3 -c \"import os; os.rmdir(r'{link}')\" and then run "
+                f"{link} can't be followed from this shell (Windows error 448, untrusted mount "
+                f"point): the link was made without administrator rights, and this shell enforces "
+                f"redirection trust, as SSH sessions do. The files it points to are untouched. From "
+                f"an elevated shell (an SSH session for an administrator account is one), remove "
+                f"only the link with py -3 -c \"import os; os.rmdir(r'{link}')\" and then run "
                 f"bash {(repo_root / 'setup.sh').as_posix()}"
             )
             continue

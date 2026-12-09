@@ -321,8 +321,9 @@ def test_link_results_reports_missing_real_elsewhere_and_dangling():
 
 
 def test_link_results_untrusted_junction_is_not_called_dangling():
-    # dev-env#1514: an elevated process can't follow a junction made without elevation.
-    # realpath() and stat() both raise WinError 448 there, and exists() is False.
+    # dev-env#1514: a process that enforces redirection trust (sshd.exe and its SSH sessions)
+    # can't follow a junction made without administrator rights. realpath() and stat() both
+    # raise WinError 448 there, and exists() is False.
     repo, claude_home, home = Path("R:/repo"), Path("H:/home/.claude"), Path("H:/home")
     mapping = _link_fixture(repo, claude_home, home)
     blocked = str(claude_home / "templates")
@@ -341,7 +342,8 @@ def test_link_results_untrusted_junction_is_not_called_dangling():
     assert _statuses(results) == [FAIL], results
     detail = results[0].detail.replace("\\", "/")
     assert detail.startswith("1 of 7 wrong"), detail
-    assert "templates is blocked for elevated processes" in detail and "448" in detail, detail
+    assert "templates can't be followed from this shell" in detail and "448" in detail, detail
+    assert "redirection trust" in detail and "elevated processes" not in detail, detail
     # The remedy names the link and the script, so it can be run as printed.
     assert "os.rmdir(r'H:/home/.claude/templates')" in detail and "bash R:/repo/setup.sh" in detail, detail
     assert "dangles" not in detail, detail
