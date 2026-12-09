@@ -94,7 +94,9 @@ verified" (or "Exempt: <reason>"), and the marker.
   - a test name and its file,
   - a command plus the output or exit code it produced,
   - a file path and line, or a diff hunk,
-  - a URL to a run, comment, or artifact.
+  - a URL to a run, comment, or artifact,
+  - an embedded screenshot or GIF of the behaviour, `<img src="...">` with a blob URL pinned to a
+    `signoff-assets` commit (CLAUDE.md, *Keep every screenshot or GIF*).
 
   "Looks right", "implemented", or a restatement of the criterion are not evidence. For
   `not met`, say what is missing. For `not verifiable`, give the follow-up link, or say what
@@ -225,4 +227,5 @@ Once the PR merges, record what was verified on each linked issue, in one of two
   from §2.
 
 Rows that are `not met` or `not verifiable` stay unticked, and the comment says what tracks each
-of them. Do not tick a box without a `met` row behind it.
+of them. When any row's evidence holds an image, post the comment, with or without ticking the
+boxes too, so the image reaches the issue. Do not tick a box without a `met` row behind it.

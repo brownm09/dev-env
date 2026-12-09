@@ -286,6 +286,27 @@ approved. Rejected in the same dialog:
 - First instance: [the screenshots on #1927](https://github.com/merickvaughn/lifting-logbook/pull/1927#issuecomment-7558684012),
   at assets commit `f693251`.
 
+## Amendment 5 (2026-12-09): every evidence picture is kept, not only the readout's
+
+Asked whether images and GIFs reach the PR or ticket as proof of success as a rule, the user learned
+that only a sign-off readout's did, and asked for the rest: "Might as well keep the evidence if we're
+going to collect it" ([dev-env#1532](https://github.com/brownm09/dev-env/issues/1532)).
+
+**Decision.** Any screenshot or GIF a session takes to show a change works (for an acceptance
+criterion, a manual check, a usability test) goes to the same `signoff-assets` branch by Step 2b's
+steps, and is embedded in the Evidence cell of the criterion it proves, or the PR's Testing section.
+The post-merge `Verified by` comment copies the row to the issue, image included. A readout reuses
+pictures already stored for its head commit. It keeps pictures that were taken; it doesn't require
+taking more.
+
+**Rejected:** a separate `evidence-assets` branch (a second store and set of steps); GitHub's web
+upload (the API can't create `user-attachments` URLs); and a `/review` finding for a mentioned but
+unembedded picture (an uncalibrated mention detector, ADR-144). Nothing enforces the rule.
+
+**Consequences.** The branch name now says less than it holds. It grows on PRs without a sign-off
+too, which the fetch-cost note above already covers. An `<img>` tag in an Evidence cell has no `|`,
+so the table parsers (Switchyard's, `deferred-followup-sweep.py`) read rows as before.
+
 ## References
 
 - Bacchelli, A. and Bird, C., [Expectations, Outcomes, and Challenges of Modern Code Review](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/), ICSE 2013 (read from a search summary only).
