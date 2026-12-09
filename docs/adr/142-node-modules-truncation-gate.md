@@ -163,7 +163,13 @@ self-defeating.
 
 `acquire_install_lock()` / `release_install_lock()` make the two paths mutually exclusive, keyed per
 worktree in the scratch directory. A hook killed mid-install cannot release its own lock, so a lock
-older than 15 minutes is reclaimed rather than honoured forever.
+older than 15 minutes is reclaimed rather than honoured forever. (Since dev-env#1072 the window is
+30 minutes, above the 27-minute longest hold (reclaim ladder, 20-minute install, kill), and the lock is created exclusively, records its
+holders' PIDs and process start times, and is released only by its owner; a lock whose holders have
+all died stops counting at once. The repair's free-space gate now runs inside the lock, and the main
+path skips the audit while an install holds it. A healthy tree now writes the session sentinel
+too: before, the `ok` verdict returned without it, so a healthy tree was rescanned on every prompt
+rather than once per session. See ADR-016's 2026-12-09 amendment.)
 
 The underlying 30 s-hook-vs-300 s-install mismatch is **pre-existing** (ADR-016 already conceded
 installs take 30–120 s) and is not resolved here; what this ADR fixes is the newly-introduced hazard
@@ -245,7 +251,10 @@ the worktree's branch moved the lockfile. Both issues carry a cross-reference to
 - The pre-existing 30 s-hook / 300 s-install mismatch is **not** fixed here; a killed repair can still
   leave a partially-rebuilt tree. The install lock means the next prompt will not race it, and the
   audit sentinel means it will not be re-attempted this session — so the failure is bounded, not
-  eliminated. Tracked separately.
+  eliminated. Tracked separately. **Fixed 2026-12-09 by dev-env#1072:** the hook now runs async, so
+  a repair is no longer killed at 30 s. The lock's stale window rose from 900 s to 1,800 s, to stay
+  above the longest hold, 1,620 s (reclaim ladder, the new 1,200 s install bound, and the kill). See [ADR-016](016-worktree-npm-auto-install.md)'s 2026-12-09
+  amendment.
 - The calibration is a snapshot of one machine on one date. It is reproducible — the corpus is every
   `node_modules` under `C:/Users/brown/Git` — but the ratio floor and the benign-ceiling figure the tests
   pin are properties of *these* repos' optional-dependency counts, not universal constants.

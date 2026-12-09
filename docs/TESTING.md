@@ -248,6 +248,27 @@ For a one-line navigational map of the older tests, see
    `Path.home()` patched to a fake home, records the reclaim call instead of running it, and asserts
    that `--scan-dir` is `<fake home>/Git`, that `TARGET_DRIVE` is the fake home's anchor, and that `DEV_ENV_SCAN_DIR` wins when set.
 
+   **Background install (dev-env#1072, ADR-016 2026-12-09 amendment).** The wiring test asserts
+   that the install entry is `async` on `SessionStart` and `UserPromptSubmit` and that the `worktree-npm-notice.py`
+   entry is synchronous on both. Other tests pin that the install bound stays inside the lock's
+   stale window, that the stale-lock sweep keeps a live lock, that the notice fires while
+   `node_modules` is absent or an install is running and goes quiet once installed, and that several
+   messages print as one JSON object. `test_run_bounded_kills_the_whole_tree` (Windows only) times
+   out a shell whose child sleeps and asserts the child is gone. Without `taskkill /T` it goes red,
+   which was checked before merge: `proc.kill()` alone ends only `cmd.exe`. The lock tests start
+   four processes racing for one worktree's lock and assert exactly one wins; assert that a release
+   leaves another process's lock, that the install shell's holder line keeps a lock live after the
+   hook dies, and that a dead holder, a reused PID or an old empty lock doesn't hold. Others pin the
+   recorded outcome (a failure is reported once and held back an hour; a no-dependency package goes
+   quiet), `--wait` returning when the lock is released, the notice hook's output under each event's
+   own name (run as a subprocess), a malformed payload exiting 0 with no traceback, Tier 2 skipping
+   `npm cache clean` during another install, and `reclaim-worktree-disk.py` skipping a worktree
+   mid-install (and naming the cause when the lock can't be read). After the second review: the
+   lock key matches across path spellings, the notice warns before a repair, the `--wait` command
+   single-quotes a hostile path, a no-dependency hold ends when `package-lock.json` changes,
+   reporting a failure keeps its time, `--wait` doesn't call a rebuilt tree broken, and the
+   hold bound counts the reclaim ladder, npm and the kill.
+
    ```bash
    py -3 claude/scripts/tests/test_worktree_npm_install.py
    ```

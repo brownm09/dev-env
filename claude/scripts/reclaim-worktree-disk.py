@@ -16,6 +16,7 @@ itself, and a worktree that is picked up again simply reinstalls on first use.
 Eligibility (a worktree is stripped only when ALL hold):
   - it is not the primary worktree,
   - it is not the protected cwd (the active session's worktree),
+  - no npm install is running in it (worktree-npm-install.py's lock, dev-env#1072),
   - its working tree is clean (no uncommitted or untracked changes), AND
   - its branch is merged into origin/main OR has zero commits ahead of origin/main.
 
@@ -85,6 +86,24 @@ RECLAIM_DIR_NAMES = ("node_modules", ".turbo")
 # --protect-cwd only shields THIS session; this guard shields live sessions in *other*
 # worktrees the routine cannot otherwise see. Override with --liveness-window-min.
 LIVENESS_WINDOW_SECONDS = 6 * 60 * 60
+
+
+def install_skip_reason(path: str) -> "str | None":
+    """Why reclamation must skip *path* because of npm, or None.
+
+    Since dev-env#1072 the install runs in the background, so another worktree's
+    install-time reclamation can reach a worktree whose npm is extracting right now.
+    Stripping its node_modules then would leave a torn tree. When the lock can't be
+    read, skip too (an unknown state must not lead to a delete), but say so, so a
+    broken state module shows up as itself rather than as a phantom install.
+    """
+    try:
+        import _npm_install_state
+        if _npm_install_state.install_running(Path(path)):
+            return "npm install in progress (dev-env#1072)"
+        return None
+    except Exception as exc:  # noqa: BLE001 -- fail closed, with the cause named
+        return f"npm install state unreadable ({type(exc).__name__}: {exc})"
 
 
 def _nonempty(value: str) -> str:
@@ -328,6 +347,10 @@ def reclaim_one(repo: str, dry_run: bool, protect_cwd: str, liveness_window_seco
                 continue
             if not is_claude_managed_worktree(path):
                 skipped.append((path, "not under .claude/worktrees/ (no auto-reinstall safety net)"))
+                continue
+            npm_reason = install_skip_reason(path)
+            if npm_reason:
+                skipped.append((path, npm_reason))
                 continue
             if is_dirty(path):
                 skipped.append((path, "has uncommitted changes"))
