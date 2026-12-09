@@ -737,6 +737,9 @@ Check the draft for a clear unifying theme across session blocks:
 - If multiple sessions share a theme, synthesize a slug (e.g., `token-tracker-and-dev-env`)
 - If the theme is unclear, ask the user: "What slug should I use for the final filename?
   (e.g., `v02-core-api-sprint`)"
+  If no answer can be had (no response, or an unattended run such as the nightly routine), don't
+  wait: use the slug of the session block with the most content, and say in the output that the
+  slug was chosen without confirmation.
 
 The output filename will be: `sessions/<project>/YYYY-MM-DD-<slug>.md`
 

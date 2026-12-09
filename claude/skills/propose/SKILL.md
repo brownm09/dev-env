@@ -2,7 +2,7 @@
 name: propose
 description: One-sentence idea → PRD → linked GitHub issue → ROADMAP entry. Reads per-project config from .claude/propose.json; scaffolds config interactively for unconfigured repos.
 argument-hint: "<one-line idea>"
-allowed-tools: Read Edit Write Bash Glob Grep Agent
+allowed-tools: Read Edit Write Bash Glob Grep Agent AskUserQuestion
 ---
 
 You are implementing the `/propose` workflow: expand a one-line idea into a proposal document,
@@ -48,8 +48,12 @@ Present the user with three options:
 **Option A — Scaffold full infrastructure:**
 
 1. Ask:
-   - "What is the GitHub repo? (format: owner/repo)"
-   - "Do you have a GitHub Project set up for this repo? If yes, what is its number?"
+   - In prose (open-ended): "What is the GitHub repo? (format: owner/repo)"
+   - Through `AskUserQuestion` (single-select): "Do you have a GitHub Project set up for this
+     repo?" Options, in this order: **Yes**, **No (Recommended)**. If yes, ask in prose for its
+     number. If no, or if no answer can be had (a declined answer, no response, or a
+     non-interactive context, including a session without `AskUserQuestion`), record no project
+     and continue.
 2. Create `docs/proposals/` directory and `docs/proposals/README.md`:
    ```
    # Proposals
@@ -173,9 +177,15 @@ Subagent task (substitute `<proposals_dir>` with `config.proposals_dir` before p
 >
 > Return only the slug, filename, and proposal document — no preamble or commentary.
 
-Collect the subagent's output. Show the draft to the user. Ask: "Does this look right? Any edits before I write the file?"
+Collect the subagent's output. Show the draft to the user, then ask through `AskUserQuestion` (single-select):
+"Does this look right? Any edits before I write the file?" Options, in this order:
+**Write it (Recommended)**, **Edit first**. The question's free-text option carries requested
+edits. Apply any requested edits, then ask the same question once more before proceeding.
 
-Wait for confirmation. Apply any requested edits, then confirm once more before proceeding.
+If no answer can be had (a declined answer, no response, or a non-interactive context, including
+a session without `AskUserQuestion`), or the answer is anything but **Write it**: stop. Write no
+file, create no issue, and tell the user the draft was not confirmed. Never write under an
+unconfirmed draft.
 
 ---
 
