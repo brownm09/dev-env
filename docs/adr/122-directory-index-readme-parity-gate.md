@@ -138,6 +138,10 @@ frozen-row check covers this README too (`FROZEN_SCRIPT_ROWS`). The gate keeps f
 coverage, orphan rows, exemptions, frozen rows. Decision and alternatives:
 [ADR-074 Amendment 2](074-pre-merge-numbering-collision-check.md).
 
+## Amendment 3 (2026-12-09): `.js` joins the indexable extensions
+
+[dev-env#1417](https://github.com/brownm09/dev-env/issues/1417). The "Restrict indexable to `.py`/`.sh`/`.ps1`" call above stopped holding when `claude/scripts/switchyard-lane.js` landed ([dev-env#1406](https://github.com/brownm09/dev-env/issues/1406)): a `.js` file was invisible to checks 1 and 2, and its hand-written README row was unprotected. `.js` is now indexable, and `PURPOSE_RE` accepts a JSDoc ` * Purpose:` line (a `*/` close, or nothing after `Purpose:`, is refused), so a `.js` script carries its own entry like any other. Alternative rejected: keep the row and raise `FROZEN_SCRIPT_ROWS` to 116, which would keep a hand-edited shared row per script, the conflict [dev-env#1311](https://github.com/brownm09/dev-env/issues/1311) removed. The cost is one more over-match in the accepted text-not-syntax gap: a ` * Purpose:` line in a `.py` or `.sh` file's first 10 lines now also counts.
+
 ## References
 
 - [dev-env#901](https://github.com/brownm09/dev-env/issues/901) — this issue

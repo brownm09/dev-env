@@ -3,7 +3,8 @@
 This directory holds dev-env's hook scripts, shared library modules, and on-demand utility
 scripts (wired Claude Code hooks, shared `_foo.py` modules, and utility/setup scripts across
 `.py`/`.sh`/`.ps1`/`.js`, the four extensions the gate below indexes). The rows below index the
-115 files that existed on 2026-11-07 ([dev-env#830](https://github.com/brownm09/dev-env/issues/830)), so a newer script isn't listed
+115 files that existed on 2026-11-07
+([dev-env#830](https://github.com/brownm09/dev-env/issues/830)), so a newer script isn't listed
 here. A newer script carries its own entry, a `Purpose:` line near its top, so two PRs that each
 add a script can't conflict here ([dev-env#1311](https://github.com/brownm09/dev-env/issues/1311)).
 To list them, from the repo root:
