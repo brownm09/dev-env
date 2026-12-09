@@ -105,6 +105,24 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
 
 ---
 
+> **Dual-copy registration caveat ([dev-env#344](https://github.com/brownm09/dev-env/issues/344), [dev-env#1442](https://github.com/brownm09/dev-env/issues/1442)).**
+> This file is the **canonical, version-controlled** definition
+> (`dev-env/claude/routines/reconcile-project-board/`). The scheduler reads a **separate**,
+> machine-local live copy at `~/.claude/scheduled-tasks/reconcile-project-board/SKILL.md`; the two do
+> **not** auto-sync, and `update_scheduled_task` refuses to run from an unattended scheduled session,
+> so a live copy that embeds this routine's steps can never self-heal (it drifted on 2026-11-29 and
+> 2026-12-01). The live copy must therefore be a **thin wrapper**: the execute-now block below, then a
+> step that reads this file from `origin/main` at run time and follows it (ANGSTROM-B's copy does this
+> with `git -C C:/Users/brown/Git/dev-env fetch origin main --quiet` and
+> `git show origin/main:claude/routines/reconcile-project-board/SKILL.md`, and stops with a
+> notification if the read fails). With a wrapper, an edit to this file takes effect on the next run
+> with no `update_scheduled_task` call. A live copy that instead embeds the steps must add a
+> **"Step 0.5 — Canonical read-through"** that reads
+> `C:/Users/brown/Git/dev-env/claude/routines/reconcile-project-board/SKILL.md`, follows it when
+> readable and treats the embedded steps as the fallback (the `weekly-memory-audit` pattern,
+> ADR-003 amendment, ADR-069). Changes to the execute-now blocks still need the live copy updated by
+> hand.
+
 **Restorable live-copy imperative ([dev-env#703](https://github.com/brownm09/dev-env/issues/703) item 3, [dev-env#767](https://github.com/brownm09/dev-env/issues/767)).**
 The execute-now / do-not-greet mitigation ([dev-env#698](https://github.com/brownm09/dev-env/issues/698))
 is the **only** effective, model-agnostic guard against an autonomous scheduled run greeting instead of
