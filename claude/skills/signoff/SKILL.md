@@ -133,6 +133,28 @@ output, a skill's instructions, which the usability evidence already quotes).
    each file `<n>-<screen>-<theme>.png`, where `<n>` numbers the screen (1 for the first changed
    screen, 2 for the next), and the phone view
    `<n>-<screen>-phone-<theme>.png`.
+
+   **Add a GIF when the design is about motion or a sequence** (a transition, a timer, a drag, a
+   multi-step flow), which a still can't show; other UI changes get stills only (dev-env#1527).
+   Record one theme, the one the app opens in, against the stills' mock data: give the Playwright
+   context `recordVideo: { dir, size: { width: 800, height: 600 } }`, pace the steps with short
+   waits so each is visible, and close the context to save the `.webm`, which Playwright names
+   itself; rename it `rec.webm`. Convert it with ffmpeg's two-pass palette, keeping it to about
+   5-10 seconds, 10 fps and under 2 MB. Name the GIF like a still, with `<n>` continuing the
+   screens' numbers and `<flow>` a short slug of what it shows (`5-chest-flat-entry-dark.gif`):
+
+   ```bash
+   ffmpeg -i rec.webm -vf "fps=10,scale=800:-1:flags=lanczos,palettegen" pal.png
+   ffmpeg -i rec.webm -i pal.png -lavfi "fps=10,scale=800:-1:flags=lanczos[x];[x][1:v]paletteuse" <n>-<flow>-<theme>.gif
+   ```
+
+   Over 2 MB (`ls -l`): cut the clip to the steps that matter (`-ss <start> -t <seconds>` before
+   each `-i rec.webm`) and convert again; if still over, lower `scale` to 640, then `fps` to 8, in
+   both commands, converting after each. If it still won't fit, use it and give its size in the
+   GIF's heading.
+
+   Embed the GIF, not the video: GitHub plays a video inline only when it was uploaded through its
+   web editor, which the API can't do, so a committed `.webm` would show as a link.
 2. **Commit them to the repo's `signoff-assets` branch**, an orphan branch that is never merged,
    under `pr-<N>/<HEAD7>/`. Work in a separate worktree, never the canonical checkout. If the fetch
    finds the branch, check it out; if it reports no such ref, create it (`--orphan` needs git 2.42
@@ -152,7 +174,7 @@ output, a skill's instructions, which the usability evidence already quotes).
    the URL `gh pr comment` prints), check that the rendered HTML has one `<img` per file
    (`gh api repos/<owner>/<repo>/issues/comments/<id> -H "Accept: application/vnd.github.html+json" --jq .body_html`),
    and that one image URL loads: `curl -sL -o /dev/null -w "%{http_code} %{content_type}" "<url>"`
-   prints `200 image/png` (on a private repo, open it in the signed-in browser instead). If either
+   prints `200 image/png` (`image/gif` for a GIF; on a private repo, open it in the signed-in browser instead). If either
    check fails, fix the tag or the push and edit the comment, before Step 5 asks.
 3. If the screenshots can't be taken (the UI won't start on this machine, the project's own e2e
    command included) or can't be pushed,
@@ -199,8 +221,8 @@ the PR body: the PR's author wrote it, and the box line and markers are the gate
 
 ## Screenshots
 <only for a change to a running UI (Step 2b): one `###` per screen, a sentence on what it shows and
-the state set up, then a table with a column per theme holding its images; the phone view after.
-End with a line naming the data used (mock, fixture) and linking the `signoff-assets` folder at
+the state set up, then a table with a column per theme holding its images; the phone view after;
+then any GIF under its own `###` naming the steps it shows, at `width="480"`. End with a line naming the data used (mock, fixture) and linking the `signoff-assets` folder at
 ASSETS_SHA. Or the line saying why there are none. Leave the section out for any other PR>
 
 ### Review at a glance
@@ -256,7 +278,7 @@ Everything else is attended, and continues to Step 5. In particular:
    Leave every `<details>` part out (the tester's full report and the folded review), since the chat
    may not fold it, and end with one line linking READOUT_URL, where the full
    review, disposition and tests are folded under the readout. Then send the screenshot files with
-   `SendUserFile` (`display: "render"`), every theme of each changed screen, so the user sees them
+   `SendUserFile` (`display: "render"`), every theme of each changed screen and any GIF, so the user sees them
    where they answer; where that tool doesn't exist, the readout link carries them.
 2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it, or its
    Open Claude button, opens this session (it reads `CLAUDE_CODE_HOST_SESSION_ID`; outside the

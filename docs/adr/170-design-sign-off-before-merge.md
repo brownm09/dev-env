@@ -272,6 +272,17 @@ approved. Rejected in the same dialog:
 - `/review` Step 2h reports a non-blocking finding when the readout for a UI change has no
   Screenshots section. Like the usability-evidence checks, it is a model's judgement of whether a
   diff changes a screen, uncalibrated (ADR-144), so it never blocks.
+- **GIFs for motion or a sequence** (added the same day, [dev-env#1527](https://github.com/brownm09/dev-env/issues/1527)):
+  the user asked whether UI work could also get GIFs or short videos. A still can't show a
+  transition, a timer, a drag or a multi-step flow, so for those designs Step 2b records a short
+  Playwright video of one theme and converts it to a GIF (ffmpeg, two-pass palette, about 10 fps,
+  under 2 MB), stored and embedded like the stills. Rejected: a GIF for every UI change (larger and
+  slower to review, with little gain for a static screen); embedding the `.webm` or `.mp4` (GitHub
+  plays video inline only when uploaded through its web editor, which the API can't do, so it would
+  be a link); and Claude in Chrome's GIF recorder as the default (it drives the user's real browser,
+  not the branch's mock data, so it isn't repeatable). Example:
+  [the chest-entry GIF on #1927](https://github.com/merickvaughn/lifting-logbook/pull/1927#issuecomment-7559104658),
+  7 s, 0.9 MB.
 - First instance: [the screenshots on #1927](https://github.com/merickvaughn/lifting-logbook/pull/1927#issuecomment-7558684012),
   at assets commit `f693251`.
 
