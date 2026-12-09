@@ -457,6 +457,11 @@ def effective_merge_dir(command: str, cwd: str) -> str | None:
     return None if path is UNRESOLVED_DIR else path
 
 
+# Wait for `gh pr view`; the REST retry adds up to _gh_rest's 20 s. hook-dispatch.py's merge-family
+# budgets must exceed this (test_hook_dispatch.py).
+GH_CONFIRM_TIMEOUT_SECONDS = 15
+
+
 def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | None:
     """Best-effort live confirmation that a `gh pr merge` actually merged.
 
@@ -512,7 +517,7 @@ def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | No
     try:
         # text=True decodes as UTF-8 (not the Windows cp1252 default) via the
         # _winsubp patch imported just above — dev-env#503.
-        result = subprocess.run(args, capture_output=True, text=True, timeout=15, cwd=cwd)
+        result = subprocess.run(args, capture_output=True, text=True, timeout=GH_CONFIRM_TIMEOUT_SECONDS, cwd=cwd)
         if result.returncode != 0:
             # GraphQL budget spent: `gh api` REST uses the separate core bucket (dev-env#999).
             return via_rest() if "api rate limit" in (result.stderr or "").lower() else None
