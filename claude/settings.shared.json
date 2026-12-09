@@ -289,7 +289,7 @@
           },
           {
             "type": "command",
-            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-install.py --notice",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-notice.py",
             "timeout": 30
           }
         ]
@@ -351,7 +351,7 @@
           },
           {
             "type": "command",
-            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-install.py --notice",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-notice.py",
             "timeout": 30
           },
           {

@@ -419,16 +419,53 @@ def test_install_entries_are_async_and_notices_are_not() -> str:
     for event, groups in settings["hooks"].items():
         for group in groups:
             for h in group["hooks"]:
-                if "worktree-npm-install.py" not in h.get("command", ""):
-                    continue
-                notice = h["command"].rstrip().endswith("--notice")
-                seen[(event, notice)] = bool(h.get("async"))
+                command = h.get("command", "")
+                for script in ("worktree-npm-install.py", "worktree-npm-notice.py"):
+                    if command.endswith("/" + script):
+                        seen[(event, script)] = bool(h.get("async"))
     for event in ("SessionStart", "UserPromptSubmit"):
-        assert seen.get((event, False)) is True, f"{event}: the install entry must be async"
-        assert seen.get((event, True)) is False, (
-            f"{event}: the --notice entry must be synchronous, or its context arrives a turn late"
+        assert seen.get((event, "worktree-npm-install.py")) is True, (
+            f"{event}: the install entry must be async"
         )
-    return "install async on SessionStart and UserPromptSubmit; --notice synchronous on both"
+        assert seen.get((event, "worktree-npm-notice.py")) is False, (
+            f"{event}: the notice entry must be synchronous, or its context arrives a turn late"
+        )
+    return "install async on SessionStart and UserPromptSubmit; notice synchronous on both"
+
+
+def test_lock_held_by_a_dead_process_is_not_live() -> str:
+    # A session closed mid-install leaves its lock behind; the PID inside it lets the
+    # next session see that at once instead of waiting out the stale window.
+    with tempfile.TemporaryDirectory() as scratch_dir:
+        scratch = Path(scratch_dir)
+        wt = Path("C:/repo/.claude/worktrees/demo")
+        assert acquire_install_lock(wt, scratch=scratch)
+        assert wni.install_running(wt, scratch=scratch), "our own live PID holds the lock"
+        finished = subprocess.Popen([sys.executable, "-c", "pass"])
+        finished.wait()
+        lock = wni._scratch_marker(wni.INSTALL_LOCK_PREFIX, wni._worktree_digest(str(wt)), scratch)
+        lock.write_text(str(finished.pid), encoding="utf-8")
+        assert not wni.install_running(wt, scratch=scratch), "a dead holder's lock is not live"
+        assert acquire_install_lock(wt, scratch=scratch), "a dead holder's lock can be taken over"
+        lock.write_text("", encoding="utf-8")
+        assert not wni.install_running(wt, scratch=scratch), (
+            "a PID-less lock was left by the pre-#1072 hook, whose installs were all killed"
+        )
+    return "a dead holder or a PID-less (pre-#1072) lock does not hold the worktree"
+
+
+def test_eligible_worktree_shape() -> str:
+    with tempfile.TemporaryDirectory() as root:
+        wt = Path(root) / ".claude" / "worktrees" / "x"
+        wt.mkdir(parents=True)
+        assert not wni.is_eligible_worktree(wt), "no package.json -> not eligible"
+        (wt / "package.json").write_text("{}", encoding="utf-8")
+        assert wni.is_eligible_worktree(wt), "a worktree of an npm repo is eligible"
+        plain = Path(root) / "repo"
+        plain.mkdir()
+        (plain / "package.json").write_text("{}", encoding="utf-8")
+        assert not wni.is_eligible_worktree(plain), "a checkout outside .claude/worktrees is not"
+    return "only .claude/worktrees/<name> of an npm repo"
 
 
 def test_messages_print_as_one_json_object() -> str:
@@ -636,11 +673,13 @@ def main() -> int:
         ("install lock reclaims a stale lock", test_install_lock_reclaims_a_stale_lock),
         ("install timeout inside the lock's stale window", test_install_timeout_is_inside_the_stale_window),
         ("stale lock sweep keeps live locks", test_sweep_removes_only_stale_locks),
-        ("--notice tracks install state", test_install_notice_tracks_install_state),
+        ("notice tracks install state", test_install_notice_tracks_install_state),
         ("run_bounded: exit code and log", test_run_bounded_reports_exit_code),
         ("run_bounded: timeout kills the tree", test_run_bounded_kills_the_whole_tree),
         ("wiring: install async, notice sync", test_install_entries_are_async_and_notices_are_not),
         ("messages print as one JSON object", test_messages_print_as_one_json_object),
+        ("dead lock holder releases the lock", test_lock_held_by_a_dead_process_is_not_live),
+        ("eligible worktree shape", test_eligible_worktree_shape),
         ("scan: healthy tree is clean", test_scan_healthy_tree_is_clean),
         ("scan: partial vs empty shell", test_scan_separates_partial_from_empty_shell),
         ("scan: staging not partial", test_scan_counts_staging_instead_of_partials),

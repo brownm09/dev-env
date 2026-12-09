@@ -77,7 +77,8 @@ whole process tree rather than only the shell. It is wired on SessionStart
 backstop; the install lock makes the second run a no-op.
 
 An async hook's output can't reach Claude until the next turn, so a second,
-synchronous entry runs this script with `--notice`. It only reads state: while an
+synchronous companion hook, worktree-npm-notice.py, calls install_notice() here. It
+only reads state: while an
 install is running here, or node_modules is absent, it tells Claude (through
 additionalContext) to wait before running anything that needs node_modules.
 
@@ -103,7 +104,6 @@ import time
 from pathlib import Path
 
 from _hookinput import load_hook_input
-import _hookout
 import _hookutil
 
 # Drive whose free space gates reclamation, and the tree scanned for idle
@@ -136,12 +136,14 @@ ADVISE_MARKER_PREFIX = "nm_truncation_advised_"
 # ADR-142 lists for the truncation this hook exists to repair. Stale locks are
 # reclaimed by age, since a hook killed mid-install cannot release its own.
 INSTALL_LOCK_PREFIX = "nm_install_lock_"
-INSTALL_LOCK_STALE_SECONDS = 900
+INSTALL_LOCK_STALE_SECONDS = 1500
 
 # Upper bound on one install. The hook runs async (dev-env#1072), so this, not the
 # wired `timeout`, is what bounds it. It must stay below INSTALL_LOCK_STALE_SECONDS,
-# or a live install's lock could be reclaimed by a second install.
-INSTALL_TIMEOUT_SECONDS = 600
+# or a live install's lock could be reclaimed by a second install. Measured
+# 2026-12-09 on ANGSTROM-B: a full lifting-logbook `npm ci` with these flags took
+# 495 s while other worktrees were installing; 1200 s leaves a 2.4x margin.
+INSTALL_TIMEOUT_SECONDS = 1200
 
 # --prefer-offline uses cached metadata instead of revalidating every package with
 # the registry; --no-audit and --no-fund skip two network calls nobody reads here.
@@ -527,10 +529,10 @@ def _marker_age_seconds(path: Path) -> "float | None":
         return None
 
 
-def _write_marker(path: Path) -> bool:
+def _write_marker(path: Path, content: str = "") -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
+        path.write_text(content, encoding="utf-8")
         return True
     except OSError:
         return False
@@ -550,10 +552,48 @@ def acquire_install_lock(cwd_path: Path, scratch: "Path | None" = None) -> bool:
     False: unable to coordinate means unable to install.
     """
     lock = _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
-    age = _marker_age_seconds(lock)
-    if age is not None and age <= INSTALL_LOCK_STALE_SECONDS:
+    if _lock_is_live(lock):
         return False
-    return _write_marker(lock)
+    return _write_marker(lock, str(os.getpid()))
+
+
+def _pid_alive(pid: int) -> bool:
+    """True when process *pid* is running. Errs toward True when it can't tell."""
+    if os.name == "nt":
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return kernel32.GetLastError() == 5  # access denied: it exists
+        code = ctypes.c_ulong()
+        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel32.CloseHandle(handle)
+        return not ok or code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _lock_is_live(lock: Path) -> bool:
+    """A lock counts while it is younger than the stale window and its holder lives.
+
+    The holder's PID is written into the lock, so a lock left by an install whose
+    session closed is released at once rather than holding the worktree for the whole
+    stale window. A lock with no PID was written by the pre-dev-env#1072 hook, whose
+    installs were killed at 30 s and never released their locks, so it is dead.
+    """
+    age = _marker_age_seconds(lock)
+    if age is None or age > INSTALL_LOCK_STALE_SECONDS:
+        return False
+    try:
+        text = lock.read_text(encoding="utf-8").strip()
+    except OSError:
+        return True
+    return text.isdigit() and _pid_alive(int(text))
 
 
 def release_install_lock(cwd_path: Path, scratch: "Path | None" = None) -> None:
@@ -566,10 +606,10 @@ def release_install_lock(cwd_path: Path, scratch: "Path | None" = None) -> None:
 
 
 def install_running(cwd_path: Path, scratch: "Path | None" = None) -> bool:
-    """True while a live (not stale) install lock is held for this worktree."""
-    lock = _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
-    age = _marker_age_seconds(lock)
-    return age is not None and age <= INSTALL_LOCK_STALE_SECONDS
+    """True while a live install lock is held for this worktree."""
+    return _lock_is_live(
+        _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
+    )
 
 
 def sweep_stale_install_locks(scratch: "Path | None" = None) -> int:
@@ -692,7 +732,7 @@ def _run_install(cmd: str, cwd_path: Path, reason: str) -> None:
 
 
 def install_notice(cwd_path: Path, scratch: "Path | None" = None) -> "str | None":
-    """The model-facing wait notice for `--notice` mode, or None. Read-only.
+    """The model-facing wait notice worktree-npm-notice.py emits, or None. Read-only.
 
     Fires while an install is running here, or while node_modules is absent (the
     async install entry starts at the same moment and may not hold the lock yet).
@@ -711,8 +751,10 @@ def install_notice(cwd_path: Path, scratch: "Path | None" = None) -> "str | None
     return (
         f"[worktree-npm-install] {state}. Before running tests, builds, lint, a dev "
         "server, `npx`, `npm install`, or `git commit` (its hook lints), wait for the "
-        f"install to finish: run `while [ -f '{lock.as_posix()}' ]; do sleep 10; done` "
-        "with run_in_background. A later message reports how the install ended."
+        "install to finish: run "
+        f"`for i in $(seq 120); do [ -f '{lock.as_posix()}' ] || break; sleep 10; done` "
+        "with run_in_background (it gives up after 20 minutes). A later message reports "
+        "how the install ended."
     )
 
 
@@ -890,26 +932,10 @@ def main() -> None:
     session_id = payload.get("session_id", "") or ""
 
     if not cwd:
-        sys.exit(0)
+        return
 
     cwd_path = Path(cwd)
-    parts = cwd_path.parts
-
-    # Only run in Claude-managed worktrees (.claude/worktrees/<name> path structure).
-    # Require .claude and worktrees as consecutive path components.
-    try:
-        claude_idx = parts.index(".claude")
-        if claude_idx + 1 >= len(parts) or parts[claude_idx + 1] != "worktrees":
-            sys.exit(0)
-    except ValueError:
-        sys.exit(0)
-
-    # Only run in npm repos.
-    if not (cwd_path / "package.json").exists():
-        sys.exit(0)
-
-    if "--notice" in sys.argv[1:]:
-        _notice(cwd_path, payload.get("hook_event_name", ""))
+    if not is_eligible_worktree(cwd_path):
         return
 
     # node_modules present is necessary but not sufficient — a tree that exists can
@@ -929,16 +955,16 @@ def main() -> None:
     _run_install(cmd, cwd_path, "node_modules was absent;")
 
 
-def _notice(cwd_path: Path, event: str) -> None:
-    """`--notice` mode: tell Claude to wait while an install runs. Read-only."""
-    text = install_notice(cwd_path)
-    if text is None:
-        return
-    # Literal events only (see _hookout.emit_advisory's migration note).
-    if event == "SessionStart":
-        _hookout.emit_advisory("SessionStart", text)
-    else:
-        _hookout.emit_advisory("UserPromptSubmit", text)
+def is_eligible_worktree(cwd_path: Path) -> bool:
+    """A Claude-managed worktree (`.claude/worktrees/<name>`) of an npm repo."""
+    parts = cwd_path.parts
+    try:
+        claude_idx = parts.index(".claude")
+    except ValueError:
+        return False
+    if claude_idx + 1 >= len(parts) or parts[claude_idx + 1] != "worktrees":
+        return False
+    return (cwd_path / "package.json").exists()
 
 
 if __name__ == "__main__":

@@ -57,6 +57,44 @@ and worktrees where packages are already installed.
   package) still requires a manual step or deletion of `node_modules` first. This is
   acceptable: the hook targets *missing* installs, not *stale* ones.
 
+## Amendment (2026-12-09): the install runs in the background
+
+**What went wrong.** The hook was wired with a 30 s timeout but ran a multi-minute install
+synchronously, so Claude Code killed it mid-install ([dev-env#1072](https://github.com/brownm09/dev-env/issues/1072)).
+It was believed npm kept running orphaned. On ANGSTROM-B on 2026-12-09 it did not: in lifting-logbook
+worktree `gracious-shaw-5d9d07`, npm's debug log stopped mid-extract, and 860 of 1,189 package
+directories were left without a `package.json`. Scratch held 200 install locks that were never
+released. A full install of that repo, run by hand with the flags below, took 495 s while other
+worktrees were installing. The first prompt also blocked for the full 30 s.
+
+**Decision.**
+
+1. The install entry is wired with `"async": true`. Claude Code runs an async command hook in the
+   background, doesn't enforce its `timeout`, and delivers its `systemMessage` on the next turn
+   ([Run hooks in the background](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background)).
+   This was checked here before adopting it. An async hook wired with `timeout: 10` ran a child
+   process for 76 s, and the child finished. The script's `INSTALL_TIMEOUT_SECONDS` (1200 s, a 2.4x
+   margin over the 495 s measurement) is now the real bound. When it expires, the script kills npm's
+   whole process tree with `taskkill /T`, not just `cmd.exe`.
+2. The hook is also wired on `SessionStart` (matcher `startup`), which fires before the first
+   prompt. `UserPromptSubmit` stays as the backstop, and the install lock makes the second run a
+   no-op.
+3. A second, synchronous hook, `worktree-npm-notice.py`, calls the same script's `install_notice()`. An async hook's output can't reach
+   Claude until the next turn, so this entry reads the lock and tells Claude, through
+   `additionalContext`, to wait before running anything that needs `node_modules`. A `PreToolUse`
+   gate was rejected: on `PreToolUse` the only channel that reaches the model is a block, and an
+   uncalibrated command matcher may not block.
+4. The install passes `--prefer-offline --no-audit --no-fund`, and its output goes to
+   `~/.claude/scratch/nm_install_<digest>.log` rather than a pipe. Stale locks are swept before each
+   install. The install lock now holds its owner's PID, so a lock whose owner has died stops
+   counting at once. A lock with no PID was written by the old hook, whose installs were all
+   killed, so it counts as dead too.
+5. The hook's messages are printed as one JSON object. Claude Code parses a hook's stdout as a
+   single value, so the two objects the hook used to print could not both be read.
+
+`WorktreeCreate` was rejected as the trigger. Configuring it replaces Claude Code's own git
+worktree creation, which is far more than starting an install needs.
+
 ## References
 
 - [ADR-015](015-suppress-hook-noise-in-claude-worktrees.md) — established the worktree detection
