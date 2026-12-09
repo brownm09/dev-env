@@ -59,6 +59,13 @@ class CountTests(unittest.TestCase):
         self.assertIn("COUNT=29", out)
         self.assertIn("twenty-ninth-plus", out)
 
+    def test_date_is_stored_in_canonical_form(self):
+        """Python 3.11+ parses 20261127; the file must still hold YYYY-MM-DD so sorting stays valid."""
+        f = self.dir / "c.txt"
+        self.run_main("record", str(f), "2026-11-28", "--base", "1")
+        self.run_main("record", str(f), "20261127")
+        self.assertEqual(f.read_text(encoding="utf-8"), "base 1\n2026-11-27\n2026-11-28\n")
+
     def test_errors(self):
         f = str(self.dir / "none.txt")
         self.assertEqual(self.run_main("record", f, "2026-11-27")[0], 1)

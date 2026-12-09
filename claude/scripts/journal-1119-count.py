@@ -7,8 +7,11 @@ number back instead of re-deriving it from prior prose.
 
 File format (``dev-env-1119-count.txt``)::
 
-    base <N>          # compose days counted before the first date below
-    YYYY-MM-DD        # one line per compose day that confirmed an occurrence, sorted
+    base <N>
+    YYYY-MM-DD
+
+``base`` is the number of compose days counted before the first date. Each following line is one
+compose day that confirmed an occurrence, sorted. No comments: any other line is an error.
 
 The count for a date is ``base`` plus its position among the dates. It depends only on the file's
 content, so after a draft branch is rebuilt on a fresh ``origin/main`` (take main's file, then run
@@ -52,8 +55,7 @@ def parse(text):
         if line.startswith("base "):
             base = int(line[5:])
         else:
-            datetime.date.fromisoformat(line)
-            dates.append(line)
+            dates.append(datetime.date.fromisoformat(line).isoformat())
     if base is None or base < 0:
         raise ValueError("missing or negative 'base N' line")
     return base, sorted(set(dates))
@@ -83,7 +85,7 @@ def main(argv):
         return 1
     cmd, path, date = args
     try:
-        datetime.date.fromisoformat(date)
+        date = datetime.date.fromisoformat(date).isoformat()
         if os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
                 base, dates = parse(fh.read())
