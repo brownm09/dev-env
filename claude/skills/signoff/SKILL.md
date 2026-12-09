@@ -136,7 +136,7 @@ output, a skill's instructions, which the usability evidence already quotes).
    ```bash
    git -C <repo> fetch origin signoff-assets          # absent the first time: then the next line
    git -C <repo> worktree add --orphan -b signoff-assets <path>   # first time only, with a README
-   git -C <repo> worktree add <path> origin/signoff-assets -B signoff-assets  # otherwise
+   git -C <repo> worktree add -B signoff-assets <path> origin/signoff-assets   # otherwise
    ```
 
    Commit with a pathspec of the new folder, push, and store **ASSETS_SHA**, the commit you pushed.
