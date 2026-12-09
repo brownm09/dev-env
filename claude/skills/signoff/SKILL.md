@@ -124,13 +124,14 @@ output, a skill's instructions, which the usability evidence already quotes).
 
 1. **Capture each changed screen at HEAD**, in every theme and colour mode the UI offers (a light
    and dark pair at least, where it has both), plus a phone-width view (375 px) when the UI is a web
-   page that can be used on a phone (one per changed screen, in the default theme). Use the UI where
+   page that can be used on a phone (one per changed screen, in the theme the app opens in). Use the UI where
    nothing real is written, as the usability test does (`~/.claude/templates/usability-evidence.md`
    section 2 step 1): the project's e2e mock or fixture data, a demo mode. A temporary Playwright
    spec that sets the theme the way the project's own e2e specs do and calls `screenshot()` works
    for a web app, and its config starts the servers itself; delete it afterwards, never commit it.
    Put the state the design is about on screen: the open menu, the error, the filled form. Name
-   each file `<n>-<screen>-<theme>.png`, numbered per screen, and the phone view
+   each file `<n>-<screen>-<theme>.png`, where `<n>` numbers the screen (1 for the first changed
+   screen, 2 for the next), and the phone view
    `<n>-<screen>-phone-<theme>.png`.
 2. **Commit them to the repo's `signoff-assets` branch**, an orphan branch that is never merged,
    under `pr-<N>/<HEAD7>/`. Work in a separate worktree, never the canonical checkout. If the fetch
@@ -151,7 +152,8 @@ output, a skill's instructions, which the usability evidence already quotes).
    the URL `gh pr comment` prints), check that the rendered HTML has one `<img` per file
    (`gh api repos/<owner>/<repo>/issues/comments/<id> -H "Accept: application/vnd.github.html+json" --jq .body_html`),
    and that one image URL loads: `curl -sL -o /dev/null -w "%{http_code} %{content_type}" "<url>"`
-   prints `200 image/png` (on a private repo, open it in the signed-in browser instead).
+   prints `200 image/png` (on a private repo, open it in the signed-in browser instead). If either
+   check fails, fix the tag or the push and edit the comment, before Step 5 asks.
 3. If the screenshots can't be taken (the UI won't start on this machine, the project's own e2e
    command included) or can't be pushed,
    the readout's Screenshots section says so and why, and Step 5 says it too: a disclosed gap, which
