@@ -530,6 +530,10 @@ Decision record: [ADR-153](../../../docs/adr/153-acceptance-criteria-filing-and-
    stops the review and is reported as a tool error.** It never becomes outcome `no-issue`.
    Record each issue's outcome: `parsed`, `exempt`, `none`, `empty`, or (no linked issues)
    `no-issue`.
+   **Proposal PR:** when there are no linked issues and `headRefName` starts with `docs/propose-`
+   (the branch `/propose` Step 10 creates, which forbids `Closes #N`), record outcome `exempt`
+   with `issue=none` and no finding. Say in the block that the PR was recognised as a proposal PR
+   by its head branch.
 2. **Assert the extraction is non-empty before judging anything.** For any outcome other than
    `parsed`, there is nothing to verify, so record the finding in step 5 and move on. Never emit
    an empty table, and never count a zero-row result as a pass.

@@ -333,7 +333,8 @@ EOF
 git push -u origin docs/propose-<slug>
 ```
 
-Do not use `Closes #N` — the linked issue tracks the feature work, not this proposal PR.
+Do not use `Closes #N` — the linked issue tracks the feature work, not this proposal PR. `/review` Step 2g recognises the `docs/propose-` branch and skips the
+no-issue finding.
 
 ---
 
