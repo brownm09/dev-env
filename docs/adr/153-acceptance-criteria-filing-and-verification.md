@@ -581,4 +581,8 @@ would override it by naming the issue in a line such as `Closes-anyway: #N`, and
   non-blocking until recalibrated.
 - The issue's remaining criterion, "one completed PR in each of dev-env, career-playbook, and
   lifting-logbook shows the table, and its linked issue shows ticked boxes or an evidence
-  comment", is post-merge by construction. It is tracked in [dev-env#1196](https://github.com/brownm09/dev-env/issues/1196) rather than claimed here.
+  comment", is post-merge by construction. [dev-env#1196](https://github.com/brownm09/dev-env/issues/1196) tracked it
+  and confirmed it on 2026-12-06: dev-env PR 1257 (issue #1256), lifting-logbook PR 1112 (issue #1111)
+  and career-playbook PR 2464 ([review](https://github.com/brownm09/career-playbook/pull/2464#issuecomment-7392732072),
+  [`Verified by`](https://github.com/brownm09/career-playbook/issues/2463#issuecomment-7392743576)) each show the
+  evidence block, the `outcome=parsed` marker and a `Verified by` comment on the issue.
