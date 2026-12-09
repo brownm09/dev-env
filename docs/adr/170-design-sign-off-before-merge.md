@@ -261,9 +261,11 @@ approved. Rejected in the same dialog:
 **Consequences.**
 
 - Binary files grow the repo's object store on a branch nobody merges, about 1-2 MB a UI sign-off
-  (#1927's 13 screenshots, 1.6 MB). A clone of only the default branch
-  (`git clone --single-branch`) skips them; deleting the branch and letting GitHub collect garbage
-  drops them, at the cost of the old readouts' images.
+  (#1927's 13 screenshots, 1.6 MB). A plain `git clone` and every `git fetch origin` a session runs
+  download them all; only `git clone --single-branch` skips them. If that cost grows noticeable, add
+  the negative refspec `^refs/heads/signoff-assets` to `remote.origin.fetch` on the machines that
+  fetch, or delete the branch and let GitHub collect the garbage, at the cost of the old readouts'
+  images.
 - Verified on a public repo (lifting-logbook, 2026-12-09): the blob URL with `?raw=true` returns
   `200 image/png` and the rendered comment has one `<img` per file. On a private repo GitHub serves
   the same URL only to signed-in readers of the repo, which is the user; not yet tried there.
