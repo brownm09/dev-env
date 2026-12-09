@@ -124,29 +124,36 @@ output, a skill's instructions, which the usability evidence already quotes).
 
 1. **Capture each changed screen at HEAD**, in every theme and colour mode the UI offers (a light
    and dark pair at least, where it has both), plus a phone-width view (375 px) when the UI is a web
-   page that can be used on a phone. Use the UI where nothing real is written, as the usability test
-   does (`~/.claude/templates/usability-evidence.md` section 2 step 1): the project's e2e mock or
-   fixture data, a demo mode. A temporary Playwright spec that sets the theme and calls
-   `screenshot()` works for a web app; delete it afterwards, never commit it. Put the state the
-   design is about on screen: the open menu, the error, the filled form. Name each file
-   `<n>-<screen>-<theme>.png`.
+   page that can be used on a phone (one per changed screen, in the default theme). Use the UI where
+   nothing real is written, as the usability test does (`~/.claude/templates/usability-evidence.md`
+   section 2 step 1): the project's e2e mock or fixture data, a demo mode. A temporary Playwright
+   spec that sets the theme the way the project's own e2e specs do and calls `screenshot()` works
+   for a web app, and its config starts the servers itself; delete it afterwards, never commit it.
+   Put the state the design is about on screen: the open menu, the error, the filled form. Name
+   each file `<n>-<screen>-<theme>.png`, numbered per screen, and the phone view
+   `<n>-<screen>-phone-<theme>.png`.
 2. **Commit them to the repo's `signoff-assets` branch**, an orphan branch that is never merged,
-   under `pr-<N>/<HEAD7>/`. Work in a separate worktree, never the canonical checkout:
+   under `pr-<N>/<HEAD7>/`. Work in a separate worktree, never the canonical checkout. If the fetch
+   finds the branch, check it out; if it reports no such ref, create it (`--orphan` needs git 2.42
+   or later), and add a `README.md` saying what the branch holds and that it is never merged:
 
    ```bash
-   git -C <repo> fetch origin signoff-assets          # absent the first time: then the next line
-   git -C <repo> worktree add --orphan -b signoff-assets <path>   # first time only, with a README
-   git -C <repo> worktree add -B signoff-assets <path> origin/signoff-assets   # otherwise
+   git -C <repo> fetch origin signoff-assets
+   git -C <repo> worktree add -B signoff-assets <path> origin/signoff-assets   # branch found
+   git -C <repo> worktree add --orphan -b signoff-assets <path>                # no such ref
    ```
 
-   Commit with a pathspec of the new folder, push, and store **ASSETS_SHA**, the commit you pushed.
-   Embed each image as
+   Commit with a pathspec of the new folder (and the README, the first time), push, and store
+   **ASSETS_SHA**, the commit you pushed (`git -C <path> rev-parse HEAD`). Embed each image as
    `<img src="https://github.com/<owner>/<repo>/blob/<ASSETS_SHA>/pr-<N>/<HEAD7>/<file>?raw=true" width="240" alt="<screen>, <theme> theme">`,
    pinned to the commit so a later push can't change what was approved. Keep quotation marks out
-   of `alt` text: one ends the attribute and drops the image. After posting, check that the
-   comment's rendered HTML has one `<img` per file
-   (`gh api repos/<owner>/<repo>/issues/comments/<id> -H "Accept: application/vnd.github.html+json" --jq .body_html`).
-3. If the screenshots can't be taken (no way to start the UI on this machine) or can't be pushed,
+   of `alt` text: one ends the attribute and drops the image. After posting (the comment id ends
+   the URL `gh pr comment` prints), check that the rendered HTML has one `<img` per file
+   (`gh api repos/<owner>/<repo>/issues/comments/<id> -H "Accept: application/vnd.github.html+json" --jq .body_html`),
+   and that one image URL loads: `curl -sL -o /dev/null -w "%{http_code} %{content_type}" "<url>"`
+   prints `200 image/png` (on a private repo, open it in the signed-in browser instead).
+3. If the screenshots can't be taken (the UI won't start on this machine, the project's own e2e
+   command included) or can't be pushed,
    the readout's Screenshots section says so and why, and Step 5 says it too: a disclosed gap, which
    doesn't block.
 
