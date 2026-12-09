@@ -632,6 +632,12 @@ a `fail` or `partial` accessibility check; a web page has no
 accessibility table; there is no **Try it yourself** line; or the commit it tested is older than a later change in the
 diff to what the user sees. Non-blocking for the same reason as above.
 
+**Screenshots.** When DESIGN_SIGNOFF is `yes`, the diff changes what a person sees in a browser or
+app window, and a sign-off readout (a comment carrying `<!-- design-signoff-readout: sha=`) exists
+for the head commit, report one non-blocking `maintainability` finding if that readout has no
+`## Screenshots` section, or has one with no image and no line saying why (`/signoff` Step 2b,
+dev-env#1525). Before any readout exists there is nothing to check: `/signoff` takes them.
+
 Proceed to Step 3.
 
 ---
