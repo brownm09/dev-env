@@ -112,6 +112,32 @@ worktrees were installing. The first prompt also blocked for the full 30 s.
    this one's free-space gate reclaims, so `reclaim-worktree-disk.py` skips a worktree whose lock
    is live (or whose state it can't read), and Tier 2's `npm cache clean` is skipped while any
    other worktree's lock is live.
+10. **The lock and the recorded outcome live in their own module, `_npm_install_state.py`**
+    (second review of PR #1533). Reclamation imports it plainly instead of loading the whole
+    installer by path, so a fault elsewhere in the installer can't make every worktree look busy;
+    when the lock still can't be read, the skip names the cause. The lock key is the worktree
+    path resolved and case-folded, so the hook's payload `cwd` and `git worktree list`'s path for
+    the same worktree find the same lock.
+11. **Bounds count every stage the lock covers.** `LOCK_HOLD_MAX_SECONDS` is the reclaim ladder
+    (300 s + 60 s), npm (1,200 s) and the kill (60 s), 1,620 s. The stale window is 1,800 s, and
+    `--wait` gives up only after the hold bound plus 120 s. The async entries' `timeout` reads
+    1,800 to match: Claude Code doesn't enforce it, and a 30 there contradicted the real bound.
+12. **A pending repair is announced before Claude acts.** The async audit can start a repair
+    `npm ci` during the turn, so the notice runs the same read-only scan while this session's audit
+    sentinel is unwritten and warns when it would repair. The scan costs about 1.5 s cold and 0.3 s
+    warm on a lifting-logbook tree, at most once or twice a session. For this to stay bounded, a
+    healthy tree now writes the session sentinel too, which ADR-142 always intended: before, a
+    healthy tree was rescanned on every prompt.
+13. **The recorded outcome expires on its inputs.** A failure holds back retries for an hour from
+    the failure time stored in the record (reporting it doesn't restart the hour). A
+    no-dependency success holds only while `package.json` and `package-lock.json` are unchanged.
+    Records older than 30 days are swept. `--wait` doesn't repeat a failure that predates a
+    rebuilt `node_modules`.
+14. **The notices were tested on a fresh agent** (PR #1533's usability evidence) and reworded:
+    "starting now" instead of "starts on this event", a refusal says how much space an install
+    needs and not to delete anything unasked, only the install command the worktree needs is
+    named, and `--wait`'s single line is the result (it exits 0 either way). The `--wait`
+    command is single-quoted, so a folder name with `$` or a backtick can't run anything.
 
 `WorktreeCreate` was rejected as the trigger. Configuring it replaces Claude Code's own git
 worktree creation, which is far more than starting an install needs.

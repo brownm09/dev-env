@@ -285,7 +285,7 @@
             "type": "command",
             "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-install.py",
             "async": true,
-            "timeout": 30
+            "timeout": 1800
           },
           {
             "type": "command",
@@ -347,7 +347,7 @@
             "type": "command",
             "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/worktree-npm-install.py",
             "async": true,
-            "timeout": 30
+            "timeout": 1800
           },
           {
             "type": "command",

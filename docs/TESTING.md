@@ -263,7 +263,11 @@ For a one-line navigational map of the older tests, see
    quiet), `--wait` returning when the lock is released, the notice hook's output under each event's
    own name (run as a subprocess), a malformed payload exiting 0 with no traceback, Tier 2 skipping
    `npm cache clean` during another install, and `reclaim-worktree-disk.py` skipping a worktree
-   mid-install.
+   mid-install (and naming the cause when the lock can't be read). After the second review: the
+   lock key matches across path spellings, the notice warns before a repair, the `--wait` command
+   single-quotes a hostile path, a no-dependency hold ends when `package-lock.json` changes,
+   reporting a failure keeps its time, `--wait` doesn't call a rebuilt tree broken, and the
+   hold bound counts the reclaim ladder, npm and the kill.
 
    ```bash
    py -3 claude/scripts/tests/test_worktree_npm_install.py

@@ -45,7 +45,7 @@ def main() -> None:
     installer = _installer()
     if not installer.is_eligible_worktree(cwd_path):
         return
-    text = installer.install_notice(cwd_path)
+    text = installer.install_notice(cwd_path, payload.get("session_id", "") or "")
     if text is None:
         return
     # Literal events only (see _hookout.emit_advisory's migration note).

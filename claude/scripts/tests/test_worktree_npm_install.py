@@ -338,11 +338,15 @@ def test_install_lock_reclaims_a_stale_lock() -> str:
 def test_install_timeout_is_inside_the_stale_window() -> str:
     # A lock older than the stale window is reclaimed. If an install could outlive
     # it, a second install could start over a live one (dev-env#1072).
-    assert wni.INSTALL_TIMEOUT_SECONDS < wni.INSTALL_LOCK_STALE_SECONDS, (
-        f"install timeout {wni.INSTALL_TIMEOUT_SECONDS}s must be below the lock's "
+    # The lock is held through the reclaim ladder, npm and the kill, not npm alone.
+    total = (wni.RECLAIM_TIER1_SECONDS + wni.RECLAIM_TIER2_SECONDS
+             + wni.INSTALL_TIMEOUT_SECONDS + wni.KILL_SECONDS)
+    assert wni.LOCK_HOLD_MAX_SECONDS == total, "the hold bound must count every stage"
+    assert wni.LOCK_HOLD_MAX_SECONDS < wni.INSTALL_LOCK_STALE_SECONDS, (
+        f"the longest hold {wni.LOCK_HOLD_MAX_SECONDS}s must be below the lock's "
         f"stale window {wni.INSTALL_LOCK_STALE_SECONDS}s"
     )
-    return "an install is stopped before its lock can be reclaimed"
+    return f"reclaim + npm + kill ({wni.LOCK_HOLD_MAX_SECONDS}s) ends before the lock goes stale"
 
 
 def test_sweep_removes_only_stale_locks() -> str:
@@ -377,7 +381,7 @@ def test_install_notice_tracks_install_state() -> str:
         assert acquire_install_lock(wt, scratch=scratch)
         running = wni.install_notice(wt, scratch=scratch)
         assert running and "installing" in running, "install running -> wait notice"
-        assert f'--wait "{wt.as_posix()}"' in running, "the notice must give the --wait command"
+        assert f"--wait {wt.as_posix()}" in running, "the notice must give the --wait command"
         lock = wni._scratch_marker(wni.INSTALL_LOCK_PREFIX, wni._worktree_digest(str(wt)), scratch)
         stale = time.time() - (wni.INSTALL_LOCK_STALE_SECONDS + 60)
         os.utime(lock, (stale, stale))
@@ -405,9 +409,12 @@ def test_run_bounded_kills_the_whole_tree() -> str:
             'py -3 -c "import os,time,pathlib; '
             f"pathlib.Path(r'{pid_file}').write_text(str(os.getpid())); time.sleep(120)\""
         )
-        code, elapsed = wni.run_bounded(child, d, Path(d) / "out.log", 5)
+        # 20 s, not 5: on a loaded host the launcher and interpreter can take several
+        # seconds to start, and the child must have written its PID before the kill.
+        code, elapsed = wni.run_bounded(child, d, Path(d) / "out.log", 20)
         assert code is None, f"a timed-out run must report None, got {code}"
-        assert elapsed < 60, f"the kill must not wait out the child ({elapsed:.0f}s)"
+        assert elapsed < 80, f"the kill must not wait out the child ({elapsed:.0f}s)"
+        assert pid_file.exists(), "the child never started inside 20 s; the host is too loaded to test the kill"
         pid = pid_file.read_text().strip()
         alive = subprocess.run(
             ["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True
@@ -503,26 +510,33 @@ def test_messages_print_as_one_json_object() -> str:
 
 def test_lock_race_between_processes_has_one_winner() -> str:
     # SessionStart and UserPromptSubmit start the install moments apart (dev-env#1072),
-    # so the lock must be exclusive across processes, not just within one.
+    # so the lock must be exclusive across processes, not just within one. Every
+    # child holds until the parent has all four results, so a child that starts late
+    # still races a live winner rather than finding its lock dead.
     with tempfile.TemporaryDirectory() as scratch_dir:
-        go = time.time() + 3
+        release = Path(scratch_dir) / "release.txt"
+        go = time.time() + 5
         child = (
             "import importlib.util, sys, time\n"
             f"sys.path.insert(0, r'{SCRIPT.parent}')\n"
-            f"spec = importlib.util.spec_from_file_location('w', r'{SCRIPT}')\n"
-            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+            "import _npm_install_state as m\n"
             "from pathlib import Path\n"
             f"time.sleep(max(0, {go} - time.time()))\n"
             "won = m.acquire_install_lock(Path('C:/repo/.claude/worktrees/race'),"
             f" scratch=Path(r'{scratch_dir}'))\n"
             "print('WON' if won else 'LOST', flush=True)\n"
-            "time.sleep(4)\n"
+            "end = time.time() + 120\n"
+            f"while not Path(r'{release}').exists() and time.time() < end:\n"
+            "    time.sleep(0.1)\n"
         )
         procs = [
             subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, text=True)
             for _ in range(4)
         ]
-        results = [p.communicate(timeout=60)[0].strip() for p in procs]
+        results = [p.stdout.readline().strip() for p in procs]
+        release.write_text("go", encoding="utf-8")
+        for p in procs:
+            p.communicate(timeout=60)
     assert results.count("WON") == 1, f"exactly one process must win the lock, got {results}"
     return "four processes race for one worktree's lock; exactly one wins"
 
@@ -566,14 +580,26 @@ def test_install_shell_keeps_the_lock_live() -> str:
     return "the lock stays live while the install shell runs, even after the hook dies"
 
 
+def test_lock_key_survives_path_spelling() -> str:
+    # The hook keys the lock on the payload cwd; reclaim-worktree-disk.py looks it up
+    # with git's resolved path. Different slashes or case must find the same lock.
+    with tempfile.TemporaryDirectory() as scratch_dir, tempfile.TemporaryDirectory() as root:
+        scratch = Path(scratch_dir)
+        wt = Path(root) / "Wt"
+        wt.mkdir()
+        assert acquire_install_lock(wt, scratch=scratch)
+        other_spelling = Path(str(wt.resolve()).replace("/", "\\"))
+        assert wni.install_running(other_spelling, scratch=scratch), "backslashes, resolved"
+        if os.name == "nt":
+            assert wni.install_running(Path(str(wt).upper()), scratch=scratch), "case-folded on Windows"
+    return "one worktree, one lock key, however its path is spelled"
+
+
 def _write_result(wt: Path, scratch: Path, age: float = 0, **fields) -> None:
-    path = wni._result_path(wt, scratch)
-    data = {"ok": False, "empty": False, "text": "", "reported": False}
+    data = {"ok": False, "kind": "refused", "empty": False, "text": "",
+            "at": time.time() - age, "inputs": wni._state._inputs(wt), "reported": False}
     data.update(fields)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    if age:
-        then = time.time() - age
-        os.utime(path, (then, then))
+    wni._result_path(wt, scratch).write_text(json.dumps(data), encoding="utf-8")
 
 
 def test_notice_after_a_failed_or_empty_install() -> str:
@@ -582,19 +608,61 @@ def test_notice_after_a_failed_or_empty_install() -> str:
     with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as scratch_dir:
         scratch = Path(scratch_dir)
         wt = Path(root)
+        (wt / "package-lock.json").write_text("{}", encoding="utf-8")
         _write_result(wt, scratch, text="`npm ci` was refused: too little free disk space")
         first = wni.install_notice(wt, scratch=scratch)
         assert first and "refused" in first and "didn't complete" in first, first
+        assert f"{wni.HARD_FLOOR_GB:.0f} GB" in first, "a refusal says how much space is needed"
+        assert "or `npm install`" not in first, "only the command this worktree needs"
         assert wni.install_held_back(wt, scratch=scratch), "no retry inside the window"
         assert wni.install_notice(wt, scratch=scratch) is None, "a failure is reported once"
+        kept = wni.read_install_result(wt, scratch)
+        assert kept["reported"] and abs(kept["at"] - time.time()) < 60, (
+            "reporting must not move the failure time, or each report restarts the hold"
+        )
         _write_result(wt, scratch, age=wni.FAILED_RETRY_SECONDS + 60, reported=True)
         assert not wni.install_held_back(wt, scratch=scratch), "the window ends"
         retry = wni.install_notice(wt, scratch=scratch)
-        assert retry and "starts on this event" in retry, "after the window the install retries"
-        _write_result(wt, scratch, ok=True, empty=True, text="`npm ci` finished in 1 s")
+        assert retry and "starting now" in retry, "after the window the install retries"
+        _write_result(wt, scratch, ok=True, kind="ok", empty=True, text="`npm ci` finished in 1 s")
         assert wni.install_notice(wt, scratch=scratch) is None, "nothing to install -> quiet"
         assert wni.install_held_back(wt, scratch=scratch), "and no install reruns"
-    return "failure reported once and held back for the window; a no-dependency package goes quiet"
+        later = time.time() + 5
+        os.utime(wt / "package-lock.json", (later, later))
+        assert not wni.install_held_back(wt, scratch=scratch), "new dependencies end the hold"
+        assert "starting now" in (wni.install_notice(wt, scratch=scratch) or ""), (
+            "and the notice says an install is starting"
+        )
+    return "failure reported once, held an hour from when it happened; no-dependency hold ends when the inputs change"
+
+
+def test_notice_warns_before_a_repair() -> str:
+    # The async audit can start a repair `npm ci` while Claude acts on this turn, so
+    # the synchronous notice warns when this session's audit will find a truncation.
+    with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as scratch_dir:
+        wt = Path(root)
+        (wt / "package-lock.json").write_text("{}", encoding="utf-8")
+        nm = wt / "node_modules"
+        (nm / "react").mkdir(parents=True)
+        (nm / "react" / "package.json").write_text("{}", encoding="utf-8")
+        (nm / "zod").mkdir()
+        (nm / "zod" / "index.js").write_text("x", encoding="utf-8")   # partial
+        with mock.patch.object(wni._hookutil, "SCRATCH", Path(scratch_dir)):
+            text = wni.install_notice(wt, "sess-1")
+            assert text and "truncated" in text and "--wait" in text, text
+            wni._hookutil.sentinel_path(
+                wni.AUDIT_SENTINEL_PREFIX, wni.audit_sentinel_key(str(wt), "sess-1")
+            ).write_text("", encoding="utf-8")
+            assert wni.install_notice(wt, "sess-1") is None, "once the audit ran, no rescan"
+            (nm / "zod" / "package.json").write_text("{}", encoding="utf-8")
+            assert wni.install_notice(wt, "sess-2") is None, "a healthy tree -> silent"
+    return "a pending repair is announced before Claude acts; silent once audited or healthy"
+
+
+def test_wait_command_is_shell_safe() -> str:
+    cmd = wni._wait_command(Path("C:/x/.claude/worktrees/a$(touch pwned)`id`"))
+    assert "'C:/x/.claude/worktrees/a$(touch pwned)`id`'" in cmd, cmd
+    return "a path with $() or backticks is single-quoted in the --wait command"
 
 
 def test_wait_mode_returns_when_the_install_ends() -> str:
@@ -607,10 +675,12 @@ def test_wait_mode_returns_when_the_install_ends() -> str:
         assert acquire_install_lock(wt, scratch=scratch)
 
         def finish() -> None:
-            time.sleep(1)
-            (wt / "node_modules").mkdir()
-            wni._record_result(wt, True, "`npm ci` finished in 1 s", scratch=scratch)
-            release_install_lock(wt, scratch=scratch)
+            try:
+                time.sleep(1)
+                (wt / "node_modules").mkdir()
+                wni._record_result(wt, True, "ok", "`npm ci` finished in 1 s", scratch=scratch)
+            finally:
+                release_install_lock(wt, scratch=scratch)
 
         t = threading.Thread(target=finish)
         start = time.monotonic()
@@ -620,10 +690,36 @@ def test_wait_mode_returns_when_the_install_ends() -> str:
         assert time.monotonic() - start >= 0.9, "it must wait while the lock is held"
         assert "node_modules is ready" in line, line
         shutil.rmtree(wt / "node_modules")
-        _write_result(wt, scratch, text="`npm ci` failed (exit 1)")
+        _write_result(wt, scratch, kind="failed", text="`npm ci` failed (exit 1)")
         line = wni.wait_for_install(wt, scratch=scratch, poll=0.1, start_window=0.3)
         assert "didn't complete" in line and "exit 1" in line, line
-    return "--wait returns when the lock is released and reports ready, failed, or nothing ran"
+        _write_result(wt, scratch, age=120, kind="failed", text="`npm ci` failed (exit 1)")
+        (wt / "node_modules").mkdir()
+        line = wni.wait_for_install(wt, scratch=scratch, poll=0.1, start_window=0.3)
+        assert "node_modules is ready" in line, "a tree rebuilt after the failure is not called broken"
+    return "--wait returns when the lock is released; reports ready, failed, or nothing ran"
+
+
+def test_wait_cli_survives_a_cp1252_console() -> str:
+    # The Bash tool reads --wait's line through a cp1252 pipe here. A recorded text
+    # with a character cp1252 lacks must not crash it into a traceback.
+    with tempfile.TemporaryDirectory() as home:
+        wt = Path(home) / "wt"
+        (wt / "node_modules").mkdir(parents=True)
+        scratch = Path(home) / ".claude" / "scratch"
+        scratch.mkdir(parents=True)
+        data = {"ok": False, "kind": "failed", "empty": False, "text": "npm → failed ☃",
+                "at": time.time() + 3600, "inputs": [None, None], "reported": True}
+        wni._result_path(wt, scratch).write_text(json.dumps(data), encoding="utf-8")
+        env = dict(os.environ, USERPROFILE=home, HOME=home, PYTHONIOENCODING="cp1252")
+        out = subprocess.run(
+            [sys.executable, str(SCRIPT), "--wait", str(wt)], capture_output=True,
+            env=env, timeout=60,
+        )
+    assert out.returncode == 0, out.stderr.decode("cp1252", "replace")
+    assert b"Traceback" not in out.stderr, out.stderr.decode("cp1252", "replace")
+    assert b"didn't complete" in out.stdout, out.stdout
+    return "--wait prints its line on a cp1252 console, replacing what it can't encode"
 
 
 def _hook_run(script: Path, payload) -> "subprocess.CompletedProcess":
@@ -688,19 +784,23 @@ def test_reclaim_skips_a_worktree_mid_install() -> str:
     )
     rwd = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(rwd)
-    with tempfile.TemporaryDirectory() as scratch_dir:
-        wt = "C:/repo/.claude/worktrees/busy"
+    with tempfile.TemporaryDirectory() as scratch_dir, tempfile.TemporaryDirectory() as root:
+        wt = str(Path(root) / "busy")
         with mock.patch.object(wni._hookutil, "SCRATCH", Path(scratch_dir)):
-            assert not rwd.install_in_progress(wt), "no lock -> not in progress"
+            assert rwd.install_skip_reason(wt) is None, "no lock -> not skipped"
             assert acquire_install_lock(Path(wt))
-            assert rwd.install_in_progress(wt), "a live lock -> in progress, so not stripped"
+            reason = rwd.install_skip_reason(str(Path(wt).resolve()))
+            assert reason and "in progress" in reason, "a live lock -> skipped, not stripped"
             release_install_lock(Path(wt))
-            assert not rwd.install_in_progress(wt)
-    with mock.patch.object(rwd, "_installer", side_effect=RuntimeError("boom")):
-        assert rwd.install_in_progress(wt), "an unknown state must not lead to a delete"
+            assert rwd.install_skip_reason(wt) is None
+        with mock.patch.object(wni._state, "install_running", side_effect=RuntimeError("boom")):
+            reason = rwd.install_skip_reason(wt)
+        assert reason and "unreadable" in reason and "boom" in reason, (
+            "an unknown state skips, and says why instead of claiming an install"
+        )
     src = (SCRIPT.parent / "reclaim-worktree-disk.py").read_text(encoding="utf-8")
-    assert "if install_in_progress(path):" in src, "reclaim_one must check it before stripping"
-    return "reclaim skips a worktree whose install lock is live, and when it can't tell"
+    assert "npm_reason = install_skip_reason(path)" in src, "reclaim_one must check it before stripping"
+    return "reclaim skips a worktree mid-install, and names the cause when it can't tell"
 
 
 def test_scan_healthy_tree_is_clean() -> str:
@@ -901,6 +1001,10 @@ def main() -> int:
         ("eligible worktree shape", test_eligible_worktree_shape),
         ("lock race between processes: one winner", test_lock_race_between_processes_has_one_winner),
         ("release only by the owner", test_release_only_by_the_owner),
+        ("lock key survives path spelling", test_lock_key_survives_path_spelling),
+        ("notice warns before a repair", test_notice_warns_before_a_repair),
+        ("--wait command is shell-safe", test_wait_command_is_shell_safe),
+        ("--wait survives a cp1252 console", test_wait_cli_survives_a_cp1252_console),
         ("install shell keeps the lock live", test_install_shell_keeps_the_lock_live),
         ("notice after a failed or empty install", test_notice_after_a_failed_or_empty_install),
         ("--wait returns when the install ends", test_wait_mode_returns_when_the_install_ends),
