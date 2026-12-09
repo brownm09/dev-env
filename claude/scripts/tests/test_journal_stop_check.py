@@ -29,7 +29,9 @@ Three layers, mirroring this repo's hook-test convention:
       names the archive MCP tool + the list_sessions lookup, and (ADR-091
       Amendment 3, dev-env#1002) unconditionally names the explicit-agreement/
       never-speculative invariant -- this does NOT depend on any transcript scan,
-      so it survives a detection miss in in_flight_work_note().
+      so it survives a detection miss in in_flight_work_note(); and (ADR-091
+      Amendment 6, dev-env#1516) names the six session archive criteria and
+      links detail-session-archive instead of saying "archive this session now".
     - parse_stop_hook_active(): True only when the payload sets the flag; False on
       false / missing / empty / malformed / non-dict stdin (never suppresses a
       genuine first Stop).
