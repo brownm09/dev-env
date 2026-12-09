@@ -460,6 +460,7 @@ def effective_merge_dir(command: str, cwd: str) -> str | None:
 # Wait for `gh pr view`; the REST retry adds up to _gh_rest's 20 s. hook-dispatch.py's merge-family
 # budgets must exceed this (test_hook_dispatch.py).
 GH_CONFIRM_TIMEOUT_SECONDS = 15
+GH_CONFIRM_WORST_CASE_SECONDS = GH_CONFIRM_TIMEOUT_SECONDS + 20  # plus _gh_rest's 20 s REST retry
 
 
 def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | None:

@@ -221,9 +221,9 @@ def test_merge_family_budgets_cover_gh_confirmation() -> str:
         if re.search(r"\bconfirm_merge_via_gh\(", p.read_text(encoding="utf-8")) and p.name != "_hookio.py"
     ]
     assert "post-merge-tile-checkpoint" in names, names
-    low = {n: hd.budget_for(n) for n in names if hd.budget_for(n) < _hookio.GH_CONFIRM_TIMEOUT_SECONDS}
-    assert not low, f"budgets below the {_hookio.GH_CONFIRM_TIMEOUT_SECONDS}s gh confirmation timeout: {low}"
-    return f"{len(names)} merge-family handlers have budgets of at least {_hookio.GH_CONFIRM_TIMEOUT_SECONDS}s"
+    low = {n: hd.budget_for(n) for n in names if hd.budget_for(n) < _hookio.GH_CONFIRM_WORST_CASE_SECONDS}
+    assert not low, f"budgets below the {_hookio.GH_CONFIRM_WORST_CASE_SECONDS}s worst-case gh confirmation wait: {low}"
+    return f"{len(names)} merge-family handlers have budgets of at least {_hookio.GH_CONFIRM_WORST_CASE_SECONDS}s"
 
 
 def main() -> int:
