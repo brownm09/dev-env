@@ -231,6 +231,50 @@ Open Claude, and falls back to `claude:` when the variable holds no such id (a C
 The link is undocumented, found in the app's URL handler (version 18.19841.1); if an update drops it,
 the click opens the app as before.
 
+## Amendment 4 (2026-12-09): screenshots for a change to a running UI
+
+While signing off on
+[merickvaughn/lifting-logbook#1927](https://github.com/merickvaughn/lifting-logbook/pull/1927), a
+new History tab in four themes, the user asked that sign-offs for UI changes include screenshots, as
+a global rule ([dev-env#1525](https://github.com/brownm09/dev-env/issues/1525)). The readout
+described the screens; the user had to run the branch to see them.
+
+**Decision.** When a sign-off PR changes what a person sees in a browser or app window, `/signoff`
+Step 2b captures each changed screen at the head commit, in every theme and colour mode, plus a
+phone-width view for a web page used on phones, from the same no-writes UI the usability test uses.
+The session sends the files with `SendUserFile` before asking, and the readout gets a
+`## Screenshots` section embedding them. Output read as text (hook messages, command output, skill
+instructions) is quoted, as before. A carried-forward approval keeps the earlier screenshots, since
+nothing on screen changed; a substantial change gets a new readout and new screenshots.
+
+**Where the images live.** GitHub's API can't attach an image to a comment, so the readout needs a
+URL. The user chose an orphan `signoff-assets` branch in the PR's own repo, never merged, with one
+folder per PR and commit (`pr-<N>/<sha7>/`), embedded by blob URLs pinned to the assets commit.
+They render inline for anyone who can read the repo, and a later push can't change what was
+approved. Rejected in the same dialog:
+
+- **Session only** (send them, list local paths in the readout): adds nothing to the repo, but the
+  PR's record has no pictures, and an approval ticked on GitHub happens without seeing them.
+- **Release assets** (a draft release per repo): nothing in git history, but release-asset images
+  don't render inline in comments on a private repo, so the readout would carry links, not pictures.
+
+**Consequences.**
+
+- Binary files grow the repo's object store on a branch nobody merges, about 1-2 MB a UI sign-off
+  (#1927's 13 screenshots, 1.6 MB). A plain `git clone` and every `git fetch origin` a session runs
+  download them all; only `git clone --single-branch` skips them. If that cost grows noticeable, add
+  the negative refspec `^refs/heads/signoff-assets` to `remote.origin.fetch` on the machines that
+  fetch, or delete the branch and let GitHub collect the garbage, at the cost of the old readouts'
+  images.
+- Verified on a public repo (lifting-logbook, 2026-12-09): the blob URL with `?raw=true` returns
+  `200 image/png` and the rendered comment has one `<img` per file. On a private repo GitHub serves
+  the same URL only to signed-in readers of the repo, which is the user; not yet tried there.
+- `/review` Step 2h reports a non-blocking finding when the readout for a UI change has no
+  Screenshots section. Like the usability-evidence checks, it is a model's judgement of whether a
+  diff changes a screen, uncalibrated (ADR-144), so it never blocks.
+- First instance: [the screenshots on #1927](https://github.com/merickvaughn/lifting-logbook/pull/1927#issuecomment-7558684012),
+  at assets commit `f693251`.
+
 ## References
 
 - Bacchelli, A. and Bird, C., [Expectations, Outcomes, and Challenges of Modern Code Review](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/), ICSE 2013 (read from a search summary only).

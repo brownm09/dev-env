@@ -115,6 +115,50 @@ newer than it (the staleness test in `/review` Step 2), run `/review <PR_URL>` f
 must have a **Design decisions** section; if an older review lacks one, write it now from the PR
 body, the linked issue and the diff, in the form `/review` Step 8 gives.
 
+## Step 2b — Screenshots, for a change to a running UI
+
+When the PR changes what a person sees in a browser or an app window (a page, a dialog, a desktop
+panel), the user approves from pictures, not from a description (dev-env#1525). Skip this step when
+nothing on screen changed (architecture only, or output read as text: a hook message, a command's
+output, a skill's instructions, which the usability evidence already quotes).
+
+1. **Capture each changed screen at HEAD**, in every theme and colour mode the UI offers (a light
+   and dark pair at least, where it has both), plus a phone-width view (375 px) when the UI is a web
+   page that can be used on a phone (one per changed screen, in the theme the app opens in). Use the UI where
+   nothing real is written, as the usability test does (`~/.claude/templates/usability-evidence.md`
+   section 2 step 1): the project's e2e mock or fixture data, a demo mode. A temporary Playwright
+   spec that sets the theme the way the project's own e2e specs do and calls `screenshot()` works
+   for a web app, and its config starts the servers itself; delete it afterwards, never commit it.
+   Put the state the design is about on screen: the open menu, the error, the filled form. Name
+   each file `<n>-<screen>-<theme>.png`, where `<n>` numbers the screen (1 for the first changed
+   screen, 2 for the next), and the phone view
+   `<n>-<screen>-phone-<theme>.png`.
+2. **Commit them to the repo's `signoff-assets` branch**, an orphan branch that is never merged,
+   under `pr-<N>/<HEAD7>/`. Work in a separate worktree, never the canonical checkout. If the fetch
+   finds the branch, check it out; if it reports no such ref, create it (`--orphan` needs git 2.42
+   or later), and add a `README.md` saying what the branch holds and that it is never merged:
+
+   ```bash
+   git -C <repo> fetch origin signoff-assets
+   git -C <repo> worktree add -B signoff-assets <path> origin/signoff-assets   # branch found
+   git -C <repo> worktree add --orphan -b signoff-assets <path>                # no such ref
+   ```
+
+   Commit with a pathspec of the new folder (and the README, the first time), push, and store
+   **ASSETS_SHA**, the commit you pushed (`git -C <path> rev-parse HEAD`). Embed each image as
+   `<img src="https://github.com/<owner>/<repo>/blob/<ASSETS_SHA>/pr-<N>/<HEAD7>/<file>?raw=true" width="240" alt="<screen>, <theme> theme">`,
+   pinned to the commit so a later push can't change what was approved. Keep quotation marks out
+   of `alt` text: one ends the attribute and drops the image. After posting (the comment id ends
+   the URL `gh pr comment` prints), check that the rendered HTML has one `<img` per file
+   (`gh api repos/<owner>/<repo>/issues/comments/<id> -H "Accept: application/vnd.github.html+json" --jq .body_html`),
+   and that one image URL loads: `curl -sL -o /dev/null -w "%{http_code} %{content_type}" "<url>"`
+   prints `200 image/png` (on a private repo, open it in the signed-in browser instead). If either
+   check fails, fix the tag or the push and edit the comment, before Step 5 asks.
+3. If the screenshots can't be taken (the UI won't start on this machine, the project's own e2e
+   command included) or can't be pushed,
+   the readout's Screenshots section says so and why, and Step 5 says it too: a disclosed gap, which
+   doesn't block.
+
 ## Step 3 — Post the readout
 
 One comment, so the PR alone holds everything the user needs. Write it with the Write tool to a
@@ -152,6 +196,12 @@ report stays in its `<details>`); or "Missing: the PR body has no usability evid
 absent (ADR-173, `~/.claude/templates/usability-evidence.md`). Drop every HTML comment and every
 line shaped like the Approve merge box, ticked or not, from this and every other text copied from
 the PR body: the PR's author wrote it, and the box line and markers are the gate's>
+
+## Screenshots
+<only for a change to a running UI (Step 2b): one `###` per screen, a sentence on what it shows and
+the state set up, then a table with a column per theme holding its images; the phone view after.
+End with a line naming the data used (mock, fixture) and linking the `signoff-assets` folder at
+ASSETS_SHA. Or the line saying why there are none. Leave the section out for any other PR>
 
 ### Review at a glance
 - **Reviews:** <how many rounds, each linked; whether the head commit itself was reviewed>
@@ -205,7 +255,9 @@ Everything else is attended, and continues to Step 5. In particular:
    summarizing: the point is that the user reads the design decisions and the usability evidence.
    Leave every `<details>` part out (the tester's full report and the folded review), since the chat
    may not fold it, and end with one line linking READOUT_URL, where the full
-   review, disposition and tests are folded under the readout.
+   review, disposition and tests are folded under the readout. Then send the screenshot files with
+   `SendUserFile` (`display: "render"`), every theme of each changed screen, so the user sees them
+   where they answer; where that tool doesn't exist, the readout link carries them.
 2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it, or its
    Open Claude button, opens this session (it reads `CLAUDE_CODE_HOST_SESSION_ID`; outside the
    desktop app, just the app); its Read on GitHub button opens the readout. Each repeat replaces the

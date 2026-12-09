@@ -96,7 +96,10 @@ re-run. Record the commit each re-run used (section 3).
    disposition like any other; none blocks the merge by itself. A problem in content the page embeds from elsewhere (GitHub's rendered `body_html`, a third-party
    widget) is in the UI the user sees: record it as `confirmed: <where that content comes from>`,
    and file it where that content is written (`filed #N`), even when that is outside this PR's code.
-6. **Read a pass with care.** A model tester finishes tasks that people fail and reads text people
+6. **Screenshots are separate.** The task test runs on one theme; the screenshots the user approves
+   from cover every theme and colour mode, and are taken at sign-off from the same no-writes UI
+   (`/signoff` Step 2b, dev-env#1525). They don't go in this section.
+7. **Read a pass with care.** A model tester finishes tasks that people fail and reads text people
    skim, so a pass is weak evidence; a failure or a hesitation is a finding.
 
 ## 3. The form
