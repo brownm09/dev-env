@@ -122,6 +122,10 @@ panel), the user approves from pictures, not from a description (dev-env#1525). 
 nothing on screen changed (architecture only, or output read as text: a hook message, a command's
 output, a skill's instructions, which the usability evidence already quotes).
 
+Pictures already committed to `signoff-assets` under `pr-<N>/<HEAD7>/` as evidence for this commit
+(CLAUDE.md, *Keep every screenshot or GIF*) are reused: embed them and capture only the screens,
+themes or GIF still missing.
+
 1. **Capture each changed screen at HEAD**, in every theme and colour mode the UI offers (a light
    and dark pair at least, where it has both), plus a phone-width view (375 px) when the UI is a web
    page that can be used on a phone (one per changed screen, in the theme the app opens in). Use the UI where
