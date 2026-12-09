@@ -2,8 +2,8 @@
 
 **Date:** 2026-07-08
 **Status:** Accepted
-**Amended:** 2026-07-09, 2026-08-15, 2026-08-16, 2026-10-30, 2026-11-05 (five amendments — see Amendment sections below)
-**Tags:** hooks, stop, journal, archive, session-archiving, exit-code, stderr, claude-facing, adr-021, adr-088, false-positive, manifest, open-prs, session-scoping, sentinel, adr-064, cross-session, in-flight-work, todowrite, background-agent, latency, network, remote-tracking-refs
+**Amended:** 2026-07-09, 2026-08-15, 2026-08-16, 2026-10-30, 2026-11-05, 2026-12-08 (six amendments — see Amendment sections below)
+**Tags:** hooks, stop, journal, archive, session-archiving, exit-code, stderr, claude-facing, adr-021, adr-088, false-positive, manifest, open-prs, session-scoping, sentinel, adr-064, cross-session, in-flight-work, todowrite, background-agent, latency, network, remote-tracking-refs, archive-criteria
 
 ---
 
@@ -595,3 +595,37 @@ named until the newer ones are resolved. It stays on disk either way.
 **References:** [dev-env#1221](https://github.com/brownm09/dev-env/issues/1221).
 `test_e2e_untracked_stale_stub_is_kept_and_reported` and its `*_draft.md` sibling fail against the
 old implementation.
+
+---
+
+## Amendment 6 (2026-12-08) — the reminder checks the six archive criteria instead of saying "archive now" (dev-env#1516)
+
+**The problem.** The reminder opened with "Archive this session now", so a pushed stub read as
+enough to archive. The user archives a session only when six criteria hold: every PR it opened is
+merged; the change is deployed where the project has a deploy pipeline; every follow-up has a GitHub
+issue; every follow-up card was started or handed off; its journal entry is complete, including its
+day composed to engineering-journal `main`; and every child session it started meets the same
+criteria. Those criteria were written down nowhere, and the reminder checked none of them. One of
+them cannot hold when the reminder fires: a stub just pushed to `draft/YYYY-MM-DD` has not been
+composed yet.
+
+**The decision.** The criteria are now a rule in `claude/CLAUDE.md` (Session Summaries & Tile
+Tracking), with how to check each one in `docs/REFERENCE.md` → *Detail: Session archive*.
+`archive_reminder_message()` no longer tells Claude to archive. It says a pushed stub alone does
+not make the session archivable, lists the six criteria, links the detail section, and tells
+Claude to name the unmet criteria and stop, or, when all hold, to ask the user and archive only on
+their yes. The explicit-agreement invariant from Amendment 3 stays word for word. The trigger,
+channel (exit 2 + stderr), sentinel scoping and in-flight-work caveat are unchanged.
+
+**Alternatives considered.**
+- *Have the hook check the criteria itself.* Rejected. Deployment, issues, cards and child sessions
+  need `gh` and the app's session tools; this Stop hook is deliberately network-free (Amendment 4)
+  and cannot call MCP tools. The checks belong to Claude, guided by the reminder.
+- *Retire the reminder.* Rejected. A stub push is still a good moment to ask the question; only the
+  answer it implied was wrong.
+
+**The cost.** The reminder is longer, and the common outcome after a stub push is now "not yet
+archivable: day not composed", which adds a short reply at the end of most PR sessions.
+
+**References:** [dev-env#1516](https://github.com/brownm09/dev-env/issues/1516).
+`test_archive_message_names_the_six_archive_criteria` fails against the old text.
