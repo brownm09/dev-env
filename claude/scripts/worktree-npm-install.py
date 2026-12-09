@@ -58,9 +58,9 @@ prompts is unguarded. This hook therefore gates its own install: when free space
 is low it runs a synchronous reclamation ladder (idle-worktree reclaim, then npm
 cache clean) and re-measures; only if space is still below a hard floor does it
 *refuse* the install and emit a loud advisory — a one-prompt refusal in place of a
-silent truncation that costs hours. Reclamation is synchronous (not detached like
-disk-space-check) precisely because the install that follows is synchronous — a
-detached reclaim would race the install it is meant to protect.
+silent truncation that costs hours. Reclamation runs inline in the install's own
+process, after the install lock is taken and before npm starts (not detached like
+disk-space-check): a detached reclaim would race the install it is meant to protect.
 
 Runs in the background (dev-env#1072)
 ------------------------------------
@@ -78,9 +78,14 @@ backstop; the install lock makes the second run a no-op.
 
 An async hook's output can't reach Claude until the next turn, so a second,
 synchronous companion hook, worktree-npm-notice.py, calls install_notice() here. It
-only reads state: while an
-install is running here, or node_modules is absent, it tells Claude (through
-additionalContext) to wait before running anything that needs node_modules.
+only reads state: while an install is running here, or node_modules is absent, it
+tells Claude (through additionalContext) to wait before running anything that needs
+node_modules, by running this script as `--wait <worktree>` in the background. That
+mode waits while the install lock has a live holder and then prints how it ended.
+
+Each install records its outcome (INSTALL_RESULT_PREFIX), so a refused or failed
+install is reported once and isn't retried for FAILED_RETRY_SECONDS, and a package
+with no dependencies (a successful install that makes no node_modules) goes quiet.
 
 Fires on session start and on every user prompt; exits silently when not applicable.
 
@@ -149,6 +154,29 @@ INSTALL_TIMEOUT_SECONDS = 1200
 # the registry; --no-audit and --no-fund skip two network calls nobody reads here.
 NPM_FLAGS = "--prefer-offline --no-audit --no-fund"
 INSTALL_LOG_PREFIX = "nm_install_"
+INSTALL_LOG_KEEP_SECONDS = 7 * 24 * 3600
+
+# A lock is created empty and its holder line written a moment later. An empty lock
+# younger than this is being written; an older one was left by the pre-#1072 hook.
+LOCK_WRITE_GRACE_SECONDS = 10
+
+# The last install's outcome per worktree, as JSON
+# {"ok": bool, "empty": bool, "text": str, "reported": bool}. "empty" means it
+# succeeded and made no node_modules (a package with no dependencies). The notice
+# reads it so it never says an install is starting when the last one was refused or
+# failed, and goes quiet when a successful install made no node_modules.
+INSTALL_RESULT_PREFIX = "nm_install_result_"
+
+# After a refused or failed install, the hook doesn't start another for this long,
+# so a failing `npm ci` doesn't rerun in the background on every prompt.
+FAILED_RETRY_SECONDS = 3600
+
+# `--wait` mode: how long to wait for an install to take its lock (it takes the lock
+# before anything else, so a few seconds is normal), and the margin past the
+# install's own bound for its kill and cleanup.
+WAIT_FOR_START_SECONDS = 60
+WAIT_MARGIN_SECONDS = 120
+WAIT_POLL_SECONDS = 5
 
 # Share of package dirs that must be entirely empty before the backstop speaks up.
 # Measured 2026-08-27 over 48 real trees: the worst *confirmed-benign* tree
@@ -407,9 +435,14 @@ def _emit(message: str) -> None:
 
 
 def _flush_messages() -> None:
-    if _MESSAGES:
-        print(json.dumps({"systemMessage": "\n".join(_MESSAGES)}))
-        sys.stdout.flush()
+    try:
+        if _MESSAGES:
+            print(json.dumps({"systemMessage": "\n".join(_MESSAGES)}))
+            sys.stdout.flush()
+    except Exception:
+        pass  # a closed stdout must not turn into a traceback
+    finally:
+        _MESSAGES.clear()
 
 
 def _run_reclaim_ladder(protect_cwd: str) -> None:
@@ -451,6 +484,10 @@ def _run_reclaim_ladder(protect_cwd: str) -> None:
             return
     except OSError:
         pass
+    # Never clear the cache under another worktree's live install: npm reads from it
+    # while extracting. Our own install hasn't started npm yet (the gate runs first).
+    if other_install_running(Path(protect_cwd)):
+        return
     try:
         subprocess.run(
             "npm cache clean --force",
@@ -538,82 +575,186 @@ def _write_marker(path: Path, content: str = "") -> bool:
         return False
 
 
-def acquire_install_lock(cwd_path: Path, scratch: "Path | None" = None) -> bool:
-    """Claim the right to run npm in this worktree. True when claimed.
+def _lock_path(cwd_path: Path, scratch: "Path | None" = None) -> Path:
+    return _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
 
-    `npm ci` deletes node_modules before installing, so between the delete and the
-    rebuild the tree looks *absent* — and main()'s absent-tree branch would happily
-    start a second install in the same directory. This lock is what makes the two
-    paths mutually exclusive.
 
-    A hook killed mid-install (the wired hook budget is well under a large install)
-    cannot release its own lock, so a lock older than INSTALL_LOCK_STALE_SECONDS is
-    reclaimed rather than honoured forever. Any error claiming the lock returns
-    False: unable to coordinate means unable to install.
+def _process_start(pid: int) -> "int | None":
+    """Start time of running process *pid*; None when it isn't running.
+
+    Returns 0 when the process exists but its start time can't be read. The start
+    time is what tells a live holder from an unrelated process that was given the
+    same PID after the holder died: Windows reuses PIDs quickly.
     """
-    lock = _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
-    if _lock_is_live(lock):
-        return False
-    return _write_marker(lock, str(os.getpid()))
-
-
-def _pid_alive(pid: int) -> bool:
-    """True when process *pid* is running. Errs toward True when it can't tell."""
     if os.name == "nt":
         import ctypes
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        from ctypes import wintypes
+        # use_last_error=True and declared types, per the ctypes docs: windll's
+        # GetLastError can be overwritten between calls, and an undeclared HANDLE
+        # return is truncated to a C int.
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.GetExitCodeProcess.restype = wintypes.BOOL
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k32.GetProcessTimes.restype = wintypes.BOOL
+        k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
-            return kernel32.GetLastError() == 5  # access denied: it exists
-        code = ctypes.c_ulong()
-        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        kernel32.CloseHandle(handle)
-        return not ok or code.value == 259  # STILL_ACTIVE
+            # 87 (invalid parameter) means no such process; anything else, such as
+            # access denied, means it exists and we can't look inside.
+            return None if ctypes.get_last_error() == 87 else 0
+        try:
+            code = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return 0
+            if code.value != 259:  # STILL_ACTIVE
+                return None
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if not k32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+                return 0
+            return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+        finally:
+            k32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return False
+        return None
     except OSError:
-        return True
-    return True
+        return 0
+    return 0
+
+
+def _holder_line(pid: int) -> str:
+    return f"{pid} {_process_start(pid) or 0}\n"
+
+
+def _holder_alive(pid: int, start: int) -> bool:
+    now = _process_start(pid)
+    if now is None:
+        return False
+    return now == 0 or start == 0 or now == start
+
+
+def _lock_holders(text: str) -> "list[tuple[int, int]]":
+    """Parse `<pid> <start>` lines; malformed lines (a write in progress) are skipped."""
+    holders = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            holders.append((int(parts[0]), int(parts[1])))
+    return holders
 
 
 def _lock_is_live(lock: Path) -> bool:
-    """A lock counts while it is younger than the stale window and its holder lives.
+    """A lock counts while it is younger than the stale window and a holder lives.
 
-    The holder's PID is written into the lock, so a lock left by an install whose
-    session closed is released at once rather than holding the worktree for the whole
-    stale window. A lock with no PID was written by the pre-dev-env#1072 hook, whose
-    installs were killed at 30 s and never released their locks, so it is dead.
+    The lock lists its holders, the hook process and then the install shell it
+    started, each with its process start time. So a lock whose holders have died
+    (a session closed mid-install) stops counting at once, a reused PID doesn't keep
+    it alive, and the lock stays live while npm runs even if the hook process dies.
+
+    A lock with no holder lines is either being written right now (an exclusive
+    create followed by a write) or was left by the pre-dev-env#1072 hook, whose
+    installs were all killed at 30 s. Its age tells the two apart.
     """
     age = _marker_age_seconds(lock)
     if age is None or age > INSTALL_LOCK_STALE_SECONDS:
         return False
     try:
-        text = lock.read_text(encoding="utf-8").strip()
+        text = lock.read_text(encoding="utf-8")
     except OSError:
         return True
-    return text.isdigit() and _pid_alive(int(text))
+    holders = _lock_holders(text)
+    if not holders:
+        return age < LOCK_WRITE_GRACE_SECONDS
+    return any(_holder_alive(pid, start) for pid, start in holders)
+
+
+def acquire_install_lock(cwd_path: Path, scratch: "Path | None" = None) -> bool:
+    """Claim the right to run npm in this worktree. True when claimed.
+
+    `npm ci` deletes node_modules before installing, and since dev-env#1072 the
+    install is started by two events (SessionStart and UserPromptSubmit) that fire
+    moments apart, so two runs routinely race for this lock. It is created with
+    O_CREAT | O_EXCL, which the filesystem grants to exactly one of them. A dead or
+    stale lock is removed and the exclusive create retried, so of two runs that
+    both find it dead, only one wins the create. One narrow race remains: a run that
+    judged the old lock dead can remove a lock a faster run created in between. It
+    needs a dead lock and two triggers within milliseconds of each other.
+
+    Any error claiming the lock returns False: unable to coordinate means unable to
+    install.
+    """
+    lock = _lock_path(cwd_path, scratch)
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    for _ in range(2):
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if _lock_is_live(lock):
+                return False
+            try:
+                os.unlink(str(lock))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return False
+            continue
+        except OSError:
+            return False
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(_holder_line(os.getpid()))
+        return True
+    return False
+
+
+def add_lock_holder(cwd_path: Path, pid: int, scratch: "Path | None" = None) -> None:
+    """Add the install shell to the lock, so the lock outlives a dead hook process."""
+    try:
+        with open(_lock_path(cwd_path, scratch), "a", encoding="utf-8") as f:
+            f.write(_holder_line(pid))
+    except OSError:
+        pass
 
 
 def release_install_lock(cwd_path: Path, scratch: "Path | None" = None) -> None:
+    """Remove the lock, but only if this process is its first holder.
+
+    Another run's lock is never deleted: that would make the notice report an
+    install as finished while npm is still extracting.
+    """
+    lock = _lock_path(cwd_path, scratch)
     try:
-        _scratch_marker(
-            INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch
-        ).unlink()
+        holders = _lock_holders(lock.read_text(encoding="utf-8"))
+        if holders and holders[0][0] == os.getpid():
+            lock.unlink()
     except OSError:
         pass
 
 
 def install_running(cwd_path: Path, scratch: "Path | None" = None) -> bool:
     """True while a live install lock is held for this worktree."""
-    return _lock_is_live(
-        _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
-    )
+    return _lock_is_live(_lock_path(cwd_path, scratch))
+
+
+def other_install_running(cwd_path: Path, scratch: "Path | None" = None) -> bool:
+    """True when a live install lock is held for any worktree other than *cwd_path*."""
+    root = scratch if scratch is not None else _hookutil.SCRATCH
+    own = _lock_path(cwd_path, scratch).name
+    try:
+        locks = [p for p in root.glob(INSTALL_LOCK_PREFIX + "*.flag") if p.name != own]
+    except OSError:
+        return True  # can't tell: assume one is running, so nothing destructive runs
+    return any(_lock_is_live(p) for p in locks)
 
 
 def sweep_stale_install_locks(scratch: "Path | None" = None) -> int:
-    """Delete install locks older than the stale window. Returns how many went.
+    """Delete stale install locks and old install logs. Returns how many went.
 
     Before dev-env#1072 every killed install left its lock behind, so scratch filled
     with them. A stale lock is already ignored by acquire_install_lock(); this only
@@ -622,14 +763,15 @@ def sweep_stale_install_locks(scratch: "Path | None" = None) -> int:
     root = scratch if scratch is not None else _hookutil.SCRATCH
     removed = 0
     try:
-        locks = list(root.glob(INSTALL_LOCK_PREFIX + "*.flag"))
+        entries = [(p, INSTALL_LOCK_STALE_SECONDS) for p in root.glob(INSTALL_LOCK_PREFIX + "*.flag")]
+        entries += [(p, INSTALL_LOG_KEEP_SECONDS) for p in root.glob(INSTALL_LOG_PREFIX + "*.log")]
     except OSError:
         return 0
-    for lock in locks:
-        age = _marker_age_seconds(lock)
-        if age is not None and age > INSTALL_LOCK_STALE_SECONDS:
+    for path, max_age in entries:
+        age = _marker_age_seconds(path)
+        if age is not None and age > max_age:
             try:
-                lock.unlink()
+                path.unlink()
                 removed += 1
             except OSError:
                 pass
@@ -658,12 +800,15 @@ def _kill_tree(proc: "subprocess.Popen") -> None:
         pass
 
 
-def run_bounded(cmd: str, cwd: str, log_path: Path, timeout: float) -> "tuple[int | None, float]":
+def run_bounded(
+    cmd: str, cwd: str, log_path: Path, timeout: float, on_start=None
+) -> "tuple[int | None, float]":
     """Run *cmd* with output to *log_path*, killing its whole tree after *timeout*.
 
     Returns (exit code, elapsed seconds); the exit code is None when it timed out.
     Output goes to a file, not a pipe: a pipe held open by an orphaned grandchild
-    would block the read forever (dev-env#1072 point 4).
+    would block the read forever (dev-env#1072 point 4). *on_start* is called with
+    the shell's PID once it starts; the install uses it to add the shell to its lock.
     """
     start = time.monotonic()
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
@@ -671,6 +816,8 @@ def run_bounded(cmd: str, cwd: str, log_path: Path, timeout: float) -> "tuple[in
             cmd, cwd=cwd, shell=True, stdin=subprocess.DEVNULL,
             stdout=log, stderr=subprocess.STDOUT,
         )
+        if on_start is not None:
+            on_start(proc.pid)
         try:
             code = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -691,11 +838,56 @@ def _log_tail(log_path: Path, limit: int = 300) -> str:
     return text[-limit:] if text else "(no output)"
 
 
+def _result_path(cwd_path: Path, scratch: "Path | None" = None) -> Path:
+    return _scratch_marker(INSTALL_RESULT_PREFIX, _worktree_digest(str(cwd_path)), scratch)
+
+
+def read_install_result(cwd_path: Path, scratch: "Path | None" = None) -> "dict | None":
+    """The last install's recorded outcome here, or None when none is recorded."""
+    try:
+        data = json.loads(_result_path(cwd_path, scratch).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _record_result(cwd_path: Path, ok: bool, text: str, scratch: "Path | None" = None) -> None:
+    empty = ok and not (cwd_path / "node_modules").exists()
+    _write_marker(
+        _result_path(cwd_path, scratch),
+        json.dumps({"ok": ok, "empty": empty, "text": text, "reported": False}),
+    )
+
+
+def _clear_result(cwd_path: Path, scratch: "Path | None" = None) -> None:
+    try:
+        _result_path(cwd_path, scratch).unlink()
+    except OSError:
+        pass
+
+
+def install_held_back(cwd_path: Path, scratch: "Path | None" = None) -> bool:
+    """True when the last install means a new one shouldn't start yet.
+
+    A success that made no node_modules holds back for good (nothing to install).
+    A refusal or failure holds back for FAILED_RETRY_SECONDS.
+    """
+    result = read_install_result(cwd_path, scratch)
+    if result is None:
+        return False
+    if result.get("ok"):
+        return bool(result.get("empty"))
+    age = _marker_age_seconds(_result_path(cwd_path, scratch))
+    return age is not None and age <= FAILED_RETRY_SECONDS
+
+
 def _run_install(cmd: str, cwd_path: Path, reason: str) -> None:
     """Run an install/repair command and report the outcome. Never raises.
 
     Shared by the absent-tree install and the truncation repair so the two report
-    identically — the only difference a user should see is why it ran.
+    identically — the only difference a user should see is why it ran. The lock is
+    taken first and held through the free-space gate and npm, so no second install,
+    and no reclamation started by another worktree's install, overlaps this one.
     """
     sweep_stale_install_locks()
     if not acquire_install_lock(cwd_path):
@@ -704,57 +896,131 @@ def _run_install(cmd: str, cwd_path: Path, reason: str) -> None:
 
     log_path = _scratch_marker(INSTALL_LOG_PREFIX, _worktree_digest(str(cwd_path))).with_suffix(".log")
     try:
+        _clear_result(cwd_path)
+        # Pre-install free-space gate (dev-env#364) — refuse rather than truncate.
+        if not _gate_install(cmd, str(cwd_path)):
+            _record_result(cwd_path, False, f"`{cmd}` was refused: too little free disk space")
+            return
         try:
-            code, elapsed = run_bounded(cmd, str(cwd_path), log_path, INSTALL_TIMEOUT_SECONDS)
+            code, elapsed = run_bounded(
+                cmd, str(cwd_path), log_path, INSTALL_TIMEOUT_SECONDS,
+                on_start=lambda pid: add_lock_holder(cwd_path, pid),
+            )
         except OSError as e:
-            _emit(f"[worktree-npm-install] {reason} `{cmd}` could not start: {e}")
+            text = f"{reason} `{cmd}` could not start: {e}"
+            _record_result(cwd_path, False, text)
+            _emit(f"[worktree-npm-install] {text}")
             return
 
         if code == 0:
+            _record_result(cwd_path, True, f"`{cmd}` finished in {elapsed:.0f} s")
             _emit(
                 f"[worktree-npm-install] {reason} `{cmd}` finished in {elapsed:.0f} s. "
                 "node_modules is ready."
             )
         elif code is None:
-            _emit(
-                f"[worktree-npm-install] {reason} `{cmd}` was still running after "
-                f"{INSTALL_TIMEOUT_SECONDS} s and was stopped, so node_modules is "
-                f"incomplete. Run `npm ci` in this worktree before testing. Log: {log_path}"
+            text = (
+                f"`{cmd}` was still running after {INSTALL_TIMEOUT_SECONDS} s and was "
+                f"stopped, so node_modules is incomplete. Log: {log_path}"
             )
+            _record_result(cwd_path, False, text)
+            _emit(f"[worktree-npm-install] {reason} {text} Run `npm ci` in this worktree before testing.")
         else:
+            text = f"`{cmd}` failed (exit {code}) after {elapsed:.0f} s. Log: {log_path}"
+            _record_result(cwd_path, False, text)
             _emit(
-                f"[worktree-npm-install] {reason} `{cmd}` failed (exit {code}) after "
-                f"{elapsed:.0f} s. Run it manually before testing. Log: {log_path}\n"
+                f"[worktree-npm-install] {reason} {text} Run it manually before testing.\n"
                 f"{_log_tail(log_path)}"
             )
     finally:
         release_install_lock(cwd_path)
 
 
-def install_notice(cwd_path: Path, scratch: "Path | None" = None) -> "str | None":
-    """The model-facing wait notice worktree-npm-notice.py emits, or None. Read-only.
+def _wait_command(cwd_path: Path) -> str:
+    script = Path(__file__).resolve().as_posix()
+    return f'py -3 "{script}" --wait "{cwd_path.as_posix()}"'
 
-    Fires while an install is running here, or while node_modules is absent (the
-    async install entry starts at the same moment and may not hold the lock yet).
+
+def install_notice(cwd_path: Path, scratch: "Path | None" = None) -> "str | None":
+    """The model-facing notice worktree-npm-notice.py emits, or None.
+
+    Fires while an install is running here; while node_modules is absent and an
+    install is about to start (the async install entry starts at the same moment and
+    may not hold the lock yet); and once after an install that was refused or failed.
     """
-    running = install_running(cwd_path, scratch)
-    if not running and (cwd_path / "node_modules").exists():
-        return None
-    lock = _scratch_marker(INSTALL_LOCK_PREFIX, _worktree_digest(str(cwd_path)), scratch)
-    state = (
-        "npm is installing packages in this worktree in the background"
-        if running else
-        "node_modules is absent here, and the background install hook starts on "
-        "this event (if the wait below ends at once with node_modules still absent, "
-        "the install did not start: run `npm ci` yourself)"
+    nm_present = (cwd_path / "node_modules").exists()
+    wait = (
+        "Before running tests, builds, lint, a dev server, `npx`, `npm install`, or "
+        "`git commit` (its hook lints), wait for it: run "
+        f"`{_wait_command(cwd_path)}` with run_in_background. It returns when the "
+        "install ends and prints how it ended. Don't start your own install meanwhile."
     )
+    if install_running(cwd_path, scratch):
+        return (
+            "[worktree-npm-install] npm is installing packages in this worktree in the "
+            f"background. {wait}"
+        )
+    if nm_present:
+        return None
+    result = read_install_result(cwd_path, scratch)
+    if result is not None and not result.get("ok"):
+        if not install_held_back(cwd_path, scratch):
+            result = None  # the retry window is over: an install starts on this event
+        elif result.get("reported"):
+            return None
+        else:
+            result["reported"] = True
+            _write_marker(_result_path(cwd_path, scratch), json.dumps(result))
+            return (
+                "[worktree-npm-install] node_modules is absent here, and the last "
+                f"background install didn't complete: {result.get('text', '')}. Check "
+                "free disk space (`df -h /c`), then run `npm ci` (or `npm install` "
+                "without a package-lock.json) in this worktree before testing."
+            )
+    if result is not None and result.get("empty"):
+        return None
     return (
-        f"[worktree-npm-install] {state}. Before running tests, builds, lint, a dev "
-        "server, `npx`, `npm install`, or `git commit` (its hook lints), wait for the "
-        "install to finish: run "
-        f"`for i in $(seq 120); do [ -f '{lock.as_posix()}' ] || break; sleep 10; done` "
-        "with run_in_background (it gives up after 20 minutes). A later message reports "
-        "how the install ended."
+        "[worktree-npm-install] node_modules is absent here, and the background install "
+        f"hook starts on this event. {wait}"
+    )
+
+
+def wait_for_install(cwd_path: Path, scratch: "Path | None" = None,
+                     poll: float = WAIT_POLL_SECONDS,
+                     start_window: float = WAIT_FOR_START_SECONDS) -> str:
+    """`--wait` mode: block until this worktree's install ends; return a state line.
+
+    Waits while the install lock has a live holder. Before any install is seen, it
+    waits up to *start_window* for one to take the lock, unless node_modules is
+    already there. It never waits past the install's own bound plus a margin.
+    """
+    begin = time.monotonic()
+    deadline = begin + INSTALL_TIMEOUT_SECONDS + WAIT_MARGIN_SECONDS
+    seen = False
+    while time.monotonic() < deadline:
+        if install_running(cwd_path, scratch):
+            seen = True
+        elif seen or (cwd_path / "node_modules").exists() or time.monotonic() - begin >= start_window:
+            break
+        time.sleep(poll)
+    if install_running(cwd_path, scratch):
+        return (
+            "[worktree-npm-install] the install is still running after the wait limit. "
+            "Check its log in ~/.claude/scratch (nm_install_*.log)."
+        )
+    result = read_install_result(cwd_path, scratch)
+    if (cwd_path / "node_modules").exists() and (result is None or result.get("ok")):
+        return "[worktree-npm-install] no install is running; node_modules is ready."
+    if result is not None and result.get("ok"):
+        return f"[worktree-npm-install] {result.get('text', 'install finished')}; there is no node_modules to wait for."
+    if result is not None:
+        return (
+            f"[worktree-npm-install] the install didn't complete: {result.get('text', '')}. "
+            "Check free disk space, then run `npm ci` in this worktree."
+        )
+    return (
+        "[worktree-npm-install] no install ran and node_modules is absent. "
+        "Run `npm ci` (or `npm install` without a package-lock.json) in this worktree."
     )
 
 
@@ -912,11 +1178,9 @@ def _audit_existing_tree(cwd_path: Path, session_id: str) -> None:
         )
         return
 
-    # Repair through the same free-space ladder a fresh install uses (ADR-045):
-    # reinstalling onto a near-full disk is how the truncation got here.
-    if not _gate_install("npm ci", str(cwd_path)):
-        return  # the gate emitted its own refusal advisory
-
+    # _run_install repairs through the same free-space ladder a fresh install uses
+    # (ADR-045), inside the install lock: reinstalling onto a near-full disk is how
+    # the truncation got here.
     _run_install(
         f"npm ci {NPM_FLAGS}",
         cwd_path,
@@ -938,20 +1202,23 @@ def main() -> None:
     if not is_eligible_worktree(cwd_path):
         return
 
+    # While an install runs here its half-extracted tree is not something to audit
+    # or reinstall over; the install reports for itself.
+    if install_running(cwd_path):
+        return
+
     # node_modules present is necessary but not sufficient — a tree that exists can
     # still be truncated (dev-env#970, ADR-142). Audit it, then stop either way.
     if (cwd_path / "node_modules").exists():
         _audit_existing_tree(cwd_path, session_id)
         return
 
+    if install_held_back(cwd_path):
+        return
+
     # Choose npm ci (reproducible) when a lockfile exists, otherwise npm install.
     has_lockfile = (cwd_path / "package-lock.json").exists()
     cmd = f"npm ci {NPM_FLAGS}" if has_lockfile else f"npm install {NPM_FLAGS}"
-
-    # Pre-install free-space gate (dev-env#364) — refuse rather than truncate.
-    if not _gate_install(cmd, cwd):
-        return
-
     _run_install(cmd, cwd_path, "node_modules was absent;")
 
 
@@ -968,10 +1235,16 @@ def is_eligible_worktree(cwd_path: Path) -> bool:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--wait":
+        # Run by Claude on the notice's advice, not by Claude Code as a hook, so it
+        # is not a hook run: no heartbeat, and its errors are shown.
+        print(wait_for_install(Path(sys.argv[2])))
+        sys.exit(0)
     try:
         main()
-        _flush_messages()
     except Exception:
         # Safe-exit guard: an advisory hook must never block a prompt.
-        _flush_messages()
         sys.exit(0)
+    finally:
+        # Exactly once, on success or error, so messages are never lost or doubled.
+        _flush_messages()

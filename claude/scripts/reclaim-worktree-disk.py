@@ -16,6 +16,7 @@ itself, and a worktree that is picked up again simply reinstalls on first use.
 Eligibility (a worktree is stripped only when ALL hold):
   - it is not the primary worktree,
   - it is not the protected cwd (the active session's worktree),
+  - no npm install is running in it (worktree-npm-install.py's lock, dev-env#1072),
   - its working tree is clean (no uncommitted or untracked changes), AND
   - its branch is merged into origin/main OR has zero commits ahead of origin/main.
 
@@ -85,6 +86,36 @@ RECLAIM_DIR_NAMES = ("node_modules", ".turbo")
 # --protect-cwd only shields THIS session; this guard shields live sessions in *other*
 # worktrees the routine cannot otherwise see. Override with --liveness-window-min.
 LIVENESS_WINDOW_SECONDS = 6 * 60 * 60
+
+
+def install_in_progress(path: str) -> bool:
+    """True when worktree-npm-install.py holds a live install lock for *path*.
+
+    Since dev-env#1072 the install runs in the background, so another worktree's
+    install-time reclamation can reach a worktree whose npm is extracting right now.
+    Stripping its node_modules then would leave a torn tree. When the installer can't
+    be loaded, say yes: an unknown state must not lead to a delete.
+    """
+    try:
+        return _installer().install_running(Path(path))
+    except Exception:
+        return True
+
+
+_INSTALLER = []
+
+
+def _installer():
+    """worktree-npm-install.py as a module, loaded once (its name has a hyphen)."""
+    if not _INSTALLER:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "worktree_npm_install", Path(__file__).resolve().parent / "worktree-npm-install.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _INSTALLER.append(module)
+    return _INSTALLER[0]
 
 
 def _nonempty(value: str) -> str:
@@ -328,6 +359,9 @@ def reclaim_one(repo: str, dry_run: bool, protect_cwd: str, liveness_window_seco
                 continue
             if not is_claude_managed_worktree(path):
                 skipped.append((path, "not under .claude/worktrees/ (no auto-reinstall safety net)"))
+                continue
+            if install_in_progress(path):
+                skipped.append((path, "npm install in progress (dev-env#1072)"))
                 continue
             if is_dirty(path):
                 skipped.append((path, "has uncommitted changes"))

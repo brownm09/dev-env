@@ -255,7 +255,15 @@ For a one-line navigational map of the older tests, see
    `node_modules` is absent or an install is running and goes quiet once installed, and that several
    messages print as one JSON object. `test_run_bounded_kills_the_whole_tree` (Windows only) times
    out a shell whose child sleeps and asserts the child is gone. Without `taskkill /T` it goes red,
-   which was checked before merge: `proc.kill()` alone ends only `cmd.exe`.
+   which was checked before merge: `proc.kill()` alone ends only `cmd.exe`. The lock tests start
+   four processes racing for one worktree's lock and assert exactly one wins; assert that a release
+   leaves another process's lock, that the install shell's holder line keeps a lock live after the
+   hook dies, and that a dead holder, a reused PID or an old empty lock doesn't hold. Others pin the
+   recorded outcome (a failure is reported once and held back an hour; a no-dependency package goes
+   quiet), `--wait` returning when the lock is released, the notice hook's output under each event's
+   own name (run as a subprocess), a malformed payload exiting 0 with no traceback, Tier 2 skipping
+   `npm cache clean` during another install, and `reclaim-worktree-disk.py` skipping a worktree
+   mid-install.
 
    ```bash
    py -3 claude/scripts/tests/test_worktree_npm_install.py

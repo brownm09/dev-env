@@ -85,12 +85,33 @@ worktrees were installing. The first prompt also blocked for the full 30 s.
    gate was rejected: on `PreToolUse` the only channel that reaches the model is a block, and an
    uncalibrated command matcher may not block.
 4. The install passes `--prefer-offline --no-audit --no-fund`, and its output goes to
-   `~/.claude/scratch/nm_install_<digest>.log` rather than a pipe. Stale locks are swept before each
-   install. The install lock now holds its owner's PID, so a lock whose owner has died stops
-   counting at once. A lock with no PID was written by the old hook, whose installs were all
-   killed, so it counts as dead too.
-5. The hook's messages are printed as one JSON object. Claude Code parses a hook's stdout as a
-   single value, so the two objects the hook used to print could not both be read.
+   `~/.claude/scratch/nm_install_<digest>.log` rather than a pipe. Stale locks and week-old logs
+   are swept before each install.
+5. The hook's messages are printed as one JSON object, once, from a `finally` block. Claude Code
+   parses a hook's stdout as a single value, so the two objects the hook used to print could not
+   both be read.
+6. **The install lock is a real lock now** (review of PR #1533). With two triggers moments apart,
+   the old check-then-write lock let both runs in. It is created with `O_CREAT | O_EXCL`, so the
+   filesystem grants it to one run; a dead or stale lock is removed and the exclusive create
+   retried. It lists its holders: the hook process, then the install shell it starts, each with
+   its process start time. A lock counts while any holder lives, so it outlives a hook process that
+   dies while npm runs, and a PID Windows has reused for another process doesn't keep it alive. An
+   empty lock counts only for 10 s (it is being written); older ones were left by the old hook,
+   whose installs were all killed. Only the first holder releases it. The lock is taken before the
+   free-space gate and held through the install, so a gate or audit never runs over a live install.
+7. **Waiting ends when the install does.** The notice gives Claude
+   `py -3 worktree-npm-install.py --wait <worktree>` to run in the background. It returns when the
+   lock has no live holder (or after 60 s if no install takes the lock), never later than the
+   install's own bound plus 120 s, and prints how the install ended. A file-existence wait loop was
+   rejected: a stale lock file kept it waiting the full 20 minutes.
+8. **Each install records its outcome** (`nm_install_result_<digest>.flag`). A refused or failed
+   install is reported once by the notice and not retried for an hour, rather than rerunning in the
+   background on every prompt; a package with no dependencies, whose successful install makes no
+   `node_modules`, goes quiet instead of announcing an install on every prompt.
+9. **Reclamation stays clear of a live install.** Another worktree's install can now run while
+   this one's free-space gate reclaims, so `reclaim-worktree-disk.py` skips a worktree whose lock
+   is live (or whose state it can't read), and Tier 2's `npm cache clean` is skipped while any
+   other worktree's lock is live.
 
 `WorktreeCreate` was rejected as the trigger. Configuring it replaces Claude Code's own git
 worktree creation, which is far more than starting an install needs.

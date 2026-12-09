@@ -164,7 +164,10 @@ self-defeating.
 `acquire_install_lock()` / `release_install_lock()` make the two paths mutually exclusive, keyed per
 worktree in the scratch directory. A hook killed mid-install cannot release its own lock, so a lock
 older than 15 minutes is reclaimed rather than honoured forever. (Since dev-env#1072 the window is
-25 minutes, above the 20-minute install bound.)
+25 minutes, above the 20-minute install bound, and the lock is created exclusively, records its
+holders' PIDs and process start times, and is released only by its owner; a lock whose holders have
+all died stops counting at once. The repair's free-space gate now runs inside the lock, and the main
+path skips the audit while an install holds it. See ADR-016's 2026-12-09 amendment.)
 
 The underlying 30 s-hook-vs-300 s-install mismatch is **pre-existing** (ADR-016 already conceded
 installs take 30–120 s) and is not resolved here; what this ADR fixes is the newly-introduced hazard

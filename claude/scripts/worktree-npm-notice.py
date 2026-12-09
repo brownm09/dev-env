@@ -6,8 +6,10 @@ Purpose: synchronous companion to the async worktree-npm-install.py hook; while 
 install runs, or node_modules is absent, it adds context telling Claude to wait.
 
 worktree-npm-install.py is wired with `"async": true`, so its output reaches Claude
-only on the next turn. This hook is synchronous and only reads state: one path check
-and one lock check, the same lock the installer holds. All the logic lives in
+only on the next turn. This hook is synchronous and nearly read-only: a path check,
+the installer's lock, and its recorded result (which it marks once reported). The
+cheap path checks run before the installer module is loaded, so a prompt outside a
+worktree costs nothing more. All the logic lives in
 worktree-npm-install.py's install_notice(); this file only wires it to an event,
 because a hook command may not carry arguments (ADR-148).
 
@@ -36,8 +38,11 @@ def main() -> None:
     cwd = payload.get("cwd", "") or ""
     if not cwd:
         return
-    installer = _installer()
     cwd_path = Path(cwd)
+    parts = cwd_path.parts
+    if ".claude" not in parts or not (cwd_path / "package.json").exists():
+        return  # cheap pre-check; the installer's own test follows
+    installer = _installer()
     if not installer.is_eligible_worktree(cwd_path):
         return
     text = installer.install_notice(cwd_path)
