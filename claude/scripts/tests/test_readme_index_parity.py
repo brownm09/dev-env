@@ -17,7 +17,7 @@ subprocess, network, or git. Auto-discovered by `run-hook-tests.py`, so it also 
 on every PR. Each README + directory is parsed once in `setUpClass`, matching the sibling.
 
 Four checks per indexed directory:
-  1. every indexable file (a top-level `.py`/`.sh`/`.ps1`, excluding `README.md`,
+  1. every indexable file (a top-level `.py`/`.sh`/`.ps1`/`.js`, excluding `README.md`,
      subdirectories, and a documented per-directory exemption set) appears in some
      table's FIRST column, or carries its own entry near its top: in
      `claude/scripts/tests/` a `Required when` line and a `Run:` line on a file the
@@ -52,21 +52,24 @@ from pathlib import Path
 # .../claude/scripts/tests/test_readme_index_parity.py -> parents[3] == repo root
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-# A backticked filename token (.py / .sh / .ps1) as it appears in the README tables.
-FILENAME_RE = re.compile(r"`([A-Za-z0-9_.\-]+\.(?:py|sh|ps1))`")
+# A backticked filename token (.py / .sh / .ps1 / .js) as it appears in the README tables.
+FILENAME_RE = re.compile(r"`([A-Za-z0-9_.\-]+\.(?:py|sh|ps1|js))`")
 # Files a README is expected to index. Restricting to these extensions matches each
 # README's own declared scope and keeps a stray non-script artifact from being demanded
-# a row; both directories currently contain nothing else anyway.
-INDEXABLE_EXTS = (".py", ".sh", ".ps1")
+# a row; both directories currently contain nothing else anyway. `.js` joined with
+# `switchyard-lane.js`, the first one (dev-env#1417).
+INDEXABLE_EXTS = (".py", ".sh", ".ps1", ".js")
 # How far down a test's own entry may start: a docstring's or header comment's opening.
 OWN_ENTRY_LINES = 10
 # What may come before an entry on its line: a comment mark, or a docstring's opening quotes.
 ENTRY_PREFIX = r"^[#\s\"']*"
 REQUIRED_WHEN_RE = re.compile(ENTRY_PREFIX + r"Required when[ \t]+\S", re.MULTILINE)
 # A script's entry may also open a PowerShell `<#` block or a prefixed docstring (`r"""`),
-# and needs text after it that isn't the docstring's own closing quotes.
+# or sit on a JSDoc block's ` * ` line (dev-env#1417; a `*/` close is not one), and needs
+# text after it that isn't the docstring's or block's own closing marks.
 PURPOSE_RE = re.compile(
-    r"^[ \t]*(?:#+|<#|[rRuU]?(?:\"\"\"|'''))?[ \t]*Purpose:[ \t]+[^\s\"']", re.MULTILINE
+    r"^[ \t]*(?:#+|<#|\*(?!/)|[rRuU]?(?:\"\"\"|'''))?[ \t]*Purpose:[ \t]+[^\s\"'*]",
+    re.MULTILINE,
 )
 # Each README's first-column names when its rows were frozen (dev-env#1309, #1311).
 FROZEN_TEST_ROWS = 118
@@ -74,7 +77,7 @@ FROZEN_SCRIPT_ROWS = 115
 
 
 def indexable_files(directory):
-    """Top-level script files a README is expected to index: `.py`/`.sh`/`.ps1`,
+    """Top-level script files a README is expected to index: `.py`/`.sh`/`.ps1`/`.js`,
     excluding `README.md` itself and any subdirectory (`tests/`, gitignored
     `__pycache__/`)."""
     return {
@@ -335,6 +338,8 @@ class TestHasPurposeLine(unittest.TestCase):
             ("tool.py", "CRLF"): f'"""Foo.\r\n\r\n{purpose}\r\n"""\r\n',
             ("tool.py", "byte order mark"): f"﻿# {purpose}\n",
             ("tool.py", "last allowed line"): "\n" * 9 + f"# {purpose}\n",
+            ("tool.js", "JSDoc block line"):
+                f"#!/usr/bin/env node\n/**\n * {purpose}\n */\nconst fs = 1;\n",
         }
         for (name, label), content in cases.items():
             with self.subTest(label, name=name):
@@ -354,6 +359,27 @@ class TestHasPurposeLine(unittest.TestCase):
         for label, content in cases.items():
             with self.subTest(label):
                 self.assertFalse(self._check("tool.py", content))
+
+    def test_refuses_what_is_not_a_jsdoc_entry(self):
+        cases = {
+            "JSDoc mentioned mid-sentence": "/**\n * Its Purpose: does foo.\n */\n",
+            "JSDoc nothing after Purpose:": "/**\n * Purpose:\n */\n",
+            "JSDoc only the closing */ after Purpose:": "/**\n * Purpose: */\n",
+            "JSDoc on a */-closing line": "/**\n */ Purpose: does foo.\n",
+        }
+        for label, content in cases.items():
+            with self.subTest(label):
+                self.assertFalse(self._check("tool.js", content))
+
+
+class TestFirstColumnNames(unittest.TestCase):
+    """The README parser sees each indexable extension's first-column name (dev-env#1417)."""
+
+    def test_reads_each_extension_from_the_first_cell_only(self):
+        for ext in ("py", "sh", "ps1", "js"):
+            with self.subTest(ext):
+                text = f"| Script | Purpose |\n|---|---|\n| `tool.{ext}` | Calls `other.{ext}`. |\n"
+                self.assertEqual(first_column_names(text), {f"tool.{ext}"})
 
 
 if __name__ == "__main__":
