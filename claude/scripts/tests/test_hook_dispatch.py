@@ -210,6 +210,22 @@ def test_end_to_end_budget_drops_slow_handler() -> str:
     return "a handler past its budget is dropped with a warning, the rest still report, and the process doesn't wait"
 
 
+def test_merge_family_budgets_cover_gh_confirmation() -> str:
+    import re
+    import _hookio
+    spec = importlib.util.spec_from_file_location("hook_dispatch_budgets", SCRIPTS / "hook-dispatch.py")
+    hd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hd)
+    names = [
+        p.stem for p in sorted(SCRIPTS.glob("*.py"))
+        if re.search(r"\bconfirm_merge_via_gh\(", p.read_text(encoding="utf-8")) and p.name != "_hookio.py"
+    ]
+    assert "post-merge-tile-checkpoint" in names, names
+    low = {n: hd.budget_for(n) for n in names if hd.budget_for(n) < _hookio.GH_CONFIRM_WORST_CASE_SECONDS}
+    assert not low, f"budgets below the {_hookio.GH_CONFIRM_WORST_CASE_SECONDS}s worst-case gh confirmation wait: {low}"
+    return f"{len(names)} merge-family handlers have budgets of at least {_hookio.GH_CONFIRM_WORST_CASE_SECONDS}s"
+
+
 def main() -> int:
     tests = [
         ("exit_code mapping", test_exit_code_mapping),
@@ -223,6 +239,7 @@ def main() -> int:
         ("end to end: combine and fail open", test_end_to_end_combines_and_fails_open),
         ("end to end: one duration line per handler", test_end_to_end_one_duration_line_per_handler),
         ("end to end: budget drops a slow handler", test_end_to_end_budget_drops_slow_handler),
+        ("merge-family budgets cover gh confirmation", test_merge_family_budgets_cover_gh_confirmation),
     ]
     failed = 0
     for name, fn in tests:

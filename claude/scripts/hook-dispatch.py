@@ -70,7 +70,12 @@ DISPATCH_NAME = "hook-dispatch"
 DEFAULT_BUDGET_SECONDS = 30
 BUDGET_SECONDS = {
     "usage-snapshot": 90,
-    "post-merge-tile-checkpoint": 10,
+    # confirm_merge_via_gh waits up to 15 s on `gh pr view` plus 20 s on a REST retry (dev-env#1437).
+    "post-merge-tile-checkpoint": 40,
+    "post-pr-merge-project": 40,
+    "post-pr-merge-pull": 40,
+    "post-pr-merge-reclaim": 40,
+    "pr-merge-reminder": 40,
     "journal-shard-write-advisory": 10,
 }
 
