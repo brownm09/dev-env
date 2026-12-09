@@ -136,15 +136,20 @@ output, a skill's instructions, which the usability evidence already quotes).
 
    **Add a GIF when the design is about motion or a sequence** (a transition, a timer, a drag, a
    multi-step flow), which a still can't show; other UI changes get stills only (dev-env#1527).
-   Record one theme, the one the app opens in, against the same mock data: give the Playwright
+   Record one theme, the one the app opens in, against the stills' mock data: give the Playwright
    context `recordVideo: { dir, size: { width: 800, height: 600 } }`, pace the steps with short
-   waits so each is visible, and close the context to save the `.webm`. Convert it with ffmpeg's
-   two-pass palette, keeping it to about 5-10 seconds, 10 fps and under 2 MB:
+   waits so each is visible, and close the context to save the `.webm`, which Playwright names
+   itself; rename it `rec.webm`. Convert it with ffmpeg's two-pass palette, keeping it to about
+   5-10 seconds, 10 fps and under 2 MB. Name the GIF like a still, with `<n>` continuing the
+   screens' numbers and `<flow>` a short slug of what it shows (`5-chest-flat-entry-dark.gif`):
 
    ```bash
    ffmpeg -i rec.webm -vf "fps=10,scale=800:-1:flags=lanczos,palettegen" pal.png
    ffmpeg -i rec.webm -i pal.png -lavfi "fps=10,scale=800:-1:flags=lanczos[x];[x][1:v]paletteuse" <n>-<flow>-<theme>.gif
    ```
+
+   Over 2 MB: cut the clip to the steps that matter (`-ss <start> -t <seconds>` before each `-i
+   rec.webm`), then lower `scale` to 640 or `fps` to 8, in both commands, and convert again.
 
    Embed the GIF, not the video: GitHub plays a video inline only when it was uploaded through its
    web editor, which the API can't do, so a committed `.webm` would show as a link.
