@@ -970,8 +970,8 @@ def is_eligible_worktree(cwd_path: Path) -> bool:
 if __name__ == "__main__":
     try:
         main()
+        _flush_messages()
     except Exception:
         # Safe-exit guard: an advisory hook must never block a prompt.
-        pass
-    _flush_messages()
-    sys.exit(0)
+        _flush_messages()
+        sys.exit(0)

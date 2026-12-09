@@ -62,6 +62,11 @@ SCRIPT = REPO_ROOT / "claude" / "scripts" / "worktree-npm-install.py"
 
 # The script imports _winsubp (a sibling in scripts/); make it resolvable.
 sys.path.insert(0, str(SCRIPT.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
+
+isolate_heartbeat()
 
 # Hyphenated filename — import by path rather than `import`.
 _spec = importlib.util.spec_from_file_location("worktree_npm_install", SCRIPT)

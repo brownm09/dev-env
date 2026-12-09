@@ -19,6 +19,7 @@ from pathlib import Path
 
 from _hookinput import load_hook_input
 import _hookout
+import _hookutil
 
 
 def _installer():
@@ -30,6 +31,7 @@ def _installer():
 
 
 def main() -> None:
+    _hookutil.record_heartbeat("worktree-npm-notice")
     payload = load_hook_input() or {}
     cwd = payload.get("cwd", "") or ""
     if not cwd:
@@ -52,5 +54,4 @@ if __name__ == "__main__":
     try:
         main()
     except Exception:
-        pass  # Safe-exit guard: an advisory hook must never block a prompt.
-    sys.exit(0)
+        sys.exit(0)  # Safe-exit guard: an advisory hook must never block a prompt.
