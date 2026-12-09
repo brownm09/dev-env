@@ -255,6 +255,20 @@ def test_archive_message_names_explicit_agreement_requirement():
     return "archive reminder unconditionally states the explicit-agreement/never-speculative invariant"
 
 
+def test_archive_message_names_the_six_archive_criteria():
+    # dev-env#1516: a pushed stub alone must not read as "archive now". The
+    # reminder names all six criteria and links the rule's detail section.
+    msg = jsc.archive_reminder_message()
+    low = msg.lower()
+    assert "does not make this session archivable" in low, msg
+    assert "detail-session-archive" in msg, msg
+    for phrase in ("merged", "deploy", "github issue", "started or handed off",
+                   "composed", "child session"):
+        assert phrase in low, f"missing {phrase!r}: {msg}"
+    assert "archive this session now" not in low, msg
+    return "archive reminder names the six archive criteria and links the rule"
+
+
 # --- pure: parse_stop_hook_active() --------------------------------------------
 
 def test_parse_stop_hook_active_true():
@@ -1077,6 +1091,7 @@ def main():
         ("archive message cp1252-encodable", test_archive_message_is_cp1252_encodable),
         ("archive message names tool + lookup", test_archive_message_names_tool_and_lookup),
         ("archive message names explicit agreement (dev-env#1002)", test_archive_message_names_explicit_agreement_requirement),
+        ("archive message names the six archive criteria (dev-env#1516)", test_archive_message_names_the_six_archive_criteria),
         ("parse stop_hook_active true", test_parse_stop_hook_active_true),
         ("parse stop_hook_active false", test_parse_stop_hook_active_false),
         ("parse stop_hook_active missing", test_parse_stop_hook_active_missing),

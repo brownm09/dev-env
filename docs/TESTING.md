@@ -2261,7 +2261,9 @@ For a one-line navigational map of the older tests, see
     dev-env#622, dev-env#980). Pure/fixture-helper tests exercise the changed surface offline: `archive_reminder_message()`
     is ASCII/cp1252-encodable (so the exit-2 stderr text cannot vanish under Claude Code's cp1252
     hook-output pipe on Windows — mirroring items 18/40) and names the `ccd_session_mgmt__archive_session`
-    MCP tool + the `list_sessions` lookup; `parse_stop_hook_active()` returns True only when the payload
+    MCP tool + the `list_sessions` lookup, and (dev-env#1516, ADR-091 Amendment 6) names all six session
+    archive criteria, links `detail-session-archive` and no longer says "archive this session now";
+    `parse_stop_hook_active()` returns True only when the payload
     sets the flag and False on false / missing / empty / malformed / non-dict stdin (so a parse hiccup
     never suppresses a genuine first Stop); `parse_session_id()` mirrors that same tolerant-parsing shape
     for the payload's `session_id` field (dev-env#980, ADR-091 Amendment 2); and

@@ -111,11 +111,19 @@ def archive_reminder_message() -> str:
     """
     return (
         "Stub committed and pushed to engineering-journal. "
-        "Archive this session now: call ccd_session_mgmt__archive_session "
-        "(use list_sessions to look up the current session_id if needed). "
-        "Then stop. ccd_session_mgmt__archive_session requires the user's "
-        "explicit agreement and must never be called speculatively while "
-        "approved work is unfinished."
+        "A pushed stub alone does not make this session archivable. Check the "
+        "session archive criteria (claude/CLAUDE.md, Session Summaries & Tile "
+        "Tracking; docs/REFERENCE.md#detail-session-archive): (1) every PR it "
+        "opened is merged, (2) deployed where the project has a deploy "
+        "pipeline, (3) every follow-up has a GitHub issue, (4) every follow-up "
+        "card was started or handed off, (5) journal entry complete, including "
+        "its day composed to engineering-journal main, (6) every child session "
+        "meets the same criteria. If any fails, name the unmet criteria to the "
+        "user and stop. If all hold, ask the user; only on their yes call "
+        "ccd_session_mgmt__archive_session (use list_sessions to look up the "
+        "current session_id if needed). ccd_session_mgmt__archive_session "
+        "requires the user's explicit agreement and must never be called "
+        "speculatively while approved work is unfinished."
     )
 
 
