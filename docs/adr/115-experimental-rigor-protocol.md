@@ -1,6 +1,6 @@
 # ADR-115 — Experimental Rigor Protocol: Tiered Pre-Registration and Verdict Gating for Process Experiments
 
-**Date:** 2026-07-21 (amended 2026-11-06)
+**Date:** 2026-07-21 (amended 2026-11-06, 2026-12-10)
 **Status:** Accepted
 **Closes:** [dev-env#860](https://github.com/brownm09/dev-env/issues/860)
 **Tags:** workflow, experiments, calibration, pre-registration, verdict, rigor, skills, claude-md, pass-3, hooks, stop, global-rule, career-playbook, claude-behavior, budget, cost-model, adr-042, adr-089, adr-100, adr-109, adr-114
@@ -93,6 +93,8 @@ Ship a cross-repo experimental-rigor protocol in four coordinated artifacts.
 - **A hook enforcing the stop rule.** Experiments run through many different harnesses, so there's no common signature for a stage boundary. This matches this ADR's stance on the design half.
 
 **Verification.** None under this text yet. PR 1276 followed a pilot and a stage-boundary check before this landed, and its pilot predicted the one stage it measured, which is a single case and doesn't validate the method. The real test is [cover-letter-runtime#208](https://github.com/brownm09/cover-letter-runtime/issues/208), if the owner chooses to re-run rather than shelve. Nothing enforces the rule mechanically; Gate 1 treats a missing boundary block as a deviation.
+
+**Refinement (2026-12-10, [dev-env#1510](https://github.com/brownm09/dev-env/issues/1510)): a subagent's fixed context is a per-unit cost.** [dev-env#1481](https://github.com/brownm09/dev-env/issues/1481) priced each subagent call by its work alone, estimating about 2.2M tokens against a 3.0M budget; the first stage boundary re-projected 6.3M (the run spent 6.2M) because every `general-purpose` subagent loads about 90k tokens of system prompt, instructions and tool schemas before doing anything. The stop rule caught it, as designed, but only after the freeze. Step D6 now prices a stage of subagent calls as units × (fixed context + per-call work) and says to measure the fixed context from one near-empty call, since it grows with the instruction files.
 
 ## References
 
