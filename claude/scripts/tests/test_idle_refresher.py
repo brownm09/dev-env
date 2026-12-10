@@ -36,12 +36,14 @@ Usage:
 Exit 0 = all pass.
 """
 
+import datetime
 import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from _heartbeat_isolation import isolate_heartbeat
@@ -334,6 +336,53 @@ def test_main_end_to_end() -> str:
     return "the size reaches stdout JSON with exit 0; automated prompt and garbage stdin stay silent"
 
 
+def _iso(epoch):
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def test_last_activity_anchors_on_compaction() -> str:
+    # dev-env#1125: /compact re-appends older records (with their original,
+    # earlier timestamps) and then writes the boundary. Reading backwards, the
+    # boundary comes first; it is when the compaction ran, so it is the anchor.
+    boundary_ts = "2026-10-01T17:35:59Z"
+    records_reverse = [
+        _COMPACT_SUMMARY,
+        dict(_COMPACT_BOUNDARY, timestamp=boundary_ts),
+        {"type": "assistant", "timestamp": "2026-09-30T23:59:13Z"},  # re-appended, stale
+        {"type": "assistant", "timestamp": "2026-09-30T21:43:00Z"},  # re-appended, stale
+        {"type": "assistant", "timestamp": "2026-10-01T16:14:23Z"},  # the real last turn
+    ]
+    got = ir.last_activity_epoch(iter(records_reverse))
+    assert got == ir.parse_iso_to_epoch(boundary_ts), f"must anchor on the boundary, got {got}"
+    # A turn after the compaction is newer than the boundary and wins.
+    later = [{"type": "assistant", "timestamp": "2026-10-01T18:00:00Z"}, *records_reverse]
+    assert ir.last_activity_epoch(later) == ir.parse_iso_to_epoch("2026-10-01T18:00:00Z")
+    # A boundary with no parseable timestamp is skipped like any other record.
+    untimed = [_COMPACT_BOUNDARY, {"type": "assistant", "timestamp": "2026-10-01T16:14:23Z"}]
+    assert ir.last_activity_epoch(untimed) == ir.parse_iso_to_epoch("2026-10-01T16:14:23Z")
+    return "a compact_boundary before any assistant record anchors the gap; a later turn wins"
+
+
+def test_main_no_cue_right_after_compaction() -> str:
+    # The issue's regression fixture, end to end: real last turn, a block of
+    # older-stamped re-appended records, the boundary a minute ago, the summary.
+    now = time.time()
+    records = [
+        _assistant(150_000, timestamp=_iso(now - 2 * 3600)),
+        *[_assistant(150_000, timestamp=_iso(now - 18 * 3600 + i)) for i in range(50)],
+        dict(_COMPACT_BOUNDARY, timestamp=_iso(now - 60)),
+        _COMPACT_SUMMARY,
+    ]
+    with tempfile.TemporaryDirectory() as d:
+        transcript = Path(d) / "t.jsonl"
+        transcript.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+        payload = {"prompt": "/review", "cwd": d, "transcript_path": str(transcript)}
+        proc = _run_hook(json.dumps(payload))
+    assert proc.returncode == 0, proc.returncode
+    assert proc.stdout == b"", f"no idle gap right after /compact, got {proc.stdout!r}"
+    return "a prompt a minute after /compact gets no cue, despite re-appended 18-hour-old records"
+
+
 def test_main_cue_survives_unknown_size() -> str:
     no_usage = {"type": "assistant", "timestamp": "2026-07-09T10:00:00Z", "message": {"content": []}}
     for name, records in (
@@ -377,6 +426,8 @@ def main() -> int:
         ("refresher cue without a size", test_refresher_context_without_size),
         ("main() end to end", test_main_end_to_end),
         ("main() cue survives an unknown size", test_main_cue_survives_unknown_size),
+        ("last_activity anchors on a compaction (#1125)", test_last_activity_anchors_on_compaction),
+        ("main() no cue right after /compact (#1125)", test_main_no_cue_right_after_compaction),
     ]
     failed = 0
     for name, fn in tests:

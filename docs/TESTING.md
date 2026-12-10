@@ -2424,7 +2424,7 @@ For a one-line navigational map of the older tests, see
     py -3 claude/scripts/tests/test_journal_stop_check.py
     ```
 
-51. **idle-refresher test** — required when changing `claude/scripts/idle-refresher.py`. Twenty-three
+51. **idle-refresher test** — required when changing `claude/scripts/idle-refresher.py`. Twenty-five
     cases. Most exercise the pure helpers offline (no stdin, network, gh, or disk, matching item 47's
     precedent), and the `main()` tests described at the end run a subprocess against a temp transcript:
     `parse_iso_to_epoch` (the transcript `Z` / `+00:00` / naive / microsecond timestamp forms agree, and
@@ -2458,6 +2458,16 @@ For a one-line navigational map of the older tests, see
     reaches the stdout JSON with exit 0 and empty stderr, the cue still fires without a size for a record
     with no usage and for a compaction just before the gap, and an automated prompt and garbage stdin
     stay silent with exit 0.
+
+    Since [dev-env#1125](https://github.com/brownm09/dev-env/issues/1125) a `compact_boundary` record
+    met before any assistant record anchors the gap, because `/compact` re-appends older records with
+    their original timestamps ahead of the boundary. `test_last_activity_anchors_on_compaction` pins the
+    issue's shape (boundary first, then stale re-appended turns, then the real last turn), a later turn
+    winning over the boundary, and an untimed boundary being skipped. `test_main_no_cue_right_after_compaction`
+    runs it end to end: a prompt a minute after the boundary, behind 18-hour-old re-appended records, gets
+    no cue. Both fail on the code before the fix (the end-to-end one with the 17-hour cue the issue
+    reported). The compacted case of the unknown-size test above keeps an untimed boundary, so it still
+    fires.
 
     ```bash
     py -3 claude/scripts/tests/test_idle_refresher.py

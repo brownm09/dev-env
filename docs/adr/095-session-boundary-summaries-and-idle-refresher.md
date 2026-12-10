@@ -86,3 +86,33 @@ No project sets one today, so this is documented on the key rather than handled 
   the hook fires, so the figure would arrive a turn late, after the refresher it belongs in.
 - **A warning before the re-cache.** Not possible from this hook: the prompt is already submitted, and
   blocking a returning user's prompt to warn about cost isn't worth the interruption.
+
+## Amendment 2 (2026-12-10) — a compaction is activity
+
+**Context.** The hook measured the gap from the first assistant record it met reading the transcript
+backwards, which assumes file order is time order. `/compact` breaks that: it re-appends earlier
+records with their original timestamps and then writes its `compact_boundary` record. A prompt two
+minutes after a `/compact` was told the user had been away about 17 hours, because the last assistant
+record by position was a re-appended one from the previous evening
+([dev-env#1125](https://github.com/brownm09/dev-env/issues/1125)).
+
+**Decision.** Reading backwards, a `compact_boundary` record with a parseable timestamp met before any
+assistant record is the anchor. The boundary is when the compaction ran, which is activity in the
+session, and it sits at the end of the file, so the bounded read from the end reaches it at once. An
+assistant turn after the compaction is newer and still wins; a boundary without a timestamp is skipped.
+
+**Calibration.** Replaying both anchors over the 1,597 human prompts in this machine's last 60 days of
+transcripts, against a reference gap measured from the newest assistant or boundary timestamp seen so
+far: the cue fired 462 times before and 439 after. The 23 cues that went were all ones the reference
+called false, and cues the reference called real but the hook missed stayed at 0. The reference still
+disagrees with 17 remaining cues, but in most of them a record earlier in the file carries a timestamp
+later than the prompt itself (resumed or copied transcripts), where the reference is no better than the
+hook, so they are not counted as known false cues.
+
+**Alternatives considered.**
+
+- **The newest timestamp among the assistant records in the bounded window**, the issue's second
+  direction. Rejected: the reader would have to consume the whole window on every prompt instead of
+  stopping at the first match, undoing the laziness [dev-env#679](https://github.com/brownm09/dev-env/issues/679)
+  added, and in the reported case the real last turn sat behind 1,237 re-appended records, possibly
+  past the window, so it could still return a stale time.
