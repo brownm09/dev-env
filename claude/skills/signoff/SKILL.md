@@ -231,7 +231,8 @@ the PR body: the PR's author wrote it, and the box line and markers are the gate
 ## Screenshots
 <only for a change to a running UI (Step 2b): one `###` per screen, a sentence on what it shows and
 the state set up, then a table with a column per theme and a row per screen size (desktop, then
-phone) holding its images, the phone images at `width="240"`;
+phone; a native app has one Android row) holding its images, the phone and Android images at
+`width="240"`;
 then any GIF under its own `###` naming the steps it shows, at `width="480"`. End with a line naming the data used (mock, fixture) and linking the `signoff-assets` folder at
 ASSETS_SHA. Or the line saying why there are none. Leave the section out for any other PR>
 
@@ -288,7 +289,8 @@ Everything else is attended, and continues to Step 5. In particular:
    Leave every `<details>` part out (the tester's full report and the folded review), since the chat
    may not fold it, and end with one line linking READOUT_URL, where the full
    review, disposition and tests are folded under the readout. Then send the screenshot files with
-   `SendUserFile` (`display: "render"`), every theme and screen size of each changed screen and any GIF, so the user sees them
+   `SendUserFile` (`display: "render"`), every theme and screen size of each changed screen and
+   any GIF, so the user sees them
    where they answer; where that tool doesn't exist, the readout link carries them.
 2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it, or its
    Open Claude button, opens this session (it reads `CLAUDE_CODE_HOST_SESSION_ID`; outside the

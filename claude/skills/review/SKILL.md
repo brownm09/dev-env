@@ -629,10 +629,11 @@ doesn't count); its tasks name the controls to use instead of the user's goals;
 a reported problem, or a hesitation or wrong turn judged real, has no disposition; a problem is
 `accepted` though it stopped a task, cost a wrong action, loses or writes something, or comes from
 a `fail` or `partial` accessibility check; a web page has no
-accessibility table; a web page was tested at one screen size without a desktop-only
-**Screen sizes** line saying why, or at phone size without the reflow and target-size rows; a native mobile
-app's tasks didn't run on a device or emulator; there is no **Try it yourself** line; or the commit it tested is older than a later change in the
-diff to what the user sees. Non-blocking for the same reason as above.
+accessibility table; it has no **Screen sizes** line; a web page was tested at one screen size
+without a desktop-only **Screen sizes** line saying why, or at phone size without the reflow and
+target-size rows; a native mobile app's tasks didn't run on a device or emulator; there is no
+**Try it yourself** line; or the commit it tested is older than a later change in the diff to what
+the user sees. Non-blocking for the same reason as above.
 
 **Screenshots.** When DESIGN_SIGNOFF is `yes`, the diff changes what a person sees in a browser or
 app window, and a sign-off readout (a comment carrying `<!-- design-signoff-readout: sha=`) exists
