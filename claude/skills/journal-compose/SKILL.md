@@ -1344,9 +1344,14 @@ you just wrote, so the folder README always points to the current thread.>
 | YYYY-MM-DD | [<slug title>](<filename>.md) | <comma-separated topic keywords> |
 ```
 
-**If it already exists**, read it and append a new row to the Entries table and
-update the Progress Summary and "Where to start next session" sections to reflect
-today's journal.
+**If it already exists**, read it and append a new row to the Entries table. In the
+Progress Summary, **replace** the latest-day paragraph with one for today's journal and
+**replace** the single `**Where to start next session:**` line with today's Next Session
+Context. Never append a second paragraph or a second "Where to start" line: the Entries
+table is the chronological record, and `sessions/<project>/progress-history.md` (where one
+exists) is a frozen archive nothing writes to. This is engineering-journal `CLAUDE.md`'s
+*README update rule: replace, never stack*
+([engineering-journal#370](https://github.com/brownm09/engineering-journal/issues/370)).
 
 ## Step 8 — Update the top-level README
 
@@ -1361,6 +1366,12 @@ For the project you just composed:
 - Find its `### <Project Name>` section in the top-level README
 - Update the bullets to reflect any changes from today's journal (Open Items, Next Session
   Context, PRs opened/merged)
+- **Replace, never stack:** the section keeps at most one `**Recent (YYYY-MM-DD):**`
+  bullet (today's replaces the previous day's), one `**Open:**` and one `**Next:**`, each
+  rewritten as a whole. Never prefix today's text to the old bullet, never wrap the old text
+  in a `(Previously: ...)` tail, never add a second bullet with the same label. An item that
+  is still open from an earlier day is carried forward by name in `**Open:**` (check its
+  state on GitHub), not by keeping the old sentence
 - **Hyperlink every PR and issue reference** — `[#N](https://github.com/owner/repo/pull/N)`
   for PRs, `[#N](https://github.com/owner/repo/issues/N)` for issues
 - Omit any bullet whose value is empty — never write placeholder dashes
@@ -1653,7 +1664,7 @@ README get the same scan.
     and common) → wrap it in a code fence or an inline code span. Both are exempt from the
     check, and both are how it should have been written anyway.
 
-  Re-run until exit 0, then proceed to Step 9.
+  Re-run until exit 0, then run the README format check at the end of this step.
 
 **Why this is advisory and never auto-corrects.** The 2026-07-11 compose spliced a `git rebase`
 usage message mid-paragraph into `sessions/dev-env/README.md`'s Progress Summary and it survived
@@ -1669,6 +1680,20 @@ This does **not** overlap Step 6.5's structural assertion (dev-env#467): that on
 *headings*, and only on journal *entries*, so mid-paragraph body text in a README passes it
 cleanly. See [ADR-121](https://github.com/brownm09/dev-env/blob/main/docs/adr/121-composed-output-stray-terminal-scan.md)
 (dev-env #894).
+
+**README format check.** Once the stray-output scan exits 0, check the README update rule
+(engineering-journal#370) over the root `README.md` and every folder README:
+
+```bash
+node "$WT"/scripts/check-readme-format.js "$WT"
+```
+
+- **Exit 0:** proceed to Step 9.
+- **Exit 1:** each line names a README and the rule it breaks (a second `**Recent**`/`**Open:**`/
+  `**Next:**` bullet, a `(Previously:` chain, a line of only `)`, more than one "Where to start
+  next session", or an over-long Progress Summary). Rewrite that part of the README to one
+  current bullet or paragraph per Steps 7 and 8, and re-run until exit 0. A violation in a
+  project this compose didn't touch was already on `main`: fix it the same way in this compose.
 
 ## Step 9 — Delete stubs, manifests, and lock files
 
