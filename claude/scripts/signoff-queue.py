@@ -553,7 +553,9 @@ def render_item(q, i):
                     'time.</p>')
     if done and done[0] not in UNWRITTEN:
         decision, notes, link = done
-        actions = (f'<p>{_e(decision)} ({_e("; ".join(notes))}). {_link(link, "See it on GitHub")}</p>'
+        # Named for what it opens: the readout link above may sit beside it (a tester mixed them up).
+        written = "your reply on GitHub" if decision == "Changes requested" else "your approved readout on GitHub"
+        actions = (f'<p>{_e(decision)} ({_e("; ".join(notes))}). See {_link(link, written)}.</p>'
                    '<p class="what">This page writes nothing more for this PR. To change your answer, '
                    'edit or reply on GitHub.</p>')
         if decision == "Changes requested":

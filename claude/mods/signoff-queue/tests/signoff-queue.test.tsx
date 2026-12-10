@@ -247,15 +247,15 @@ test('an approved or change-requested PR reopens to what was written, linked on 
   expect((await ui.find({ type: 'Text', text: /3 of 3/ }))?.text).toContain('3 of 3')
 
   await ui.press({ key: 'back-0' })
-  expect((await ui.find({ type: 'Text', text: /^Approved \(/ }))?.text).toBe('Approved (ticked Approve merge in the readout). ')
-  expect((await ui.find({ type: 'Link', text: 'See it on GitHub' }))?.props.href).toBe('https://github.com/brownm09/dev-env/pull/1463#issuecomment-1')
+  expect((await ui.find({ type: 'Text', text: /^Approved \(/ }))?.text).toBe('Approved (ticked Approve merge in the readout). See ')
+  expect((await ui.find({ type: 'Link', text: 'your approved readout on GitHub' }))?.props.href).toBe('https://github.com/brownm09/dev-env/pull/1463#issuecomment-1')
   expect(await ui.find({ type: 'Text', text: 'The readout you approved, as posted on GitHub:' })).toBeDefined()
   expect((await ui.find({ type: 'Markdown' }))?.text).toContain('Pane, not page')
   expect(await ui.find({ key: 'approve' })).toBeUndefined() // nothing more is written from here
 
   await ui.press({ key: 'back-1' })
   expect((await ui.find({ type: 'Text', text: /^Changes requested \(/ }))?.text).toContain('posted your words as a reply')
-  expect((await ui.find({ type: 'Link', text: 'See it on GitHub' }))?.props.href).toBe('https://github.com/c')
+  expect((await ui.find({ type: 'Link', text: 'your reply on GitHub' }))?.props.href).toBe('https://github.com/c')
   expect(await ui.find({ type: 'Text', text: 'Shorter labels, please.' })).toBeDefined()
   expect(await ui.find({ type: 'Input' })).toBeUndefined()
 

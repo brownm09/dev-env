@@ -560,7 +560,8 @@ class Page(unittest.TestCase):
         writes = list(self.g.writes)
         _, page = self.request("GET", "/s3cret/item/0")
         self.assertIn("Approved (ticked Approve merge in the readout).", page)
-        self.assertIn(f'href="{self.q.items[0]["readout"]["url"]}"', page)
+        self.assertIn(f'href="{self.q.items[0]["readout"]["url"]}" target="_blank" rel="noreferrer noopener">'
+                      'your approved readout on GitHub</a>', page)
         self.assertIn("The readout you approved, as posted on GitHub:", page)
         self.assertIn("Readout text for PR 11", page)
         self.assertIn("To change your answer, edit or reply on GitHub.", page)
@@ -568,6 +569,7 @@ class Page(unittest.TestCase):
         _, page = self.request("GET", "/s3cret/item/1")
         self.assertIn("Changes requested (posted your words as a reply).", page)
         self.assertIn("What you posted:</p><pre>Use plainer words.</pre>", page)
+        self.assertIn(">your reply on GitHub</a>", page)
         self.assertNotIn("<form", page)
         # A stale form posted again writes nothing more.
         r, _ = self.request("POST", "/s3cret/item/0", {"action": "approve"})

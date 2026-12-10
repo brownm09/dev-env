@@ -424,8 +424,9 @@ export const register: Register = on => {
           {title}
           {facts}
           <Box>
-            <Text>{prior.decision} ({prior.notes.join('; ')}). </Text>
-            <Link href={prior.link} label="See it on GitHub" />
+            <Text>{prior.decision} ({prior.notes.join('; ')}). See </Text>
+            {/* Named for what it opens: the readout link above may sit beside it (a tester mixed them up). */}
+            <Link href={prior.link} label={prior.text !== undefined ? 'your reply on GitHub' : 'your approved readout on GitHub'} />
           </Box>
           <Text>This pane writes nothing more for this PR. To change your answer, edit or reply on GitHub.</Text>
           <Box>
