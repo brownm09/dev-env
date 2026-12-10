@@ -9,9 +9,10 @@ appears once two PRs are combined reaches a person, attributed to the merge that
     python3 claude/scripts/main-red-notify.py --repo OWNER/NAME --sha SHA --result success|failure \
         --run-url URL [--notify @login]
 
-Push runs finish in any order, so every decision is made against the tip of `main` when this job
-runs, never against the order runs happen to finish in. A commit's own result, and its parent's,
-come from the test jobs alone (TEST_JOBS), so a failed notifier never makes a commit look red.
+Push runs finish in any order, and the job's concurrency group can drop a pending notify job, so
+every run settles the issue to the state of the tip of `main` when it runs, never to the order runs
+happen to finish in. A commit's own result, and its parent's, come from the test jobs alone
+(TEST_JOBS), so a failed notifier never makes a commit look red.
 
 Needs GH_TOKEN with issues: write and actions: read. Prints the action it took; a failed `gh`
 call prints gh's stderr and fails the job.
@@ -72,48 +73,67 @@ def _parent_line(parent: str | None, parent_result: str | None) -> str:
             "an earlier merge may be the cause.")
 
 
-def decide(result, sha, pr, run_url, parent, parent_result, issues, tip, tip_result, ancestry,
-           notify=""):
+def tip_state(result, tip_result):
+    """What `main` is now: the tip's test result when it has one, else this run's.
+
+    "pending" means the tip's tests are still running, so its own notify job is still to come
+    (a notify job queues only once its tests finish) and will settle the issue then.
+    """
+    if result not in ("success", "failure"):
+        return None
+    if tip_result in ("success", "failure"):
+        return tip_result
+    return "pending" if tip_result == "pending" else result  # "none": the tip will never run
+
+
+def decide(state, result, subject, run_url, issues, tip, ancestry, notify=""):
     """Pick one action. Pure, so the reproduction can drive it.
 
-    issues: open main-red issues, oldest first, each {"number", "first"}. tip: the sha `main`
-    points at now; tip_result: its test result. ancestry(a, b) -> True when a is an ancestor of b
-    (or equal). Returns (action, payload): ("open", (title, body)), ("comment", body),
-    ("close", body), or ("none", reason).
+    Every notify job settles the issue to the state of the tip of `main` (tip_state), because the
+    concurrency group can drop any pending notify job, the tip's included. This run's own result
+    only says which merge to blame, or decides while the tip is still running.
+
+    subject: the commit an opened issue names, {"sha", "pr", "parent", "parent_result"}: this run's
+    commit when it is red, else the red tip. issues: open main-red issues, oldest first, each
+    {"number", "first"}. ancestry(a, b) -> True when a is an ancestor of b (or equal).
+    Returns (action, payload): ("open", (title, body)), ("comment", body), ("close", body),
+    or ("none", reason).
     """
-    what = _describe(sha, pr)
-    if result == "failure":
-        if not issues:
-            if tip and tip != sha and tip_result == "success" and ancestry(sha, tip):
-                return "none", (f"{sha[:8]} is red but the tip {tip[:8]}, which contains it, "
-                                "already passed: nothing to report")
-            title = f"main is red: hook-tests failed at {sha[:8]}" + (f" (#{pr})" if pr else "")
-            body = (f"{notify + ' ' if notify else ''}hook-tests failed on `main` at merge {what}.\n\n"
-                    f"{_parent_line(parent, parent_result)}\n\nRun: {run_url}\n\n"
-                    "Every PR's CI now runs against this red `main`, so the required check stops "
-                    "them merging until a fix lands. This issue closes itself when the tip of "
-                    f"`main` passes.\n\n{MARKER}{sha} -->\n")
-            return "open", (title, body)
-        first = issues[0]["first"]
-        if first and sha != first and ancestry(sha, first):
-            return "comment", (f"Also red at {what}, which is earlier than `{first[:8]}`: the failure "
-                               f"started at or before this merge. {_parent_line(parent, parent_result)}"
-                               f"\n\nRun: {run_url}")
-        return "comment", f"Still red at {what}.\n\nRun: {run_url}"
-    if result == "success":
+    if state is None:
+        return "none", f"result {result!r} is neither success nor failure"
+    if state == "pending" and result == "success":
+        return "none", f"the tip {tip[:8]} is still running; its own notify job decides"
+    if state == "success":
         if not issues:
             return "none", "main is green and no main-red issue is open"
-        if tip and sha != tip:
-            return "none", (f"{sha[:8]} passed but is no longer the tip of main ({tip[:8]}): "
-                            "the tip's own run decides")
-        return "close", f"Green again at {what}, the tip of `main`.\n\nRun: {run_url}"
-    return "none", f"result {result!r} is neither success nor failure"
+        return "close", (f"Green again: the tip of `main`, {_describe(tip, subject['pr'])}, passed."
+                         f"\n\nRun: {run_url}")
+    # main is red: the tip failed, or the tip is still running and this run failed.
+    sha, pr = subject["sha"], subject["pr"]
+    what = _describe(sha, pr)
+    parent_line = _parent_line(subject["parent"], subject["parent_result"])
+    if not issues:
+        title = f"main is red: hook-tests failed at {sha[:8]}" + (f" (#{pr})" if pr else "")
+        body = (f"{notify + ' ' if notify else ''}hook-tests failed on `main` at merge {what}.\n\n"
+                f"{parent_line}\n\nRun: {run_url}\n\n"
+                "Every PR's CI now runs against this red `main`, so the required check stops "
+                "them merging until a fix lands. This issue closes itself when the tip of "
+                f"`main` passes.\n\n{MARKER}{sha} -->\n")
+        return "open", (title, body)
+    if result != "failure":
+        return "none", f"main's tip {tip[:8]} is still red and an issue is already open"
+    first = issues[0]["first"]
+    if first and sha != first and ancestry(sha, first):
+        return "comment", (f"Also red at {what}, which is earlier than `{first[:8]}`: the failure "
+                           f"started at or before this merge. {parent_line}\n\nRun: {run_url}")
+    return "comment", f"Still red at {what}.\n\nRun: {run_url}"
 
 
 class GitHub:
     """The few REST calls the job needs, through `gh api`."""
 
     RETRY_DELAYS = (5, 15)
+    RECHECK_DELAY = 10
 
     def __init__(self, repo: str):
         self.repo = repo
@@ -188,13 +208,18 @@ class GitHub:
 
 def run(gh, result, sha, run_url, notify=""):
     """Gather the inputs, decide, act. Returns the line it prints."""
-    parent, message = gh.commit(sha)
-    parent_result = gh.tests_result(parent) if parent else None
-    issues = gh.open_issues()
     tip = gh.tip()
-    tip_result = gh.tests_result(tip) if tip != sha else result
-    action, payload = decide(result, sha, pr_number(message), run_url, parent, parent_result,
-                             issues, tip, tip_result, gh.ancestry, notify)
+    state = tip_state(result, result if tip == sha else gh.tests_result(tip))
+    issues = gh.open_issues()
+    if state == "success" and not issues:
+        # The filtered issue list can lag just after the previous notify job opened one.
+        time.sleep(getattr(gh, "RECHECK_DELAY", 0))
+        issues = gh.open_issues()
+    subject_sha = sha if result == "failure" else tip
+    parent, message = gh.commit(subject_sha)
+    subject = {"sha": subject_sha, "pr": pr_number(message), "parent": parent,
+               "parent_result": gh.tests_result(parent) if parent else None}
+    action, payload = decide(state, result, subject, run_url, issues, tip, gh.ancestry, notify)
     if action == "open":
         return f"opened {gh.create_issue(*payload)}"
     if action == "comment":

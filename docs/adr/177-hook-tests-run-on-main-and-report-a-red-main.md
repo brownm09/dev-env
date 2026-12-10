@@ -27,9 +27,11 @@ both passed and failed.
 2. A `main-red-notify` job runs after each push run's two test jobs (`suite` and `cloud`) and calls
    `claude/scripts/main-red-notify.py`; `main` counts as red unless both jobs passed. A red run
    opens one issue (or comments on the open one) naming the merge commit, its PR and whether its
-   parent's test jobs passed. Push runs finish in any order, so the script decides against the tip
-   of `main`, not the order runs finish in: a green run closes the issue only when its commit is
-   still the tip, and a red run opens nothing when a later tip containing it already passed. Commit
+   parent's test jobs passed. Push runs finish in any order, and the job's concurrency group can
+   drop a pending notify job, so every run settles the issue to the state of the tip of `main`:
+   open while the tip's tests failed, closed once they passed. Its own result only names the merge
+   to blame, or decides while the tip's tests are still running (the tip's notify job is then still
+   to come, because a notify job queues only once its tests finish). Commit
    results come from the test jobs alone, so a failed notifier never makes a commit look red. The
    job runs one at a time (its own concurrency group) and closes any duplicate issue a race left.
    The issue mentions the repo owner, so a red `main` reaches a person about one CI run after the

@@ -228,6 +228,55 @@ def test_red_while_the_tip_is_still_running_opens_then_the_tip_closes():
     return "a red run opens while the tip is pending; the tip's green run closes it"
 
 
+def test_dropped_tip_job_green_tip_closes_from_an_older_green_run():
+    repo, gh, a, b = red_main()
+    t = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
+    gh.results[t] = "success"          # T's own notify job was dropped by the concurrency group
+    out = mrn.run(gh, "success", a, RUN)   # an older green run is the last notifier to run
+    assert out.startswith("closed"), out
+    assert "#1508" in gh.issues[0]["comments"][-1]
+    return "with the tip's notify job dropped, an older green run settles to the green tip"
+
+
+def test_dropped_tip_job_green_tip_closes_from_an_older_red_run():
+    repo, gh, a, b = red_main()
+    t = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
+    gh.results[t] = "success"
+    out = mrn.run(gh, "failure", b, RUN)   # B's run re-reported last
+    assert out.startswith("closed"), out
+    return "an older red run that finishes last still settles to the green tip"
+
+
+def test_dropped_tip_job_red_tip_opens_from_an_older_green_run():
+    repo, base, _, _ = build_two_branches()
+    gh = FakeGitHub(repo)
+    gh.results[base] = "success"
+    a = squash_merge(repo, "pin", "pin the readout (#1497)")
+    gh.results[a] = "success"
+    b = squash_merge(repo, "reword", "reword the readout (#1499)")
+    gh.results[b] = "failure"          # B's notify job was dropped
+    out = mrn.run(gh, "success", a, RUN)
+    assert out.startswith("opened"), out
+    issue = gh.issues[0]
+    assert b[:8] in issue["title"] and "#1499" in issue["title"], issue["title"]
+    assert "this merge turned `main` red" in issue["body"]
+    return "with the red tip's notify job dropped, an older green run opens the issue for the tip"
+
+
+def test_a_lagging_issue_list_is_read_again_before_doing_nothing_on_green():
+    repo, gh, a, b = red_main()
+    t = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
+    gh.results[t] = "success"
+    real, calls = gh.open_issues, []
+
+    def lagging():
+        calls.append(1)
+        return [] if len(calls) == 1 else real()   # the first read misses the new issue
+    gh.open_issues = lagging
+    assert mrn.run(gh, "success", t, RUN).startswith("closed"), gh.issues
+    return "a green tip re-reads an empty issue list once before concluding nothing is open"
+
+
 def test_earlier_red_commit_is_called_out_as_the_earlier_start():
     repo, gh, a, b = red_main()
     assert mrn.run(gh, "failure", a, RUN).startswith("commented")
@@ -261,10 +310,15 @@ def test_duplicate_issues_are_merged_and_all_closed_when_green():
 def test_pure_helpers():
     assert mrn.pr_number("fix: thing (#12) (#34)\n\nbody (#99)") == "34"
     assert mrn.pr_number("direct push") is None and mrn.pr_number("") is None
-    assert mrn.decide("cancelled", "a" * 40, None, RUN, None, None, [], None, None,
-                      lambda a, b: True)[0] == "none"
-    action, (title, body) = mrn.decide("failure", "a" * 40, None, RUN, None, None, [], "a" * 40,
-                                       "failure", lambda a, b: True, notify="@owner")
+    sha = "a" * 40
+    subject = {"sha": sha, "pr": None, "parent": None, "parent_result": None}
+    assert mrn.tip_state("cancelled", "success") is None
+    assert mrn.tip_state("failure", "success") == "success"
+    assert mrn.tip_state("success", "pending") == "pending"
+    assert mrn.tip_state("failure", "none") == "failure"
+    assert mrn.decide(None, "cancelled", subject, RUN, [], sha, lambda a, b: True)[0] == "none"
+    action, (title, body) = mrn.decide("failure", "failure", subject, RUN, [], sha,
+                                       lambda a, b: True, notify="@owner")
     assert action == "open" and "PR unknown" in body and body.startswith("@owner") and "(#" not in title
     assert "no hook-tests push run" in mrn._parent_line("b" * 40, "none")
     names = mrn.TEST_JOBS

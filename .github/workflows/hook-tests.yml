@@ -153,8 +153,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # One notifier at a time, so two red merges cannot each open an issue. GitHub
-    # keeps one pending job per group and drops older pending ones; that is safe
-    # because the script decides against the tip of main, not this run's commit.
+    # keeps one pending job per group and drops older pending ones, the tip's own
+    # included; that is safe because every run settles the issue to the state of
+    # the tip of main, whichever commit's run it is.
     concurrency:
       group: main-red-notify
       cancel-in-progress: false
