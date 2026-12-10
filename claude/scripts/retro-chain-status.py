@@ -135,6 +135,16 @@ CHAIN_BLOCK_SIGNATURE = "CHAIN (do this before you finish"
 # the start of the whole string.
 _CHAIN_BLOCK_HEADER_RE = re.compile(r"^===\s*CHAIN\s*\(do this before you finish", re.MULTILINE)
 
+# The header alone is not enough for a shard spawned on or after PR #972's merge (dev-env#975):
+# two ordinary tiles that day reproduced the header at a line start in a "this is NOT a chain
+# link" disclaimer and made dev-env's chain read ALIVE. Before the cutover the header is trusted
+# as it was. From the cutover on, the block must also carry the refill template's step 1, naming
+# a valid queue issue -- a plain date cutover was rejected because three genuine, still-open
+# links spawned 2026-08-28 (career-playbook#1395, gas-lifting-logbook#56 and #63) carry that
+# step but no `chain` field, and would have made their chains read dead.
+CHAIN_SIGNATURE_CUTOVER = "2026-08-09"
+_CHAIN_QUEUE_STEP_RE = re.compile(r"tick its checkbox in the queue issue:\s*(\S+)")
+
 # A real markdown checklist line: optional leading whitespace, a GFM list marker (`-`, `*`, or
 # `+` -- all three are valid task-list bullets), a checkbox, then the item text. Deliberately
 # does not match an "Escalations" bullet (`- **bold** ...`), which carries no `[ ]`/`[x]` at
@@ -263,11 +273,24 @@ def is_chain_shard(entry) -> bool:
     example, a follow-up tile about this very mechanism), misclassifying an unrelated tile as a
     live chain link. Checking both signals means a historical shard missing the newer field is
     still recognized correctly.
+
+    For a shard spawned on or after CHAIN_SIGNATURE_CUTOVER (or with no usable `spawned`), the
+    header also needs the template's "tick its checkbox in the queue issue: <URL>" step after
+    it, with a URL that passes `repo_from_issue_url` (dev-env#975).
     """
     if chain_field(entry) is not None:
         return True
     prompt = entry.get("prompt") if isinstance(entry, dict) else None
-    return isinstance(prompt, str) and bool(_CHAIN_BLOCK_HEADER_RE.search(prompt))
+    if not isinstance(prompt, str):
+        return False
+    header = _CHAIN_BLOCK_HEADER_RE.search(prompt)
+    if header is None:
+        return False
+    spawned = entry.get("spawned")
+    if isinstance(spawned, str) and spawned and spawned < CHAIN_SIGNATURE_CUTOVER:
+        return True
+    step = _CHAIN_QUEUE_STEP_RE.search(prompt, header.end())
+    return step is not None and repo_from_issue_url(step.group(1).rstrip(".,;)")) is not None
 
 
 def newest_chain_shard(numbered_entries) -> dict | None:

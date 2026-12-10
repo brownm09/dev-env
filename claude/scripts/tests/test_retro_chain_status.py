@@ -258,7 +258,8 @@ def test_chain_field_rejects_malformed_or_absent() -> str:
 
 def test_is_chain_shard_recognizes_chain_field_or_signature() -> str:
     by_field = {"chain": {"queue_issue": QUEUE_URL, "seeded_by": "x"}, "prompt": "unrelated text"}
-    by_signature = {"prompt": f"...some setup...\n\n=== {CHAIN_BLOCK_SIGNATURE} ...) ===\n1. tick..."}
+    by_signature = {"prompt": f"...some setup...\n\n=== {CHAIN_BLOCK_SIGNATURE} ...) ===\n1. tick...",
+                    "spawned": "2026-08-08"}
     neither = {"prompt": "an ordinary, unrelated tile prompt"}
     assert is_chain_shard(by_field) is True, "a valid chain field alone is sufficient"
     assert is_chain_shard(by_signature) is True, \
@@ -282,6 +283,43 @@ def test_is_chain_shard_signature_match_requires_line_start() -> str:
     assert is_chain_shard(quoted_in_prose) is False, \
         "a mid-sentence mention of the signature text must not be read as a real chain link"
     return "the signature match is anchored to the block's actual line-start header, not a bare substring"
+
+
+def test_is_chain_shard_header_after_cutover_needs_queue_step() -> str:
+    # dev-env#975: the 2026-08-09 incident. An ordinary tile spawned after PR #972 merged
+    # disclaimed being a chain link and, doing so, reproduced the header at a line start.
+    disclaimer = {
+        "spawned": "2026-08-09",
+        "prompt": (
+            "Work dev-env issue #973.\n\nNote: this is NOT a link in the chain mechanism, so there "
+            "is no\n=== CHAIN (do this before you finish ...) === block to carry forward."
+        ),
+    }
+    assert is_chain_shard(disclaimer) is False, \
+        "a post-cutover header with no queue step is a disclaimer, not a chain link"
+    assert is_chain_shard({**disclaimer, "spawned": "2026-08-08"}) is True, \
+        "before the cutover the header alone is still trusted (historical shards)"
+    assert is_chain_shard({k: v for k, v in disclaimer.items() if k != "spawned"}) is False, \
+        "no usable spawned date is held to the post-cutover rule"
+    # The shape of career-playbook#1395 / gas-lifting-logbook#56: a genuine 2026-08-28 link
+    # written from the refill template without a `chain` field.
+    template = {
+        "spawned": "2026-08-28",
+        "prompt": (
+            "Fix the thing.\n\n=== CHAIN (do this before you finish, whether or not the work "
+            "above fully landed) ===\nThis tile is one link in an automatic backlog burn-down "
+            f"chain. Before ending the session:\n1. If the work above completed, tick its "
+            f"checkbox in the queue issue: {QUEUE_URL}\n2. Re-read that issue's checklist."
+        ),
+    }
+    assert is_chain_shard(template) is True, \
+        "a post-cutover block carrying the template's queue step is still a chain link"
+    bad_url = {**template, "prompt": template["prompt"].replace(QUEUE_URL, "https://evil.com/o/r/issues/1")}
+    assert is_chain_shard(bad_url) is False, "the queue step's URL must pass host validation"
+    step_before_header = {**disclaimer, "prompt": (
+        f"Earlier: tick its checkbox in the queue issue: {QUEUE_URL}\n" + disclaimer["prompt"])}
+    assert is_chain_shard(step_before_header) is False, "the queue step must follow the header"
+    return "after the cutover, the header counts only with the template's queue step naming a valid issue"
 
 
 def test_newest_chain_shard_picks_most_recently_spawned() -> str:
@@ -485,6 +523,7 @@ def main() -> int:
         ("chain_field rejects malformed or absent", test_chain_field_rejects_malformed_or_absent),
         ("is_chain_shard recognizes chain field or signature", test_is_chain_shard_recognizes_chain_field_or_signature),
         ("is_chain_shard signature match requires line start", test_is_chain_shard_signature_match_requires_line_start),
+        ("is_chain_shard header after cutover needs queue step (dev-env#975)", test_is_chain_shard_header_after_cutover_needs_queue_step),
         ("newest_chain_shard picks most recently spawned", test_newest_chain_shard_picks_most_recently_spawned),
         ("newest_chain_shard ties on spawned date, breaks by issue number", test_newest_chain_shard_ties_on_spawned_date_break_by_issue_number),
         ("newest_chain_shard missing spawned sorts earliest", test_newest_chain_shard_missing_spawned_sorts_earliest),

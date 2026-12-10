@@ -3333,7 +3333,11 @@ unrelated tile shard when deciding whether a repo's chain needs a refill (`retro
 AMBIGUOUS classification is exactly the "can't tell" case this field exists to narrow — see Utilities
 below). Not added to `TILE_REQUIRED_FIELDS`: most shards, including every historical one written
 before this field existed, are not chain tiles at all. See
-[ADR-118](adr/118-tile-persistence-shards.md) Amendment 6.
+[ADR-118](adr/118-tile-persistence-shards.md) Amendment 6. A shard without the field still counts as
+a link from its prompt's `=== CHAIN (do this before you finish` header, but from 2026-08-09 on only
+when the header is followed by the template's "tick its checkbox in the queue issue: <URL>" step
+([dev-env#975](https://github.com/brownm09/dev-env/issues/975),
+[ADR-131](adr/131-retro-chain-idempotent-refill.md) Amendment 1).
 
 **`task_id` is deliberately not stored.** Chip IDs do not survive an app restart (ADR-094), so persisting
 one would save a value that is dead exactly when the shard is needed — this is ADR-094's rejected
