@@ -152,10 +152,16 @@ AUTHOR_HOME = "C:/Users/brown"
 _AUTHOR_HOME_RE = re.compile(re.escape(AUTHOR_HOME) + r"(?![\w.-])")
 WINDOWS_INTERPRETER = "pyw -3 "
 POSIX_INTERPRETER = "python3 "
+_WINDOWS_PY_RULE = "Bash(py -3 "
+_POSIX_PY_RULE = "Bash(python3 "
 # A home holding any of these could widen a permission rule's glob, break its syntax, or be
 # expanded or split by the shell that runs a hook command, so the rewrite is refused and the
 # author-home values stay as they are (hooks_guard then withholds the hooks, which is safe).
 _UNSAFE_HOME_CHARS = set("*?[]{}()\"'$`&;|<>\\\t\r\n")
+# `Edit(<home>/Git/**)` stays at `<home>/Git` even in a cloud session whose clones sit under
+# /workspace (dev-env#1548): no wider path is known to leave out `<home>/.claude`, where
+# settings.json holds these very permissions, and cloud setup also searches `$HOME`. An edit
+# it doesn't cover prompts, which fails safe.
 # A file-tool permission rule that names the author home. On Linux/macOS Claude Code reads a
 # rule path with one leading slash as relative to the settings file's folder, so an absolute
 # one takes two: https://code.claude.com/docs/en/permissions#read-and-edit
@@ -183,6 +189,10 @@ def _relocate_command(command: str, home: str, posix: bool) -> str:
 
 def _relocate_string(text: str, home: str, posix: bool) -> str:
     """One owned-key string other than a hook command, which may be a permission rule."""
+    # `py -3` is the Windows launcher; Linux/macOS run `python3`, the same swap hook commands
+    # get, so the rule allows the same thing there (dev-env#1548). Only a leading `py -3 `.
+    if posix and text.startswith(_WINDOWS_PY_RULE):
+        text = _POSIX_PY_RULE + text[len(_WINDOWS_PY_RULE):]
     # A `Bash(...)` rule can't carry a path with a space: unquoted, `rm -f /home/Jane Doe/x/*`
     # also allows removing /home/Jane. Left naming the author home, it matches nothing.
     if text.startswith("Bash(") and any(c.isspace() for c in home):
@@ -213,7 +223,8 @@ def relocate_owned(shared: dict, home: "str | None" = None, posix: "bool | None"
 
     Rewrites the author home `C:/Users/brown` to `home` (default: this machine's home, in
     forward slashes), and on Linux/macOS (`posix`) the hook commands' `pyw -3` to
-    `python3` and file-tool permission rules to the `//absolute` form. On the author's own
+    `python3`, a `Bash(py -3 ...)` rule's `py -3` to `python3`, and file-tool permission
+    rules to the `//absolute` form. On the author's own
     Windows home this returns `shared` unchanged. A home that is empty, a filesystem or
     drive root, or holds a glob, quote or shell metacharacter is refused (no rewrite). A
     home holding a space is rewritten everywhere except in `Bash(...)` rules. Seed and

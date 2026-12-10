@@ -1352,6 +1352,9 @@ The settings sync writes every hook as `python3 <home>/.claude/hook-launch.py
 <home>/.claude/scripts/<name>.py`, and permission rules with this machine's home in place of
 `C:/Users/brown`: file-tool rules as `//<home>`, and `Bash` rules unchanged when the home holds a
 space ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)).
+A `Bash(py -3 ...)` rule becomes `Bash(python3 ...)`. The `Edit` rule for `<home>/Git` is not
+widened to cover clones under `/workspace`, so an edit there asks first
+([ADR-139 Amendment 2](adr/139-machine-local-settings-with-shared-source-sync.md), dev-env#1548).
 The scripts that work in the journal read its path through `_journal_canon.resolve_journal_path`:
 a hook's own test variable first, then `DEV_ENV_JOURNAL_PATH`, then the default.
 
