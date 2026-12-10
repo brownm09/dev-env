@@ -248,6 +248,32 @@ reviewable and lets the migrations land incrementally against a stable contract.
   the sanitizer's output surprising and couple it to one hook's vocabulary. The caller passes
   already-ASCII semantic text; `ascii_sanitize` is the defensive backstop, not a translator.
 
+## Amendment 1 (2026-12-10): which bash runs the shell gates locally
+
+**Context.** The runner ran each `.sh` gate with `shutil.which("bash")`. On CI (`windows-latest`)
+and from Git Bash that is Git Bash. A PowerShell PATH puts `%SystemRoot%\System32` ahead of Git,
+though, so there it found WSL's launcher, `System32\bash.exe`. With no WSL distro, every shell gate
+failed with `execvpe(/bin/bash) failed`, and the summary named the gates, not the shell, so it read
+as a regression ([dev-env#887](https://github.com/brownm09/dev-env/issues/887)). With a distro
+installed, the gates ran inside Linux and passed: a false pass of Windows-targeted gates.
+
+**Decision.** `resolve_bash()` keeps PATH's bash unless `is_wsl_launcher()` says it is WSL's (a
+`System32`, `Sysnative` or `WindowsApps` directory). In that case it uses Git Bash beside the `git`
+on PATH, then under `%ProgramFiles%\Git`, trying `bin\bash.exe` before `usr\bin\bash.exe`, because
+the `bin` wrapper puts Git's tools on PATH as CI's bash does. With no Git Bash, the shell gates
+skip with a WARNING; they never run under WSL. The runner prints the bash it chose. Outside
+Windows, PATH's bash is used unchanged.
+
+**Alternatives rejected.** (1) Refuse to run when PATH's bash is WSL's: it would stop the Python
+gates too, when Git Bash is almost always installed beside `git`. (2) Label an
+`execvpe(/bin/bash) failed` result as an environment error: once the launcher is never chosen that
+output can't occur, and it can't catch the false pass, which prints no error. (3) Hardcode
+`C:\Program Files\Git`: kept only as the last fallback.
+
+**Consequence.** On Windows, "the runner runs what CI runs" now holds from either shell. A
+machine with only WSL bash skips the shell gates visibly in the skip count instead of running them
+in the wrong environment.
+
 ## References
 
 - [Claude Code hooks reference](https://code.claude.com/docs/en/hooks) — the exit-code /

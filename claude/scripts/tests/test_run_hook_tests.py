@@ -9,7 +9,9 @@ Exercises the pure helpers offline (no subprocess, no network, no disk beyond
 the bash-missing and non-test-suffix cases), ``classify_result`` (the
 pass / self-skip / fail mapping, incl. non-zero-exit winning over a SKIP marker),
 and ``run_with_retries`` (dev-env#994, ADR-134 -- the file-level retry helper,
-exercised with a canned zero-arg callable so no real subprocess is spawned).
+exercised with a canned zero-arg callable so no real subprocess is spawned), and
+``resolve_bash`` / ``is_wsl_launcher`` (dev-env#887 -- the bash that runs ``.sh``
+tests, never WSL's launcher, pinned with stub ``which``/``exists`` callables).
 The one exception to the pure-helper rule is the dev-env#1212 regression test,
 which runs test_worktree_npm_install.py's own cases in-process.
 
