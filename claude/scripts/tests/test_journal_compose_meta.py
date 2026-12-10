@@ -1582,7 +1582,9 @@ def test_single_project_step_3_never_asks_for_a_slug_or_confirmation():
         "- If the theme is unclear, ask\nthe user: \"What slug should I use for the final filename?\"\n\n"
         "Tell the user the proposed filename and confirm\nbefore writing.\n\n## Step 4 — Fetch\n"
     )
-    assert set(_step_3_prompts(old)) >= {"ask the user", "confirm before writing", "missing 'never prompts'"}
+    assert set(_step_3_prompts(old)) == {
+        "ask the user", "confirm before writing", "what slug should i use", "missing 'never prompts'"
+    }
 
 
 def test_skill_wires_step_6_7_to_every_subcommand_and_step_10_to_both_checks():
