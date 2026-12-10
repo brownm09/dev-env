@@ -50,7 +50,8 @@ LOCK="C:/Users/brown/.claude/scratch/tile-prune.lock"
 if ! mkdir "$LOCK"; then
   # A lock older than 3 hours is a crashed run's: take it over.
   if [ -n "$(find "$LOCK" -maxdepth 0 -mmin -180)" ]; then echo "LOCKED by another run"; exit 3; fi
-  rm -rf "$LOCK"; mkdir "$LOCK"
+  rm -rf "$LOCK"
+  mkdir "$LOCK" || { echo "LOCKED by another run"; exit 3; }
 fi
 RUN_ID=$(date +%Y-%m-%d-%H%M%S)
 echo "RUN_ID=$RUN_ID"
@@ -66,13 +67,17 @@ for OLD in "$EJ"/.claude/worktrees/tile-prune-*; do
   fi
 done
 # A PR an earlier run couldn't merge is superseded: this run recomputes the deletions from main.
+STALE="C:/Users/brown/.claude/scratch/tile-prune-stale-${RUN_ID}.txt"
 gh pr list --repo brownm09/engineering-journal --state open --json number,headRefName \
-  --jq '.[] | select(.headRefName | startswith("tile-prune/")) | .number' |
+  --jq '.[] | select(.headRefName | startswith("tile-prune/")) | .number' > "$STALE"
 while read -r OLD_PR; do
-  gh pr close "$OLD_PR" --repo brownm09/engineering-journal --delete-branch \
-    --comment "Superseded by prune-closed-tile-shards run ${RUN_ID}."
-  echo "CLOSED_STALE_PR=$OLD_PR"
-done
+  if gh pr close "$OLD_PR" --repo brownm09/engineering-journal --delete-branch \
+       --comment "Superseded by prune-closed-tile-shards run ${RUN_ID}."; then
+    echo "CLOSED_STALE_PR=$OLD_PR"
+  else
+    echo "STALE_PR_CLOSE_FAILED=$OLD_PR"
+  fi
+done < "$STALE"
 git -C "$EJ" fetch origin main
 git -C "$EJ" worktree add --detach "$WT" refs/remotes/origin/main
 [ -d "$WT/sessions" ]
@@ -86,9 +91,8 @@ Step 4, which would release the other run's lock. Any other non-zero exit: push-
 
 ## Step 2 — Sweep
 
-The script looks shards up eight at a time, about 2 minutes for 672. Run this call with
-`run_in_background: true` and wait for its exit notification, so the Bash tool's 10-minute limit
-can't cut it off:
+The script looks shards up eight at a time: 93 seconds for 672 shards on 2026-12-10. Run this call in
+the foreground with the Bash tool's longest timeout (`timeout: 600000`, 10 minutes):
 
 ```bash
 RUN_ID=YYYY-MM-DD-HHMMSS
@@ -125,7 +129,9 @@ gh pr create --repo brownm09/engineering-journal --base main --head "$BRANCH" \
 
 The `grep -v '^D'` guard stops the run if anything but a deletion was staged: the script only
 deletes, so anything else means the worktree is not what this routine made. Note the PR number at
-the end of the URL `gh pr create` prints.
+the end of the URL `gh pr create` prints. `nothing staged` means skip to Step 4. Any non-zero exit:
+push-notify it (with the branch name, if the push already happened and the PR create failed), run
+Step 4, and stop.
 
 ## Step 3b — Merge
 
@@ -133,8 +139,8 @@ A separate call, with the PR number and run id written literally: the merge gate
 (`pre-merge-findings-gate.py`) refuses a `gh pr merge` whose target is a shell variable.
 
 ```bash
-gh pr merge 1234 --repo brownm09/engineering-journal --squash
-gh api -X DELETE "repos/brownm09/engineering-journal/git/refs/heads/tile-prune/YYYY-MM-DD-HHMMSS"
+gh pr merge 1234 --repo brownm09/engineering-journal --squash &&
+  gh api -X DELETE "repos/brownm09/engineering-journal/git/refs/heads/tile-prune/YYYY-MM-DD-HHMMSS"
 ```
 
 If a hook or GitHub refuses the merge, leave the PR open and say so in the push: the next run
@@ -153,7 +159,7 @@ rm -rf "C:/Users/brown/.claude/scratch/tile-prune.lock"
 ```
 
 Push-notify one line: `prune-closed-tile-shards: pruned N, open N, unverified N of N` plus the PR
-URL when there was one, any `CLOSED_STALE_PR` numbers from Step 1, and, when `unverified` is above
+URL when there was one, any `CLOSED_STALE_PR` or `STALE_PR_CLOSE_FAILED` numbers from Step 1, and, when `unverified` is above
 0, the `REASONS` line (counts per reason, so a long-standing failure can't hide a new one). The
 `UNVERIFIED` lines themselves are in `C:/Users/brown/.claude/scratch/tile-prune-<RUN_ID>.txt`.
 

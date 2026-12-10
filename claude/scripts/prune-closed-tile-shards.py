@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     print("REASONS " + ("; ".join(f"{r}={n}" for r, n in sorted(reasons.items())) or "none"))
     total = len(closed) + len(still_open) + len(unverified)
     print(f"SUMMARY pruned={len(closed)} open={len(still_open)} unverified={len(unverified)} "
-          f"total={total} applied={'yes' if args.apply and not aborted else 'no'} "
+          f"{'classified_before_abort' if aborted else 'total'}={total} applied={'yes' if args.apply and not aborted else 'no'} "
           f"aborted={'yes' if aborted else 'no'}")
     return 3 if aborted else 0
 

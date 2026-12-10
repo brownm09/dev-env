@@ -851,7 +851,7 @@ hook `reconcile-pending-tiles.py` prunes closed tiles too, but its batched read 
 repo's newest ~200 issue/PR numbers, so older closed shards stayed on disk (68 of 673 on
 2026-12-10). The routine takes a lock in scratch (one run at a time), closes any `tile-prune/*` PR
 an earlier run couldn't merge, makes a detached worktree of the journal's `origin/main`, runs
-`prune-closed-tile-shards.py --journal <worktree> --apply` in the background (one REST lookup per
+`prune-closed-tile-shards.py --journal <worktree> --apply` (one REST lookup per
 shard, eight at a time: 93 seconds for 672), commits only deletions (it stops if anything else is
 staged) on `tile-prune/<run id>`, opens a PR and merges it in a separate call naming the PR number
 literally (the merge gate refuses a variable), removes the worktree and the lock, and push-notifies
