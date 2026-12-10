@@ -613,32 +613,42 @@ Note "DIFF_MODE: competing PRs not checked."
 A PR that another PR already superseded is not worth reviewing, and merging it can silently
 revert the other PR's decision. Look before analysis, not after.
 
-1. **Other PRs on the same issue.** For each issue number N in `closingIssuesReferences`
-   (fetched in Step 2g), list every PR that references it, open or merged:
+1. **Other PRs that close the same issue.** For each issue number N in `closingIssuesReferences`
+   (fetched in Step 2g), list the candidate PRs, open or merged:
 
    ```bash
    gh pr list --repo <OWNER>/<REPO> --search "<N>" --state all --json number,title,state,mergedAt
    ```
 
-   Drop this PR and any result that doesn't actually reference issue N (the search also matches
-   the number as plain text). Closed, unmerged PRs are not competitors.
+   The search also matches N as plain text, and this output carries no body, so read each
+   candidate other than this PR: `gh pr view <M> --repo <OWNER>/<REPO> --json closingIssuesReferences,body`.
+   A **competitor** is a PR whose own `closingIssuesReferences` includes N, or whose body has a
+   `Closes`, `Fixes` or `Resolves` line naming N. A PR that only mentions N (a "filed #N" or
+   "follow-up in #N" line, a sibling PR of a multi-PR initiative) is not one. Closed, unmerged
+   PRs are not competitors.
 2. **ADR number collisions.** For each ADR file the diff adds (CHANGED_FILE_LIST entries with
-   `changeType` `ADDED` under `docs/adr/`), compare its number with the ADR directory listing on
-   the default branch,
-   `gh api "repos/<OWNER>/<REPO>/contents/docs/adr?ref=<baseRefName>" --jq '.[].name'`, and with
-   the files each other open PR adds, `gh pr diff <N> --name-only`. ADRs are numbered by hand,
-   and two with the same number only fail validation once both are on one ref.
+   `changeType` `ADDED` under `docs/adr/`), take its number from the leading digits of the file
+   name (`docs/adr/173-usability-evidence.md` is 173). Compare it with the ADR directory listing
+   on the repository's default branch (`gh repo view <OWNER>/<REPO> --json defaultBranchRef`;
+   `baseRefName` differs on a stacked PR),
+   `gh api "repos/<OWNER>/<REPO>/contents/docs/adr?ref=<default-branch>" --jq '.[].name'`, and with
+   the files every other open PR adds: list them with
+   `gh pr list --repo <OWNER>/<REPO> --state open --json number`, then run
+   `gh pr diff <N> --name-only` on each. ADRs are numbered by hand, and two with the same number
+   only fail validation once both are on one ref. A hit names the colliding file, and for an
+   open PR the PR that adds it.
 
-**On a hit, stop before Step 3:**
+**On a hit, stop before Step 3 and ask.** Name the competing PR (or colliding file), whether it
+merged or is open, and whether its diff overlaps this one. Put it to the user through
+`AskUserQuestion`, as [ADR-125](../../../docs/adr/125-check-open-pr-before-implementing-issue.md)
+describes, for a merged competitor and an open one alike. Options, in this order:
+**Stop (Recommended)**, **Review anyway**. Continue only on **Review anyway**.
 
-- **A merged competitor** (or an ADR number already taken on the default branch): end the
-  review. Say which PR it is, that it merged, and whether its diff overlaps this one. Post no
-  review comment.
-- **An open competitor** (or an ADR number another open PR claims): put it to the user through
-  `AskUserQuestion`, as [ADR-125](../../../docs/adr/125-check-open-pr-before-implementing-issue.md)
-  describes, naming the PR and its overlap. Options, in this order: **Stop (Recommended)**,
-  **Review anyway**. Continue only on **Review anyway**; a declined answer, no response, or a
-  non-interactive session (including one without `AskUserQuestion`) stops.
+A declined answer, no response, or a non-interactive session (including one without
+`AskUserQuestion`) stops, and the stop leaves a trail: unless `--no-comment` is set, post one
+short PR comment saying the review stopped, which PR or file caused it, and that re-running
+`/review` and choosing **Review anyway** overrides it. With `--no-comment`, print that message
+instead. Never post a review marker for a stopped review.
 
 No hit: proceed to Step 2i.
 

@@ -61,6 +61,15 @@ def check(text):
         ("merged competitor", "the merged-competitor branch"),
         ("docs/adr/125-check-open-pr-before-implementing-issue.md", "the ADR-125 link"),
         ("stop before Step 3", "stopping before Step 3"),
+        ("gh pr view <M>", "reading each candidate's closingIssuesReferences and body"),
+        ("`Closes`, `Fixes` or `Resolves`", "the closing-keyword competitor definition"),
+        ("only mentions N", "a mention alone is not a competitor"),
+        ("**Review anyway**", "the override option"),
+        ("short PR comment", "a visible comment when the review stops unanswered"),
+        ("--no-comment", "the --no-comment fallback"),
+        ("`gh pr list --repo <OWNER>/<REPO> --state open --json number`", "the open-PR enumeration"),
+        ("leading digits", "how the ADR number is read"),
+        ("defaultBranchRef", "the default-branch lookup"),
     ):
         if needle not in h:
             fails.append("Step 2h lacks %s (%r)" % (why, needle))
