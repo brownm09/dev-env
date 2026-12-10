@@ -1974,6 +1974,8 @@ def test_verify_preconditions_exit_1_and_never_measure_the_wrong_file():
         assert _verify(root, journal=f"sessions/dev-env/2026-09-30-x.md")[0] == 1      # another date
         assert _verify(root, journal=f"sessions/dev-env/{DATE}-missing.md")[0] == 1    # unreadable
         assert _verify(root, journal=os.path.join(root, *DEV_JOURNAL.split("/")))[0] == 0  # absolute is fine
+        if os.name == "nt":  # the worktree root spelled in another case is the same folder there
+            assert _verify(root, journal=os.path.join(root.swapcase(), *DEV_JOURNAL.split("/")))[0] == 0
         assert run("verify", root, DATE, "dev-env")[0] == 1                            # too few arguments
         _consume_the_day(root)                                                         # Step 9 already ran
         rc, _values, err = _verify(root)

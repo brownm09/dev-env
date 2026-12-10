@@ -1084,7 +1084,7 @@ def cmd_verify(wt, date, project, journal):
     path = os.path.normpath(path)
     name = os.path.basename(path)
     if (
-        os.path.dirname(path) != os.path.normpath(project_dir)
+        os.path.normcase(os.path.dirname(path)) != os.path.normcase(os.path.normpath(project_dir))
         or not name.startswith(f"{date}-")
         or not name.endswith(".md")
     ):

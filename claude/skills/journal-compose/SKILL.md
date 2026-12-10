@@ -1183,6 +1183,16 @@ chk '^## Further Reading$'                   'Further Reading'
 If `STRUCTURE` is not `ok`, fix the missing section(s) using Step 5's exact heading text and
 content, then re-run this check before proceeding to Step 6.7 (and then Step 7).
 
+Then measure the file the way Phase 2 does, so the ratio you report is counted, not estimated
+([#971](https://github.com/brownm09/dev-env/issues/971)); `meta` is measured by Step 6.7's
+`install` instead:
+```bash
+py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py verify "$WT" YYYY-MM-DD <project> "$WT/sessions/<project>/YYYY-MM-DD-<slug>.md"
+```
+Exit 2 means a missing heading or a journal under 50%: fix or expand it and run it again. If it is
+still under 50% after one expansion that did not raise `LINE_COUNT`, continue and put
+`FIDELITY_SHORTFALL <project> <n/m>` in the Step 11 PR body.
+
 ## Step 6.7 — Meta journal pass (both modes; never prompts)
 
 Runs **once**, after every non-meta project's journal has been written and has passed its structure
