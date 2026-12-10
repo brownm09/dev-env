@@ -4558,7 +4558,7 @@ For a one-line navigational map of the older tests, see
 100. **journal-compose-meta test** — required when changing
     `claude/scripts/journal-compose-meta.py`, the meta handling in
     `claude/skills/journal-compose/SKILL.md` (Step 2b, the Phase 1 template's `META_TRIGGER=` lines,
-    Step 6.7, Step 10's `check-clean` and `check-staged`, Phase 2's and Step 10's staging and commit
+    Step 6.7, Phase 2's `verify` error check, Step 10's `check-clean` and `check-staged`, Phase 2's and Step 10's staging and commit
     blocks (the end-to-end tests extract and run them), both Step 10.5 pathspec lists),
     the "Meta journal (`sessions/meta/`)" trigger list in `claude/CLAUDE.md`, or the meta rule in
     `claude/routines/daily-journal-compose/SKILL.md`
@@ -4576,7 +4576,7 @@ For a one-line navigational map of the older tests, see
     coordinator composing the journal) are **not** exercised offline — the dry run below stands in for
     them.
 
-    84 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
+    92 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
     `core.hooksPath` to an empty directory and `commit.gpgsign` off so a developer's global git setup
     cannot reach them (dev-env's own global `pre-push` hook calls `gh` for a past `draft/` branch pushed
     to a remote whose URL contains "engineering-journal" — exactly what the end-to-end fixture does when
@@ -4677,6 +4677,22 @@ For a one-line navigational map of the older tests, see
     lock files, and reports a failing `git status` as exit 1. The helper also refuses a primary checkout
     (a `.git` directory) and an empty or relative worktree argument, which would resolve against the
     current directory.
+
+    **`verify` measures, so Phase 2 never acts on a subagent's report** (dev-env#971, ADR-082's
+    2026-12-10 addendum). It reads the same `REQUIRED_HEADINGS` as `install` and counts the journal's
+    lines against the project's `DATE_*.stub.md` files only. The cases: a complete journal passes with
+    the exact measured counts; one missing two headings fails with `STRUCTURE=missing:Key
+    Decisions,Reflection` (the 2026-10-01 report said `ok`); 33% fails `under-50` and 67% passes as
+    `under-80`; exactly 50% passes and one more source line fails; a "no-op expansion" (the same
+    file written back) measures the same and still fails, the 2026-08-08 incident; CRLF and BOM
+    journals count like LF ones; and `meta`, a traversal, another project's directory or date, an
+    unreadable journal, too few arguments and a run after Step 9 deleted the stubs are each exit 1.
+    Calibration of the 50% floor: 276 project composes on engineering-journal (`main` and every
+    pull-request head, 2026-12-10), which it fails on 5, each genuinely compressed (8.8% to 47.2%).
+    Raising the floor to 30% or dropping the heading check turns three of these cases red.
+    A drift case requires Phase 2 to show the `verify` invocation, the no-resend rule and the
+    `FIDELITY_SHORTFALL` / `FIDELITY_MISREPORTED` lines, and the Phase 1 template its
+    `STATUS=no-progress`.
 
     **Drift gates** (extraction asserted non-empty before anything is compared): the eleven heading
     regexes equal both `chk()` copies in `SKILL.md`; the seven trigger slugs equal the skill's

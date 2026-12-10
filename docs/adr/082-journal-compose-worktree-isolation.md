@@ -676,6 +676,46 @@ a bare origin, where the sequence removed here does go red.
 
 ---
 
+## Addendum (2026-12-10): Phase 2 measures each journal; a subagent's report is a claim
+
+**Context.** Section 3 made the coordinator act on each subagent's `STRUCTURE` line, and Step 6.5's
+fidelity floor (dev-env#290) on its `FIDELITY` line. Both are self-reports, and both have been wrong
+([dev-env#971](https://github.com/brownm09/dev-env/issues/971)): on 2026-08-08 a re-prompted
+career-playbook subagent returned the same 1,034-line file and reported the expansion complete; the
+2026-07-23 dev-env journal's first pass claimed 102% of source and measured 61%; the 2026-10-01
+career-playbook report said `STRUCTURE=ok` with four headings missing. Each was caught only when
+someone re-ran `wc -l` or the `chk()` block by hand, and Phase 2 did not check fidelity at all.
+
+**Decision.** `journal-compose-meta.py verify <WT> <DATE> <project> <journal>` measures the file:
+the eleven headings (the same `REQUIRED_HEADINGS` the `chk()` blocks and `install` use) and the
+journal's line count against the project's `DATE_*.stub.md` files. Phase 2 runs it on every Phase 1
+output before any README or git work and uses only its values. A failing project is re-spawned once
+with the measured numbers; after a second failure it is never sent back again, because a re-prompt
+can return the same file. The coordinator fixes it by hand, and a journal still under the floor after
+that ships with `FIDELITY_SHORTFALL <project> <n/m>` in the PR body instead of stalling an unattended
+run. A claimed fidelity that differs from the measured one goes in the PR body as
+`FIDELITY_MISREPORTED`. The Phase 1 template asks for `wc -l`'s own number and a
+`STATUS=no-progress` when an expansion round adds nothing, but nothing downstream depends on it.
+
+**Calibration (ADR-144).** The 50% floor is #290's, unchanged; what changed is who measures. Over 276
+project composes on engineering-journal (`main` plus every pull-request head, 2026-12-10) it fires on
+5, each a genuinely compressed journal (8.8%, 12.4%, 12.6%, 30.9% and 47.2%; four predate the floor).
+Every other compose measures at least 50%, with a 10th percentile of 80.9%. The 80% heuristic is
+reported as `FIDELITY_FLOOR=under-80` and never acted on.
+
+**Alternatives rejected.** (1) Only tightening the subagent's instructions (report a before/after
+delta, escalate a zero-delta round), the issue's first two directions: the 2026-07-23 case was a
+first pass with no "before", and the fix would still rest on the report being honest. (2) A
+scaled or advisory-only floor for dense days (the issue's third direction): the 2026-08-08 day
+reached 48.4% by hand, and the shortfall line records such a day without loosening the floor for
+the others. (3) A new standalone script: `journal-compose-meta.py` already owns the heading list
+and its drift test, and a second copy would be a fourth place to keep in sync.
+
+Not covered here, and tracked in [dev-env#1574](https://github.com/brownm09/dev-env/issues/1574):
+the token-provenance and table-of-contents checks the issue's 2026-10-02 comment also proposed.
+
+---
+
 ## References
 
 - `claude/skills/journal-compose/SKILL.md` — Step 0.6, 9.5, 6.5/6.6, and the Phase 2 coordinator
