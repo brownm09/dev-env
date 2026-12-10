@@ -42,8 +42,10 @@ For a one-line navigational map of the older tests, see
    fixture, on a non-draft journal branch and on a draft-named branch in another repo (dev-env#1272).
    Scenarios 13-16 (dev-env#1200) pin that the drift guard runs the repo's `packageManager` npm (a stub
    `npx`) rather than PATH npm 11, still blocks real drift under the pinned npm, names the npm in the
-   block message (also when no pin is determinable), and ignores a `package.json` change already in
-   `origin/main`. The `.nvmrc` to bundled-npm lookup (nodejs.org index) has no scenario:
+   block message and its Fix line (also when no pin is determinable), and ignores a `package.json`
+   change already in `origin/main`. Scenarios 17-18 pin the `.nvmrc` route offline, with stub `node`
+   and `curl`: a `.nvmrc` Node that differs from PATH's takes its bundled npm from the nodejs.org dist
+   index, and one that matches uses PATH npm without `npx`:
 
    ```bash
    bash claude/hooks/tests/test-pre-push-lockfile.sh

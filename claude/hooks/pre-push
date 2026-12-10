@@ -128,7 +128,7 @@ if [ "$PKG_TOUCHED" = "1" ] && command -v npm >/dev/null 2>&1; then
       echo "ERROR: package-lock.json is out of sync with package.json in $repo_root." >&2
       echo "Checked with $npm_used." >&2
       echo "A dependency was changed without regenerating the lockfile; CI 'npm ci' will fail." >&2
-      echo "Fix: run 'npx npm@<pinned> install' in that repo and commit the updated package-lock.json, then re-push." >&2
+      echo "Fix: run '${npm_cmd[*]} install' in that repo and commit the updated package-lock.json, then re-push." >&2
       exit 1  # trap restores the working-tree lockfile; push is fully blocked
     fi
     # Success or skip: the EXIT trap restores the lockfile and removes the backup.
