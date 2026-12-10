@@ -233,11 +233,13 @@ in the meta-observations, not an exhaustive log.
 ## Step 5 — Write and PR the committed report
 
 Write both files with the Write tool into the staging folder
-`C:/Users/brown/.claude/scratch/retro-${RUN_DATE}/` (`$STAGE` below), never into `$WT`: the harness
-refuses Write/Edit into another worktree ([dev-env#1119](https://github.com/brownm09/dev-env/issues/1119)),
-and a heredoc is blocked too ([ADR-138](../../../docs/adr/138-shell-content-write-guard.md)). Step 5.3
-copies them across. The draft in `$STAGE` also outlives the worktree, so it is what a failed run
-recovers from.
+`C:/Users/brown/.claude/scratch/retro-${RUN_DATE}/` (`$STAGE` below), never into `$WT`, and Step
+5.3 copies them across (a heredoc is blocked, [ADR-138](../../../docs/adr/138-shell-content-write-guard.md)).
+The staging folder is kept for crash recovery, not because Write is refused: the draft outlives the
+worktree, so a failed run recovers from it, and Step 1 can force-remove a crashed run's worktree
+because that worktree holds nothing. (Write and Edit are refused only in another worktree of the
+session's own repository, and `EnterWorktree` with `path` lifts that, as `/journal-compose` Step 0.6
+does: [dev-env#1119](https://github.com/brownm09/dev-env/issues/1119).)
 
 1. Clear any draft left by a failed run today, as its own Bash call (otherwise the Write tool refuses
    to overwrite a file this session has not read), then check whether the one-time README is missing:
