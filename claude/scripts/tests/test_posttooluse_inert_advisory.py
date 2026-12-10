@@ -802,6 +802,23 @@ def test_e2e_attached_session_still_fires_for_later_failed_create() -> str:
     return "e2e attachment-resolved-looking session still fires for a later failed create"
 
 
+def test_has_board_command_marker() -> str:
+    # The pre-filter must be a superset of detection: true for create and merge
+    # commands, false for a transcript with neither, true (fail open) if unreadable.
+    with tempfile.TemporaryDirectory() as d:
+        def check(text):
+            f = Path(d) / "t.jsonl"
+            f.write_text(text, encoding="utf-8")
+            return mod._has_board_command_marker(f)
+        assert check('{"command": "gh issue create --title x"}')
+        assert check('{"command": "gh pr create --fill"}')
+        assert check('{"command": "gh pr merge 5 --squash"}')
+        assert check('{"command": "gh api -X PUT repos/o/r/pulls/5/merge"}')
+        assert not check('{"command": "git status"}')
+        assert mod._has_board_command_marker(Path(d) / "missing.jsonl")
+    return "pre-filter matches create/merge commands, skips others, fails open"
+
+
 def test_e2e_sentinel_suppresses_second_fire() -> str:
     # First Stop blocks (exit 2) and mark_resolved writes the sentinel AFTER the
     # emission; a second Stop in the same session finds the sentinel and exits 0 --
@@ -912,6 +929,7 @@ def main() -> int:
         ("e2e inert blocks on stderr (exit 2)", test_e2e_inert_blocks_on_stderr),
         ("e2e stop_hook_active does not block", test_e2e_stop_hook_active_does_not_block),
         ("e2e healthy session silent", test_e2e_healthy_session_silent),
+        ("board command pre-filter", test_has_board_command_marker),
         ("e2e sentinel suppresses second fire", test_e2e_sentinel_suppresses_second_fire),
         ("e2e current bash_state silent, stale blocks (dev-env#1331)", test_e2e_current_bash_state_silent),
         ("_devenv_merge_pr: --repo/number on a continued line (dev-env#831)", test_devenv_merge_pr_repo_on_continued_line),

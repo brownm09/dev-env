@@ -58,7 +58,9 @@ False-positive guards:
 
 Fires at most once per session; once it has advised, a scratch sentinel
 short-circuits the transcript re-scan on later Stops. A session with nothing to
-advise is re-scanned at every Stop, attachment or not (dev-env#1349). The advisory blocks once (exit 2 + stderr); the
+advise is re-scanned at every Stop, attachment or not (dev-env#1349); a cheap
+byte scan for a create or merge command skips the full parse when the transcript
+has none. The advisory blocks once (exit 2 + stderr); the
 `stop_hook_active` loop guard prevents a re-block on the immediate continuation, and
 `mark_resolved` runs *after* the stderr emission so a failed delivery leaves the
 session unresolved to retry on the next Stop (dev-env#629). Every other path exits 0.
@@ -85,6 +87,7 @@ import sys
 # suite — the same module-attribute-indirection the tests rely on (ADR-073).
 from _hookutil import iter_bash_calls, iter_bash_call_details, load_records, _result_text  # noqa: F401
 from datetime import datetime
+from pathlib import Path
 
 # mask_prose_flag_values (dev-env#634, ADR-050 Amendment 17) masks
 # --subject/--body decoys before the dev-env PR-URL check -- see
@@ -363,6 +366,21 @@ def format_advisory(actions: list[dict]) -> str:
 
 # --- I/O (thin, untested per the pure-helper convention) -----------------------
 
+_BOARD_COMMAND_MARKER = re.compile(rb"gh (?:issue|pr) create|gh pr merge|/merge\b")
+
+
+def _has_board_command_marker(tpath) -> bool:
+    """True when the raw transcript mentions a create or merge command.
+
+    A superset of what `detect_board_actions` recognizes, so it never hides a
+    real action. Fails open: an unreadable file returns True.
+    """
+    try:
+        return _BOARD_COMMAND_MARKER.search(Path(tpath).read_bytes()) is not None
+    except Exception:
+        return True
+
+
 def mark_resolved(session_id: str) -> None:
     """Record that this session needs no further checking on later Stops."""
     if not session_id:
@@ -400,6 +418,11 @@ def main() -> None:
 
     tpath = _hookutil.resolve_transcript(data.get("transcript_path") or "", session_id)
     if tpath is None:
+        sys.exit(0)
+
+    # Cheap pre-filter: the full JSON parse is paid at every Stop, so skip it when
+    # the raw bytes carry no create or merge command at all (dev-env#1349 review).
+    if not _has_board_command_marker(tpath):
         sys.exit(0)
 
     try:
