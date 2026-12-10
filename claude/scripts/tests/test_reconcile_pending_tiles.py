@@ -662,6 +662,31 @@ def test_verify_shown_respects_deadline_and_probe_cap() -> str:
     return "verify_shown stops at its deadline and its probe cap"
 
 
+def test_resolve_states_verifies_first_and_batch_gets_the_rest() -> str:
+    tiles = [make_tile("dev-env", Path(f"x/tiles/{n}.json"), _entry(n)) for n in range(1, 4)]
+    now = [100.0]
+
+    def state_fn(issue, repo):
+        now[0] += 3.0  # each single-issue lookup costs 3 seconds of the shared budget
+        return "OPEN" if issue != 3 else None  # issue 3's lookup fails
+    seen = {}
+
+    def lookup_fn(by_repo, budget):
+        seen["by_repo"], seen["budget"] = by_repo, budget
+        return {(REPO, 1): "CLOSED", (REPO, 3): "CLOSED"}
+    states = mod.resolve_states(tiles, state_fn, lookup_fn, clock=lambda: now[0])
+    assert seen["by_repo"] == {REPO: [3]}, f"the batch asks only for what verify left: {seen}"
+    assert seen["budget"] == mod.LOOKUP_BUDGET_SECONDS - 9.0, f"budget is shared: {seen}"
+    assert states[(REPO, 1)] == "OPEN", "a verified answer wins over the batch's"
+    assert states[(REPO, 3)] == "CLOSED", "the batch fills in what verify could not"
+
+    def boom(issue, repo):
+        raise RuntimeError("verify crashed")
+    states = mod.resolve_states(tiles, boom, lambda by_repo, budget: {(REPO, 2): "OPEN"})
+    assert states == {(REPO, 2): "OPEN"}, "a crash in verify falls through to the batch"
+    return "resolve_states verifies shown rows first, then batches the rest on what budget is left"
+
+
 def test_format_message_counts_hidden_unverified_on_one_line() -> str:
     tiles = [make_tile("dev-env", Path(f"x/tiles/{n}.json"), _entry(n)) for n in range(1, 15)]
     unverified = frozenset({(REPO, 2), (REPO, 12), (REPO, 13)})
@@ -1260,6 +1285,7 @@ def main() -> int:
         ("pending ranked newest first (dev-env#1082)", test_rank_pending_newest_spawn_first),
         ("verify_shown probes only shown unknown rows (dev-env#1082)", test_verify_shown_looks_up_only_shown_unknown_rows),
         ("verify_shown deadline and probe cap (dev-env#1082)", test_verify_shown_respects_deadline_and_probe_cap),
+        ("resolve_states order and shared budget (dev-env#1082)", test_resolve_states_verifies_first_and_batch_gets_the_rest),
         ("hidden rows -> one count line with unverified count (dev-env#1082)", test_format_message_counts_hidden_unverified_on_one_line),
         ("nothing to report -> empty message", test_format_message_empty_when_nothing_to_report),
         ("message is ASCII-only", test_format_message_is_ascii),

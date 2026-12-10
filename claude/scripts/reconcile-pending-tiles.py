@@ -475,6 +475,31 @@ def verify_shown(ranked: list[dict], states: dict, state_fn, deadline_fn,
     return closed
 
 
+def resolve_states(tiles: list[dict], state_fn, lookup_fn, clock=time.monotonic) -> dict:
+    """Resolve issue states: the rows that will be shown first, then the batch (dev-env#1082).
+
+    The shown rows go first, one issue at a time through *state_fn*, because the batched
+    *lookup_fn* can't reach old issues and, on a large store, spends the whole budget before
+    them. The batch then gets what is left of LOOKUP_BUDGET_SECONDS for the numbers still
+    unknown, and a verified answer wins over the batch's. A crash in the verify pass leaves
+    whatever it found and falls through to the batch, so the index is never lost to it.
+    """
+    started = clock()
+    states: dict = {}
+    try:
+        verify_shown(
+            rank_pending([t for t in tiles if not t["skip"]]), states, state_fn,
+            deadline_fn=lambda: clock() - started > VERIFY_DEADLINE_SECONDS,
+        )
+    except Exception:
+        pass
+    batch = lookup_fn(
+        group_numbers_by_repo([t for t in tiles if (t["repo"], t["issue"]) not in states]),
+        budget=LOOKUP_BUDGET_SECONDS - (clock() - started),
+    )
+    return {**batch, **states}
+
+
 def prune_empty_tile_dirs(removed: list[dict]) -> None:
     """Best-effort `rmdir` of any `tiles/` directory this run emptied.
 
@@ -995,24 +1020,7 @@ def main() -> None:
         tiles = []
 
     lookup_started = time.monotonic()
-    # Verify the rows that will be shown FIRST, one issue at a time (dev-env#1082): the
-    # batched lookup below can't reach old issues and, on a large store, spends the whole
-    # budget before the shown rows. Its answers feed reconcile_tiles like the batch's, so a
-    # row found CLOSED is pruned the same way and its slot goes to the next tile.
-    states: dict = {}
-    try:
-        verify_shown(
-            rank_pending([t for t in tiles if not t["skip"]]), states, check_issue_state,
-            deadline_fn=lambda: time.monotonic() - lookup_started > VERIFY_DEADLINE_SECONDS,
-        )
-    except Exception:
-        pass
-    # The batch gets what is left of the same budget, for the numbers still unknown.
-    batch = lookup_states(
-        group_numbers_by_repo([t for t in tiles if (t["repo"], t["issue"]) not in states]),
-        budget=LOOKUP_BUDGET_SECONDS - (time.monotonic() - lookup_started),
-    )
-    states = {**batch, **states}
+    states = resolve_states(tiles, check_issue_state, lookup_states)
     pending, removed, skipped = reconcile_tiles(tiles, states)
     pending = rank_pending(pending)
     prune_empty_tile_dirs(removed)
