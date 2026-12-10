@@ -1830,12 +1830,13 @@ and `$WT`, so it can never be staged and survives the worktree's removal. Litera
   "lock_takeovers": ["<project>", "..."],
   "meta_status_line": "<Step 6.7's Meta journal: line, with any META_TRIGGER_REJECTED lines>",
   "pr_head": null,
-  "both_changed": null
+  "both_changed": null,
+  "tile_shard_kept": null
 }
 ```
 
 `composed_files` includes the meta journal when `META_JOURNAL` is set. Empty lists are `[]`, never
-omitted. Step 10.5 fills `pr_head` (and `both_changed` on the conflict path) with the Edit tool once
+omitted. Step 10.5 fills `pr_head` (and `both_changed` and `tile_shard_kept` on the conflict path) with the Edit tool once
 it knows them. Step 11 deletes the file after cleanup, and Step 0.6 deletes any left by an earlier
 run for the same date, so a later compose never picks up a stale one.
 
@@ -1987,7 +1988,7 @@ deleted since the merge base — a concurrent session verified those PRs merged,
 them would resurrect stale records (ADR-119's shard-resurrection failure).
 
 Set `PR_HEAD=compose/YYYY-MM-DD`, and record it as the checkpoint's `pr_head`, with the replay's
-`BOTH_CHANGED` as `both_changed`, using the Edit tool. Do this once step 3's push succeeds, not
+`BOTH_CHANGED` as `both_changed` and `TILE_SHARD_KEPT` as `tile_shard_kept`, using the Edit tool. Do this once step 3's push succeeds, not
 before: a set `pr_head` tells a post-compaction recovery the compose branch is published.
 
 **Caution (pre-existing, not introduced by this change):** step 4 above deletes the remote
