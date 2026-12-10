@@ -641,6 +641,9 @@ def main() -> None:
     else:
         try:
             resolution = resolve_merge(command, output, cwd)
+            # Inside the try, like the classification: a parser exception on an
+            # unseen shape must reach the classify_error trace, not crash the hook.
+            command_pr = merge_target(command)[0]
         except Exception as exc:
             # Defense-in-depth (dev-env#1028): a genuine gh-pr-merge-shaped
             # command must never vanish from the trace just because something
@@ -671,7 +674,7 @@ def main() -> None:
                 {
                     "ts": datetime.now(timezone.utc).isoformat(),
                     "cwd": cwd,
-                    "pr": merge_target(command)[0],
+                    "pr": command_pr,
                     **resolution,
                 }
             )

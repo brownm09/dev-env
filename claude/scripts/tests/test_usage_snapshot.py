@@ -801,6 +801,33 @@ def test_main_classify_error_fallback_fires_on_resolve_merge_exception() -> str:
     return "resolve_merge() raising -> classify_error fallback traces the merge-shaped command AND the exception detail"
 
 
+def test_main_trace_records_pr_and_survives_parser_error() -> str:
+    # dev-env#1143: the trace names the command's own PR, and a merge_target
+    # exception lands in the classify_error trace instead of crashing main().
+    payload = {
+        "tool_name": "Bash",
+        "tool_input": {"command": "gh pr merge 1143 --help"},
+        "tool_response": {"stdout": "", "stderr": ""},
+        "cwd": "C:/repo",
+    }
+    exit_code, calls = _run_main_capturing_trace(payload)
+    assert exit_code == 0 and len(calls) == 1, (exit_code, calls)
+    assert calls[0]["pr"] == 1143, calls[0]
+
+    def raising_merge_target(_command):
+        raise RuntimeError("simulated parser failure")
+
+    real_merge_target = usage_snapshot.merge_target
+    usage_snapshot.merge_target = raising_merge_target
+    try:
+        exit_code, calls = _run_main_capturing_trace(payload)
+    finally:
+        usage_snapshot.merge_target = real_merge_target
+    assert exit_code == 0, exit_code
+    assert [c["reason"] for c in calls] == ["classify_error"], calls
+    return "trace entry carries the command's PR; a merge_target exception is traced as classify_error"
+
+
 def test_main_classify_error_fallback_does_not_fire_for_non_merge_command() -> str:
     # Same forced exception as above, but a genuinely non-merge command --
     # _plausibly_merge_shaped must gate the fallback so an unrelated
@@ -1152,6 +1179,8 @@ def main() -> int:
             "main(): --help + tool_response:null does not crash, still traces (dev-env#1028)",
             test_main_help_command_with_null_tool_response_does_not_crash,
         ),
+        ("main(): trace has the command's PR; parser error -> classify_error (#1143)",
+         test_main_trace_records_pr_and_survives_parser_error),
         (
             "main(): resolve_merge() exception -> classify_error fallback traces (dev-env#1028)",
             test_main_classify_error_fallback_fires_on_resolve_merge_exception,
