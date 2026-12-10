@@ -582,3 +582,26 @@ it manual: an unattended compose can't make the call, which is the failure.
 **Not done here.** Stopping the duplicate when the second tile is written is
 [dev-env#1554](https://github.com/brownm09/dev-env/issues/1554): the writing session can't see the
 other draft branch's shard without reading remote branches.
+
+## Amendment 8 (2026-12-10, dev-env#973) — no age expiry; a weekly sweep removes closed shards
+
+A live check of all 673 shards on 2026-12-10, each against its own issue endpoint, found **no**
+unresolvable shard (the class dev-env#973 was filed for; the 2026-08-27 URL repairs and write-time
+validation cleared it), **68** shards whose issue was closed but which stayed on disk, and 605 open
+(451 older than 60 days). The closed ones linger because `reconcile-pending-tiles.py`'s batched read
+reaches only each repo's newest ~200 issue/PR numbers.
+
+The user decided two things:
+
+1. **No age expiry.** A shard whose issue is open is never removed for age. A confirmed-closed issue
+   stays the only removal signal: the shard holds the only copy of the tile's prompt, and old open
+   work is retired by closing its issue.
+2. **A weekly sweep.** `claude/scripts/prune-closed-tile-shards.py` checks every shard's issue on its
+   own and deletes only a confirmed CLOSED; a failed lookup, a bad `url` or a filename/`issue`
+   mismatch keeps the shard and is reported. The `prune-closed-tile-shards` routine runs it every
+   Sunday at 22:00 in a throwaway worktree of the journal's `origin/main` and lands the deletions
+   through a merged PR, never touching the shared checkout (ADR-082 addendum).
+
+**Rejected:** archiving or deleting open-issue shards after 90 days (loses or hides live work);
+running the sweep only by hand (the store drifts back); spreading the sweep across session starts
+(the hook already takes about 24 of its 30 seconds on a 673-shard store).
