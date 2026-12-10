@@ -104,7 +104,7 @@ if [ -f "$pinned/$cfg" ] && [ ! -e "$pinned.new/$cfg" ]; then
 fi
 rm -rf "$pinned"
 mv "$pinned.new" "$pinned"
-echo "[cloud-setup] Copied $dev_env ($branch) to $pinned; ~/.claude links into the copy."
+echo "[cloud-setup] Copied $dev_env ($branch) to $pinned, replacing any earlier copy; ~/.claude links into the copy."
 
 # setup.sh leaves the closing line to this script, which knows it runs in the cloud.
 DEV_ENV_CLOUD_SETUP=1 bash "$pinned/setup.sh"
