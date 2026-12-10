@@ -18,8 +18,8 @@ stays pure I/O so it's testable without subprocess mocking, matching this
 repo's established convention — see _hookio.py, _journal_shards.py) and exits
 1 if any changed path is a stub or manifest shard for the given date.
 
-Usage:
-    git -C C:/Users/brown/Git/engineering-journal status --porcelain | \\
+Usage (<journal> is the journal clone: $DEV_ENV_JOURNAL_PATH, else ~/Git/engineering-journal):
+    git -C <journal> status --porcelain | \\
         py -3 claude/scripts/check-journal-compose-liveness.py YYYY-MM-DD
 
 Exit 0: no uncommitted changes for this date — safe to proceed.
