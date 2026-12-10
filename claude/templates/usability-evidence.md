@@ -39,15 +39,18 @@ check. Record the commit each re-run used (section 3).
 
    **Screen sizes** (dev-env#1575). A web page that can be used on a phone is tested at desktop
    size (1280 by 800) and at phone size (375 by 812, with touch): the same tester does every task
-   at the first size, then all of them again at the second. Desktop comes first unless the page is
-   made mainly for phones. A page counts as used on phones unless it can only be reached on the
+   at the first size, then all of them again at the second. Desktop comes first unless the session,
+   from the project's `CLAUDE.md` or what the page is for, judges it made mainly for phones, and
+   says so on the record's **Screen sizes** line. A page counts as used on phones unless it can only be reached on the
    machine that serves it (a `localhost` tool) or the project's `CLAUDE.md` says it is
    desktop-only; such a page is tested at desktop size only, and the record says why. A native
    mobile app (React Native, Expo) is tested on the Android emulator `pixel_8_api_36` (ANGSTROM-B
    and LETHEON; boot, theme and screenshot commands in win11-init-tools
    [`apps/AndroidEmulator/README.md`](https://github.com/brownm09/win11-init-tools/blob/main/apps/AndroidEmulator/README.md)):
    the session builds and installs it against fixture data, and the tasks run there once, at the
-   phone's own size. iOS can't run on these machines, so the record says it wasn't tested. A
+   phone's own size. iOS can't run on these machines, so the record says it wasn't tested. Where no
+   emulator can run (a cloud session, another machine), the session may ask the user, if they are at
+   ANGSTROM-B or LETHEON, to run the session there; otherwise it records `Not run` (section 3). A
    command-line tool or session-facing output has no screen size.
 2. **Write 3-5 tasks as the user's goals, not as steps.** "Approve the first one", not "click
    Approve merge". Cover the main path, and at least one error or edge path the design claims to
@@ -79,7 +82,8 @@ check. Record the commit each re-run used (section 3).
      tester, record `Not run` (section 3), and keep the tester prompt you drafted for a later run.
      For a page tested at two sizes, add the sizes and how to switch: the built-in browser's
      `resize_window` with `preset: "mobile"` (375 by 812, emulating a touch phone; reload after
-     switching) and with `width: 1280, height: 800`, then `preset: "desktop"` when done. Use the
+     switching) and with `width: 1280, height: 800`; the tester resets it with `preset: "desktop"`
+     at the end of its run. Use the
      built-in browser for this where the session has one, since it emulates touch. For a native
      app, the emulator and the `adb` commands that read and drive it: `adb exec-out uiautomator
      dump /dev/tty` reads the screen's UI tree, `adb exec-out screencap -p > <a scratch path>` then
@@ -98,7 +102,7 @@ check. Record the commit each re-run used (section 3).
      task you can't finish is a valid result;
    - for a web page with no scanner, the accessibility-tree check, with step 4's checks and the
      **Result** values (`pass`, `partial`, `fail`, `not checked`) copied in;
-   - the report form: a task table, one per size, with `# | Task | Done? (yes / partly / no) | Actions you took |
+   - the report form: one task table per size tested (one, at a single size), with `# | Task | Done? (yes / partly / no) | Actions you took |
      Errors or wrong turns | Hesitations`, an accessibility table with `# | Check | Result |
      Evidence` (one row per check), the think-aloud lines, and "Anything confusing", quoting the
      UI's words; and section 3's definition of an action (a click, a typed entry, a key press or a
@@ -117,13 +121,16 @@ check. Record the commit each re-run used (section 3).
    contrast, screen-reader behaviour). No tool can establish WCAG 2.2 conformance on its own; this is
    a partial check, recorded as one.
 
-   **At phone size** the session adds two rows itself, measured with the browser's page-script
-   tool or the project's scanner, quoting what falls short: nothing needs sideways scrolling at 320
+   **At phone size** the session adds two rows itself, after the tester has finished and at the
+   same commit, measured with the browser's page-script tool or the project's scanner (then reset
+   the size with `preset: "desktop"`), quoting what falls short: nothing needs sideways scrolling at 320
    CSS px wide (resize to 320 by 640, then `document.documentElement.scrollWidth <=
    window.innerWidth`; [WCAG 2.2 SC 1.4.10 Reflow](https://www.w3.org/TR/WCAG22/#reflow)), and
    every control is at least 24 by 24 CSS px, or spaced so a 24 px circle centred on it touches no
    other control ([SC 2.5.8 Target Size (Minimum)](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
-   **For a native app** the session reads the UI tree (`uiautomator dump`) and adds two rows: every
+   **For a native app** the tester makes no tree check; the session reads the UI tree
+   (`uiautomator dump`) and adds two rows, then a last row saying what wasn't checked (contrast,
+   TalkBack behaviour): every
    tappable element has a `text` or `content-desc`, and every one is at least 48 by 48 dp, where dp
    is pixels times 160 divided by `adb shell wm density`
    ([Android: make apps more accessible](https://developer.android.com/guide/topics/ui/accessibility/apps)).
@@ -188,8 +195,8 @@ In the PR body, under `## Usability evidence`:
   `Not run — <why the test couldn't run>`. The section 1 `Not applicable` line replaces the whole
   form.
 - **Screen sizes** is one of (section 2 step 1): `desktop 1280 by 800, then phone 375 by 812 with
-  touch` (or phone first, for a page made mainly for phones); `desktop only: <why the page isn't
-  used on phones>`; `Android emulator pixel_8_api_36; iOS not tested`; or `none: <a command-line
+  touch` (or phone first, for a page made mainly for phones); `desktop 1280 by 800 only: <why
+  the page isn't used on phones>`; `Android emulator pixel_8_api_36; iOS not tested`; or `none: <a command-line
   tool or session-facing output>`. At two sizes, give one task table per size, each under a bold
   line naming it (`**Desktop, 1280 by 800**`, `**Phone, 375 by 812, touch**`), with the same task
   numbers in both; the second table's **Errors or wrong turns** and **Hesitations** include what
