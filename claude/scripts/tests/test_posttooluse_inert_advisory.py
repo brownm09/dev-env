@@ -814,6 +814,8 @@ def test_has_board_command_marker() -> str:
         assert check('{"command": "gh pr create --fill"}')
         assert check('{"command": "gh pr merge 5 --squash"}')
         assert check('{"command": "gh api -X PUT repos/o/r/pulls/5/merge"}')
+        assert check('{"command": "gh.exe -R o/r PR  merge 5"}')
+        assert check('{"command": "gh\\tpr\\tcreate --fill"}')
         assert not check('{"command": "git status"}')
         assert mod._has_board_command_marker(Path(d) / "missing.jsonl")
     return "pre-filter matches create/merge commands, skips others, fails open"

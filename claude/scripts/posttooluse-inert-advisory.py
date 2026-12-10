@@ -366,7 +366,11 @@ def format_advisory(actions: list[dict]) -> str:
 
 # --- I/O (thin, untested per the pure-helper convention) -----------------------
 
-_BOARD_COMMAND_MARKER = re.compile(rb"gh (?:issue|pr) create|gh pr merge|/merge\b")
+# Drops the `gh` prefix and tolerates `gh.exe`, flags before the verb, any case, and
+# JSON-escaped whitespace, so it is a superset of what detection recognizes.
+_BOARD_COMMAND_MARKER = re.compile(
+    rb"(?i)(?:pr|issue)(?:\s|\\[tnr])+create\b|pr(?:\s|\\[tnr])+merge\b|/merge\b"
+)
 
 
 def _has_board_command_marker(tpath) -> bool:
