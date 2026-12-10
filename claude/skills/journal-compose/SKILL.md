@@ -1349,7 +1349,8 @@ Progress Summary, **replace** the latest-day paragraph with one for today's jour
 **replace** the single `**Where to start next session:**` line with today's Next Session
 Context. Never append a second paragraph or a second "Where to start" line: the Entries
 table is the chronological record, and `sessions/<project>/progress-history.md` (where one
-exists) is a frozen archive nothing writes to. This is engineering-journal `CLAUDE.md`'s
+exists) is a frozen archive nothing writes to. Keep the Progress Summary's line linking
+`progress-history.md` as it is. This is engineering-journal `CLAUDE.md`'s
 *README update rule: replace, never stack*
 ([engineering-journal#370](https://github.com/brownm09/engineering-journal/issues/370)).
 
@@ -1694,7 +1695,9 @@ node "$WT"/scripts/check-readme-format.js "$WT"
   more than one "Where to start next session" or dated day paragraph, or a dropped link to
   `progress-history.md`). A `note:` line about a long Progress Summary is a prompt to check it,
   not a failure. Rewrite that part of the README to one
-  current bullet or paragraph per Steps 7 and 8, and re-run until exit 0. A violation in a
+  current bullet or paragraph per Steps 7 and 8, keeping today's and deleting the older one
+  (older text is already in the journal entries; don't move it into `progress-history.md`),
+  and re-run until exit 0. A violation in a
   project this compose didn't touch was already on `main`: fix it the same way in this compose.
 
 ## Step 9 — Delete stubs, manifests, and lock files
