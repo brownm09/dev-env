@@ -1,14 +1,17 @@
 name: hook-tests
 
-# Pull-request trigger ONLY -- never on pushes to main. The suite reads live
-# repo state (settings.json, every claude/scripts/*.py) and some tests recompute
-# from the environment; running it on the PR is where a contributor's change is
-# gated, exactly the scoping lesson the lockfile drift gate learned (see the
-# dev-env CLAUDE.md "Dependency and lockfile policy" -> pull_request-not-main
-# note). A push to main can add no new script-breaking change a merged PR did not
-# already carry through this gate.
+# Runs on every pull request (the gate, a required check on main) and on every
+# push to main (ADR-177). Two PRs that each pass alone can still fail together
+# once both have merged (#1497 + #1499 -> #1502), and a PR's run only sees the
+# main it was tested against. The push run catches that combination; the
+# main-red-notify job then reports it as one issue naming the merge that caused it.
+# The lockfile gate's pull_request-only scoping (ADR-036) guards against an
+# upstream publish reddening main with no change of ours; this suite installs no
+# floating dependencies, and 687 runs showed no commit that both passed and failed.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 # Least privilege: read-only, and deliberately NO gh token in the job env. The
 # network-dependent gates (test-get-project-item.sh) and the shellcheck gate then
@@ -17,12 +20,18 @@ on:
 permissions:
   contents: read
 
+# A PR's newer push cancels its older run. A push to main gets a group of its
+# own commit and is never cancelled, so each merge keeps its own result and a
+# red one can be pinned on that merge.
 concurrency:
-  group: hook-tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: hook-tests-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   suite:
+    # This name is a required status check on main (ADR-177) and is listed in
+    # main-red-notify.py's TEST_JOBS: rename all three together, or every PR waits
+    # forever on a check that never reports.
     name: Hook & script test suite (windows)
     # windows-latest is faithful to the real runtime: the Windows `py -3`
     # launcher (ADR-007), Git Bash for the *.sh gates, and cp1252 stdio
@@ -103,6 +112,7 @@ jobs:
           python claude/scripts/run-hook-tests.py
 
   cloud:
+    # This name is listed in main-red-notify.py's TEST_JOBS: rename both together.
     name: Cloud bootstrap tests (linux)
     # claude/cloud/setup.sh and the sync's home relocation target Linux cloud sessions, where
     # test_cloud_setup.py runs; on the Windows job above it skips (dev-env#1409, ADR-174).
@@ -132,3 +142,50 @@ jobs:
         run: |
           python claude/scripts/tests/test_cloud_setup.py
           python claude/scripts/tests/test_settings_sync.py
+
+  main-red-notify:
+    name: Report a red main
+    needs: [suite, cloud]
+    # Push runs on main only; runs unless the whole workflow run was cancelled, so a
+    # test job that was cancelled or timed out is still reported. This job runs
+    # merged code, never a PR's, so it may hold a token.
+    if: github.event_name == 'push' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One notifier at a time, so two red merges cannot each open an issue. GitHub
+    # keeps one pending job per group and drops older pending ones, the tip's own
+    # included; that is safe because every run settles the issue to the state of
+    # the tip of main, whichever commit's run it is.
+    concurrency:
+      group: main-red-notify
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: claude/scripts
+
+      - name: Open, update or close the main-red issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUITE_RESULT: ${{ needs.suite.result }}
+          CLOUD_RESULT: ${{ needs.cloud.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # main is green only when both test jobs passed; any other result
+          # (failure, cancelled, skipped) counts as red.
+          if [ "$SUITE_RESULT" = success ] && [ "$CLOUD_RESULT" = success ]; then
+            RESULT=success
+          else
+            RESULT=failure
+          fi
+          python3 claude/scripts/main-red-notify.py --repo "$GITHUB_REPOSITORY" \
+            --sha "$GITHUB_SHA" --result "$RESULT" --run-url "$RUN_URL" \
+            --notify "@$OWNER"
