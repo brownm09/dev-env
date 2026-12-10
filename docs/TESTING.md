@@ -4566,7 +4566,7 @@ For a one-line navigational map of the older tests, see
 
 100. **journal-compose-meta test** — required when changing
     `claude/scripts/journal-compose-meta.py`, the meta handling in
-    `claude/skills/journal-compose/SKILL.md` (Step 2b, the Phase 1 template's `META_TRIGGER=` lines,
+    `claude/skills/journal-compose/SKILL.md` (Step 2b, Step 3's no-prompt rule, the Phase 1 template's `META_TRIGGER=` lines,
     Step 6.7, Phase 2's `verify` error check, Step 10's `check-clean` and `check-staged`, Phase 2's and Step 10's staging and commit
     blocks (the end-to-end tests extract and run them), both Step 10.5 pathspec lists),
     the "Meta journal (`sessions/meta/`)" trigger list in `claude/CLAUDE.md`, or the meta rule in
@@ -4585,7 +4585,7 @@ For a one-line navigational map of the older tests, see
     coordinator composing the journal) are **not** exercised offline — the dry run below stands in for
     them.
 
-    92 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
+    93 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
     `core.hooksPath` to an empty directory and `commit.gpgsign` off so a developer's global git setup
     cannot reach them (dev-env's own global `pre-push` hook calls `gh` for a past `draft/` branch pushed
     to a remote whose URL contains "engineering-journal" — exactly what the end-to-end fixture does when
@@ -4608,6 +4608,12 @@ For a one-line navigational map of the older tests, see
     `test_issue_892_regression_meta_composes_the_same_whether_or_not_real_meta_stubs_exist` pins the
     convergence the design rests on: meta already in the composed set and meta absent from it end in
     one canonical journal path.
+
+    **The single-project flow never asks either** (dev-env#1128) —
+    `test_single_project_step_3_never_asks_for_a_slug_or_confirmation`: Step 3, whitespace-flattened, may
+    not say "ask the user", "confirm before writing" or "What slug should I use", and must say "never
+    prompts". It carries the pre-#1128 Step 3, reflowed, as its known-bad case; the real pre-#1128
+    `SKILL.md` from `origin/main` tripped all four checks when the test was written.
 
     **Every rejection class is named** (`test_each_rejection_class_is_named`): `meta` as a source
     project, an unsafe or unknown project, an unknown type, a wrong-date or missing stub, a stub path

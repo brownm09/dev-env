@@ -1562,6 +1562,31 @@ def test_skill_no_longer_prompts_or_writes_a_draft_file():
     assert "never prompts" in step_2b.lower()
 
 
+def _step_3_prompts(skill):
+    """Return the interactive phrases found in the single-project Step 3 (dev-env#1128)."""
+    step_3 = _section(skill, r"^## Step 3 — .*$")
+    assert len(step_3.splitlines()) > 5, "Step 3 section extraction came back empty"
+    flat = re.sub(r"\s+", " ", step_3).lower()  # a reflowed paragraph cannot hide a phrase
+    found = [p for p in ("ask the user", "confirm before writing", "what slug should i use") if p in flat]
+    if "never prompts" not in flat:
+        found.append("missing 'never prompts'")
+    return found
+
+
+def test_single_project_step_3_never_asks_for_a_slug_or_confirmation():
+    assert _step_3_prompts(_read_doc(_SKILL)) == [], "single-project Step 3 must not ask (dev-env#1128)"
+    # Known-bad: the pre-#1128 Step 3, reflowed across lines, must trip the check.
+    old = (
+        "## Step 3 — Determine the slug\n\nThe slug comes from the theme.\n\n"
+        "- If one session dominated the day, use its slug\n"
+        "- If the theme is unclear, ask\nthe user: \"What slug should I use for the final filename?\"\n\n"
+        "Tell the user the proposed filename and confirm\nbefore writing.\n\n## Step 4 — Fetch\n"
+    )
+    assert set(_step_3_prompts(old)) == {
+        "ask the user", "confirm before writing", "what slug should i use", "missing 'never prompts'"
+    }
+
+
 def test_skill_wires_step_6_7_to_every_subcommand_and_step_10_to_both_checks():
     skill = _read_doc(_SKILL)
     step_67 = _section(skill, r"^## Step 6\.7 — .*$")

@@ -592,6 +592,16 @@ automatically would not have produced an entry.
   ([ADR-056](056-per-session-sharding-journal-companion-files.md)) before they are written; one meta journal
   per date.
 
+**Amendment (2026-12-10, [dev-env#1128](https://github.com/brownm09/dev-env/issues/1128)): the slug step
+never asks either.** The same reasoning reached the single-project flow's Step 3, which still asked the user
+for a slug when the theme was unclear and confirmed the filename before writing; one-project days are
+ordinary, so an unattended nightly run met the question. Step 3 now synthesizes the slug from the session H2
+headings (falling back to the largest session block's slug), states the filename and continues, attended or
+unattended, as the multi-project Phase 1 template already did. Asking only when someone is present was
+rejected: the skill cannot tell an attended run from an unattended one, and an attended user can rename the
+file in the PR. `test_single_project_step_3_never_asks_for_a_slug_or_confirmation` (Testing item 100) fails on
+the old Step 3, reflowed or not.
+
 ---
 
 ## Addendum (2026-11-07): the report routines isolate themselves the same way

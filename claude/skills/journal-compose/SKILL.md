@@ -756,15 +756,15 @@ The slug for the final filename comes from the overall day's theme.
 Check the draft for a clear unifying theme across session blocks:
 - If one session dominated the day, use its slug
 - If multiple sessions share a theme, synthesize a slug (e.g., `token-tracker-and-dev-env`)
-- If the theme is unclear, ask the user: "What slug should I use for the final filename?
-  (e.g., `v02-core-api-sprint`)"
-  If no answer can be had (no response, or an unattended run such as the nightly routine), don't
-  wait: use the slug of the session block with the most content, and say in the output that the
-  slug was chosen without confirmation.
+- If the theme is unclear, synthesize the slug from the session H2 headings (e.g.,
+  `v02-core-api-sprint`); if none stands out, use the slug of the session block with the most
+  content
 
 The output filename will be: `sessions/<project>/YYYY-MM-DD-<slug>.md`
 
-Tell the user the proposed filename and confirm before writing.
+**This step never prompts**, attended or unattended (dev-env#1128): state the chosen slug and
+filename in the output and continue to Step 4 without waiting, the same rule the multi-project
+Phase 1 template follows.
 
 ## Step 4 — Fetch real token data
 
