@@ -1405,7 +1405,7 @@ After Step 8, refresh the marker-delimited block at the top of `engineering-jour
 # Deterministic path, NOT $$ -- this file is written here and read by the aggregation block
 # below, which runs as a separate Bash call in its own shell. Shell variables do not carry
 # across Bash calls and `$$` would resolve to a different PID there, so both blocks must spell
-# the same literal path. Substitute the compose date, as with the `date` constant below.
+# the same literal path. Substitute the compose date, as in the aggregation block below.
 MAPFILE="C:/Users/brown/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json"
 py -3 C:/Users/brown/.claude/scripts/journal-project-repo-map.py "$WT" --json "$MAPFILE"
 ```
@@ -1437,131 +1437,30 @@ line for every project that misses it.
 **Then aggregate the priority list (max 5 entries, deduped by `ref`):**
 
 ```bash
-# Same literal path as the resolver block above -- re-declared, not inherited (separate shell).
-MAPFILE="C:/Users/brown/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json"
-TMPFILE="C:/Users/brown/.claude/scratch/tmp_start_here_$$.json"
-node -e "
-  const fs = require('fs'); const path = require('path');
-  const root = '$WT';   // interpolated directly, same as \$TMPFILE below — no manual date
-                         // substitution needed here (unlike the date constant right below this
-                         // one), since \$WT already has the resolved date baked into its path
-  const date = 'YYYY-MM-DD';   // <-- substitute the compose date
-  const items = [];
-  const seen = new Set();
-  // Normalize refs to a single canonical form so manifest-style 'repo#N' and
-  // open-prs-derived 'owner/repo#N' dedup against each other. Convention:
-  // strip the owner prefix — manifests are owner-less by convention.
-  const normRef = (r) => {
-    const s = (r || '').trim();
-    if (!s) return '';
-    const m = s.match(/^[^\/]+\/([^#]+#\d+)$/);
-    return m ? m[1] : s;
-  };
-  const push = (it) => {
-    const norm = normRef(it.ref);
-    const key = norm || ('__no_ref_' + items.length);
-    if (seen.has(key)) return;
-    seen.add(key);
-    items.push(it);
-  };
-  const sessionsDir = path.join(root, 'sessions');
-  const projects = fs.readdirSync(sessionsDir).filter(d =>
-    fs.statSync(path.join(sessionsDir, d)).isDirectory());
-  // Source 1: today's manifests — per-session shards (ADR-056) + legacy per-day file
-  for (const proj of projects) {
-    const projDir = path.join(sessionsDir, proj);
-    const manifestLines = [];
-    // per-session shards: <date>_*.manifest.jsonl (one JSON object each)
-    let names = [];
-    try { names = fs.readdirSync(projDir); } catch (e) { names = []; }
-    for (const name of names) {
-      if (name.startsWith(date + '_') && name.endsWith('.manifest.jsonl')) {
-        try { manifestLines.push(fs.readFileSync(path.join(projDir, name), 'utf8').trim()); } catch (e) {}
-      }
-    }
-    // legacy per-day file: <date>.manifest.jsonl (one object per line)
-    const legacy = path.join(projDir, date + '.manifest.jsonl');
-    if (fs.existsSync(legacy)) {
-      for (const line of fs.readFileSync(legacy,'utf8').split('\n').filter(Boolean)) manifestLines.push(line);
-    }
-    for (const line of manifestLines) {
-      try {
-        const m = JSON.parse(line);
-        for (const p of (m.priorities || [])) {
-          push({ source:'manifest', project:proj, label:p.label, ref:p.ref||'', why:p.why||'' });
-        }
-      } catch (e) {}
-    }
-  }
-  // Source 2: open PRs across projects — per-PR shards (ADR-056) + legacy file (fills to 5)
-  if (items.length < 5) {
-    for (const proj of projects) {
-      if (items.length >= 5) break;
-      const projDir = path.join(sessionsDir, proj);
-      const prLines = [];
-      // per-PR shards: open-prs/<N>.json (one object each)
-      const shardDir = path.join(projDir, 'open-prs');
-      if (fs.existsSync(shardDir)) {
-        let shardNames = [];
-        try { shardNames = fs.readdirSync(shardDir); } catch (e) { shardNames = []; }
-        for (const name of shardNames) {
-          if (name.endsWith('.json')) {
-            try { prLines.push(fs.readFileSync(path.join(shardDir, name), 'utf8').trim()); } catch (e) {}
-          }
-        }
-      }
-      // legacy single file (pre-ADR-056)
-      const legacy = path.join(projDir, 'open-prs.jsonl');
-      if (fs.existsSync(legacy)) {
-        for (const line of fs.readFileSync(legacy,'utf8').split('\n').filter(Boolean)) prLines.push(line);
-      }
-      for (const line of prLines) {
-        if (items.length >= 5) break;
-        try {
-          const o = JSON.parse(line);
-          const ref = (o.url||'').replace(/^https:\/\/github.com\//,'').replace(/\/pull\//,'#');
-          push({ source:'open-prs', project:proj, label:o.topic||('PR #'+o.pr), ref, why:'open since '+o.opened, url:o.url });
-        } catch (e) {}
-      }
-    }
-  }
-  // Source 3: open issues labeled 'start-here' across project repos (fills to 5).
-  // Project -> repo slug comes from journal-project-repo-map.py (\$MAPFILE, written above),
-  // which reads the root README's canonical mapping and reports every project it could not
-  // resolve. Do NOT re-derive slugs here -- dev-env#1045 was exactly that, and it was silent.
-  // query_order is already deduped by slug, so each repo is queried once even when two
-  // projects share it (meta and dev-env both map to brownm09/dev-env).
-  if (items.length < 5) {
-    const { execSync } = require('child_process');
-    let repoMap = { query_order: [] };
-    // Never swallow this read: an empty map here would silently zero out Source 3, which is the
-    // exact failure mode dev-env#1045 existed to end. Report and continue with zero entries.
-    try { repoMap = JSON.parse(fs.readFileSync('$MAPFILE', 'utf8')); }
-    catch (e) { console.error('SOURCE3_MAP_UNREADABLE -- Source 3 contributing nothing: ' + e.message); }
-    for (const entry of (repoMap.query_order || [])) {
-      if (items.length >= 5) break;
-      const slug = entry.slug;
-      let out = '';
-      try {
-        out = execSync('gh issue list --repo ' + slug + ' --label start-here --state open --json number,title,url --limit 5', { encoding: 'utf8' });
-      } catch (e) { console.error('SOURCE3_QUERY_FAILED ' + slug + ' -- ' + e.message); continue; }
-      let issues = [];
-      try { issues = JSON.parse(out); } catch (e) { console.error('SOURCE3_QUERY_UNPARSEABLE ' + slug); continue; }
-      for (const iss of issues) {
-        if (items.length >= 5) break;
-        const ref = slug + '#' + iss.number;
-        push({ source:'issue', project:entry.project, label:iss.title, ref, why:'open issue', url:iss.url });
-      }
-    }
-  }
-  fs.writeFileSync('$TMPFILE', JSON.stringify(items.slice(0,5), null, 2));
-  console.log('PRIORITY_COUNT=' + Math.min(items.length, 5));
-"
+# The map file is the resolver block's literal MAPFILE path, spelled out because shell variables
+# don't carry across Bash calls. Substitute the compose date in all three places.
+node C:/Users/brown/.claude/scripts/journal-start-here-aggregate.js "$WT" YYYY-MM-DD \
+  "C:/Users/brown/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json" \
+  "C:/Users/brown/.claude/scratch/tmp_start_here_YYYY-MM-DD.json"
 ```
+
+The script reads three sources in order until it has 5 entries: `priorities` in the compose
+date's manifests, then the open-PR records, then open `start-here` issues in each repo the map file
+lists. It prints `PRIORITY_COUNT=N` and writes the list to the last path. Exit 2 is a usage error:
+a bad date or a `$WT` with no `sessions/` directory. A Source 3 problem never aborts it; it prints
+`SOURCE3_MAP_UNREADABLE`, `SOURCE3_QUERY_FAILED` or `SOURCE3_QUERY_UNPARSEABLE` on stderr and
+carries on.
+
+**Why a committed script.** This step used to be an inline `node -e "..."` block that wrote the
+output file, and the shell-content write guard
+([ADR-138](https://github.com/brownm09/dev-env/blob/main/docs/adr/138-shell-content-write-guard.md))
+blocks an inline interpreter script that writes a file. Every compose that followed the skill
+literally was blocked there and had to improvise
+([dev-env#1101](https://github.com/brownm09/dev-env/issues/1101)). Don't paste the logic back inline.
 
 **Render the block:**
 
-Read `$TMPFILE` (an array of `{source, project, label, ref, why, url?}` objects, max 5).
+Read `C:/Users/brown/.claude/scratch/tmp_start_here_YYYY-MM-DD.json` (an array of `{source, project, label, ref, why, url?}` objects, max 5).
 For each entry, render one numbered bullet per the rules below the template.
 
 ```
@@ -1606,8 +1505,8 @@ could not be read at all, is a *different* problem from an unresolved project (m
 exhausted GraphQL budget, or the two blocks above having drifted to different `MAPFILE` paths), and
 each is equally invisible if swallowed.
 
-Clean up (literal paths — `$TMPFILE`/`$MAPFILE` were set in earlier, separate shells and are not
-defined here):
+Clean up (literal paths — `$MAPFILE` was set in an earlier, separate shell and is not defined
+here):
 ```bash
 rm -f "C:/Users/brown/.claude/scratch/tmp_start_here_"*.json \
       "C:/Users/brown/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json"
@@ -2147,13 +2046,14 @@ so the PR body never says `FAILED` next to a meta journal it does not mention. I
 on the Step 10.5 conflict path no commit in this PR contains the day's stubs, and the runbook reads
 them from that SHA. In an unattended run the PR body is the only surface any of this reaches.
 
-```bash
-gh pr create \
-  --repo brownm09/engineering-journal \
-  --base main \
-  --head <PR_HEAD> \
-  --title "YYYY-MM-DD: <slug>" \
-  --body "$(cat <<'EOF'
+Write the body with the **Write tool** to
+`C:/Users/brown/.claude/scratch/journal-compose-pr-body-YYYY-MM-DD.md`, then pass that path to
+`--body-file`. Never inline it as `--body "$(cat <<'EOF' ...)"`: a heredoc piped into `gh`'s prose
+argument is blocked by the shell-content write guard
+([ADR-138](https://github.com/brownm09/dev-env/blob/main/docs/adr/138-shell-content-write-guard.md),
+[dev-env#1101](https://github.com/brownm09/dev-env/issues/1101)). The body's content:
+
+```markdown
 End-of-day journal: <one-line topic summary>.
 
 Open-PR shards reconciled (verified merged/closed via gh before removal): <RECONCILED_SHARDS or "none">.
@@ -2165,8 +2065,15 @@ Meta journal: <composed: sessions/meta/YYYY-MM-DD-<slug>.md (N triggers accepted
 Pre-compose draft tip (the day's stubs are recoverable from it): <the SHA Step 10 printed>.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
-EOF
-)"
+```
+
+```bash
+gh pr create \
+  --repo brownm09/engineering-journal \
+  --base main \
+  --head <PR_HEAD> \
+  --title "YYYY-MM-DD: <slug>" \
+  --body-file "C:/Users/brown/.claude/scratch/journal-compose-pr-body-YYYY-MM-DD.md"
 ```
 
 **Disregard the `pr-merge-reminder` hook's stub/shard instructions for this PR.** The hook fires
