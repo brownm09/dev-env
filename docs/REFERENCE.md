@@ -1585,9 +1585,10 @@ git fetch origin pull/<parent>/head
 git rebase --onto origin/main $(git merge-base HEAD FETCH_HEAD)   # a plain rebase conflicts on a multi-commit parent
 ```
 
-Git's patch-id matching recognizes the parent's now-squashed commits as content-identical to what's
-already on `main` (`dropping <sha> ... -- patch contents already upstream`) and drops them on its
-own, leaving only the child's own commit(s) — no need to locate `<parent-tip-SHA>` by hand. Fetch
+`git fetch origin pull/<parent>/head` fetches the parent's last head, which GitHub keeps after the
+branch is deleted, and `git merge-base HEAD FETCH_HEAD` is the point the child forked from, so the
+rebase replays only the child's own commit(s). A plain `git rebase origin/main` works only for a
+one-commit parent; see [Detail: Stacked squash](#detail-stacked-squash) for why. Fetch
 again and force-push with `--force-with-lease` (see the bare-`--force` runbook below for why the
 fetch has to come first), and the *same* PR goes back to `CLEAN`/`MERGEABLE` — no new PR needed,
 unlike the orphan case above.
@@ -1596,7 +1597,7 @@ Motivating incident: career-playbook [#587](https://github.com/brownm09/career-p
 (Step 4.7) / [#591](https://github.com/brownm09/career-playbook/pull/591) (Step 4.8, which superseded
 the orphaned #588) for the orphan case; career-playbook [#923](https://github.com/brownm09/career-playbook/pull/923)
 stacked on parent [#878](https://github.com/brownm09/career-playbook/pull/878) (2026-07-27) for the
-survives-and-simple-rebase case — full incident trace: [dev-env#457](https://github.com/brownm09/dev-env/issues/457).
+survives-and-rebase case — full incident trace: [dev-env#457](https://github.com/brownm09/dev-env/issues/457).
 
 ### Bare `--force` after rebase auto-closes any open PR on the target branch
 
