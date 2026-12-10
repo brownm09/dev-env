@@ -82,13 +82,19 @@ echo "[cloud-setup] dev-env: $dev_env"
 # checks out another branch there, or edits a hook, doesn't change the hooks it runs under
 # (dev-env#1545). The copy has no .git: no branch switch, pull or worktree prune reaches it.
 # Built beside the old copy and swapped in, so a failed copy leaves the last one in place.
+# Worktrees a session made in the clone are left out too: each is a whole checkout of its own.
 pinned="$HOME/.dev-env-pinned"
+head="$(cat "$dev_env/.git/HEAD" 2>/dev/null)" || head=""
+case "$head" in
+  "ref: refs/heads/"*) branch="branch ${head#ref: refs/heads/}" ;;
+  *) branch="a detached commit" ;;
+esac
 rm -rf "$pinned.new"
 mkdir -p "$pinned.new"
-tar -C "$dev_env" --exclude=./.git -cf - . | tar -C "$pinned.new" -xf -
+tar -C "$dev_env" --exclude=./.git --exclude=./.claude/worktrees -cf - . | tar -C "$pinned.new" -xf -
 rm -rf "$pinned"
 mv "$pinned.new" "$pinned"
-echo "[cloud-setup] hooks copied to $pinned"
+echo "[cloud-setup] Copied $dev_env ($branch) to $pinned; ~/.claude links into the copy."
 
 bash "$pinned/setup.sh"
 
@@ -114,8 +120,9 @@ report_active() {
   echo "[cloud-setup] Done: sessions here now run dev-env's hooks and settings (permission and"
   echo "  model defaults included) from $pinned, a copy of $dev_env as it is now."
   echo "  Later changes in that clone don't reach them until this script runs again."
-  if [ -f "$dev_env/.git/HEAD" ] && [ "$(cat "$dev_env/.git/HEAD")" != "ref: refs/heads/main" ]; then
-    echo "[cloud-setup] WARNING: that clone is not on main, so the copy holds its branch's hooks."
+  if [ -f "$dev_env/.git/HEAD" ] && [ "$head" != "ref: refs/heads/main" ]; then
+    echo "[cloud-setup] WARNING: $dev_env is on $branch, not main, so its hooks and settings are"
+    echo "  the live ones. If you didn't mean that, check out main there and run this script again."
   fi
 }
 

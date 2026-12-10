@@ -80,7 +80,7 @@ there, but three things stopped it:
 the Consequences above.
 
 1. **The hooks run from a copy of the clone taken at setup.** `claude/cloud/setup.sh` copies the
-   attached dev-env clone, without its `.git`, to `~/.dev-env-pinned` and runs that copy's
+   attached dev-env clone, without its `.git` or `.claude/worktrees`, to `~/.dev-env-pinned` and runs that copy's
    `setup.sh`, so `~/.claude` links into the copy. A session that checks out another branch in
    the clone, including an unreviewed one, or edits a hook there, no longer changes the hooks it
    runs under; running the setup script again takes the clone's current files. The copy is built

@@ -197,6 +197,7 @@ import sys
 
 from _hookio import is_absolute_path, load_hook_input, read_command, SHELL_TOOLS, split_top_level
 from _worktree_topology import find_worktree_by_path, parse_worktree_porcelain
+import _gh_rest
 import _hookutil
 import _journal_canon
 import _worktree_canon
@@ -1131,7 +1132,7 @@ def main() -> None:
     # A cloud session has its virtual machine, and so every clone in it, to itself: there is
     # no second session to collide with, and its attached clones are plain checkouts
     # (dev-env#1545, ADR-174 Amendment 2).
-    if os.environ.get("CLAUDE_CODE_REMOTE", "").lower() == "true":
+    if _gh_rest.is_cloud():
         sys.exit(0)
     data = load_hook_input(SHELL_TOOLS)
     if data is None:

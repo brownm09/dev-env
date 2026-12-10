@@ -138,13 +138,17 @@ with tempfile.TemporaryDirectory() as tmp:
     check(rerun.returncode == 0 and "UNREVIEWED-BRANCH-EDIT" in (claude / "scripts" / hook).read_text(
         encoding="utf-8"), "running the setup again takes the clone's current files")
     subprocess.run(git + ["checkout", "-q", "main"], check=True)
+    # A worktree a session made inside the clone is a whole checkout: it stays out of the copy.
+    (clone / ".claude" / "worktrees" / "some-session").mkdir(parents=True)
+    (clone / ".claude" / "worktrees" / "some-session" / "big.txt").write_text("x\n", encoding="utf-8")
     run(home)
+    check(not (pinned / ".claude" / "worktrees").exists(), "the clone's .claude/worktrees is not copied")
 
     for branch, warns in (("main", False), ("session-branch", True)):
         subprocess.run(["git", "-C", str(clone), "symbolic-ref", "HEAD", f"refs/heads/{branch}"],
                        check=True)
         on_branch = run(home)
-        check(on_branch.returncode == 0 and ("that clone is not on main" in on_branch.stdout) is warns,
+        check(on_branch.returncode == 0 and (f"is on branch {branch}, not main" in on_branch.stdout) is warns,
               f"a dev-env clone on {branch} {'warns' if warns else 'does not warn'} about live hooks")
 
     # Only the fork is attached: the message must name it as the reason.
