@@ -19,8 +19,10 @@ WM_QUERYENDSESSION, while an off-screen owned window is asked and can block.
 While sessions are busy it sets a block reason (ShutdownBlockReasonCreate) naming them and answers
 WM_QUERYENDSESSION with FALSE, from the state of the last poll so the answer is immediate. Windows
 then shows its "apps are preventing restart" screen with that reason, and Restart anyway still works.
-It never refuses a critical shutdown (ENDSESSION_CRITICAL) or a Restart Manager request to close
-(ENDSESSION_CLOSEAPP), and it exits after the latter; the task starts it again.
+It never refuses a critical shutdown (ENDSESSION_CRITICAL). It does refuse ENDSESSION_CLOSEAPP while
+busy: a Start-menu restart on build 26300 sends that flag, the same one Restart Manager sends when an
+installer must replace a file the guard holds, so the two can't be told apart. When a session does end
+with ENDSESSION_CLOSEAPP, the guard exits; the task starts it again.
 
 Layer 2, Windows Update's automatic restart. Windows Update doesn't restart automatically during
 active hours (https://support.microsoft.com/windows/manage-device-restarts-after-updates), which can
@@ -395,9 +397,10 @@ GUARD_RECT = (-32000, -32000, 1, 1)
 
 
 def query_end_session_answer(busy: list, cfg: dict, lparam: int) -> bool:
-    """True lets the session end. A critical shutdown and a Restart Manager request to close are
-    never refused, and report-only never refuses anything."""
-    if lparam & (ENDSESSION_CRITICAL | ENDSESSION_CLOSEAPP):
+    """True lets the session end. A critical shutdown is never refused, and report-only never
+    refuses anything. ENDSESSION_CLOSEAPP is refused while busy like any other request: a
+    Start-menu restart on build 26300 sends it, so it can't be told apart from Restart Manager."""
+    if lparam & ENDSESSION_CRITICAL:
         return True
     return not (cfg["enabled"] and cfg["block"] and busy)
 
@@ -526,7 +529,7 @@ class Guard:
         """Answers from the last poll, so Windows gets the answer at once."""
         allow = query_end_session_answer(self.busy, self.cfg, lparam)
         log("query_end_session", lparam=hex(lparam), busy=len(self.busy), allowed=allow,
-            wouldBlock=bool(self.busy) and not lparam & (ENDSESSION_CRITICAL | ENDSESSION_CLOSEAPP),
+            wouldBlock=bool(self.busy) and not lparam & ENDSESSION_CRITICAL,
             block=self.cfg["block"])
         return allow
 
@@ -571,6 +574,8 @@ class Guard:
         self.user32 = user32
 
         def wndproc(hwnd, msg, wparam, lparam):
+            if hwnd != self.hwnd:  # the hidden owner shares the class; only the guard window answers
+                return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
             try:
                 if msg == WM_QUERYENDSESSION:
                     return 1 if self.on_query_end_session(int(lparam) & 0xFFFFFFFF) else 0
@@ -580,7 +585,7 @@ class Guard:
                 if msg == WM_ENDSESSION:
                     closeapp = bool(int(lparam) & ENDSESSION_CLOSEAPP)
                     log("end_session", ending=bool(wparam), closeApp=closeapp)
-                    if wparam and closeapp:  # Restart Manager wants the files the guard holds
+                    if wparam and closeapp:  # a restart, or Restart Manager wanting files the guard holds
                         user32.DestroyWindow(hwnd)
                     return 0
                 if msg == WM_DESTROY:

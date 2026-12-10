@@ -205,8 +205,11 @@ class TestQueryEndSession(unittest.TestCase):
         self.assertFalse(rg.query_end_session_answer(self.BUSY, block, 0))
         self.assertTrue(rg.query_end_session_answer([], block, 0))
         self.assertTrue(rg.query_end_session_answer(self.BUSY, block, rg.ENDSESSION_CRITICAL))
-        self.assertTrue(rg.query_end_session_answer(self.BUSY, block, rg.ENDSESSION_CLOSEAPP),
-                        "Restart Manager asking the guard to close is never refused")
+        # A Start-menu restart on build 26300 sends ENDSESSION_CLOSEAPP (measured 2026-11-25 and
+        # 2026-12-10), the same flag Restart Manager sends, so it must be refused while busy.
+        self.assertFalse(rg.query_end_session_answer(self.BUSY, block, rg.ENDSESSION_CLOSEAPP))
+        self.assertTrue(rg.query_end_session_answer(
+            self.BUSY, block, rg.ENDSESSION_CRITICAL | rg.ENDSESSION_CLOSEAPP), "the Windows Update restart's flags")
         self.assertTrue(rg.query_end_session_answer(self.BUSY, rg.DEFAULTS, 0), "report-only never refuses")
         self.assertTrue(rg.query_end_session_answer(self.BUSY, {**block, "enabled": False}, 0))
 
@@ -511,7 +514,8 @@ class TestGuard(unittest.TestCase):
         calls = self.detector.calls
         self.assertFalse(self.guard.on_query_end_session(0))
         self.assertEqual(self.detector.calls, calls, "no new check while Windows waits for the answer")
-        self.assertTrue(self.guard.on_query_end_session(rg.ENDSESSION_CLOSEAPP))
+        self.assertFalse(self.guard.on_query_end_session(rg.ENDSESSION_CLOSEAPP), "a Start-menu restart's flag")
+        self.assertTrue(self.guard.on_query_end_session(rg.ENDSESSION_CRITICAL))
 
     def test_layer2_changes_are_logged_once(self):
         self.detector.answer = self.BUSY
