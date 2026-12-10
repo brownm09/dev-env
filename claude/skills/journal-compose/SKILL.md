@@ -1307,6 +1307,16 @@ set — 8a and 8b included, so the stray-output scan covers meta's journal and f
 meta's READMEs exactly as it does to every other project's. Step 9's existing `rm` globs consume the
 derived stubs and manifest shards; they are untracked, so nothing about them reaches a commit.
 
+**The "Nth-plus consecutive tracked compose day" count for
+[dev-env#1119](https://github.com/brownm09/dev-env/issues/1119) is read, never derived from prose**
+([#1438](https://github.com/brownm09/dev-env/issues/1438)). When the day confirms an occurrence,
+run `py -3 C:/Users/brown/.claude/scripts/journal-1119-count.py record "$WT/dev-env-1119-count.txt" YYYY-MM-DD`
+(first ever run: add `--base <N>`, the count the latest README prose states) and use its
+`ORDINAL=` in every README bullet and the meta journal, then `git add` the file with the commit's
+other paths. It is idempotent, and it depends only on the file's content. On a Step 10.5
+`MANUAL_RECONCILE`, take `origin/main`'s copy of the file, run `record` again, and re-read
+`ORDINAL=`; do not re-count prior prose.
+
 ## Step 7 — Update the folder README
 
 Operating inside the compose worktree (`$WT`) for the rest of this skill. Check whether
