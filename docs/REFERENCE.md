@@ -2840,6 +2840,14 @@ Nothing enforces this mechanically.
 
 Incident: a 2026-09-30 career-playbook interview-prep session coined "R2P" (Round 2 technical prep), "R1"/"R4" (interview rounds), "SD" (system design), and "ACC:51"-style row citations, and used them across prep docs, chat, commits, and a PR body. The user had never seen them defined and had not agreed to them ([dev-env#1120](https://github.com/brownm09/dev-env/issues/1120)). Nothing enforces this mechanically; a Stop hook or doc lint is warranted only if it recurs now that the rule is written down.
 
+### Detail: Table rows
+
+**Row numbers.** Stated by the user on 2026-10-08 ([dev-env#1131](https://github.com/brownm09/dev-env/issues/1131)): without numbers, ruling on rows by position means counting them by hand. An unnumbered table already in a repo file (a README entry index, a ROADMAP proposal list) keeps its format, because retrofitting numbers there is churn in a file other tools and readers already use.
+
+**Context in each row** ([dev-env#1156](https://github.com/brownm09/dev-env/issues/1156)). On 2026-10-18 a career-playbook session put five advisory flags on a cover letter to the user for keep, rewrite or cut rulings. Each row held the check name, the paragraph number and the flagged sentence. The user ruled on four and answered the fifth with "needs more context (which should always be provided in these review tables or any other table)". That row, a closing sentence flagged as meta-narration, needed three things the table didn't carry: the paragraph around the sentence, the sentence it echoed in the opener, and what keeping or cutting it would change. A row that leaves the reader to reconstruct that defeats the table. So every table shown to the user carries enough in each row to decide without opening another file. A row put up for a ruling says what the item is, why it was flagged, where it sits (the surrounding text, or its role), and what each choice changes. When that won't fit in a row, numbered notes under the table carry it, keyed to the row numbers. No ADR: the rule carries its reasoning, like the row-number rule beside it.
+
+Nothing enforces either rule mechanically.
+
 ### Detail: Asking the user
 
 Stated by the user on 2026-11-05, after a session closed with a numbered list of decisions in prose. Asked again with clicks, the same decisions took seconds and the answers were unambiguous ([dev-env#1230](https://github.com/brownm09/dev-env/issues/1230)). Nothing enforces this mechanically.
