@@ -17,7 +17,7 @@ session follows. A PR that is `yes` only for architecture writes one line instea
 `Not applicable — <what makes nothing anyone sees or does change>`. For example, a new hook that
 prints nothing to a person or a session: `Not applicable — the hook prints nothing; nothing anyone
 sees or does changes.` A hook that can print a message is UI/UX: its message is the UI. When the
-change is UI/UX but no browser or emulator can reach it (section 2 steps 1 and 3), the section records `Not run` and
+change is UI/UX but no browser or emulator can reach it, or no copy that writes nothing real can be started (section 2 steps 1 and 3), the section records `Not run` and
 why, in section 3's form: a disclosed gap, not a missing section.
 
 ## 2. Collecting it
@@ -34,8 +34,8 @@ check. Record the commit each re-run used (section 3).
    host, a scratch copy. The session starts it (a server, a demo) and gives the tester the URL; for
    a command-line tool, the tester runs the tool's own commands. Never let the tester approve, post
    or delete anything real: before handing over, confirm the UI as started writes nothing real (a
-   fixture, demo or dry-run mode, no live token or credentials). Where no such copy exists, the
-   test can't run: record `Not run` (section 3). The tester has every tool the
+   fixture, demo or dry-run mode, no live token or credentials). Where no such copy exists and the
+   session can't start one, the test can't run: record `Not run` (section 3). The tester has every tool the
    session has, so these rules are its only fence.
 
    **Screen sizes** (dev-env#1575). A web page that can be used on a phone is tested at desktop
@@ -203,7 +203,8 @@ In the PR body, under `## Usability evidence`:
   numbers in both; the second table's **Errors or wrong turns** and **Hesitations** include what
   works differently there. The accessibility table holds both sizes' rows.
 - A `Not run` record:
-  - keeps **UI tested**, as what would have been opened: `not opened: <command or URL>, at <sha7>`,
+  - keeps **UI tested**, as what would have been opened (with no safe copy, the copy that was
+    needed): `not opened: <command or URL>, at <sha7>`,
     and **Screen sizes**, as what would have been tested;
   - keeps **Try it yourself**, and **Edge paths not tested**, which then lists every claimed edge
     path;
