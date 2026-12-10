@@ -216,6 +216,7 @@ from _hookio import (
     output_has_rest_merge_marker,
     split_top_level,
     strip_env_prefix,
+    strip_line_continuations,
 )
 from _hookutil import (
     _content_items,
@@ -517,6 +518,31 @@ def _first_line(segment: str) -> str:
     return segment.split("\n", 1)[0].split("\r", 1)[0]
 
 
+def _join_continuations(segments: list) -> list:
+    """Rejoin top-level segments that a ``\\``+newline line continuation split.
+
+    ``split_top_level`` deliberately leaves continuations unjoined (its
+    docstring: post-verb data is other helpers' job), so a multi-line
+    ``gh pr create \\`` puts its heredoc ``--body`` -- and the Closes keyword in
+    it -- in a later segment than the verb (dev-env#989), and a ``gh pr view \\``
+    puts its PR URL or ``--repo`` there too. A segment ending in a backslash is,
+    as in the shell, the same statement as the next one.
+    """
+    joined: list = []
+    for seg in segments:
+        if joined and joined[-1].rstrip(" \t\r").endswith("\\"):
+            joined[-1] = joined[-1] + "\n" + seg
+        else:
+            joined.append(seg)
+    return joined
+
+
+def _invocation(segment: str) -> str:
+    """A joined segment's invocation: its first logical line, continuations
+    removed, so a target number or ``--repo`` on a continued line is read."""
+    return _first_line(strip_line_continuations(segment)).lstrip()
+
+
 def iter_bash_calls(records: list) -> list:
     """The gate's ``(command, output)`` view of ``_hookutil.iter_bash_calls``.
 
@@ -607,7 +633,8 @@ def session_merged_prs(calls: list) -> set:
         output = output or ""
         # strip_env_prefix: `ALLOW_CANONICAL_MUTATE=1 gh pr merge` counts, as in
         # _hookio.is_pr_merge_command (dev-env#1168).
-        firsts = [strip_env_prefix(_first_line(seg).lstrip()) for seg in split_top_level(command)]
+        firsts = [strip_env_prefix(_invocation(seg))
+                  for seg in _join_continuations(split_top_level(command))]
         merge_firsts = [f for f in firsts if _MERGE_STMT_RE.match(f)]
         view_firsts = [f for f in firsts if _PR_VIEW_STMT_RE.match(f)]
         has_create = any(_PR_CREATE_STMT_RE.match(f) for f in firsts)
@@ -707,25 +734,6 @@ def session_created_issues(calls: list) -> dict:
     return created
 
 
-def _join_continuations(segments: list) -> list:
-    """Rejoin top-level segments that a ``\\``+newline line continuation split.
-
-    ``split_top_level`` deliberately leaves continuations unjoined (its
-    docstring: post-verb data is other helpers' job), so a multi-line
-    ``gh pr create \\`` puts its heredoc ``--body`` -- and the Closes keyword in
-    it -- in a later segment than the verb (dev-env#989). A segment ending in a
-    backslash is, as in the shell, the same statement as the next one. Only the
-    Closes-keyword scan uses this; every other detector keeps the raw split.
-    """
-    joined: list = []
-    for seg in segments:
-        if joined and joined[-1].rstrip(" \t\r").endswith("\\"):
-            joined[-1] = joined[-1] + "\n" + seg
-        else:
-            joined.append(seg)
-    return joined
-
-
 def session_resolved_issue_numbers(calls: list, merged_prs: set) -> set:
     """Issue numbers resolved this session.
 
@@ -770,7 +778,7 @@ def session_resolved_issue_numbers(calls: list, merged_prs: set) -> set:
         pr_edit_segments: list = []  # (segment, its own first-line) pairs
 
         for seg in _join_continuations(split_top_level(command)):
-            first = _first_line(seg).lstrip()
+            first = _invocation(seg)
             if _ISSUE_CLOSE_STMT_RE.match(first):
                 n = _closed_issue_number(first)
                 if n is not None:

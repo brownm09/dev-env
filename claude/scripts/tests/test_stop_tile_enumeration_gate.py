@@ -786,6 +786,23 @@ def test_continuation_join_does_not_leak_unrelated_statement():
     return "a chained statement after a continued pr create -> not leaked"
 
 
+def test_targets_on_continuation_lines_are_read():
+    # Review of PR #1553: a PR URL, --repo or number on a continued line of
+    # gh pr view / gh pr edit / gh issue close is still the command's target.
+    created = ("gh pr create --title x --body y", "https://github.com/brownm09/dev-env/pull/988\n")
+    view = ("gh pr view \\\n  https://github.com/brownm09/dev-env/pull/988 --json state -q .state", "MERGED\n")
+    assert gate.session_merged_prs([created, view]) == {988}
+    other_repo = ("gh pr view \\\n  --repo brownm09/other 988 --json state,number",
+                  '{"number":988,"state":"MERGED"}')
+    created_here = ("gh pr create --title x --body y", "https://github.com/brownm09/dev-env/pull/988\n")
+    assert gate.session_merged_prs([created_here, other_repo]) == set()
+    edit = ("gh pr edit \\\n  640 --body 'Closes #630'", "https://github.com/brownm09/dev-env/pull/640")
+    assert gate.session_resolved_issue_numbers([edit], {640}) == {630}
+    close = ("gh issue close \\\n  631", "Closed issue #631")
+    assert gate.session_resolved_issue_numbers([close], set()) == {631}
+    return "target URL / --repo / number on a continuation line -> read (PR #1553 review)"
+
+
 def test_bare_merged_value_from_jq_detected():
     # dev-env#1029: `-q '.state, ...'` prints bare values, one per line.
     calls = [
@@ -2668,6 +2685,7 @@ def main():
         ("resolved: unrelated chained segment not leaked", test_session_resolved_unrelated_chained_segment_not_leaked),
         ("resolved: heredoc after line continuations (dev-env#989)", test_session_resolved_via_heredoc_after_line_continuations),
         ("resolved: continuation join does not leak a chained statement", test_continuation_join_does_not_leak_unrelated_statement),
+        ("targets on continuation lines are read (PR #1553 review)", test_targets_on_continuation_lines_are_read),
         ("merged: bare MERGED from -q (dev-env#1029)", test_bare_merged_value_from_jq_detected),
         ("merged: bare MERGED needs its own line and an acted-on PR", test_bare_merged_value_needs_own_line_and_acted_pr),
         ("resolved: via explicit gh issue close", test_session_resolved_via_explicit_issue_close),
