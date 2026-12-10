@@ -602,6 +602,12 @@ The user decided two things:
    Sunday at 22:00 in a throwaway worktree of the journal's `origin/main` and lands the deletions
    through a merged PR, never touching the shared checkout (ADR-082 addendum).
 
+The routine merges its own PR, unlike `biweekly-retro`, whose report the user reviews. Its PR holds
+nothing but deletions of shards whose issue GitHub just answered CLOSED, which is the removal the
+session hook already makes unreviewed; `journal-compose` self-merges its journal PRs on the same
+reasoning. Leaving the PR for the user was rejected: it would turn a weekly chore into a weekly
+review with no decision in it.
+
 **Rejected:** archiving or deleting open-issue shards after 90 days (loses or hides live work);
 running the sweep only by hand (the store drifts back); spreading the sweep across session starts
 (the hook already takes about 24 of its 30 seconds on a 673-shard store).

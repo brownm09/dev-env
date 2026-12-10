@@ -36,15 +36,28 @@ other sessions commit to it. Everything below runs in a detached worktree of `or
 deletions reach `main` through a PR. A shard deleted on `main` stays deleted when a draft branch is
 composed later, since the compose replay only applies the draft's own changes.
 
-## Step 1 — A throwaway worktree of origin/main
+**One run at a time, on one machine.** Step 1 takes a lock directory in scratch; a second run
+that finds it (a manual "run now" overlapping the scheduled one) stops at once without touching
+anything. Each run has its own id, worktree and branch, so a re-run on the same day never collides
+with an earlier one.
+
+## Step 1 — Lock, close stale PRs, and a throwaway worktree of origin/main
 
 ```bash
 set -e
 EJ="C:/Users/brown/Git/engineering-journal"
-RUN_DATE=$(date +%Y-%m-%d)
-WT="$EJ/.claude/worktrees/tile-prune-${RUN_DATE}"
+LOCK="C:/Users/brown/.claude/scratch/tile-prune.lock"
+if ! mkdir "$LOCK"; then
+  # A lock older than 3 hours is a crashed run's: take it over.
+  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin -180)" ]; then echo "LOCKED by another run"; exit 3; fi
+  rm -rf "$LOCK"; mkdir "$LOCK"
+fi
+RUN_ID=$(date +%Y-%m-%d-%H%M%S)
+echo "RUN_ID=$RUN_ID"
+WT="$EJ/.claude/worktrees/tile-prune-${RUN_ID}"
+# This run holds the lock, so any other tile-prune worktree is a crashed run's leftover.
 git -C "$EJ" worktree prune
-for OLD in "$EJ"/.claude/worktrees/tile-prune-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]; do
+for OLD in "$EJ"/.claude/worktrees/tile-prune-*; do
   [ -d "$OLD" ] || continue
   if git -C "$EJ" worktree list --porcelain | grep -qxF "worktree $OLD"; then
     git -C "$EJ" worktree remove --force "$OLD" || echo "left $OLD in place (locked or in use)"
@@ -52,71 +65,97 @@ for OLD in "$EJ"/.claude/worktrees/tile-prune-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0
     rm -rf "$OLD"
   fi
 done
+# A PR an earlier run couldn't merge is superseded: this run recomputes the deletions from main.
+gh pr list --repo brownm09/engineering-journal --state open --json number,headRefName \
+  --jq '.[] | select(.headRefName | startswith("tile-prune/")) | .number' |
+while read -r OLD_PR; do
+  gh pr close "$OLD_PR" --repo brownm09/engineering-journal --delete-branch \
+    --comment "Superseded by prune-closed-tile-shards run ${RUN_ID}."
+  echo "CLOSED_STALE_PR=$OLD_PR"
+done
 git -C "$EJ" fetch origin main
 git -C "$EJ" worktree add --detach "$WT" refs/remotes/origin/main
 [ -d "$WT/sessions" ]
 ```
 
-If this exits non-zero, push-notify `prune-closed-tile-shards: could not create the worktree at
-${WT}`, run Step 4, and stop.
+Note the `RUN_ID=` value it prints: every later block starts with `RUN_ID=<that value>`, written
+literally, never recomputed (a run can cross midnight). If it printed `LOCKED by another run`,
+push-notify `prune-closed-tile-shards: another run holds the lock, skipped` and stop **without**
+Step 4, which would release the other run's lock. Any other non-zero exit: push-notify
+`prune-closed-tile-shards: could not create the worktree`, run Step 4, and stop.
 
 ## Step 2 — Sweep
 
-About 0.6 seconds per shard (7 minutes for 673), so give the call a 20-minute timeout:
+The script looks shards up eight at a time, about 2 minutes for 672. Run this call with
+`run_in_background: true` and wait for its exit notification, so the Bash tool's 10-minute limit
+can't cut it off:
 
 ```bash
-EJ="C:/Users/brown/Git/engineering-journal"
-RUN_DATE=$(date +%Y-%m-%d)
-WT="$EJ/.claude/worktrees/tile-prune-${RUN_DATE}"
-py -3 ~/.claude/scripts/prune-closed-tile-shards.py --journal "$WT" --apply \
-  > "C:/Users/brown/.claude/scratch/tile-prune-${RUN_DATE}.txt"
-tail -1 "C:/Users/brown/.claude/scratch/tile-prune-${RUN_DATE}.txt"
+RUN_ID=YYYY-MM-DD-HHMMSS
+WT="C:/Users/brown/Git/engineering-journal/.claude/worktrees/tile-prune-${RUN_ID}"
+OUT="C:/Users/brown/.claude/scratch/tile-prune-${RUN_ID}.txt"
+py -3 ~/.claude/scripts/prune-closed-tile-shards.py --journal "$WT" --apply > "$OUT" 2>&1
+RC=$?
+tail -2 "$OUT"
+exit $RC
 ```
 
-The last line is `SUMMARY pruned=N open=N unverified=N total=N applied=yes`. A non-zero exit, or no
-`SUMMARY` line, is a failure: push-notify it with the output's last lines, run Step 4, and stop.
-With `pruned=0`, skip to Step 4.
+Its last two lines are `REASONS ...` and `SUMMARY pruned=N open=N unverified=N total=N applied=yes
+aborted=no`. Exit 3 means the first lookups all failed (GitHub or auth down) and nothing was
+deleted. Any non-zero exit, or no `SUMMARY` line, is a failure: push-notify it with the output's
+last lines, run Step 4, and stop. With `pruned=0`, skip to Step 4.
 
-## Step 3 — Commit, PR, merge
+## Step 3 — Commit, push and open the PR
 
 ```bash
 set -e
-EJ="C:/Users/brown/Git/engineering-journal"
-RUN_DATE=$(date +%Y-%m-%d)
-WT="$EJ/.claude/worktrees/tile-prune-${RUN_DATE}"
-BRANCH="tile-prune/${RUN_DATE}"
+RUN_ID=YYYY-MM-DD-HHMMSS
+WT="C:/Users/brown/Git/engineering-journal/.claude/worktrees/tile-prune-${RUN_ID}"
+BRANCH="tile-prune/${RUN_ID}"
 git -C "$WT" add -A -- sessions
 git -C "$WT" diff --cached --quiet && { echo "nothing staged"; exit 0; }
 git -C "$WT" diff --cached --name-status -- sessions | grep -v '^D' && { echo "a non-deletion was staged"; exit 1; }
 N=$(git -C "$WT" diff --cached --name-only -- sessions | wc -l)
-git -C "$WT" commit -m "journal: prune ${N} tile shard(s) whose issue is closed (${RUN_DATE})"
+git -C "$WT" commit -m "journal: prune ${N} tile shard(s) whose issue is closed (${RUN_ID})"
 git -C "$WT" push origin "HEAD:refs/heads/${BRANCH}"
 gh pr create --repo brownm09/engineering-journal --base main --head "$BRANCH" \
-  --title "Prune ${N} closed tile shard(s), ${RUN_DATE}" \
-  --body "Weekly prune-closed-tile-shards run (dev-env#973). Each deleted shard's issue answered CLOSED from its own endpoint. Shards kept unverified are listed in the run's output." \
-  || gh pr view "$BRANCH" --repo brownm09/engineering-journal --json url -q .url
-gh pr merge "$BRANCH" --repo brownm09/engineering-journal --squash
-gh api -X DELETE "repos/brownm09/engineering-journal/git/refs/heads/${BRANCH}"
+  --title "Prune ${N} closed tile shard(s), ${RUN_ID}" \
+  --body "Weekly prune-closed-tile-shards run (dev-env#973). Each deleted shard's issue answered CLOSED from its own endpoint. Shards kept unverified are listed in the run's output."
 ```
 
 The `grep -v '^D'` guard stops the run if anything but a deletion was staged: the script only
-deletes, so anything else means the worktree is not what this routine made. If the merge fails, leave
-the PR open and say so in the push.
+deletes, so anything else means the worktree is not what this routine made. Note the PR number at
+the end of the URL `gh pr create` prints.
 
-## Step 4 — Remove the worktree, then report
+## Step 3b — Merge
 
-Always run this, whatever happened above:
+A separate call, with the PR number and run id written literally: the merge gate
+(`pre-merge-findings-gate.py`) refuses a `gh pr merge` whose target is a shell variable.
 
 ```bash
+gh pr merge 1234 --repo brownm09/engineering-journal --squash
+gh api -X DELETE "repos/brownm09/engineering-journal/git/refs/heads/tile-prune/YYYY-MM-DD-HHMMSS"
+```
+
+If a hook or GitHub refuses the merge, leave the PR open and say so in the push: the next run
+closes it and recomputes the deletions from `main`.
+
+## Step 4 — Remove the worktree and the lock, then report
+
+Always run this, whatever happened above, except after `LOCKED by another run`:
+
+```bash
+RUN_ID=YYYY-MM-DD-HHMMSS
 EJ="C:/Users/brown/Git/engineering-journal"
-RUN_DATE=$(date +%Y-%m-%d)
-WT="$EJ/.claude/worktrees/tile-prune-${RUN_DATE}"
+WT="$EJ/.claude/worktrees/tile-prune-${RUN_ID}"
 git -C "$EJ" worktree remove --force "$WT" || { rm -rf "$WT"; git -C "$EJ" worktree prune; }
+rm -rf "C:/Users/brown/.claude/scratch/tile-prune.lock"
 ```
 
 Push-notify one line: `prune-closed-tile-shards: pruned N, open N, unverified N of N` plus the PR
-URL when there was one. When `unverified` is above 0, add the first five `UNVERIFIED` lines from
-the output file: those shards need a look (a bad `url`, or a lookup that failed this week).
+URL when there was one, any `CLOSED_STALE_PR` numbers from Step 1, and, when `unverified` is above
+0, the `REASONS` line (counts per reason, so a long-standing failure can't hide a new one). The
+`UNVERIFIED` lines themselves are in `C:/Users/brown/.claude/scratch/tile-prune-<RUN_ID>.txt`.
 
 ---
 
