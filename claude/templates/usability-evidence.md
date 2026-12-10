@@ -203,14 +203,16 @@ In the PR body, under `## Usability evidence`:
   numbers in both; the second table's **Errors or wrong turns** and **Hesitations** include what
   works differently there. The accessibility table holds both sizes' rows.
 - A `Not run` record:
-  - keeps **UI tested**, as what would have been opened (with no safe copy, the copy that was
-    needed): `not opened: <command or URL>, at <sha7>`,
+  - keeps **UI tested**, as what would have been opened: `not opened: <command or URL>, at <sha7>`,
+    or, with no safe copy, `not opened: no safe copy; needed <the copy, in words>, at <sha7>`;
     and **Screen sizes**, as what would have been tested;
   - keeps **Try it yourself**, and **Edge paths not tested**, which then lists every claimed edge
-    path;
+    path. With no safe copy, **Try it yourself** says so instead of giving the real page's URL,
+    where trying the tasks would write real data;
   - drops **Tester** and **Cost**, unless a tester was started;
   - has no tables;
-  - puts the drafted tester prompt in a `<details>` block, for a later run.
+  - puts the drafted tester prompt in a `<details>` block, for a later run, with `<URL>` where the
+    missing copy's URL would go.
 - **UI tested** names the commit the tester first used. When tasks were re-run at a later commit,
   add each re-run after it, for example:
 
