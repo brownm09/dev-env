@@ -115,8 +115,19 @@ def last_activity_epoch(records_reverse):
     verify the order it's handed, so the failure is silent: it would return
     the OLDEST matching timestamp instead of the newest, which reads as a
     too-large idle gap rather than a crash.
+
+    A ``compact_boundary`` record met before any assistant record is the
+    anchor instead (dev-env#1125): ``/compact`` re-appends older records with
+    their original timestamps and writes the boundary after them, so file
+    order is not time order there. The boundary is when the compaction ran,
+    which is activity, and it sits at the end of the file where the bounded
+    read reaches it at once.
     """
     for rec in records_reverse:
+        if isinstance(rec, dict) and rec.get("subtype") == "compact_boundary":
+            ep = parse_iso_to_epoch(rec.get("timestamp"))
+            if ep is not None:
+                return ep
         if isinstance(rec, dict) and rec.get("type") == "assistant":
             ep = parse_iso_to_epoch(rec.get("timestamp"))
             if ep is not None:
