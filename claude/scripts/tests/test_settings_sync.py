@@ -773,6 +773,11 @@ real_shared = _settings_sync.read_json(_settings_sync.SHARED_PATH) or {}
 real_linux = _settings_sync.relocate_owned(real_shared, "/home/user", posix=True)
 check(never_widened(real_shared["permissions"], real_linux["permissions"], "/home/user"),
       "the real shipped permissions: every rule rewritten in place, none widened")
+# A rule left unrewritten matches nothing here: harmless for allow, but a deny or ask rule
+# would stop protecting. None may name the author home.
+check(not any(AUTHOR in rule for kind in ("deny", "ask")
+              for rule in real_shared["permissions"].get(kind, [])),
+      "no shipped deny or ask rule names the author home")
 real_cmds = _settings_sync._hook_commands(real_linux["hooks"])
 check(real_cmds and all(c.startswith("python3 /home/user/.claude/hook-launch.py ") for c in real_cmds)
       and not any(AUTHOR in c for c in real_cmds),

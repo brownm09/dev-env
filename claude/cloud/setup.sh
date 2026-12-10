@@ -13,15 +13,17 @@ set -euo pipefail
 
 roots="${DEV_ENV_CLONE_ROOTS:-$HOME /home/user /workspace /workspaces /code}"
 
-is_dev_env() { [ -e "$1/claude/settings.shared.json" ]; }
-
-# The hooks commit and push inside the journal, so a directory counts only when it is a clone
-# of that repo. Reads the config file itself, which git's ownership check doesn't refuse.
-is_journal() {
+# origin_is <dir> <repo> -- <dir> is a clone of brownm09/<repo>. Reads the config file itself,
+# which git's ownership check doesn't refuse.
+origin_is() {
   [ -f "$1/.git/config" ] &&
-    git config --file "$1/.git/config" --get remote.origin.url |
-    grep -qiE '[:/]brownm09/engineering-journal(\.git)?/?$'
+    grep -qiE "[:/]brownm09/$2(\.git)?/?\$" < <(git config --file "$1/.git/config" --get remote.origin.url)
 }
+
+# This script runs dev-env's setup.sh, and the hooks commit and push inside the journal, so a
+# directory counts only when it is a clone of the right repo.
+is_dev_env() { [ -e "$1/claude/settings.shared.json" ] && origin_is "$1" dev-env; }
+is_journal() { origin_is "$1" engineering-journal; }
 
 # find_clone <name> <test> -- the first <name> directory that passes <test>, taking the clone
 # roots in order and the matches within a root in name order.
@@ -50,10 +52,29 @@ fi
 journal="${DEV_ENV_JOURNAL_PATH:-}"
 if [ -z "$journal" ]; then
   journal="$(find_clone engineering-journal is_journal)" || journal=""
+elif ! is_journal "$journal"; then
+  echo "[cloud-setup] WARNING: DEV_ENV_JOURNAL_PATH=$journal is not a clone of brownm09/engineering-journal."
 fi
 echo "[cloud-setup] dev-env: $dev_env"
 
 bash "$dev_env/setup.sh"
+
+settings="$HOME/.claude/settings.json"
+# setup.sh carries on when the settings sync fails or holds the hooks back, and a session with
+# no hooks looks like a working one.
+python3 - "$settings" <<'PY' || {
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        hooks = json.load(f).get("hooks", {})
+except (OSError, ValueError):
+    hooks = {}
+commands = [h.get("command", "") for groups in hooks.values() for g in groups for h in g.get("hooks", [])]
+sys.exit(0 if any(c.startswith("python3 ") and "/.claude/hook-launch.py" in c for c in commands) else 1)
+PY
+  echo "[cloud-setup] ERROR: no dev-env hooks in $settings. See the [setup] lines above for why." >&2
+  exit 1
+}
 
 if [ -z "$journal" ]; then
   echo "[cloud-setup] WARNING: no engineering-journal clone found under: $roots."
@@ -62,9 +83,9 @@ if [ -z "$journal" ]; then
   exit 0
 fi
 
-settings="$HOME/.claude/settings.json"
 mkdir -p "$HOME/.claude/backups"
-backup="$HOME/.claude/backups/settings.json.cloud-setup.bak"
+# Named outside the sync's `settings.json.*.bak` pattern, so its pruning leaves this one alone.
+backup="$HOME/.claude/backups/settings.cloud-setup.bak"
 # Written only if absent, so a rerun keeps the file as it was before the first edit (ADR-079).
 [ ! -f "$settings" ] || [ -e "$backup" ] || cp -p "$settings" "$backup"
 python3 - "$settings" "$journal" <<'PY'

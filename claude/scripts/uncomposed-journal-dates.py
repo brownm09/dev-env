@@ -26,7 +26,6 @@ import re
 import subprocess
 import sys
 from datetime import date, timedelta
-from pathlib import Path
 
 import _journal_canon  # dev-env#1409: one journal-path resolver
 JOURNAL_REPO = _journal_canon.home_journal_repo()

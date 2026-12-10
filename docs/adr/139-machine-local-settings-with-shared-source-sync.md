@@ -239,10 +239,13 @@ through `relocate_owned`, which:
 1. Rewrites the author home `C:/Users/brown` to this machine's home (forward slashes) at every
    occurrence in `hooks` and `permissions`, only at a path boundary, double-quoting a hook
    argument that then holds a space.
-2. On Linux and macOS, rewrites each hook command's leading `pyw -3` to `python3`.
+2. On Linux and macOS, rewrites each hook command's leading `pyw -3` to `python3`, and writes
+   file-tool permission rules in the `//<home>` form. A `Bash` rule is left unrewritten for a
+   home holding a space.
 3. Changes nothing on the author's own Windows home, and refuses (changes nothing) for a home
-   that is empty, a root, or holds a glob, bracket, parenthesis or quote character, since that
-   could widen a permission rule. Seed keys are never rewritten.
+   that is empty, a root, or holds a glob, bracket, parenthesis, quote or shell metacharacter
+   (`$`, `` ` ``, `;`, `&`, `|`, `<`, `>`), since that could widen a permission rule or change a
+   command. Seed keys are never rewritten.
 
 The plan then compares the relocated value with the live file, so a relocated sync is a no-op
 the second time. `claude/settings.shared.json` itself is unchanged.

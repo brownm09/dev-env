@@ -29,6 +29,11 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = REPO_ROOT / "claude" / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
+
+isolate_heartbeat()  # keep this file's hook fires out of the real heartbeat ledger (dev-env#1163)
+
 import _journal_canon  # noqa: E402
 # A cloud session exports this for every command; the tests set it where they mean to.
 os.environ.pop(_journal_canon.SHARED_ENV_VAR, None)

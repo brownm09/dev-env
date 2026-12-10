@@ -1156,7 +1156,7 @@ Tracked in [dev-env#303](https://github.com/brownm09/dev-env/issues/303). See
 Claude Code syncs nothing under `~/.claude/` between machines: not settings, not `CLAUDE.md`, not
 auto-memory, not session transcripts ([settings](https://code.claude.com/docs/en/settings),
 [sessions](https://code.claude.com/docs/en/sessions), [memory](https://code.claude.com/docs/en/memory)).
-Cloud sessions load only a repo's own `.claude/`, never user-scope config
+Cloud sessions load a repo's own `.claude/`; your local `~/.claude/` isn't carried over
 ([Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web)), so they are not a
 substitute for this setup; a cloud environment gets dev-env through its setup script instead
 ([Cloud environment setup](#cloud-environment-setup)). A *session* therefore can't move between machines; *work* crosses
@@ -1291,7 +1291,7 @@ and checks whether the tile was already started elsewhere.
 
 ### Cloud environment setup
 
-A cloud session runs on Linux and loads no user-scope `~/.claude/`, so dev-env installs itself
+A cloud session runs on Linux and doesn't get your local `~/.claude/`, so dev-env installs itself
 there from an attached clone ([ADR-174](adr/174-cloud-sessions-run-global-config-from-attached-dev-env.md),
 dev-env#1409). Once per cloud environment:
 
@@ -1302,18 +1302,19 @@ dev-env#1409). Once per cloud environment:
    `/workspace`, `/workspaces` or `/code` (or under `DEV_ENV_CLONE_ROOTS`; `DEV_ENV_REPO` and
    `DEV_ENV_JOURNAL_PATH` name a clone directly), runs `setup.sh`, and adds
    `DEV_ENV_JOURNAL_PATH` to the `env` block of `~/.claude/settings.json`. A directory counts
-   as the journal only when its `origin` is `brownm09/engineering-journal`. Before its first
-   edit of `settings.json`, the script copies it once to
-   `~/.claude/backups/settings.json.cloud-setup.bak`.
+   as dev-env or the journal only when its `origin` is `brownm09/dev-env` or
+   `brownm09/engineering-journal`. Before its first edit of `settings.json`, the script copies it
+   once to `~/.claude/backups/settings.cloud-setup.bak`.
 3. Start a session and check the setup log: it ends with `DEV_ENV_JOURNAL_PATH=<path>`. A
-   missing dev-env clone stops the script with an error; a missing journal clone only warns,
-   and the journal hooks then have nothing to work on until you attach the clone or set
-   `DEV_ENV_JOURNAL_PATH` and run the script again.
+   missing dev-env clone, or a settings sync that leaves the hooks out, stops the script with an
+   error; a missing journal clone only warns, and the journal hooks then have nothing to work on
+   until you attach the clone or set `DEV_ENV_JOURNAL_PATH` and run the script again.
 
 The settings sync writes every hook as `python3 <home>/.claude/hook-launch.py
-<home>/.claude/scripts/<name>.py`, and every permission rule with `<home>` in place of
-`C:/Users/brown` ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)).
-Every script reads the journal path through `_journal_canon.resolve_journal_path`:
+<home>/.claude/scripts/<name>.py`, and permission rules with this machine's home in place of
+`C:/Users/brown`: file-tool rules as `//<home>`, and `Bash` rules unchanged when the home holds a
+space ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)).
+The scripts that work in the journal read its path through `_journal_canon.resolve_journal_path`:
 a hook's own test variable first, then `DEV_ENV_JOURNAL_PATH`, then the default.
 
 ---

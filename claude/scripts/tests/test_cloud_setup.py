@@ -58,6 +58,12 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "-C", str(path), "remote", "add", "origin", origin], check=True)
         return path
 
+    clone_of(clone, "https://github.com/brownm09/dev-env.git")
+    # A fork's dev-env, sorting ahead of the real one: its setup.sh must never run.
+    (home / "a-other" / "dev-env" / "claude").mkdir(parents=True)
+    (home / "a-other" / "dev-env" / "claude" / "settings.shared.json").write_text("{}\n", encoding="utf-8")
+    clone_of(home / "a-other" / "dev-env", "https://github.com/someone/dev-env.git")
+
     # Both sort ahead of the real clone, so name order alone would pick one of them.
     (home / "a-notes" / JOURNAL / ".git").mkdir(parents=True)
     clone_of(home / "a-other" / JOURNAL, f"https://github.com/someone/{JOURNAL}.git")
@@ -83,19 +89,25 @@ with tempfile.TemporaryDirectory() as tmp:
     check((claude / "hook-launch.py").is_file(), "the hook launcher is installed")
     check(settings.get("env", {}).get("DEV_ENV_JOURNAL_PATH") == str(journal),
           "DEV_ENV_JOURNAL_PATH is persisted in settings.json env")
-    check(settings.get("env", {}).get("CLAUDE_CODE_SUBAGENT_MODEL") == "sonnet",
+    seeded = json.loads((clone / "claude" / "settings.shared.json").read_text(encoding="utf-8"))["env"]
+    check(bool(seeded) and set(seeded) <= set(settings.get("env", {})),
           "the seeded env block is kept alongside it")
 
     again = run(home)
     settings2 = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
     check(again.returncode == 0 and settings2 == settings, "a re-run leaves settings.json unchanged")
-    backup = claude / "backups" / "settings.json.cloud-setup.bak"
+    backup = claude / "backups" / "settings.cloud-setup.bak"
     check("DEV_ENV_JOURNAL_PATH" not in backup.read_text(encoding="utf-8"),
           "a re-run keeps the backup taken before the first edit")
 
     missing = run(Path(tmp) / "empty")
     check(missing.returncode != 0 and "no dev-env clone found" in missing.stderr,
           "no attached dev-env clone -> a loud failure, nothing half-done")
+
+    # A home the sync refuses to rewrite: it holds the hooks back, and setup.sh carries on.
+    held = run(Path(tmp) / "a&b", DEV_ENV_REPO=str(clone), DEV_ENV_JOURNAL_PATH=str(journal))
+    check(held.returncode != 0 and "no dev-env hooks" in held.stderr,
+          "hooks held back by the sync -> a loud failure, not a success line")
 
 print(f"\nResults: {'FAIL' if FAIL else 'all passed'} ({FAIL} failed)")
 sys.exit(1 if FAIL else 0)

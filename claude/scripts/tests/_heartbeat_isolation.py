@@ -35,7 +35,12 @@ def isolate_heartbeat() -> str:
 
     Idempotent: a value already set (by an earlier call, or by the caller's own
     environment) is kept. Returns the directory in effect.
+
+    Also drops ``DEV_ENV_JOURNAL_PATH``, which a cloud session exports to every command and
+    which a hook reads before ``HOME``: left set, a test's fake home would not keep the hook
+    off the real journal clone (dev-env#1409).
     """
+    os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
     existing = os.environ.get(ENV_VAR)
     if existing:
         return existing
