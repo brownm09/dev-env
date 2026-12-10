@@ -1952,9 +1952,11 @@ git -C "$WT" push -u origin compose/YYYY-MM-DD
 git -C "$WT" push origin --delete "$SOURCE_BRANCH" || true
 ```
 
-The script prints six `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
-`MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`, `SHARD_RESTORE_SKIPPED`. Carry
-`BOTH_CHANGED` forward the way `RECONCILED_SHARDS` already is; it goes in the Step 11 PR body.
+The script prints seven `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
+`TILE_SHARD_KEPT`, `MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`, `SHARD_RESTORE_SKIPPED`. Carry
+`BOTH_CHANGED` and `TILE_SHARD_KEPT` forward the way `RECONCILED_SHARDS` already is; both go in
+the Step 11 PR body. `TILE_SHARD_KEPT` names each tile shard two sessions wrote for the same
+issue, where the later spawn was kept (ADR-118 Amendment 7).
 
 **Exit-code rule — do not commit until this is 0.**
 
@@ -2059,6 +2061,8 @@ End-of-day journal: <one-line topic summary>.
 Open-PR shards reconciled (verified merged/closed via gh before removal): <RECONCILED_SHARDS or "none">.
 
 Paths both branches changed (3-way merged or hand-reconciled, never overwritten): <BOTH_CHANGED or "none">.
+
+Tile shards written twice for one issue (later spawn kept): <TILE_SHARD_KEPT or "none">.
 
 Meta journal: <composed: sessions/meta/YYYY-MM-DD-<slug>.md (N triggers accepted, M rejected) | none: no meta triggers (real meta stubs composed: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">) | FAILED — <reason>; triggers not captured: <list>; meta journal from the real stubs alone: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">>.
 
