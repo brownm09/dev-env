@@ -620,6 +620,8 @@ revert the other PR's decision. Look before analysis, not after.
    gh pr list --repo <OWNER>/<REPO> --search "<N>" --state all --json number,title,state,mergedAt
    ```
 
+   Add `--limit 100` when the repo is busy: the default is 30 results.
+
    The search also matches N as plain text, and this output carries no body, so read each
    candidate other than this PR: `gh pr view <M> --repo <OWNER>/<REPO> --json closingIssuesReferences,body`.
    A **competitor** is a PR whose own `closingIssuesReferences` includes N, or whose body has a
@@ -629,17 +631,19 @@ revert the other PR's decision. Look before analysis, not after.
 2. **ADR number collisions.** For each ADR file the diff adds (CHANGED_FILE_LIST entries with
    `changeType` `ADDED` under `docs/adr/`), take its number from the leading digits of the file
    name (`docs/adr/173-usability-evidence.md` is 173). Compare it with the ADR directory listing
-   on the repository's default branch (`gh repo view <OWNER>/<REPO> --json defaultBranchRef`;
+   on the repository's default branch (`gh repo view <OWNER>/<REPO> --json defaultBranchRef --jq .defaultBranchRef.name`;
    `baseRefName` differs on a stacked PR),
    `gh api "repos/<OWNER>/<REPO>/contents/docs/adr?ref=<default-branch>" --jq '.[].name'`, and with
-   the files every other open PR adds: list them with
+   the files every other open PR (not this one) adds: list them with
    `gh pr list --repo <OWNER>/<REPO> --state open --json number`, then run
-   `gh pr diff <N> --name-only` on each. ADRs are numbered by hand, and two with the same number
+   `gh pr diff <N> --name-only` on each, keeping only paths under `docs/adr/` whose number matches
+   (a PR that edits an existing ADR with that number is not a collision: check its file's
+   `changeType` with `gh pr view <N> --json files` when unsure). ADRs are numbered by hand, and two with the same number
    only fail validation once both are on one ref. A hit names the colliding file, and for an
    open PR the PR that adds it.
 
 **On a hit, stop before Step 3 and ask.** Name the competing PR (or colliding file), whether it
-merged or is open, and whether its diff overlaps this one. Put it to the user through
+merged or is open, and whether its diff overlaps this one (compare `gh pr diff <M> --name-only` with CHANGED_FILE_LIST). Put it to the user through
 `AskUserQuestion`, as [ADR-125](../../../docs/adr/125-check-open-pr-before-implementing-issue.md)
 describes, for a merged competitor and an open one alike. Options, in this order:
 **Stop (Recommended)**, **Review anyway**. Continue only on **Review anyway**.
