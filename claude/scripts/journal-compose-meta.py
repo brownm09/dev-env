@@ -9,8 +9,7 @@ composes, so the answer was lost whether or not meta was composed that day. The 
 in the same run from *derived stubs*. This script is the part of that pass that must not be left to
 an LLM or to the Write tool:
 
-* The harness refuses the coordinator's Write/Edit into the isolated compose worktree (#1119), and a
-  Bash write would have the coordinator author stub and manifest content by hand (the
+* A Write or a Bash write would have the coordinator author stub and manifest content by hand (the
   ``pre-tool-use-journal-shell-write-guard.py`` hook blocks such redirects). A derived stub is generated from records this script has verified, so a
   Python process launched by Bash with no inline literal is the writer (ADR-129 Amendment 2).
 * A Phase 1 subagent's trigger report is a claim. ``stub`` checks each record against the stub it

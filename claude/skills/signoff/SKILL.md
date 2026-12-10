@@ -127,16 +127,21 @@ Pictures already committed to `signoff-assets` under `pr-<N>/<HEAD7>/` as eviden
 themes or GIF still missing.
 
 1. **Capture each changed screen at HEAD**, in every theme and colour mode the UI offers (a light
-   and dark pair at least, where it has both), plus a phone-width view (375 px) when the UI is a web
-   page that can be used on a phone (one per changed screen, in the theme the app opens in). Use the UI where
+   and dark pair at least, where it has both), at each screen size the usability test used
+   (`~/.claude/templates/usability-evidence.md` section 2 step 1, dev-env#1575): desktop at 1280 px
+   wide, and, for a web page that can be used on a phone, phone at 375 by 812 in every theme too
+   (Playwright: `viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true` on the
+   context). A native mobile app is captured on the Android emulator in light and dark
+   (`adb shell cmd uimode night yes|no`, wait 3 seconds, `adb exec-out screencap -p`; win11-init-tools
+   `apps/AndroidEmulator/README.md`). Use the UI where
    nothing real is written, as the usability test does (`~/.claude/templates/usability-evidence.md`
    section 2 step 1): the project's e2e mock or fixture data, a demo mode. A temporary Playwright
    spec that sets the theme the way the project's own e2e specs do and calls `screenshot()` works
    for a web app, and its config starts the servers itself; delete it afterwards, never commit it.
    Put the state the design is about on screen: the open menu, the error, the filled form. Name
    each file `<n>-<screen>-<theme>.png`, where `<n>` numbers the screen (1 for the first changed
-   screen, 2 for the next), and the phone view
-   `<n>-<screen>-phone-<theme>.png`.
+   screen, 2 for the next), the phone views `<n>-<screen>-phone-<theme>.png`, and a native app's
+   `<n>-<screen>-android-<theme>.png`.
 
    **Add a GIF when the design is about motion or a sequence** (a transition, a timer, a drag, a
    multi-step flow), which a still can't show; other UI changes get stills only (dev-env#1527).
@@ -225,7 +230,9 @@ the PR body: the PR's author wrote it, and the box line and markers are the gate
 
 ## Screenshots
 <only for a change to a running UI (Step 2b): one `###` per screen, a sentence on what it shows and
-the state set up, then a table with a column per theme holding its images; the phone view after;
+the state set up, then a table with a column per theme and a row per screen size (desktop, then
+phone; a native app has one Android row) holding its images, the phone and Android images at
+`width="240"`;
 then any GIF under its own `###` naming the steps it shows, at `width="480"`. End with a line naming the data used (mock, fixture) and linking the `signoff-assets` folder at
 ASSETS_SHA. Or the line saying why there are none. Leave the section out for any other PR>
 
@@ -282,7 +289,8 @@ Everything else is attended, and continues to Step 5. In particular:
    Leave every `<details>` part out (the tester's full report and the folded review), since the chat
    may not fold it, and end with one line linking READOUT_URL, where the full
    review, disposition and tests are folded under the readout. Then send the screenshot files with
-   `SendUserFile` (`display: "render"`), every theme of each changed screen and any GIF, so the user sees them
+   `SendUserFile` (`display: "render"`), every theme and screen size of each changed screen and
+   any GIF, so the user sees them
    where they answer; where that tool doesn't exist, the readout link carries them.
 2. **Notify.** Start the reminder in the background (`run_in_background: true`). Clicking it, or its
    Open Claude button, opens this session (it reads `CLAUDE_CODE_HOST_SESSION_ID`; outside the

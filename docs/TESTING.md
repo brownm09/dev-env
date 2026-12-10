@@ -4585,7 +4585,7 @@ For a one-line navigational map of the older tests, see
     coordinator composing the journal) are **not** exercised offline — the dry run below stands in for
     them.
 
-    93 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
+    94 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
     `core.hooksPath` to an empty directory and `commit.gpgsign` off so a developer's global git setup
     cannot reach them (dev-env's own global `pre-push` hook calls `gh` for a past `draft/` branch pushed
     to a remote whose URL contains "engineering-journal" — exactly what the end-to-end fixture does when
@@ -4619,6 +4619,15 @@ For a one-line navigational map of the older tests, see
     project, an unsafe or unknown project, an unknown type, a wrong-date or missing stub, a stub path
     for another project, `../` traversal, empty fields, a non-object record. A record is a claim; the
     report says which claim failed and why, and a rejected record writes nothing.
+
+    **The coordinator enters its compose worktree** (dev-env#1119) —
+    `test_compose_session_enters_its_worktree_and_exits_before_removing_it`: Step 0.6 must decide by the
+    session's repository (`--git-common-dir`) and call `EnterWorktree` on `$WT` after `worktree add`, and
+    Step 11 must call `ExitWorktree` with `keep` before `worktree remove "$WT"`. Its known-bad case is the
+    pre-#1119 shape (create and remove, never enter); `origin/main`'s pre-fix `SKILL.md` reported all
+    three gaps when the test was written. What the app refuses, and that the entry lifts it for
+    subagents too, was probed by hand (ADR-082's 2026-12-10 addendum); no offline test can call the
+    app's tools.
 
     **Evidence has to discriminate** (`test_evidence_too_short_to_discriminate_is_rejected_by_name`): a
     verbatim match proves little when the quote is a letter. The PR #1126 review showed `e` and `PR`

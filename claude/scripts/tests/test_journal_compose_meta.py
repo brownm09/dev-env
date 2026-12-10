@@ -2019,6 +2019,38 @@ def test_skill_phase_2_measures_with_verify_and_never_resends_a_twice_failed_sub
     assert template and "STATUS=no-progress" in re.sub(r"\s+", " ", template)
 
 
+def _worktree_entry_gaps(skill):
+    """What is missing from the enter-then-exit handling of the compose worktree (dev-env#1119)."""
+    step_06 = _section(skill, r"^## Step 0\.6 — .*$")
+    step_11 = _section(skill, r"^## Step 11 — .*$")
+    assert len(step_06.splitlines()) > 20 and len(step_11.splitlines()) > 20, "section extraction came back empty"
+    flat_06 = re.sub(r"\s+", " ", step_06)
+    gaps = []
+    add = flat_06.find('worktree add --detach "$WT"')
+    enter = flat_06.find("`EnterWorktree` tool with `path` set to `$WT`")
+    if add < 0 or enter < add:
+        gaps.append("Step 0.6 must call EnterWorktree on $WT after creating it")
+    if "--git-common-dir" not in flat_06:
+        gaps.append("Step 0.6 must decide by the session's repo (--git-common-dir)")
+    exit_at = re.sub(r"\s+", " ", step_11).find('`ExitWorktree` tool with `action: "keep"`')
+    remove_at = step_11.find('worktree remove "$WT"')
+    if exit_at < 0 or remove_at < 0 or re.sub(r"\s+", " ", step_11[:remove_at]).find("`ExitWorktree`") < 0:
+        gaps.append("Step 11 must ExitWorktree (keep) before removing $WT")
+    return gaps
+
+
+def test_compose_session_enters_its_worktree_and_exits_before_removing_it():
+    """dev-env#1119: the app refuses Write/Edit into a second worktree of the session's own repo;
+    entering $WT with EnterWorktree makes it the session's (and its subagents') own."""
+    assert _worktree_entry_gaps(_read_doc(_SKILL)) == []
+    # Known-bad: the pre-#1119 shape, which created $WT and removed it without entering it.
+    old = (
+        "## Step 0.6 — Resolve\n" + "x\n" * 20 + 'git -C "$EJ" worktree add --detach "$WT" ref\n'
+        "## Step 11 — Open PR\n" + "x\n" * 20 + 'git -C "$EJ" worktree remove "$WT"\n'
+    )
+    assert len(_worktree_entry_gaps(old)) == 3
+
+
 # ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
