@@ -1283,7 +1283,15 @@ For a one-line navigational map of the older tests, see
     backstop to `_worktree_canon.is_worktree_path()`; both keep their existing tests
     (`test_worktree_root_from_cwd_*`, `test_is_confirmed_worktree_root_*`) green unchanged (the shared
     functions return the same result for the absolute paths this hook passes), with the equivalence itself
-    pinned in `test_worktree_canon.py` (item 35).
+    pinned in `test_worktree_canon.py` (item 35). The block message's wording (dev-env#1505, from
+    #1481's usability testers): the canonical-root end-to-end case asserts that it opens by saying the
+    command did not run and nothing changed, that its remedy's `worktree add` names the branch the
+    command creates and a path under the Root's `.claude/worktrees/`, that its links are full URLs, and
+    that it carries no `<branch>`/`<path>` placeholder and no redirect note; the `-C` redirect case
+    asserts the redirect note is there, and that a redirected `commit` (which names no branch) gets
+    `<new-branch>` and no "leave out the -b" clause. `test_branch_hint_names_only_a_branch_the_command_creates`
+    pins `_branch_hint` on nine commands, so a `git -C <path>` redirect is never read as
+    `switch -C <branch>`.
 
     ```bash
     py -3 claude/scripts/tests/test_canonical_mutate_guard.py
@@ -4915,14 +4923,17 @@ For a one-line navigational map of the older tests, see
     Every wired hook's `record_heartbeat` call now also appends `{t, run_ms, startup_ms}` to
     `<hook>.dur.jsonl` beside its heartbeat, and this report turns those lines into per-hook
     medians and 90th percentiles: the before/after evidence for hot-path gating (dev-env#849) and
-    the hook dispatcher (dev-env#851). Six offline cases, each with its own temp ledger:
+    the hook dispatcher (dev-env#851). Nine offline cases, each with its own temp ledger:
     nearest-rank `percentile` (including one value and none); `load_hook` keeping in-window samples
     while skipping out-of-window, malformed, non-object and untimestamped lines; `main` printing a
     `#`-numbered table slowest median run first, with `-` for a hook whose startup was never
     sampled, a final column giving how many hours back each hook's data reaches (retention is by
     line count, so it can be shorter than the window), and ignoring the `.ts` heartbeat files
-    beside the data; an empty or missing ledger
-    reporting so with exit 0; `--since-hours 0` exiting 2 as a usage error; and a round trip
+    beside the data; an empty ledger, one with no `*.dur.jsonl` files, one whose fires are all older
+    than the window (naming the newest fire's age and a `--since-hours` that shows it, then checking
+    that it does) and a missing folder each getting their own message, with exit 0; `--since-hours 0`
+    exiting 2 as a usage error; `--help` describing both options with unit, default and contents; the
+    table naming its sort key and ending with a legend for every column (dev-env#1505); and a round trip
     proving the report reads exactly what `_hookutil.record_duration` writes, so the writer and
     reader cannot drift apart unnoticed.
 
