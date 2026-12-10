@@ -3602,10 +3602,8 @@ Opening brief: <paste the Next Session Context from the previous day's published
 **Derived stubs are the one script-written exception to the Write-tool rule.** `/journal-compose`
 Step 6.7 generates *derived stubs* — compose-internal files, not session records — to carry verified
 meta triggers into the same run's meta journal. `journal-compose-meta.py stub` writes them, because
-the harness refuses the coordinator's Write/Edit into the compose worktree
-([dev-env#1119](https://github.com/brownm09/dev-env/issues/1119)) and the Bash alternatives would
-have the coordinator author stub and manifest content by hand, which is what the verification exists
-to prevent (the ADR-129 guard also blocks such Bash writes;
+any other route (Write, or Bash) would have the coordinator author stub and manifest content by
+hand, which is what the verification exists to prevent (the ADR-129 guard also blocks such Bash writes;
 [ADR-129 Amendment 2](adr/129-journal-shell-write-guard.md)). A derived stub is
 named `YYYY-MM-DD_2359NN.stub.md` (NN = the trigger category's row in the skill's Step 2b table),
 opens with `<!-- derived-meta: … -->`, carries one H2 and an H3 per trigger (the `Source:` path, the
