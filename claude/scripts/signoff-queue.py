@@ -315,11 +315,16 @@ def request_changes(gh, item, text):
 # The page
 
 
+# Answers that wrote nothing, so the PR can be reopened and answered again in the same run.
+UNWRITTEN = ("Held", "Skipped")
+
+
 class Queue:
     def __init__(self, gh, viewer, items, token=None):
         self.gh, self.viewer, self.items = gh, viewer, items
         self.token = token or secrets.token_urlsafe(24)
         self.done = {}  # index -> (decision, notes, link)
+        self.words = {}  # index -> the change request posted, shown when the PR is reopened
         self.flash = None  # (index, text, is_error), shown once
         self.lock = threading.Lock()
         self.last = time.monotonic()
@@ -328,9 +333,10 @@ class Queue:
         return next((i for i in range(len(self.items)) if i not in self.done), None)
 
     def act(self, i, action, text, shown=None):
-        """Run one action on item i. Returns True when the queue moves on."""
+        """Run one action on item i. Returns True when the queue moves on. A PR held or skipped earlier
+        in this run can be answered again; one approved or with changes requested can't (dev-env#1501)."""
         with self.lock:
-            if i in self.done:
+            if i in self.done and self.done[i][0] not in UNWRITTEN:
                 return True
             item = self.items[i]
             name = f"{item['repo']}#{item['number']}"
@@ -342,6 +348,7 @@ class Queue:
                 elif action == "changes":
                     link = request_changes(self.gh, item, text)
                     self.done[i] = ("Changes requested", ["posted your words as a reply"], link)
+                    self.words[i] = text.strip()
                 elif action == "hold":
                     self.done[i] = ("Held" if item["status"] in ("ready", "approved") else "Skipped",
                                     ["nothing written"], item["url"])
@@ -535,13 +542,28 @@ def render_item(q, i):
     facts = [state, f"head commit {head7}" if head7 else "",
              _link(readout["url"], "readout on GitHub") if readout else _link(it["url"], "PR on GitHub")]
     form = f'<form method="post" action="/{q.token}/item/{i}" class="actions">'
-    if i in q.done:
-        decision, notes, link = q.done[i]
-        actions = f'<p>{_e(decision)} ({_e("; ".join(notes))}). {_link(link, "See it on GitHub")}</p>'
-        body = ""
+    done = q.done.get(i)
+    # Said before the first answer, so moving on is expected and the way back is known (dev-env#1501).
+    moves_on = ('<p class="help">After you answer, the next PR opens. To come back to this one, pick it '
+                'in the list at the top.</p>')
+    if done and done[0] in UNWRITTEN:
+        verb = done[0].lower()
+        moves_on = (f'<p class="msg" role="status">You {verb} this PR earlier in this run, so nothing was '
+                    f'written for it. Answer it now, or leave it {verb}: it stays in the queue for next '
+                    'time.</p>')
+    if done and done[0] not in UNWRITTEN:
+        decision, notes, link = done
+        actions = (f'<p>{_e(decision)} ({_e("; ".join(notes))}). {_link(link, "See it on GitHub")}</p>'
+                   '<p class="what">This page writes nothing more for this PR. To change your answer, '
+                   'edit or reply on GitHub.</p>')
+        if decision == "Changes requested":
+            body = f'<p class="what">What you posted:</p><pre>{_e(q.words.get(i, ""))}</pre>'
+        else:
+            body = ('<p class="what">The readout you approved, as posted on GitHub:</p>'
+                    + (readout_html(readout) if readout else ""))
     elif it["status"] in ("ready", "approved"):
         approve_label, approve_what = approve_wording(it)
-        actions = (form + f'<input type="hidden" name="shown" value="{digest(readout["body"])}">'
+        actions = (moves_on + form + f'<input type="hidden" name="shown" value="{digest(readout["body"])}">'
                    '<div class="act"><button class="primary" name="action" value="approve" '
                    f'aria-describedby="what-approve" accesskey="a">{_e(approve_label)}</button>'
                    f'<span class="what" id="what-approve">{_e(approve_what)}</span></div>'
@@ -568,7 +590,7 @@ def render_item(q, i):
         fix = ("Fix the PR body first (see above)." if it.get("gate") == sg.HIDDEN_YES_REASON else
                f'Run <code>/signoff {_e(it["url"])}</code> in a session to post one; it will be in the '
                'queue next time.')
-        actions = (f'<p>{_e(why)} {fix}</p>' + form +
+        actions = (f'<p>{_e(why)} {fix}</p>' + moves_on + form +
                    '<button name="action" value="hold" accesskey="s">Skip</button></form>')
         body = ""
     header = (_nav(q, i) + _flash(q, i) +
