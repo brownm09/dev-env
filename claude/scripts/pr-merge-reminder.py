@@ -448,9 +448,14 @@ def main() -> None:
     command = read_command(data)
     cwd = read_cwd(data) or "<unknown>"
 
-    is_create = is_pr_create_command(command)
     is_merge = is_pr_merge_command(command)
-    is_push = is_git_push_command(command)
+    # dev-env#1436: this hook also runs on PostToolUseFailure, so a merge that
+    # merged before its branch delete failed is still seen. A failed create or
+    # push made nothing, and the failure payload's missing output would read as
+    # a created PR, so only the merge check runs for that event.
+    failed_call = data.get("hook_event_name") == "PostToolUseFailure"
+    is_create = not failed_call and is_pr_create_command(command)
+    is_push = not failed_call and is_git_push_command(command)
 
     # is_rest_merge_command (dev-env#986, dev-env#991) admits the two-step
     # REST merge fallback shape too -- a REST-only command matches none of

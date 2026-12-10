@@ -256,9 +256,12 @@ showing a post-merge error.
 
 **The decision.** `claude/settings.shared.json` wires the six merge-consequence hooks for
 `PostToolUseFailure` on Bash and PowerShell, through a second `hook-dispatch.py` command naming
-only them. No hook changes: none checks the event name, a failure payload's missing `tool_response`
-reads as empty output, and since ADR-050 Amendment 34 the live check asks about the PR the command
-names. Their output is event-independent (`emit_block`, or an `audience="user"` advisory).
+only them. Five need no change: they act only on a merge, a failure payload's missing
+`tool_response` reads as empty output, and since ADR-050 Amendment 34 the live check asks about the
+PR the command names. `pr-merge-reminder.py` also reminds after `gh pr create` and `git push`, and
+it reads empty output as a created PR (the `run_in_background` case), so on `PostToolUseFailure` it
+drops those two checks and keeps only the merge one. Their output is event-independent
+(`emit_block`, or an `audience="user"` advisory).
 `claude/scripts/tests/test_merge_hooks_on_failure.py` runs each hook's `main()` on a failure payload
 and checks the wiring.
 

@@ -457,7 +457,8 @@ delete fails. So `pr-merge-reminder.py`, `post-merge-tile-checkpoint.py`, `post-
 `post-pr-merge-reclaim.py`, `post-pr-merge-project.py` and `usage-snapshot.py` are wired for that
 event too, through a second `hook-dispatch.py` command naming only those six. The failure payload
 has `error` and no `tool_response`, so each one confirms the merge with its live `gh pr view`
-check ([ADR-053, 2026-12-10 amendment](adr/053-posttooluse-hooks-inert-in-background-sessions.md),
+check. On that event `pr-merge-reminder.py` skips its `gh pr create` and `git push` reminders,
+since a failed create or push made nothing ([ADR-053, 2026-12-10 amendment](adr/053-posttooluse-hooks-inert-in-background-sessions.md),
 [dev-env#1436](https://github.com/brownm09/dev-env/issues/1436)). Test:
 `py -3 claude/scripts/tests/test_merge_hooks_on_failure.py`.
 

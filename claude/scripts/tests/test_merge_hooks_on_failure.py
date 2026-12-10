@@ -41,7 +41,7 @@ def _load(name):
     return module
 
 
-def _run(module, cwd, patches):
+def _run(module, cwd, patches, command=COMMAND):
     """Run module.main() on a PostToolUseFailure payload; return (exit code, stderr, confirm calls)."""
     calls = []
 
@@ -52,7 +52,7 @@ def _run(module, cwd, patches):
     payload = {
         "hook_event_name": "PostToolUseFailure",
         "tool_name": "Bash",
-        "tool_input": {"command": COMMAND},
+        "tool_input": {"command": command},
         "tool_use_id": "toolu_test",
         "error": 'Exit code 1\n{"message":"Reference does not exist"}',
         "cwd": cwd,
@@ -147,6 +147,22 @@ def test_reminder() -> str:
     return "pr-merge-reminder emits its journal reminder"
 
 
+def test_reminder_ignores_failed_create_and_push() -> str:
+    # A failure payload has no output, which the create check reads as a created PR
+    # (as for run_in_background). A create or push that exited non-zero made nothing.
+    module = _load("pr-merge-reminder")
+    asked = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for command in ("gh pr create --fill", "git push"):
+            code, err, _ = _run(module, tmp, {
+                "_open_pr_for_cwd": lambda d: asked.append(d) or {
+                    "number": 7, "url": "u", "title": "t"},
+            }, command=command)
+            assert code == 0 and "[journal-reminder]" not in err, (command, code, err)
+    assert not asked, asked
+    return "pr-merge-reminder stays silent for a failed gh pr create or git push"
+
+
 def test_wired_for_post_tool_use_failure() -> str:
     settings = json.loads((REPO_ROOT / "claude" / "settings.shared.json").read_text(encoding="utf-8"))
     entries = settings["hooks"].get("PostToolUseFailure", [])
@@ -159,7 +175,8 @@ def test_wired_for_post_tool_use_failure() -> str:
 
 def main() -> int:
     tests = [test_pull, test_reclaim, test_project, test_tile_checkpoint, test_usage_snapshot,
-             test_reminder, test_wired_for_post_tool_use_failure]
+             test_reminder, test_reminder_ignores_failed_create_and_push,
+             test_wired_for_post_tool_use_failure]
     passed = failed = 0
     for fn in tests:
         try:
