@@ -30,6 +30,12 @@
 # script never resolves a conflict by guessing, and never leaves conflict markers
 # in the work tree.
 #
+# One both-sides shape is resolved without a human (dev-env#1093): a tile shard
+# (`sessions/<project>/tiles/<N>.json`) that two sessions each wrote for the same
+# issue. Each is a complete one-shot record, not prose to splice, so the side with
+# the later `spawned` date is kept (origin/main's on a tie) and reported as
+# TILE_SHARD_KEPT for the compose PR body (ADR-118 Amendment 7).
+#
 # It also owns the open-PR shard-integrity restore (dev-env#787), which the two
 # SKILL.md copies previously duplicated verbatim as a `restore_missing_shards`
 # shell function, under the same guard: a shard origin/main DELETED since the
@@ -125,9 +131,30 @@ show_blob() {
   ( cd "$WT" && MSYS_NO_PATHCONV=1 git show "$1:$2" ) > "$3"
 }
 
+is_tile_shard() { [[ "$1" =~ ^sessions/[^/]+/tiles/[0-9]+\.json$ ]]; }
+
+# The YYYY-MM-DD `spawned` date in the tile shard file $1, or nothing.
+spawned_of() { sed -n 's/.*"spawned"[[:space:]]*:[[:space:]]*"\([0-9-]*\)".*/\1/p' "$1" | head -n 1; }
+
+# keep_later_tile <path>: a contested tile shard keeps the side spawned later. A
+# tie or a missing date keeps origin/main's, which is already on disk.
+keep_later_tile() {
+  show_blob "$PREV" "$1" "$PREV_TMP" && show_blob "origin/main" "$1" "$MAIN_TMP" || return 1
+  local draft_day main_day
+  draft_day=$(spawned_of "$PREV_TMP")
+  main_day=$(spawned_of "$MAIN_TMP")
+  if [ -n "$draft_day" ] && [[ "$draft_day" > "${main_day:-0}" ]]; then
+    git -C "$WT" checkout "$PREV" -- "$1" || return 1
+    add TILE_KEPT "$1=draft:${draft_day}>main:${main_day:-none}"
+  else
+    add TILE_KEPT "$1=main:${main_day:-none}>=draft:${draft_day:-none}"
+  fi
+}
+
 SAFE=0
 BOTH=""
 AUTO=""
+TILE_KEPT=""
 MANUAL=""
 RESTORED=""
 SKIPPED=""
@@ -181,6 +208,11 @@ for LINE in "${PLAN[@]}"; do
         cp "$MERGED_TMP" "$WT/$FILEPATH" || exit 1
         git -C "$WT" add -- "$FILEPATH" || exit 1
         add AUTO "$FILEPATH"
+      elif is_tile_shard "$FILEPATH"; then
+        # dev-env#1093: two sessions tiled the same issue. Each shard is a complete
+        # one-shot record, so the later spawn wins instead of stopping an unattended
+        # compose to merge two prompts by hand.
+        keep_later_tile "$FILEPATH" || exit 1
       else
         add MANUAL "$FILEPATH"
       fi
@@ -221,7 +253,12 @@ done
 echo "REPLAY_SAFE=$SAFE"
 echo "BOTH_CHANGED=${BOTH:-none}"
 echo "AUTO_MERGED=${AUTO:-none}"
+echo "TILE_SHARD_KEPT=${TILE_KEPT:-none}"
 echo "MANUAL_RECONCILE=${MANUAL:-none}"
+if [ -n "$TILE_KEPT" ]; then
+  echo "NOTE: two sessions wrote a tile shard for the same issue; the later spawn was kept"
+  echo "      (TILE_SHARD_KEPT). Name each choice in the compose PR body."
+fi
 echo "SHARD_INTEGRITY_RESTORED=${RESTORED:-none}"
 echo "SHARD_RESTORE_SKIPPED=${SKIPPED:-none}"
 
