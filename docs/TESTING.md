@@ -3720,6 +3720,16 @@ For a one-line navigational map of the older tests, see
     `reconcile-open-prs.py`'s helper rather than conflict with in-flight PR #873, with a docstring
     note deferring the hoist — so it is exactly where a future copy-paste would land again.
 
+    **(6) A bounded, verified digest** (dev-env#1082). The index lists at most `MAX_SHOWN` rows,
+    newest spawn first (`rank_pending`), and `verify_shown` spends a single-issue lookup on each row
+    about to be shown whose state is still unknown, skipping a row it finds closed and showing the
+    next one in its place. Pinned: the ranking; that only rows that will be shown are looked up, and
+    a closed one is skipped and refilled; that the probe count and the deadline stop it; and that
+    `format_message` marks a shown row it could not check `[unverified]` and puts the hidden rows on
+    one count line saying how many of them were not checked. The 8-second verify window comes from a
+    measurement (one GET took 0.51-0.67s on 2026-12-10); at 5s a live run over 673 shards left 2 of
+    the 10 shown rows unverified, at 8s none.
+
     ```bash
     py -3 claude/scripts/tests/test_reconcile_pending_tiles.py
     ```

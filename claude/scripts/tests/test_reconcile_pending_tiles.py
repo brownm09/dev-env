@@ -596,7 +596,7 @@ def test_tile_index_line_truncates_long_title() -> str:
 
 def test_format_message_states_total_when_capped() -> str:
     tiles = [make_tile("dev-env", Path(f"x/tiles/{n}.json"), _entry(n)) for n in range(1, 15)]
-    msg = format_message(tiles, [], [], unresolved=0, max_shown=10)
+    msg = format_message(tiles, [], [], max_shown=10)
     assert "Pending tiles (14)" in msg, "the true total is always stated"
     assert "and 4 more not shown" in msg and "10 of 14 listed" in msg, \
         f"a capped list must say what it withheld: {msg}"
@@ -606,7 +606,7 @@ def test_format_message_states_total_when_capped() -> str:
 
 def test_format_message_mentions_list_sessions_check() -> str:
     tiles = [make_tile("dev-env", Path("x/tiles/1.json"), _entry(1))]
-    msg = format_message(tiles, [], [], unresolved=0)
+    msg = format_message(tiles, [], [])
     assert "list_sessions" in msg, "must tell Claude to dedupe against running sessions"
     return "the advisory directs Claude to check list_sessions before re-spawning (ADR-118 caveat)"
 
@@ -615,15 +615,65 @@ def test_format_message_reports_removals_unresolved_and_skips() -> str:
     pending = [make_tile("dev-env", Path("x/tiles/1.json"), _entry(1))]
     removed = [make_tile("dev-env", Path("x/tiles/2.json"), _entry(2))]
     skipped = [make_tile("dev-env", Path("x/tiles/3.json"), _entry(3, url="https://evil.com/a/b"))]
-    msg = format_message(pending, removed, skipped, unresolved=1)
+    msg = format_message(pending, removed, skipped, unverified=frozenset({(REPO, 1)}))
     assert "Pruned 1 tile shard(s)" in msg and "dev-env #2" in msg
-    assert "1 pending tile(s) could not be resolved" in msg
+    assert "[unverified]" in msg, "a shown row GitHub couldn't confirm is marked on its row"
     assert "1 tile shard(s) skipped and kept" in msg and "url failed validation" in msg
     return "prunes, unresolved counts, and skipped shards are each reported explicitly"
 
 
+def test_rank_pending_newest_spawn_first() -> str:
+    tiles = [make_tile("dev-env", Path(f"x/tiles/{n}.json"), _entry(n, spawned=s))
+             for n, s in ((1, "2026-09-01"), (2, "2026-12-01"), (3, "2026-10-01"), (4, "2026-12-01"))]
+    order = [t["issue"] for t in mod.rank_pending(tiles)]
+    assert order == [4, 2, 3, 1], f"newest spawn first, then highest issue: {order}"
+    return "pending tiles are ranked newest spawn first (dev-env#1082)"
+
+
+def test_verify_shown_looks_up_only_shown_unknown_rows() -> str:
+    # dev-env#1082: the batch can't reach old issues; the shown rows get single lookups,
+    # a CLOSED one is pruned and its slot refilled, and rows past the cap are never probed.
+    tiles = [make_tile("dev-env", Path(f"x/tiles/{n}.json"), _entry(n)) for n in range(1, 8)]
+    states = {(REPO, 1): "OPEN"}  # the batch resolved only #1
+    answers = {2: "CLOSED", 3: "OPEN", 4: None, 5: "OPEN"}
+    asked = []
+
+    def state_fn(issue, repo):
+        asked.append(issue)
+        return answers.get(issue)
+
+    closed = mod.verify_shown(tiles, states, state_fn, deadline_fn=lambda: False, max_shown=4)
+    assert [t["issue"] for t in closed] == [2], "the CLOSED row is returned for pruning"
+    assert asked == [2, 3, 4, 5], f"only unknown rows up to the cap are probed: {asked}"
+    assert states[(REPO, 3)] == "OPEN" and (REPO, 4) not in states, \
+        "an answer is recorded; a failed lookup leaves the row unknown"
+    return "verify_shown probes only shown, unknown rows; CLOSED pruned and refilled"
+
+
+def test_verify_shown_respects_deadline_and_probe_cap() -> str:
+    tiles = [make_tile("dev-env", Path(f"x/tiles/{n}.json"), _entry(n)) for n in range(1, 6)]
+    asked = []
+    mod.verify_shown(tiles, {}, lambda i, r: asked.append(i) or "OPEN",
+                     deadline_fn=lambda: True, max_shown=5)
+    assert asked == [], "a spent deadline starts no probe"
+    mod.verify_shown(tiles, {}, lambda i, r: asked.append(i) or "OPEN",
+                     deadline_fn=lambda: False, max_shown=5, max_probes=2)
+    assert asked == [1, 2], f"the probe cap bounds lookups: {asked}"
+    return "verify_shown stops at its deadline and its probe cap"
+
+
+def test_format_message_counts_hidden_unverified_on_one_line() -> str:
+    tiles = [make_tile("dev-env", Path(f"x/tiles/{n}.json"), _entry(n)) for n in range(1, 15)]
+    unverified = frozenset({(REPO, 2), (REPO, 12), (REPO, 13)})
+    msg = format_message(tiles, [], [], unverified=unverified, max_shown=10)
+    assert msg.count("[unverified]") == 1, "only the shown unverified row is marked"
+    assert "2 of the 4 not checked against GitHub" in msg, msg
+    assert "could not be resolved" not in msg, "no separate unresolved paragraph any more"
+    return "hidden rows collapse to one count line carrying their unverified count"
+
+
 def test_format_message_empty_when_nothing_to_report() -> str:
-    assert format_message([], [], [], unresolved=0) == "", \
+    assert format_message([], [], []) == "", \
         "no tiles, no prunes, nothing skipped -> emit nothing (stay silent)"
     return "an empty reconciliation emits no message at all"
 
@@ -633,7 +683,7 @@ def test_format_message_is_ascii() -> str:
     # rather than a live requirement -- but it keeps the text safe if the channel ever moves
     # to the raw exit-2 stderr path, which is cp1252-decoded on Windows.
     tiles = [make_tile("dev-env", Path("x/tiles/1.json"), _entry(1))]
-    msg = format_message(tiles, tiles, tiles, unresolved=2)
+    msg = format_message(tiles, tiles, tiles, unverified=frozenset({(REPO, 1)}))
     assert msg.isascii(), "message must be ASCII-only"
     return "the rendered message is ASCII-only (cp1252-safe on the raw-stream path)"
 
@@ -1207,6 +1257,10 @@ def main() -> int:
         ("capped list states its total", test_format_message_states_total_when_capped),
         ("advisory names the list_sessions check", test_format_message_mentions_list_sessions_check),
         ("removals/unresolved/skips all reported", test_format_message_reports_removals_unresolved_and_skips),
+        ("pending ranked newest first (dev-env#1082)", test_rank_pending_newest_spawn_first),
+        ("verify_shown probes only shown unknown rows (dev-env#1082)", test_verify_shown_looks_up_only_shown_unknown_rows),
+        ("verify_shown deadline and probe cap (dev-env#1082)", test_verify_shown_respects_deadline_and_probe_cap),
+        ("hidden rows -> one count line with unverified count (dev-env#1082)", test_format_message_counts_hidden_unverified_on_one_line),
         ("nothing to report -> empty message", test_format_message_empty_when_nothing_to_report),
         ("message is ASCII-only", test_format_message_is_ascii),
         ("exit-0 stdout is the model channel (ADR-098)", test_emits_model_visible_stdout_at_exit_zero),

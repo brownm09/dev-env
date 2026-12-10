@@ -177,6 +177,17 @@ SENTINEL_PREFIX = "pending-tiles-reconciled-"
 # all the pending tiles", which is exactly the wrong thing to tell Claude.
 MAX_SHOWN = 10
 
+# The shown rows are verified, not the whole store (dev-env#1082, ADR-145 section 2). The batched
+# lookup's page window can never reach an issue older than a repo's newest ~200 issue/PR numbers,
+# so each row about to be shown gets one single-issue GET (`check_issue_state`) first. Bounded
+# like the deletion probes below: a count backstop, and a deadline that gates only the start of
+# each probe, so the worst case is the deadline plus one GH_ITEM_CALL_TIMEOUT. It runs BEFORE
+# the batched lookup and comes out of the same LOOKUP_BUDGET_SECONDS. 8s because one GET measured
+# 0.51-0.67s on 2026-12-10 (five calls), so 10 rows plus a few refills for closed ones fit; at 5s,
+# a live run against 673 shards left 2 of the 10 shown rows unverified.
+MAX_VERIFY_PROBES = MAX_SHOWN + 5
+VERIFY_DEADLINE_SECONDS = 8.0
+
 # `ISSUE_PAGE_SIZE`, `MAX_ISSUE_PAGES`, and `GH_CALL_TIMEOUT` (imported above from
 # `_gh_issue_state.py`, dev-env#967/ADR-131) size `fetch_repo_issue_states`'s pagination.
 # `GET /issues` returns newest-first, and that function stops as soon as every requested
@@ -426,6 +437,44 @@ def reconcile_tiles(tiles: list[dict], states: dict) -> tuple[list[dict], list[d
     return pending, removed, skipped
 
 
+def rank_pending(pending: list[dict]) -> list[dict]:
+    """Newest spawn first (then highest issue number), so the capped list shows the most
+    recent follow-ups rather than whatever order the directories were walked in."""
+    return sorted(
+        pending,
+        key=lambda t: (str(t["entry"].get("spawned") or ""), t["issue"] or 0),
+        reverse=True,
+    )
+
+
+def verify_shown(ranked: list[dict], states: dict, state_fn, deadline_fn,
+                 max_shown: int = MAX_SHOWN, max_probes: int = MAX_VERIFY_PROBES) -> list[dict]:
+    """Look up, one issue at a time, the rows about to be shown whose state is still unknown.
+
+    Walks *ranked* until *max_shown* rows would be shown. A row whose state is unknown gets
+    one ``state_fn(issue, repo)`` call while probes and time remain; the answer is written
+    into *states*. A row found CLOSED is returned for pruning and its slot goes to the next
+    one, so the shown list stays full of open tiles. A failed or skipped lookup leaves the
+    row unknown, which is kept and shown as unverified, never treated as closed.
+    """
+    closed: list[dict] = []
+    shown = probes = 0
+    for tile in ranked:
+        if shown >= max_shown:
+            break
+        key = (tile["repo"], tile["issue"])
+        if states.get(key) is None and probes < max_probes and not deadline_fn():
+            probes += 1
+            state = state_fn(tile["issue"], tile["repo"])
+            if state is not None:
+                states[key] = state
+        if should_remove_tile(states.get(key)):
+            closed.append(tile)
+            continue
+        shown += 1
+    return closed
+
+
 def prune_empty_tile_dirs(removed: list[dict]) -> None:
     """Best-effort `rmdir` of any `tiles/` directory this run emptied.
 
@@ -449,8 +498,9 @@ def shard_rel_path(tile: dict) -> str:
     return f"sessions/{tile['project']}/tiles/{tile['issue']}.json"
 
 
-def tile_index_line(tile: dict) -> str:
-    """One index row: project, issue, title, spawned date, shard path.
+def tile_index_line(tile: dict, unverified: bool = False) -> str:
+    """One index row: project, issue, title, spawned date, shard path, and an
+    ``[unverified]`` mark when GitHub couldn't confirm the issue is still open.
 
     Deliberately not the payload — `prompt`, `tldr`, and `cwd` stay on disk until Claude
     actually re-spawns the tile, so a session with many pending tiles pays a few lines of
@@ -461,31 +511,41 @@ def tile_index_line(tile: dict) -> str:
     if len(title) > MAX_TITLE_CHARS:
         title = title[: MAX_TITLE_CHARS - 3] + "..."
     spawned = str(entry.get("spawned") or "unknown")
-    return f'  {tile["project"]} #{tile["issue"]} "{title}" (spawned {spawned}) -- {shard_rel_path(tile)}'
+    mark = " [unverified]" if unverified else ""
+    return f'  {tile["project"]} #{tile["issue"]} "{title}" (spawned {spawned}){mark} -- {shard_rel_path(tile)}'
 
 
 def format_message(pending: list[dict], removed: list[dict], skipped: list[dict],
-                   unresolved: int = 0, max_shown: int = MAX_SHOWN) -> str:
+                   unverified: frozenset = frozenset(), max_shown: int = MAX_SHOWN) -> str:
     """Render the advisory, or "" when there is nothing worth saying.
 
     Every count is stated even when the list is capped: the header carries the true total
     and a capped list says exactly how many rows were withheld. A cap that reported only
     what it showed would read as a complete inventory of pending tiles, which is the one
     misreading that costs a lost follow-up.
+
+    *pending* arrives ranked. *unverified* holds the ``(repo, issue)`` keys GitHub couldn't
+    confirm: a shown one is marked on its row, and the hidden ones are counted on the single
+    line that stands in for the rest (dev-env#1082).
     """
     parts: list[str] = []
 
     if pending:
         parts.append(
             f"Pending tiles ({len(pending)}) -- tile cards don't last (they expire after 7 days); "
-            "these shards are the durable payload (ADR-118)."
+            "these shards are the durable payload (ADR-118). Newest first."
         )
-        parts.extend(tile_index_line(tile) for tile in pending[:max_shown])
+        parts.extend(
+            tile_index_line(tile, (tile["repo"], tile["issue"]) in unverified)
+            for tile in pending[:max_shown]
+        )
         if len(pending) > max_shown:
-            hidden = len(pending) - max_shown
+            hidden = pending[max_shown:]
+            hidden_unverified = sum(1 for t in hidden if (t["repo"], t["issue"]) in unverified)
             parts.append(
-                f"  ... and {hidden} more not shown ({max_shown} of {len(pending)} listed) -- "
-                "the rest are in the same sessions/<project>/tiles/ directories."
+                f"  ... and {len(hidden)} more not shown ({max_shown} of {len(pending)} listed; "
+                f"{hidden_unverified} of the {len(hidden)} not checked against GitHub) -- "
+                "they are in the same sessions/<project>/tiles/ directories."
             )
         parts.append(
             "Before re-proposing any of these, check list_sessions for a session whose title or "
@@ -499,13 +559,6 @@ def format_message(pending: list[dict], removed: list[dict], skipped: list[dict]
     if removed:
         listed = ", ".join(f"{t['project']} #{t['issue']}" for t in removed)
         parts.append(f"Pruned {len(removed)} tile shard(s) whose issue is now closed: {listed}.")
-
-    if unresolved:
-        parts.append(
-            f"{unresolved} pending tile(s) could not be resolved against GitHub (gh failure, "
-            "lookup budget spent, or issue outside the lookup window) -- kept unchanged, so this "
-            "list may include already-finished tiles."
-        )
 
     if skipped:
         listed = ", ".join(f"{shard_rel_path(t)} ({t['skip']})" for t in skipped)
@@ -942,8 +995,26 @@ def main() -> None:
         tiles = []
 
     lookup_started = time.monotonic()
-    states = lookup_states(group_numbers_by_repo(tiles))
+    # Verify the rows that will be shown FIRST, one issue at a time (dev-env#1082): the
+    # batched lookup below can't reach old issues and, on a large store, spends the whole
+    # budget before the shown rows. Its answers feed reconcile_tiles like the batch's, so a
+    # row found CLOSED is pruned the same way and its slot goes to the next tile.
+    states: dict = {}
+    try:
+        verify_shown(
+            rank_pending([t for t in tiles if not t["skip"]]), states, check_issue_state,
+            deadline_fn=lambda: time.monotonic() - lookup_started > VERIFY_DEADLINE_SECONDS,
+        )
+    except Exception:
+        pass
+    # The batch gets what is left of the same budget, for the numbers still unknown.
+    batch = lookup_states(
+        group_numbers_by_repo([t for t in tiles if (t["repo"], t["issue"]) not in states]),
+        budget=LOOKUP_BUDGET_SECONDS - (time.monotonic() - lookup_started),
+    )
+    states = {**batch, **states}
     pending, removed, skipped = reconcile_tiles(tiles, states)
+    pending = rank_pending(pending)
     prune_empty_tile_dirs(removed)
 
     mark_done(session_id)
@@ -953,10 +1024,11 @@ def main() -> None:
     # "Pending tiles:" index; a crash or a timeout kill inside the new logic must not take
     # that with it, especially since mark_done() has already fired and the session will
     # never retry (dev-env#958, mirroring reconcile-open-prs.py's identical ordering note).
-    unresolved = sum(
-        1 for tile in pending if states.get((tile["repo"], tile["issue"])) is None
+    unverified = frozenset(
+        (tile["repo"], tile["issue"]) for tile in pending
+        if states.get((tile["repo"], tile["issue"])) is None
     )
-    message = format_message(pending, removed, skipped, unresolved)
+    message = format_message(pending, removed, skipped, unverified)
 
     # The whole deletion-advisory pass below is gated on actual elapsed time, not attempted
     # unconditionally: see deletion_advisory_time_remains / the HOOK_TIMEOUT_SECONDS comment

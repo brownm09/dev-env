@@ -139,6 +139,16 @@ digest so its cost is bounded and everything it prints is verified — the unver
 a single count, not 108 unverified rows. Filed separately as
 [dev-env#1082](https://github.com/brownm09/dev-env/issues/1082); **not implemented here.**
 
+**Amended 2026-12-10 (dev-env#1082, implemented).** The digest lists at most 10 rows ranked newest
+spawn first, and checks each row it is about to show with its own single-issue lookup before the
+batched read, within an 8-second share of the existing lookup budget (one lookup measured
+0.51-0.67s). A row found closed is replaced by the next; a shown row still unchecked is marked
+`[unverified]`; all other rows become one count line that says how many were not checked. Ranking
+by the caller's own project first was rejected: the hook runs once per session with no reliable
+notion of "this project" for a worktree or a cross-repo session, and newest-first already puts the
+work a session most likely spawned at the top. Verifying every shard was rejected because the
+store held 673 shards on the day of the change, about seven minutes of lookups.
+
 **The transferable lesson is about the amendments, not the shards.** Four commits on one day and six
 amendments is what §1's grain rule now prevents from recurring: those were refinements of one
 decision, and under the new rule they were always amendments — which is, to ADR-118's credit,
