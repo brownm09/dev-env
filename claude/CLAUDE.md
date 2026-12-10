@@ -536,11 +536,11 @@ Use that path wherever `sessions/<project>/` appears below.
   > "Journal composition must run in its own session. Open a new Claude Code session and invoke `/journal-compose` there."
   Then stop — do not compose.
 
-- **Never compose proactively.** On meeting a `draft/YYYY-MM-DD` branch, check the remote
-  (`git -C C:/Users/brown/Git/engineering-journal ls-remote --heads origin draft/YYYY-MM-DD`).
-  Local-only: ignore it silently. On the remote: say once, at the next natural pause,
-  "Incomplete journal detected — run `/journal-compose` in a dedicated session.", then carry
-  on with the user's request, without reading stubs, composing or asking. [Detail](../docs/REFERENCE.md#detail-journal-composition)
+- **Flag incomplete journals; never compose proactively.** Incomplete: a past day's `draft/*`
+  branch on the remote (`git -C C:/Users/brown/Git/engineering-journal ls-remote --heads origin "draft/*"`)
+  or an open engineering-journal PR (`gh pr list --repo brownm09/engineering-journal`). On learning
+  of one, tell the user once at the next pause, naming each; suggest `/journal-compose <date>`,
+  then carry on: never compose, merge or ask. [Detail](../docs/REFERENCE.md#detail-journal-composition)
 
 - **PR grouping heuristic.** Stubs sharing a PR number (`prs_opened` in one, `prs_closed` in another), or written on a day the open-PR records show that PR open, compose under a single H2, annotated "→ merged in session N". [Detail](../docs/REFERENCE.md#detail-journal-composition)
 
