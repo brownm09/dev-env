@@ -34,7 +34,8 @@ check. Record the commit each re-run used (section 3).
    host, a scratch copy. The session starts it (a server, a demo) and gives the tester the URL; for
    a command-line tool, the tester runs the tool's own commands. Never let the tester approve, post
    or delete anything real: before handing over, confirm the UI as started writes nothing real (a
-   fixture, demo or dry-run mode, no live token or credentials). The tester has every tool the
+   fixture, demo or dry-run mode, no live token or credentials). Where no such copy exists, the
+   test can't run: record `Not run` (section 3). The tester has every tool the
    session has, so these rules are its only fence.
 
    **Screen sizes** (dev-env#1575). A web page that can be used on a phone is tested at desktop
