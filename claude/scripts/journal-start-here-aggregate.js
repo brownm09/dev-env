@@ -91,13 +91,18 @@ for (const proj of projects) {
   }
 }
 
-// A PR's live state, or '' when `gh` cannot say (absent, failing, offline, or no URL to ask about).
+// A PR's live state as {state, why}: state is '' when `gh` cannot say, and why says what went wrong
+// (gh absent, a failing or timed-out call, or no URL to ask about).
 const prState = (url) => {
-  if (!url) return '';
+  if (!url) return { state: '', why: 'record has no url' };
   try {
-    return execFileSync('gh', ['pr', 'view', url, '--json', 'state', '--jq', '.state'],
-      { encoding: 'utf8', windowsHide: true, timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch (e) { return ''; }
+    const out = execFileSync('gh', ['pr', 'view', url, '--json', 'state', '--jq', '.state'],
+      { encoding: 'utf8', windowsHide: true, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return { state: out, why: out ? '' : 'gh printed no state' };
+  } catch (e) {
+    const detail = (e.code === 'ENOENT') ? 'gh not found' : String(e.stderr || e.message || e).trim();
+    return { state: '', why: detail.split('\n')[0] };
+  }
 };
 
 // Source 2: open PRs across projects -- per-PR shards (ADR-056) + legacy file (fills to 5)
@@ -130,12 +135,14 @@ if (items.length < 5) {
         const o = JSON.parse(line);
         const ref = (o.url || '').replace(/^https:\/\/github.com\//, '').replace(/\/pull\//, '#');
         if (ref && seen.has(normRef(ref))) continue;  // already listed: no `gh` call needed
-        const state = prState(o.url);
+        const { state, why } = prState(o.url);
         if (state === 'MERGED' || state === 'CLOSED') {
           console.error('SOURCE2_SKIPPED_RESOLVED ' + ref + ' ' + state);
           continue;
         }
-        if (state !== 'OPEN') console.error('SOURCE2_STATE_UNKNOWN ' + (ref || 'pr ' + o.pr) + ' -- listed as open');
+        if (state !== 'OPEN') {
+          console.error('SOURCE2_STATE_UNKNOWN ' + (ref || 'pr ' + o.pr) + ' -- listed as open (' + (why || 'state ' + state) + ')');
+        }
         push({ source: 'open-prs', project: proj, label: o.topic || ('PR #' + o.pr), ref, why: 'open since ' + o.opened, url: o.url });
       } catch (e) {}
     }

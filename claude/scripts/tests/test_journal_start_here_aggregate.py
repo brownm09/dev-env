@@ -262,6 +262,7 @@ def test_a_pr_whose_state_gh_cannot_report_stays_listed_and_is_named():
     assert "SOURCE2_STATE_UNKNOWN brownm09/dev-env#7 -- listed as open" in proc.stderr
     proc, items = _run(root, EMPTY_MAP)  # gh absent
     assert len(items) == 2 and proc.stderr.count("SOURCE2_STATE_UNKNOWN") == 2
+    assert proc.stderr.count("listed as open (gh not found)") == 2, proc.stderr
 
 
 def test_a_record_already_listed_by_a_manifest_costs_no_gh_call():
