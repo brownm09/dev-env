@@ -101,20 +101,23 @@ with tempfile.TemporaryDirectory() as tmp:
     check("Reload your shell" not in out, "no shell-reload advice in a cloud session")
     check("scripts/ (the Claude Code hook scripts" in out and "not the Claude Code hooks)" in out,
           "the output says scripts/ holds the Claude Code hooks and hooks/ does not")
-    check("Permission mode for new sessions: " in out and "Model: " in out and "Denied tools: " in out,
+    check("Permission mode for new sessions: " in out and "Model: " in out and "tools sessions may not use: " in out,
           "the applied settings name the permission mode, model and denied tools")
     undo = [line for line in out.splitlines() if "--restore" in line]
-    check(len(undo) == 1 and undo[0].startswith("To undo this run: bash ") and "setup.sh\" --restore \"" in undo[0],
+    check(len(undo) == 1 and undo[0].startswith("  bash ") and "setup.sh\" --restore \"" in undo[0],
           f"the one line naming --restore gives the whole command: {undo}")
+    check(f"Set DEV_ENV_JOURNAL_PATH={journal}" in out, "the first run says it set the journal path")
 
     again = run(home)
     settings2 = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
     check(again.returncode == 0 and settings2 == settings, "a re-run leaves settings.json unchanged")
     fresh_words = [line for line in again.stdout.splitlines()
                    if line.lstrip().startswith(("Linked", "Created", "Seeded", "Recorded", "Set "))
-                   or "[dev-env-sync]" in line]
+                   or ("[dev-env-sync]" in line and "nothing changed" not in line)
+                   or "[cloud-setup] Set " in line]
     check(not fresh_words and "Already linked scripts/" in again.stdout
-          and "nothing changed" in again.stdout and "--restore" not in again.stdout,
+          and "nothing changed" in again.stdout and "--restore" not in again.stdout
+          and f"Already set: DEV_ENV_JOURNAL_PATH={journal}" in again.stdout,
           f"a re-run reports nothing as newly made: {fresh_words}")
     backup = claude / "backups" / "settings.cloud-setup.bak"
     check("DEV_ENV_JOURNAL_PATH" not in backup.read_text(encoding="utf-8"),
@@ -125,7 +128,7 @@ with tempfile.TemporaryDirectory() as tmp:
           and "Nothing was changed." in missing.stderr and not (Path(tmp) / "empty" / ".claude").exists(),
           "no attached dev-env clone -> a loud failure that says nothing was changed, and nothing was")
 
-    check("[cloud-setup] Done: sessions here run dev-env's hooks" in result.stdout,
+    check("[cloud-setup] Done: sessions here run the Claude Code hooks in ~/.claude/scripts" in result.stdout,
           "a full run ends by saying the hooks are active")
 
     # The wired hooks must start under python3 here, not only be named in settings.json.

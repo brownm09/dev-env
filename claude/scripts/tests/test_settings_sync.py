@@ -163,8 +163,8 @@ described = _settings_sync.SyncPlan(
     {"model": "sonnet"}, [],
 )
 note = _settings_sync.format_sync_note(described, migrated_from=None) or ""
-check("Permission mode for new sessions: plan" in note and "Denied tools: Artifact, PowerShell" in note
-      and "Allowed without asking: 2 rules" in note and "Model: sonnet" in note,
+check("Permission mode for new sessions: plan" in note and "Claude Code tools sessions may not use: Artifact, PowerShell" in note
+      and "allowed without asking: 2 rules" in note and "Model: sonnet" in note,
       "an applied permissions block and a seeded model are described by value")
 check("Model:" not in (_settings_sync.format_sync_note(
     _settings_sync.SyncPlan({"hooks": {}}, {}, []), migrated_from=None) or ""),

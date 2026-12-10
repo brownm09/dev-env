@@ -408,12 +408,16 @@ def _describe_settings(values: dict) -> "list[str]":
     lines = []
     perms = values.get("permissions")
     if isinstance(perms, dict):
-        if perms.get("defaultMode"):
-            lines.append(f"  Permission mode for new sessions: {perms['defaultMode']}")
+        mode = perms.get("defaultMode")
+        if mode:
+            # https://code.claude.com/docs/en/permissions#permission-modes
+            meaning = " (each session proposes a plan and changes nothing until it is approved)"
+            lines.append(f"  Permission mode for new sessions: {mode}{meaning if mode == 'plan' else ''}")
         if perms.get("deny"):
-            lines.append("  Denied tools: " + ", ".join(str(d) for d in perms["deny"]))
+            lines.append("  Claude Code tools sessions may not use: " + ", ".join(str(d) for d in perms["deny"]))
         if perms.get("allow"):
-            lines.append(f"  Allowed without asking: {len(perms['allow'])} rules")
+            lines.append(f"  Commands and edits allowed without asking: {len(perms['allow'])} rules, "
+                         "listed under permissions.allow in ~/.claude/settings.json")
     if values.get("model"):
         lines.append(f"  Model: {values['model']}")
     if values.get("effortLevel"):
@@ -491,7 +495,7 @@ def format_sync_note(
         lines.extend(_describe_settings(plan.owned_updates))
     if plan.seed_inserts:
         lines.append(
-            "[dev-env-sync] Seeded absent shared defaults into ~/.claude/settings.json: "
+            "[dev-env-sync] Set defaults ~/.claude/settings.json did not have yet: "
             + ", ".join(sorted(plan.seed_inserts))
         )
         lines.extend(_describe_settings(plan.seed_inserts))
@@ -827,16 +831,16 @@ if __name__ == "__main__":
 
     outcome = sync()
     if outcome.error:
-        print(f"[settings-sync] WARNING: {outcome.error}")
+        print(f"[dev-env-sync] WARNING: {outcome.error}")
     if outcome.note:
         print(outcome.note)
     if not outcome.error and not outcome.changed and not outcome.migrated and not outcome.note:
-        print("[settings-sync] ~/.claude/settings.json already matches dev-env's shared settings; nothing changed.")
+        print("[dev-env-sync] ~/.claude/settings.json already matches dev-env's shared settings; nothing changed.")
     seeded, seed_error = seed_hook_config()
     if seed_error:
-        print(f"[settings-sync] WARNING: hook-config seed skipped - {seed_error}")
+        print(f"[dev-env-sync] WARNING: hook-config seed skipped - {seed_error}")
     if seeded:
-        print("[settings-sync] Seeded .claude/hook-config.json from claude/hook-config.shared.json.")
+        print("[dev-env-sync] Seeded .claude/hook-config.json from claude/hook-config.shared.json.")
     # The status reflects the settings sync alone: setup.sh reads non-zero as "settings.json
     # seeding failed", and a seed failure is already named by its own WARNING line above.
     sys.exit(1 if outcome.error else 0)

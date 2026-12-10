@@ -739,7 +739,7 @@ set_hooks_path() {
     echo "ERROR: the global core.hooksPath did not read back as $hooks" >&2
     return 1
   fi
-  echo "  Set git's global core.hooksPath -> $hooks"
+  echo "  Set git's global core.hooksPath -> $hooks (git in every repo here runs dev-env's git hooks)"
 }
 
 # link_verb <target> <link> -- "Already linked" when <link> already reaches <target>, else
@@ -758,6 +758,7 @@ link_note() {
   case "$1" in
     scripts) echo " (the Claude Code hook scripts that settings.json runs, and tools)" ;;
     hooks)   echo " (git hooks for every repo, through core.hooksPath; not the Claude Code hooks)" ;;
+    bin)     echo " (dev-env's command wrappers)" ;;
   esac
 }
 
@@ -767,7 +768,7 @@ make_scratch() {
     echo "  Already there: scratch/"
   else
     mkdir -p "$HOME/.claude/scratch"
-    echo "  Created scratch/"
+    echo "  Created scratch/ (sessions' temporary files)"
   fi
 }
 
@@ -775,7 +776,8 @@ make_scratch() {
 report_undo() {
   if [ -n "${SETUP_BACKUP_USED:-}" ]; then
     echo ""
-    echo "To undo this run: bash \"$REPO_DIR/setup.sh\" --restore \"$SETUP_BACKUP_DIR\""
+    echo "To undo this run's changes to ~/.claude, settings.json and git's core.hooksPath:"
+    echo "  bash \"$REPO_DIR/setup.sh\" --restore \"$SETUP_BACKUP_DIR\""
   fi
 }
 
