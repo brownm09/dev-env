@@ -159,6 +159,26 @@ now reported by name with a reason rather than silently dropped.
 
 ---
 
+## Amendment 2 — The aggregation itself is a committed script (2026-12-10)
+
+The rest of Step 8a's inline `node -e` block, the aggregation of all three sources, moves into
+`claude/scripts/journal-start-here-aggregate.js`, called as
+`node journal-start-here-aggregate.js <root> <date> <mapfile> <outfile>`. The inline block wrote its
+output file with `fs.writeFileSync`, which is exactly what the shell-content write guard
+([ADR-138](138-shell-content-write-guard.md)) blocks, so every compose that followed the skill
+literally was blocked at this step and had to improvise; it recurred at least three times
+([dev-env#1101](https://github.com/brownm09/dev-env/issues/1101)). The logic and output format are
+unchanged, except that Source 3 now passes the slug to `gh` as an argument rather than through a
+shell command line.
+
+**Rejected:** (a) telling each compose session to Write the script to a scratch file and run it,
+which every session had already been improvising: it keeps the logic untested and the step still
+costs a turn each time; (b) feeding the same inline program to `node -` through a heredoc, which
+the guard allows: it removes the block but keeps the logic untestable and its inputs interpolated
+into source text.
+
+---
+
 ## References
 
 - [ADR-001 — Per-Session Stub Files for Journal Composition](001-per-session-stub-files.md)
