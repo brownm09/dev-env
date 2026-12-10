@@ -229,6 +229,9 @@ fix would have committed npm 11's churn (dev-env#1200, a dozen occurrences).
 2. Genuine drift under the pinned npm still blocks.
 3. When no pin can be determined, `PATH` npm is used as before, and every block or skip message
    names the npm that ran ("Checked with ..."), so a version mismatch cannot read as real drift.
+   An unpinned block says it may be churn and tells the user to rerun with the npm CI uses before
+   committing, rather than "run npm install", which would commit `PATH` npm's churn. A skip gives
+   the command to check by hand once the npm can run.
 4. The package.json-touched range is `merge-base(origin/main, local)..local` for an existing remote
    branch, so a rebase or a merge of `main` no longer attributes other PRs' `package.json` edits to
    the branch.

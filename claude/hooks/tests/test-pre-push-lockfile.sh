@@ -75,6 +75,7 @@ NPM
 echo "$*" >> "${TEST_NPX_LOG:-/dev/null}"
 case "${TEST_NPX_MODE:-pass}" in
   drift) printf '\n{"_drift":true}\n' >> package-lock.json; exit 0 ;;
+  fail)  exit 1 ;;
   *)     exit 0 ;;
 esac
 NPX
@@ -322,6 +323,8 @@ BIN=$(make_stub_npm "$REPO")
 ERR=$(cd "$REPO" && echo "refs/heads/main $C2 refs/heads/main $C1" | \
   PATH="$BIN:$PATH" TEST_NPM_MODE=drift TEST_NPM_VERSION=11.6.2 bash "$HOOK" origin "file://$REPO" 2>&1 >/dev/null)
 echo "$ERR" | grep -q "PATH npm 11.6.2 (repo's pinned npm could not be determined)" && ok "block names PATH npm" || bad "message: $ERR"
+echo "$ERR" | grep -q "may be churn from PATH's npm" && ok "unpinned block warns it may be churn" || bad "message: $ERR"
+echo "$ERR" | grep -q "Fix: run 'npm install'" && bad "unpinned block still says plain npm install: $ERR" || ok "unpinned Fix line doesn't send PATH npm"
 rm -rf "$REPO" "$(dirname "$BIN")"
 
 echo "[16] package.json change that is already in origin/main (rebase/merge of main) -> guard not triggered"
@@ -369,6 +372,12 @@ run_nvmrc_push v20.11.1 drift pass
 [ "$RC" = "1" ] && ok "exit 1 (drift under PATH npm, the pinned one, blocks)" || bad "expected exit 1, got $RC"
 [ -z "$NPX_LOG" ] && ok "npx not used" || bad "npx ran: $NPX_LOG"
 echo "$HOOK_ERR" | grep -q "npm 11.6.2 (pinned by the repo)" && ok "block names PATH npm as pinned" || bad "message: $HOOK_ERR"
+
+echo "[19] pinned npm cannot run (offline) -> SKIP, warning gives the hand check"
+run_pinned_push fail
+[ "$RC" = "0" ] && ok "exit 0 (skip does not block)" || bad "expected exit 0, got $RC"
+echo "$HOOK_ERR" | grep -q "check skipped: npm 10.2.4 (pinned by the repo; PATH has 11.6.2) exited 1" && ok "skip names the npm" || bad "message: $HOOK_ERR"
+echo "$HOOK_ERR" | grep -q "To check by hand once it can run: 'npx --yes npm@10.2.4 install --package-lock-only" && ok "skip gives the hand check" || bad "message: $HOOK_ERR"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

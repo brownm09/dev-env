@@ -123,12 +123,18 @@ if [ "$PKG_TOUCHED" = "1" ] && command -v npm >/dev/null 2>&1; then
     ( cd "$repo_root" && "${npm_cmd[@]}" install --package-lock-only --ignore-scripts >/dev/null 2>&1 )
     npm_rc=$?
     if [ "$npm_rc" -ne 0 ]; then
-      echo "WARNING: pre-push lockfile-drift check skipped ($npm_used exited $npm_rc; offline?)." >&2
+      echo "WARNING: pre-push lockfile-drift check skipped: $npm_used exited $npm_rc (offline?)." >&2
+      echo "To check by hand once it can run: '${npm_cmd[*]} install --package-lock-only --ignore-scripts && git diff --exit-code package-lock.json' in $repo_root." >&2
     elif ! diff -q "$lock" "$backup" >/dev/null 2>&1; then
       echo "ERROR: package-lock.json is out of sync with package.json in $repo_root." >&2
       echo "Checked with $npm_used." >&2
-      echo "A dependency was changed without regenerating the lockfile; CI 'npm ci' will fail." >&2
-      echo "Fix: run '${npm_cmd[*]} install' in that repo and commit the updated package-lock.json, then re-push." >&2
+      if [ -z "$pinned" ]; then
+        echo "The repo pins no npm version, so this may be churn from PATH's npm rather than drift." >&2
+        echo "Fix: rerun with the npm CI uses ('npx --yes npm@<CI's version> install'); commit package-lock.json only if it still changes, then re-push. Pinning \"packageManager\": \"npm@X\" in package.json avoids this." >&2
+      else
+        echo "A dependency was changed without regenerating the lockfile; CI 'npm ci' will fail." >&2
+        echo "Fix: run '${npm_cmd[*]} install' in that repo and commit the updated package-lock.json, then re-push." >&2
+      fi
       exit 1  # trap restores the working-tree lockfile; push is fully blocked
     fi
     # Success or skip: the EXIT trap restores the lockfile and removes the backup.

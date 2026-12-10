@@ -45,7 +45,9 @@ For a one-line navigational map of the older tests, see
    block message and its Fix line (also when no pin is determinable), and ignores a `package.json`
    change already in `origin/main`. Scenarios 17-18 pin the `.nvmrc` route offline, with stub `node`
    and `curl`: a `.nvmrc` Node that differs from PATH's takes its bundled npm from the nodejs.org dist
-   index, and one that matches uses PATH npm without `npx`:
+   index, and one that matches uses PATH npm without `npx`. Scenario 15 also asserts an unpinned block
+   says it may be PATH npm's churn instead of sending the user to plain `npm install`, and scenario 19
+   that a skip (the pinned npm can't run) names the npm and gives the command to check by hand:
 
    ```bash
    bash claude/hooks/tests/test-pre-push-lockfile.sh
