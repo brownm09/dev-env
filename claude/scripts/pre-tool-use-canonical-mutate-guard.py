@@ -1061,30 +1061,57 @@ def _blockable_ambient_root(cwd_root, worktree_list_cache: dict):
     return None
 
 
-def _emit_block(matched: str, root: str) -> None:
+ISSUE_URL = "https://github.com/brownm09/dev-env/issues/"
+# The flags that create a branch, by verb: `checkout -b|-B <name>`, `switch -c|-C|--create <name>`.
+_CREATE_FLAGS = {"checkout": ("-b", "-B"), "switch": ("-c", "-C", "--create", "--force-create")}
+
+
+def _branch_hint(matched: str) -> str:
+    """The new branch `matched` creates, or a placeholder when it creates none. Uses the same
+    tokenizer as the classifier, so a `git -C <path>` redirect is never read as a branch name.
+    Only fills in the remedy's example."""
+    _dirs, tokens = _parse_git_prefix(_git_rest_tokens(matched) or [])
+    flags = _CREATE_FLAGS.get(tokens[0].lower(), ()) if tokens else ()
+    for flag, value in zip(tokens[1:], tokens[2:]):
+        if flag in flags and not value.startswith("-"):
+            return value
+    return "<new-branch>"
+
+
+def _emit_block(matched: str, root: str, redirected: bool = False) -> None:
     """Write the blocking `{"reason": ...}` JSON to stderr and exit 2.
 
     stderr, not stdout: Claude Code discards a PreToolUse hook's stdout on exit
     code 2 and surfaces only stderr to the model — matching the working pattern
     in career-playbook's block-artifact-merge.py / block-letter-violations.py.
+
+    The message says first that nothing ran, then why, then what to do
+    (dev-env#1505 items 5-7, from #1481's usability testers).
     """
+    branch = _branch_hint(matched)
+    path = f"{root}/.claude/worktrees/{branch.replace('/', '-')}" if branch != "<new-branch>" \
+        else f"{root}/.claude/worktrees/<name>"
+    redirect_note = (
+        f"The command reached this checkout through -C/--git-dir/--work-tree, so the Root "
+        f"below is that target, not the session's working folder ({ISSUE_URL}576).\n"
+        if redirected else "")
     reason = (
-        f"[canonical-mutate-guard] BLOCKED: a command that mutates local git state in a "
-        f"canonical (non-worktree) checkout was issued. Two Claude Code sessions sharing one "
-        f"canonical checkout can collide — one session's checkout/commit/reset silently "
-        f"thrashes HEAD out from under another concurrent session, scrambling commit "
-        f"attribution or risking a stale-branch PR reverting the other session's already-"
-        f"merged work. A shared checkout also shares (and can exhaust) the GitHub API "
-        f"rate limit. See dev-env#453 for the two motivating incidents; dev-env#576 for the "
-        f"-C/--git-dir/--work-tree redirect-into-canonical extension (the Root below may be a "
-        f"checkout reached via a redirect flag, not cwd).\n"
+        f"[canonical-mutate-guard] BLOCKED: this command did not run, and nothing in the "
+        f"checkout changed. It mutates local git state in a canonical (non-worktree) checkout, "
+        f"which other Claude Code sessions may be using at the same time: a checkout, commit or "
+        f"reset there moves HEAD out from under them, can mix up whose commits are whose, and can "
+        f"let a stale-branch PR revert work they already merged. Incidents: {ISSUE_URL}453.\n"
+        f"{redirect_note}"
         f"\n"
         f"  Command : {matched}\n"
         f"  Root    : {root}\n"
         f"\n"
         f"Remedies:\n"
-        f"  1. Isolate into a worktree — EnterWorktree, or a worktree of the target repo:\n"
-        f"     git -C {root} worktree add <path> -b <branch> origin/main\n"
+        f"  1. Isolate into a worktree: EnterWorktree, or a worktree of the target repo:\n"
+        f"     git -C {root} worktree add {path} -b {branch} origin/main\n"
+        f"     Then run the command from that worktree: give each command `git -C {path}` (or "
+        f"`cd {path} &&`), leaving out any -b/-c that created the branch, since the worktree "
+        f"add already did.\n"
         f"  2. If you've confirmed no other session is active in this checkout, override:\n"
         f"     ALLOW_CANONICAL_MUTATE=1 {matched}"
     )
@@ -1213,7 +1240,7 @@ def main() -> None:
 
         if block_root is None:
             continue  # this match isn't blockable — keep scanning later segments
-        _emit_block(m["segment"], block_root)  # writes stderr JSON + exit 2
+        _emit_block(m["segment"], block_root, bool(m["redirect_dirs"]))  # writes stderr JSON + exit 2
 
     sys.exit(0)  # no blockable match found
 
