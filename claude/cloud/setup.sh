@@ -121,8 +121,9 @@ report_active() {
   echo "  model defaults included) from $pinned, a copy of $dev_env as it is now."
   echo "  Later changes in that clone don't reach them until this script runs again."
   if [ -f "$dev_env/.git/HEAD" ] && [ "$head" != "ref: refs/heads/main" ]; then
-    echo "[cloud-setup] WARNING: $dev_env is on $branch, not main, so its hooks and settings are"
-    echo "  the live ones. If you didn't mean that, check out main there and run this script again."
+    echo "[cloud-setup] WARNING: $dev_env is on $branch, not main, so the copy holds that branch's"
+    echo "  hooks and settings. If you didn't mean that, check out an up-to-date main there"
+    echo "  (git pull) and run this script again."
   fi
 }
 
