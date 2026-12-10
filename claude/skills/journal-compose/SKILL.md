@@ -1830,12 +1830,13 @@ and `$WT`, so it can never be staged and survives the worktree's removal. Litera
   "lock_takeovers": ["<project>", "..."],
   "meta_status_line": "<Step 6.7's Meta journal: line, with any META_TRIGGER_REJECTED lines>",
   "pr_head": null,
-  "both_changed": null
+  "both_changed": null,
+  "tile_shard_kept": null
 }
 ```
 
 `composed_files` includes the meta journal when `META_JOURNAL` is set. Empty lists are `[]`, never
-omitted. Step 10.5 fills `pr_head` (and `both_changed` on the conflict path) with the Edit tool once
+omitted. Step 10.5 fills `pr_head` (and `both_changed` and `tile_shard_kept` on the conflict path) with the Edit tool once
 it knows them. Step 11 deletes the file after cleanup, and Step 0.6 deletes any left by an earlier
 run for the same date, so a later compose never picks up a stale one.
 
@@ -1952,9 +1953,11 @@ git -C "$WT" push -u origin compose/YYYY-MM-DD
 git -C "$WT" push origin --delete "$SOURCE_BRANCH" || true
 ```
 
-The script prints six `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
-`MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`, `SHARD_RESTORE_SKIPPED`. Carry
-`BOTH_CHANGED` forward the way `RECONCILED_SHARDS` already is; it goes in the Step 11 PR body.
+The script prints seven `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
+`TILE_SHARD_KEPT`, `MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`, `SHARD_RESTORE_SKIPPED`. Carry
+`BOTH_CHANGED` and `TILE_SHARD_KEPT` forward the way `RECONCILED_SHARDS` already is; both go in
+the Step 11 PR body. `TILE_SHARD_KEPT` names each tile shard two sessions wrote for the same
+issue, where the later spawn was kept (ADR-118 Amendment 7).
 
 **Exit-code rule — do not commit until this is 0.**
 
@@ -1985,7 +1988,7 @@ deleted since the merge base — a concurrent session verified those PRs merged,
 them would resurrect stale records (ADR-119's shard-resurrection failure).
 
 Set `PR_HEAD=compose/YYYY-MM-DD`, and record it as the checkpoint's `pr_head`, with the replay's
-`BOTH_CHANGED` as `both_changed`, using the Edit tool. Do this once step 3's push succeeds, not
+`BOTH_CHANGED` as `both_changed` and `TILE_SHARD_KEPT` as `tile_shard_kept`, using the Edit tool. Do this once step 3's push succeeds, not
 before: a set `pr_head` tells a post-compaction recovery the compose branch is published.
 
 **Caution (pre-existing, not introduced by this change):** step 4 above deletes the remote
@@ -2059,6 +2062,8 @@ End-of-day journal: <one-line topic summary>.
 Open-PR shards reconciled (verified merged/closed via gh before removal): <RECONCILED_SHARDS or "none">.
 
 Paths both branches changed (3-way merged or hand-reconciled, never overwritten): <BOTH_CHANGED or "none">.
+
+Tile shards written twice for one issue (later spawn kept): <TILE_SHARD_KEPT or "none">.
 
 Meta journal: <composed: sessions/meta/YYYY-MM-DD-<slug>.md (N triggers accepted, M rejected) | none: no meta triggers (real meta stubs composed: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">) | FAILED — <reason>; triggers not captured: <list>; meta journal from the real stubs alone: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">>.
 
