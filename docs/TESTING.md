@@ -2178,6 +2178,15 @@ For a one-line navigational map of the older tests, see
     proposed"). See
     [Detail: Tiles](REFERENCE.md#detail-tiles).
 
+    **Two detection misses** (dev-env#1054). A bare `MERGED` line, which `gh pr view -q .state`
+    prints, and gh's non-tty `state:\tMERGED` both count as an observed merge (dev-env#1029); a
+    `MERGED` mid-line, or one for a PR the session never acted on, does not. And a `gh pr create`
+    split across backslash line continuations still has its heredoc body's Closes keyword read:
+    `_join_continuations` rejoins the segments `split_top_level` leaves apart, while a separate
+    `&&` statement still doesn't leak in (dev-env#989). The same join lets a PR URL, `--repo` or
+    number on a continued line of `gh pr view`, `gh pr edit` or `gh issue close` be read (review
+    of PR #1553). The fixtures are the two recorded incidents' command shapes.
+
 49. **setup-link-loop test** — required when changing `setup.sh`'s link arrays
     (`CLAUDE_FILE_LINKS` / `CLAUDE_DIR_LINKS` / `CLAUDE_JUNCTION_LINKS` / `HOME_LINKS`), its
     `link_claude_windows()` / `link_claude_unix()` functions, its backup/restore path

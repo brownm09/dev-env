@@ -750,6 +750,81 @@ def test_session_resolved_unrelated_chained_segment_not_leaked():
     return "Closes-style text on an unrelated chained segment -> not leaked into resolution"
 
 
+_CONTINUED_CREATE = (
+    "gh pr create --repo brownm09/dev-env \\\n"
+    "  --head docs/fix-987 \\\n"
+    '  --title "fix (thing)" \\\n'
+    "  --body \"$(cat <<'INNER_EOF'\n"
+    "## Problem\n\nCloses #987\n\nText with ) & ; | characters.\n"
+    "INNER_EOF\n"
+    ')"'
+)
+
+
+def test_session_resolved_via_heredoc_after_line_continuations():
+    # dev-env#989: split_top_level does not join a backslash-newline, so the
+    # heredoc body (with its Closes keyword) lands in a later segment than the
+    # `gh pr create` verb. The merge was seen only via a `-q` JSON object with
+    # no "number", so the PR number comes from the view's URL.
+    calls = [
+        (_CONTINUED_CREATE, "https://github.com/brownm09/dev-env/pull/988\n"),
+        ("gh pr view https://github.com/brownm09/dev-env/pull/988 --json state,mergedAt -q '{state,mergedAt}'",
+         '{"mergedAt":"2026-08-16T03:27:32Z","state":"MERGED"}'),
+    ]
+    merged = gate.session_merged_prs(calls)
+    assert merged == {988}, merged
+    assert gate.session_resolved_issue_numbers(calls, merged) == {987}
+    return "Closes #987 in a heredoc after line continuations + merged PR -> resolved (dev-env#989)"
+
+
+def test_continuation_join_does_not_leak_unrelated_statement():
+    # Joining only follows a trailing backslash: a separate `&&` statement
+    # carrying a Closes keyword still does not leak into the pr-create segment.
+    command = 'gh pr create --title "x" \\\n  --body "none" && echo "closes #999"'
+    calls = [(command, "https://github.com/brownm09/dev-env/pull/640")]
+    assert gate.session_resolved_issue_numbers(calls, {640}) == set()
+    return "a chained statement after a continued pr create -> not leaked"
+
+
+def test_targets_on_continuation_lines_are_read():
+    # Review of PR #1553: a PR URL, --repo or number on a continued line of
+    # gh pr view / gh pr edit / gh issue close is still the command's target.
+    created = ("gh pr create --title x --body y", "https://github.com/brownm09/dev-env/pull/988\n")
+    view = ("gh pr view \\\n  https://github.com/brownm09/dev-env/pull/988 --json state -q .state", "MERGED\n")
+    assert gate.session_merged_prs([created, view]) == {988}
+    other_repo = ("gh pr view \\\n  --repo brownm09/other 988 --json state,number",
+                  '{"number":988,"state":"MERGED"}')
+    created_here = ("gh pr create --title x --body y", "https://github.com/brownm09/dev-env/pull/988\n")
+    assert gate.session_merged_prs([created_here, other_repo]) == set()
+    edit = ("gh pr edit \\\n  640 --body 'Closes #630'", "https://github.com/brownm09/dev-env/pull/640")
+    assert gate.session_resolved_issue_numbers([edit], {640}) == {630}
+    close = ("gh issue close \\\n  631", "Closed issue #631")
+    assert gate.session_resolved_issue_numbers([close], set()) == {631}
+    return "target URL / --repo / number on a continuation line -> read (PR #1553 review)"
+
+
+def test_bare_merged_value_from_jq_detected():
+    # dev-env#1029: `-q '.state, ...'` prints bare values, one per line.
+    calls = [
+        ("gh pr create --title x --body y", "https://github.com/brownm09/career-playbook/pull/1358\n"),
+        ('gh pr view "https://github.com/brownm09/career-playbook/pull/1358" --json state,mergedAt -q \'.state, .mergedAt\'',
+         "MERGED\n2026-08-20T15:49:24Z\n"),
+    ]
+    assert gate.session_merged_prs(calls) == {1358}
+    return "bare MERGED line from a -q view of an acted-on PR -> merged (dev-env#1029)"
+
+
+def test_bare_merged_value_needs_own_line_and_acted_pr():
+    created = ("gh pr create --title x --body y", "https://github.com/brownm09/dev-env/pull/700\n")
+    mid_line = [created, ("gh pr view 700 -q .title", "Revert: was MERGED too early\n")]
+    assert gate.session_merged_prs(mid_line) == set()
+    not_acted = [("gh pr view 123 --json state -q .state", "MERGED\n")]
+    assert gate.session_merged_prs(not_acted) == set()
+    plain_view = [created, ("gh pr view 700", "title:\tx\nstate:\tMERGED\nnumber:\t700\n")]
+    assert gate.session_merged_prs(plain_view) == {700}
+    return "MERGED mid-line or on an unacted PR -> not merged; non-tty 'state:\\tMERGED' -> merged"
+
+
 def test_session_resolved_via_explicit_issue_close():
     calls = [("gh issue close 630", "Closed issue #630 (Bug)")]
     assert gate.session_resolved_issue_numbers(calls, set()) == {630}
@@ -2608,6 +2683,11 @@ def main():
         ("resolved: not resolved if PR never merged", test_session_not_resolved_if_pr_never_merged),
         ("resolved: Closes keyword inside heredoc PR body", test_session_resolved_via_heredoc_body_in_pr_create),
         ("resolved: unrelated chained segment not leaked", test_session_resolved_unrelated_chained_segment_not_leaked),
+        ("resolved: heredoc after line continuations (dev-env#989)", test_session_resolved_via_heredoc_after_line_continuations),
+        ("resolved: continuation join does not leak a chained statement", test_continuation_join_does_not_leak_unrelated_statement),
+        ("targets on continuation lines are read (PR #1553 review)", test_targets_on_continuation_lines_are_read),
+        ("merged: bare MERGED from -q (dev-env#1029)", test_bare_merged_value_from_jq_detected),
+        ("merged: bare MERGED needs its own line and an acted-on PR", test_bare_merged_value_needs_own_line_and_acted_pr),
         ("resolved: via explicit gh issue close", test_session_resolved_via_explicit_issue_close),
         ("resolved: via explicit gh issue close (URL form)", test_session_resolved_via_explicit_issue_close_url_form),
         ("_closed_issue_number: bare number decoy not matched (dev-env#650)", test_closed_issue_number_bare_number_decoy_not_matched),
