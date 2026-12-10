@@ -142,6 +142,22 @@ sequences dependent PRs rather than opening all of them at once.
 - Adds another clause to an already-dense bullet, accepted for the same reason ADR-113/ADR-123
   accepted it: a single edit site is cheaper than a fragmented one.
 
+## Amendment (2026-12-10) — a finished head can sit on a held PR (dev-env#1118)
+
+As this ADR says, except "once its own PR has merged" assumed the head merges promptly. A head can
+be finished and still unmerged for an unrelated reason, such as career-playbook's hold on
+application-artifact PRs, and a prompt written meanwhile can describe the head's output as present
+when `origin/main` doesn't have it. On 2026-09-29 a tile for career-playbook#1892 was told a note
+was already recorded; it existed only on held PR #1897, and the tile session decided alone to
+cherry-pick it.
+
+So every claim a tile prompt makes about repo state must hold on `origin/main` at spawn, or the
+prompt names the unmerged PR and commit and says whether to wait for the merge or cherry-pick.
+This applies to every tile, not only chained ones. The finish-to-start rule above is unchanged.
+No hook: a path-existence check would not have caught the incident, whose premise was content in
+an existing file. Rule text: `claude/CLAUDE.md`, the hard-dependency sub-bullet of *Capture
+follow-ups as tiles*; detail in `docs/REFERENCE.md` → Detail: Tiles.
+
 ## References
 
 - [dev-env#977](https://github.com/brownm09/dev-env/issues/977) — the immortalization issue this ADR closes.
