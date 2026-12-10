@@ -263,6 +263,22 @@ def test_dropped_tip_job_red_tip_opens_from_an_older_green_run():
     return "with the red tip's notify job dropped, an older green run opens the issue for the tip"
 
 
+def test_green_run_waits_while_the_tip_is_pending_or_has_no_run_listed():
+    for tip_result in ("pending", "none"):     # "none": the real class finds no run for the tip yet
+        repo, gh, a, b = red_main()
+        t = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
+        gh.results[t] = tip_result
+        out = mrn.run(gh, "success", a, RUN)
+        assert out.startswith("none:") and gh.issues[0]["state"] == "open", (tip_result, out)
+        assert not gh.issues[0]["comments"], "no claim that an untested tip passed"
+    repo, base, _, _ = build_two_branches()   # no issue open: a green run must not open one
+    gh = FakeGitHub(repo)
+    a = squash_merge(repo, "pin", "pin the readout (#1497)")
+    squash_merge(repo, "reword", "reword the readout (#1499)")
+    assert mrn.run(gh, "success", a, RUN).startswith("none:") and not gh.issues
+    return "a green run leaves the decision to a tip whose tests have not finished or are not listed"
+
+
 def test_a_lagging_issue_list_is_read_again_before_doing_nothing_on_green():
     repo, gh, a, b = red_main()
     t = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
@@ -315,7 +331,7 @@ def test_pure_helpers():
     assert mrn.tip_state("cancelled", "success") is None
     assert mrn.tip_state("failure", "success") == "success"
     assert mrn.tip_state("success", "pending") == "pending"
-    assert mrn.tip_state("failure", "none") == "failure"
+    assert mrn.tip_state("failure", "none") == "pending"
     assert mrn.decide(None, "cancelled", subject, RUN, [], sha, lambda a, b: True)[0] == "none"
     action, (title, body) = mrn.decide("failure", "failure", subject, RUN, [], sha,
                                        lambda a, b: True, notify="@owner")
@@ -327,7 +343,7 @@ def test_pure_helpers():
     assert mrn.jobs_result(notifier_red) == "success", "the notifier's own job must not count"
     assert mrn.jobs_result([{"name": names[0], "conclusion": "timed_out"}, ok[1]]) == "failure"
     assert mrn.jobs_result([ok[0], {"name": names[1], "conclusion": None}]) == "pending"
-    assert mrn.jobs_result([]) == "none"
+    assert mrn.jobs_result([]) == "pending", "a run whose test jobs are not listed yet is pending"
     return "PR extraction, result fallbacks, parent wording and job-only results"
 
 

@@ -43,10 +43,9 @@ def pr_number(message: str) -> str | None:
 
 
 def jobs_result(jobs) -> str:
-    """success | failure | pending | none, from a run's jobs: only the test jobs count."""
+    """success | failure | pending, from a run's jobs: only the test jobs count. A run whose test
+    jobs are not listed yet is pending; "none" (no run at all) comes from tests_result."""
     tests = [j for j in jobs if j.get("name") in TEST_JOBS]
-    if not tests:
-        return "none"
     if any(j.get("conclusion") in _RED for j in tests):
         return "failure"
     if len(tests) == len(TEST_JOBS) and all(j.get("conclusion") == "success" for j in tests):
@@ -76,14 +75,14 @@ def _parent_line(parent: str | None, parent_result: str | None) -> str:
 def tip_state(result, tip_result):
     """What `main` is now: the tip's test result when it has one, else this run's.
 
-    "pending" means the tip's tests are still running, so its own notify job is still to come
-    (a notify job queues only once its tests finish) and will settle the issue then.
+    "pending" means the tip's tests have not finished, so its own notify job is still to come
+    (a notify job queues only once its tests finish) and will settle the issue then. A tip with no
+    run listed counts as pending too: a just-pushed tip's run may not be listed yet, and that looks
+    the same as a tip that will never run ([skip ci]), whose state the next push then settles.
     """
     if result not in ("success", "failure"):
         return None
-    if tip_result in ("success", "failure"):
-        return tip_result
-    return "pending" if tip_result == "pending" else result  # "none": the tip will never run
+    return tip_result if tip_result in ("success", "failure") else "pending"
 
 
 def decide(state, result, subject, run_url, issues, tip, ancestry, notify=""):
