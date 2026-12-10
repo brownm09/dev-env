@@ -7,7 +7,8 @@ Run: py -3 claude/scripts/tests/test_cloud_setup.py
 
 Runs the script against a temporary HOME holding fake attached clones (a copy of this
 repo's setup.sh, bin/ and claude/, plus an empty journal repo) and checks the ~/.claude
-links, the relocated hook commands, the persisted journal variable, the one settings backup,
+links into the pinned copy, that another branch checked out in the clone leaves the live hooks
+alone (dev-env#1545), the relocated hook commands, the persisted journal variable, the one settings backup,
 and that a same-named directory which isn't a journal clone is passed over. Linux/macOS only:
 the script targets Linux cloud sessions, and setup.sh takes its Windows path on Git Bash.
 """
@@ -74,10 +75,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check(result.returncode == 0, f"setup exits 0 (got {result.returncode})")
 
     claude = home / ".claude"
+    pinned = home / ".dev-env-pinned"
     for item in ("CLAUDE.md", "scripts", "skills", "hooks", "templates", "routines"):
         link = claude / item
-        check(link.is_symlink() and link.resolve() == (clone / "claude" / item).resolve(),
-              f"~/.claude/{item} links into the attached dev-env clone")
+        check(link.is_symlink() and link.resolve() == (pinned / "claude" / item).resolve(),
+              f"~/.claude/{item} links into the copy of the attached dev-env clone")
+    check(not (pinned / ".git").exists(), "the copy has no .git for a branch switch or prune to act on")
 
     settings = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
     commands = [h.get("command", "") for groups in settings.get("hooks", {}).values()
@@ -117,6 +120,25 @@ with tempfile.TemporaryDirectory() as tmp:
         check(script.is_file() and ran.returncode == 0 and "Traceback" not in ran.stderr,
               f"the first {event} hook loads {script.name} under python3 (exit {ran.returncode}) "
               f"{ran.stderr[-600:]}")
+
+    # dev-env#1545: checking out another branch in the clone doesn't change the hooks that run.
+    git = ["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(["git", "-C", str(clone), "symbolic-ref", "HEAD", "refs/heads/main"], check=True)
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-qm", "main"], check=True)
+    hook = Path(settings["hooks"]["SessionStart"][0]["hooks"][0]["command"].split()[2]).name
+    subprocess.run(git + ["checkout", "-qb", "unreviewed"], check=True)
+    with open(clone / "claude" / "scripts" / hook, "a", encoding="utf-8") as f:
+        f.write("\n# UNREVIEWED-BRANCH-EDIT\n")
+    subprocess.run(git + ["commit", "-qam", "unreviewed"], check=True)
+    live = (claude / "scripts" / hook).read_text(encoding="utf-8")
+    check("UNREVIEWED-BRANCH-EDIT" not in live,
+          f"another branch checked out in the clone leaves the live {hook} unchanged")
+    rerun = run(home)
+    check(rerun.returncode == 0 and "UNREVIEWED-BRANCH-EDIT" in (claude / "scripts" / hook).read_text(
+        encoding="utf-8"), "running the setup again takes the clone's current files")
+    subprocess.run(git + ["checkout", "-q", "main"], check=True)
+    run(home)
 
     for branch, warns in (("main", False), ("session-branch", True)):
         subprocess.run(["git", "-C", str(clone), "symbolic-ref", "HEAD", f"refs/heads/{branch}"],

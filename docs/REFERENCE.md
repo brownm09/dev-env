@@ -1337,10 +1337,14 @@ dev-env#1409). Once per cloud environment:
    hooks then have nothing to work on until you attach the clone or set
    `DEV_ENV_JOURNAL_PATH` and run the script again.
 
-The hooks run from the files checked out in the attached dev-env clone, so keep that clone on
-`main`. A plain clone is also not a worktree, so expect the canonical-mutate guard to require
-one before a commit. Neither point has been checked in a real cloud environment
-([dev-env#1545](https://github.com/brownm09/dev-env/issues/1545)).
+The hooks run from `~/.dev-env-pinned`, a copy of the attached dev-env clone taken when the
+script ran, so a branch checked out in the clone later doesn't change them; run the script again
+to take the clone's current files. Keep the clone on `main` when you do: the script warns when it
+isn't. The canonical-mutate guard doesn't run in a cloud session (`CLAUDE_CODE_REMOTE=true`),
+which has its machine to itself, so a commit in a plain clone isn't blocked
+([ADR-174 Amendment 2](adr/174-cloud-sessions-run-global-config-from-attached-dev-env.md),
+dev-env#1545). Neither has been checked in a real cloud environment
+([dev-env#1580](https://github.com/brownm09/dev-env/issues/1580)).
 
 The settings sync writes every hook as `python3 <home>/.claude/hook-launch.py
 <home>/.claude/scripts/<name>.py`, and permission rules with this machine's home in place of

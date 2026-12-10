@@ -73,3 +73,28 @@ there, but three things stopped it:
   only. CI runs it, with `test_settings_sync.py`, in a Linux job beside the Windows suite.
 - Other author-home literals (in `post-pr-merge-pull.py`, some hook messages, the shell lint and
   prose) are left to [dev-env#1543](https://github.com/brownm09/dev-env/issues/1543).
+
+## Amendment 2 (2026-12-10): the hooks run from a copy, and a cloud session may commit in a plain clone
+
+[dev-env#1545](https://github.com/brownm09/dev-env/issues/1545) settles the two open points in
+the Consequences above.
+
+1. **The hooks run from a copy of the clone taken at setup.** `claude/cloud/setup.sh` copies the
+   attached dev-env clone, without its `.git`, to `~/.dev-env-pinned` and runs that copy's
+   `setup.sh`, so `~/.claude` links into the copy. A session that checks out another branch in
+   the clone, including an unreviewed one, or edits a hook there, no longer changes the hooks it
+   runs under; running the setup script again takes the clone's current files. The copy is built
+   beside the old one and swapped in, so a failed copy leaves the previous one. Rejected: a
+   detached git worktree of the clone, which keeps a `.git` link that a worktree prune or a branch
+   switch in that worktree could act on, and which leaves out uncommitted files; and a second
+   clone fetched by the setup script, which needs network access and credentials at setup time.
+2. **The canonical-mutate guard steps aside in a cloud session.** It exits 0 when
+   `CLAUDE_CODE_REMOTE` is `true`, which Claude Code sets in a cloud session
+   ([environment variables](https://code.claude.com/docs/en/env-vars)). Each cloud session gets
+   its own virtual machine ([cloud environments](https://code.claude.com/docs/en/cloud-environments)),
+   so no second session shares its clones, and the guard exists to keep two sessions from moving
+   one checkout's `HEAD` under each other. Rejected: requiring `EnterWorktree` in every cloud
+   session, a cost with nothing to protect, and untested there.
+
+What a real cloud session prints for `git commit` and `git push`, with and without a worktree, is
+still unchecked: [dev-env#1580](https://github.com/brownm09/dev-env/issues/1580).

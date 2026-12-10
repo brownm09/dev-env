@@ -5,7 +5,8 @@
 # 1. Finds the attached dev-env and engineering-journal clones under the clone roots
 #    ($DEV_ENV_CLONE_ROOTS, space-separated; default: $HOME, /home/user, /workspace,
 #    /workspaces, /code), unless DEV_ENV_REPO / DEV_ENV_JOURNAL_PATH already name them.
-# 2. Runs dev-env's setup.sh, which links ~/.claude and syncs settings.json; the sync
+# 2. Copies that clone to ~/.dev-env-pinned and runs the copy's setup.sh, which links
+#    ~/.claude into the copy and syncs settings.json; the sync
 #    rewrites the hook commands for this home and interpreter (ADR-139 Amendment 1).
 # 3. Persists DEV_ENV_JOURNAL_PATH in the `env` block of ~/.claude/settings.json, which
 #    Claude Code passes to the session and to every hook.
@@ -77,7 +78,19 @@ elif ! is_journal "$journal"; then
 fi
 echo "[cloud-setup] dev-env: $dev_env"
 
-bash "$dev_env/setup.sh"
+# The hooks run from a copy of the clone taken now, not from the clone itself, so a session that
+# checks out another branch there, or edits a hook, doesn't change the hooks it runs under
+# (dev-env#1545). The copy has no .git: no branch switch, pull or worktree prune reaches it.
+# Built beside the old copy and swapped in, so a failed copy leaves the last one in place.
+pinned="$HOME/.dev-env-pinned"
+rm -rf "$pinned.new"
+mkdir -p "$pinned.new"
+tar -C "$dev_env" --exclude=./.git -cf - . | tar -C "$pinned.new" -xf -
+rm -rf "$pinned"
+mv "$pinned.new" "$pinned"
+echo "[cloud-setup] hooks copied to $pinned"
+
+bash "$pinned/setup.sh"
 
 settings="$HOME/.claude/settings.json"
 # setup.sh carries on when the settings sync fails or holds the hooks back, and a session with
@@ -96,12 +109,13 @@ PY
   exit 1
 }
 
-# The links point into the clone's working tree, so what runs is whatever it has checked out.
+# The links point into the copy, so what runs is what the clone held when this script ran.
 report_active() {
   echo "[cloud-setup] Done: sessions here now run dev-env's hooks and settings (permission and"
-  echo "  model defaults included) from the files in $dev_env."
+  echo "  model defaults included) from $pinned, a copy of $dev_env as it is now."
+  echo "  Later changes in that clone don't reach them until this script runs again."
   if [ -f "$dev_env/.git/HEAD" ] && [ "$(cat "$dev_env/.git/HEAD")" != "ref: refs/heads/main" ]; then
-    echo "[cloud-setup] WARNING: that clone is not on main, so its branch's hooks are the live ones."
+    echo "[cloud-setup] WARNING: that clone is not on main, so the copy holds its branch's hooks."
   fi
 }
 
