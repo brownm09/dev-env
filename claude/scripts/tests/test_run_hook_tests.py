@@ -208,6 +208,81 @@ def test_command_for_unknown_suffix_returns_none():
 
 
 # ---------------------------------------------------------------------------
+# resolve_bash / is_wsl_launcher (dev-env#887: PowerShell's PATH yields WSL's bash)
+# ---------------------------------------------------------------------------
+
+_SYSROOT = r"C:\Windows"
+_WSL = r"C:\Windows\System32\bash.exe"
+_GIT_ROOT = r"C:\Program Files\Git"
+_GIT_BASH = _GIT_ROOT + r"\bin\bash.exe"
+_GIT_USR_BASH = _GIT_ROOT + r"\usr\bin\bash.exe"
+
+
+def _which(**found):
+    return lambda name: found.get(name)
+
+
+def _exists(*paths):
+    real = {os.path.normcase(p) for p in paths}
+    return lambda p: os.path.normcase(p) in real
+
+
+def test_is_wsl_launcher_system32_and_windowsapps():
+    if os.name != "nt":
+        return  # Windows path semantics
+    assert mod.is_wsl_launcher(_WSL, _SYSROOT)
+    assert mod.is_wsl_launcher(r"c:\WINDOWS\system32\BASH.EXE", _SYSROOT)
+    assert mod.is_wsl_launcher(r"C:\Users\u\AppData\Local\Microsoft\WindowsApps\bash.exe", _SYSROOT)
+    assert not mod.is_wsl_launcher(_GIT_USR_BASH, _SYSROOT)
+    assert not mod.is_wsl_launcher(_GIT_BASH, _SYSROOT)
+
+
+def test_resolve_bash_keeps_path_bash_when_it_is_git_bash():
+    # From Git Bash and on CI, PATH's bash is already right: unchanged behavior.
+    if os.name != "nt":
+        return
+    got = mod.resolve_bash(_which(bash=_GIT_USR_BASH), _exists(), _SYSROOT, None)
+    assert got == _GIT_USR_BASH, got
+
+
+def test_resolve_bash_replaces_wsl_with_git_bash_next_to_git():
+    # The #887 case: PowerShell PATH -> System32\bash.exe; git on PATH via Git\cmd.
+    if os.name != "nt":
+        return
+    which = _which(bash=_WSL, git=_GIT_ROOT + r"\cmd\git.exe")
+    got = mod.resolve_bash(which, _exists(_GIT_BASH, _GIT_USR_BASH), _SYSROOT, None)
+    assert os.path.normcase(got) == os.path.normcase(_GIT_BASH), got
+
+
+def test_resolve_bash_falls_back_to_usr_bin_bash():
+    if os.name != "nt":
+        return
+    which = _which(bash=_WSL, git=_GIT_ROOT + r"\mingw64\bin\git.exe")
+    got = mod.resolve_bash(which, _exists(_GIT_USR_BASH), _SYSROOT, None)
+    assert os.path.normcase(got) == os.path.normcase(_GIT_USR_BASH), got
+
+
+def test_resolve_bash_uses_program_files_when_git_not_on_path():
+    if os.name != "nt":
+        return
+    got = mod.resolve_bash(_which(bash=_WSL), _exists(_GIT_BASH), _SYSROOT, r"C:\Program Files")
+    assert os.path.normcase(got) == os.path.normcase(_GIT_BASH), got
+
+
+def test_resolve_bash_never_returns_wsl_launcher_without_git_bash():
+    # No Git Bash anywhere: None (bash tests skip with a WARNING), never WSL.
+    if os.name != "nt":
+        return
+    which = _which(bash=_WSL, git=r"D:\tools\git\cmd\git.exe")
+    assert mod.resolve_bash(which, _exists(), _SYSROOT, r"C:\Program Files") is None
+
+
+def test_resolve_bash_non_windows_uses_path_bash():
+    assert mod.resolve_bash(_which(bash="/usr/bin/bash"), _exists(), None, None) == "/usr/bin/bash"
+    assert mod.resolve_bash(_which(), _exists(), None, None) is None
+
+
+# ---------------------------------------------------------------------------
 # _run_one -- only the no-subprocess (bash-missing) branch (dev-env#730 review B-4)
 # ---------------------------------------------------------------------------
 

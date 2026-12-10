@@ -179,6 +179,52 @@ def classify_result(returncode: int, output: str) -> str:
     return "pass"
 
 
+def is_wsl_launcher(bash_path, system_root) -> bool:
+    """True if ``bash_path`` is Windows' WSL launcher, not Git Bash (dev-env#887).
+
+    PowerShell's PATH puts ``%SystemRoot%\\System32`` ahead of Git, so
+    ``shutil.which("bash")`` there finds ``System32\\bash.exe`` (or the
+    ``WindowsApps`` alias), which runs the tests inside a Linux distro, or fails
+    with ``execvpe(/bin/bash) failed`` when none is installed.
+    """
+    parent = os.path.normcase(os.path.dirname(os.path.abspath(bash_path)))
+    if "windowsapps" in parent.split(os.sep):
+        return True
+    return bool(system_root) and parent in {
+        os.path.normcase(os.path.join(system_root, sub)) for sub in ("System32", "Sysnative")
+    }
+
+
+def resolve_bash(which, exists, system_root, program_files):
+    """Path of the bash to run ``.sh`` tests with, or ``None`` (dev-env#887).
+
+    ``which`` is ``shutil.which``-shaped and ``exists`` is ``os.path.isfile``-shaped,
+    so the logic is testable without the host's PATH. Outside Windows (no
+    ``system_root``) PATH's bash is used as-is. On Windows, PATH's bash is used
+    unless it is the WSL launcher; then Git Bash is found next to the ``git`` on
+    PATH, else under ``program_files``. ``bin/bash.exe`` comes first: unlike
+    ``usr/bin/bash.exe`` it puts Git's tools on PATH, as CI's bash does.
+    """
+    found = which("bash")
+    if not system_root:
+        return found
+    if found and not is_wsl_launcher(found, system_root):
+        return found
+    roots = []
+    git = which("git")
+    if git:
+        # <root>\cmd\git.exe, <root>\bin\git.exe or <root>\mingw64\bin\git.exe
+        roots += list(Path(os.path.abspath(git)).parents)[:3]
+    if program_files:
+        roots.append(Path(program_files) / "Git")
+    for root in roots:
+        for rel in (("bin", "bash.exe"), ("usr", "bin", "bash.exe")):
+            candidate = root.joinpath(*rel)
+            if exists(str(candidate)):
+                return str(candidate)
+    return None
+
+
 def _command_for(path: Path, bash_bin):
     """Argv to run one test file, or ``None`` if its interpreter is unavailable."""
     if path.suffix == ".py":
@@ -194,7 +240,7 @@ def _run_one(path: Path, bash_bin, timeout: int):
     """Run one test file. Returns ``(status, seconds, output)``."""
     cmd = _command_for(path, bash_bin)
     if cmd is None:
-        return "skip", 0.0, "SKIP: bash interpreter not found on PATH"
+        return "skip", 0.0, "SKIP: no usable bash interpreter (see the WARNING above)"
     start = time.monotonic()
     try:
         # Deliberate encoding tradeoff: capture as utf-8/replace so a chatty test
@@ -337,7 +383,12 @@ def main(argv=None) -> int:
     # outranks the home or per-hook override the test sets.
     os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
     args = _parse_args(argv)
-    bash_bin = shutil.which("bash")
+    bash_bin = resolve_bash(
+        shutil.which,
+        os.path.isfile,
+        os.environ.get("SystemRoot") if os.name == "nt" else None,
+        os.environ.get("ProgramFiles"),
+    )
 
     py_tests = discover_python_tests(TESTS_DIRS)
     sh_tests = discover_bash_tests(TESTS_DIRS)
@@ -356,7 +407,13 @@ def main(argv=None) -> int:
         print(f"ERROR: {discovery_error}", flush=True)
         return 1
     if bash_bin is None and sh_tests:
-        print("WARNING: bash not found on PATH -- bash tests will be skipped.", flush=True)
+        print(
+            "WARNING: no usable bash (none on PATH, or only the WSL launcher and no "
+            "Git Bash found) -- bash tests will be skipped.",
+            flush=True,
+        )
+    elif sh_tests:
+        print(f"bash: {bash_bin}", flush=True)
 
     if args.list:
         for p in to_run:
