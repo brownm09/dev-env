@@ -205,8 +205,9 @@ held-out input:
 - **Count each subagent's fixed context as a per-unit cost.** Every subagent loads its system
   prompt, instruction files and tool schemas before it does any work: about 90k tokens for a
   `general-purpose` subagent in [dev-env#1481](https://github.com/brownm09/dev-env/issues/1481),
-  whose estimates left it out and under-projected the cheap stages by 4 to 6 times
-  (`experiments/2026-12-usability-tester-calibration/stage-boundaries.md`). Price a stage of
+  whose estimates left it out (measured in `stage-boundaries.md` under
+  `experiments/2026-12-usability-tester-calibration/`) and so under-projected the cheap stages by
+  4 to 6 times (`results.md`, same folder). Price a stage of
   subagent calls as units × (fixed context + per-call work). Measure the fixed context from the
   token figure one near-empty call of that agent type reports (the pilot's, or one run for the
   purpose), since it grows with the instruction files.
