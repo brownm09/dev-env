@@ -485,7 +485,7 @@ def format_sync_note(
         lines.append(
             "  The dev-env canonical is probably behind the shared file. Pull it, then re-run "
             f"the sync: git -C {repo} checkout main; git -C {repo} pull; "
-            f"py -3 {sync_script}."
+            f"{'py -3' if os.name == 'nt' else 'python3'} {sync_script}."
         )
     if plan.owned_updates:
         lines.append(

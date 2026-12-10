@@ -73,3 +73,18 @@ there, but three things stopped it:
   only. CI runs it, with `test_settings_sync.py`, in a Linux job beside the Windows suite.
 - Other author-home literals (in `post-pr-merge-pull.py`, some hook messages, the shell lint and
   prose) are left to [dev-env#1543](https://github.com/brownm09/dev-env/issues/1543).
+
+## Amendment 1 (2026-12-10): the cloud script owns the closing line, and a missing journal still exits 0
+
+From [dev-env#1546](https://github.com/brownm09/dev-env/issues/1546), after a usability test of the
+output:
+
+- `claude/cloud/setup.sh` runs `setup.sh` with `DEV_ENV_CLOUD_SETUP=1`, and `setup.sh` then omits
+  its own "Done. Reload your shell..." line, so the run ends in one closing line that fits a cloud
+  session. Detecting the cloud from `CLAUDE_CODE_REMOTE` was rejected: the setup script runs
+  before any session, so that variable may not be set there.
+- With no journal clone the run ends "Done, but the journal is NOT set up" and still exits 0.
+  A non-zero exit was rejected because a failing setup script may stop the cloud environment from
+  starting, which would lose working hooks over a missing optional piece. Whether it does is
+  unverified ([dev-env#1580](https://github.com/brownm09/dev-env/issues/1580)); if the platform
+  shows only the exit code, revisit this.
