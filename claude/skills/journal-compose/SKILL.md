@@ -1384,7 +1384,7 @@ Top-level entry format (labeled bullets, no prose block):
 <One-line lead sentence — what the project is; no dates or status.>
 
 **Status:** Archived / Superseded / Complete   ← only for finished projects; omit for active ones
-**Recent:** [#N](url) — description, [#M](url) — description   ← omit if no work in last 1–2 sessions
+**Recent (YYYY-MM-DD):** [#N](url) — description, [#M](url) — description   ← the latest composed day; replaces the previous Recent bullet
 **Open:** [#N](url) — topic; [#M](url) — topic   ← use `None` if explicitly closed out; omit if not applicable
 **Next:** One concrete sentence.   ← omit if no clear next step; no dates
 **Repo:** [owner/repo](https://github.com/owner/repo)   ← always include
@@ -1690,8 +1690,10 @@ node "$WT"/scripts/check-readme-format.js "$WT"
 
 - **Exit 0:** proceed to Step 9.
 - **Exit 1:** each line names a README and the rule it breaks (a second `**Recent**`/`**Open:**`/
-  `**Next:**` bullet, a `(Previously:` chain, a line of only `)`, more than one "Where to start
-  next session", or an over-long Progress Summary). Rewrite that part of the README to one
+  `**Next:**` bullet, an undated `**Recent:**` label, a `(Previously:` chain, a line of only `)`,
+  more than one "Where to start next session" or dated day paragraph, or a dropped link to
+  `progress-history.md`). A `note:` line about a long Progress Summary is a prompt to check it,
+  not a failure. Rewrite that part of the README to one
   current bullet or paragraph per Steps 7 and 8, and re-run until exit 0. A violation in a
   project this compose didn't touch was already on `main`: fix it the same way in this compose.
 
