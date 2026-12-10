@@ -1581,12 +1581,14 @@ recovery is much simpler, because the PR object itself was never lost:
 
 ```bash
 git fetch origin main
-git rebase origin/main   # no --onto, no SHA-hunting needed
+git fetch origin pull/<parent>/head
+git rebase --onto origin/main $(git merge-base HEAD FETCH_HEAD)   # a plain rebase conflicts on a multi-commit parent
 ```
 
-Git's patch-id matching recognizes the parent's now-squashed commits as content-identical to what's
-already on `main` (`dropping <sha> ... -- patch contents already upstream`) and drops them on its
-own, leaving only the child's own commit(s) — no need to locate `<parent-tip-SHA>` by hand. Fetch
+`git fetch origin pull/<parent>/head` fetches the parent's last head, which GitHub keeps after the
+branch is deleted, and `git merge-base HEAD FETCH_HEAD` is the point the child forked from, so the
+rebase replays only the child's own commit(s). A plain `git rebase origin/main` works only for a
+one-commit parent; see [Detail: Stacked squash](#detail-stacked-squash) for why. Fetch
 again and force-push with `--force-with-lease` (see the bare-`--force` runbook below for why the
 fetch has to come first), and the *same* PR goes back to `CLEAN`/`MERGEABLE` — no new PR needed,
 unlike the orphan case above.
@@ -1595,7 +1597,7 @@ Motivating incident: career-playbook [#587](https://github.com/brownm09/career-p
 (Step 4.7) / [#591](https://github.com/brownm09/career-playbook/pull/591) (Step 4.8, which superseded
 the orphaned #588) for the orphan case; career-playbook [#923](https://github.com/brownm09/career-playbook/pull/923)
 stacked on parent [#878](https://github.com/brownm09/career-playbook/pull/878) (2026-07-27) for the
-survives-and-simple-rebase case — full incident trace: [dev-env#457](https://github.com/brownm09/dev-env/issues/457).
+survives-and-rebase case — full incident trace: [dev-env#457](https://github.com/brownm09/dev-env/issues/457).
 
 ### Bare `--force` after rebase auto-closes any open PR on the target branch
 
@@ -2383,7 +2385,7 @@ Motivating incident: [win11-init-tools PR #46](https://github.com/brownm09/win11
 
 ### Detail: Stacked squash
 
-#### Squash-merging a stacked PR's base leaves the child `CONFLICTING` — a plain rebase fixes it
+#### Squash-merging a stacked PR's base leaves the child `CONFLICTING` — a rebase `--onto` fixes it
 
 **Pattern:** When a child PR's base is another (still-open) PR's branch and that parent gets squash-merged, the child's diff goes `CONFLICTING`/`DIRTY` the moment the parent's branch is deleted (whether via an explicit `gh api -X DELETE .../git/refs/heads/<branch>` call or a repo's own auto-delete-on-merge setting) — `main` now carries the parent's **squashed** content, while the child branch still carries the parent's **original, unsquashed** commits underneath its own, so a 3-way merge sees the parent's changes on both sides at once. GitHub auto-retargets the child's `baseRefName` to the repo's default branch when its old base branch disappears, but retargeting alone doesn't fix the diff.
 
@@ -2391,15 +2393,19 @@ Motivating incident: [win11-init-tools PR #46](https://github.com/brownm09/win11
 
 **Symptom:** `gh pr view <child> --json mergeable,mergeStateStatus` reports `"mergeable":"CONFLICTING"`, `"mergeStateStatus":"DIRTY"` right after the parent merges, even though the child's own file changes don't actually overlap the parent's.
 
-**Fix:**
+**Fix:** replay only the child's own commits, the ones after the point where it forked from the parent:
 ```bash
 git fetch origin main
-git rebase origin/main   # no --onto, no SHA-hunting — patch-id matching drops the
-                         # now-squashed parent commits on its own ("patch contents already upstream")
-git fetch origin && git push --force-with-lease   # fetch first — see the bare-`--force` runbook above
+git fetch origin pull/<parent>/head                         # the parent's last head; GitHub keeps it after the branch is deleted
+git rebase --onto origin/main $(git merge-base HEAD FETCH_HEAD)
+git fetch origin && git push --force-with-lease             # fetch first — see the bare-`--force` runbook above
 ```
 
-Motivating incident: career-playbook [#923](https://github.com/brownm09/career-playbook/pull/923), stacked on parent [#878](https://github.com/brownm09/career-playbook/pull/878), 2026-07-27 — full detail: [dev-env#457](https://github.com/brownm09/dev-env/issues/457).
+**Why not a plain `git rebase origin/main`.** Rebase skips a commit only when its patch-id equals one already upstream, one to one. A squash merge puts the parent's N commits on `main` as one commit, so with N = 1 the patch-ids match and the parent's commit is dropped ("patch contents already upstream"), but with N > 1 none of them matches the combined squash and git replays each of the parent's original commits against a `main` that already holds their combined effect. That conflicts, file after file, from the first inherited commit. Any parent that went through a review-revision round has N > 1, so this is the common case. A two-commit parent reproduces it: the plain rebase stops on a conflict, the `--onto` form above finishes clean ([dev-env#1038](https://github.com/brownm09/dev-env/issues/1038)). `git merge-base HEAD FETCH_HEAD` is the commit the child forked from, which also covers a parent that took more commits after the child branched.
+
+**A clean rebase is not a correct one.** If the parent took commits after the child forked, the `--onto` form can still stop on real conflicts, and an automatic merge that git resolves silently can still leave code that no longer fits: in the lifting-logbook incident a test kept a variable name only the discarded side had. After resolving any stacked-PR rebase, run the project's typecheck or build before pushing.
+
+Motivating incidents: career-playbook [#923](https://github.com/brownm09/career-playbook/pull/923), stacked on parent [#878](https://github.com/brownm09/career-playbook/pull/878), 2026-07-27 ([dev-env#457](https://github.com/brownm09/dev-env/issues/457), which recorded the `--onto` form); lifting-logbook [#919](https://github.com/merickvaughn/lifting-logbook/pull/919), where the plain-rebase simplification that replaced it conflicted on about 15 files ([dev-env#1038](https://github.com/brownm09/dev-env/issues/1038)).
 
 ### Detail: EOL retrofit
 
