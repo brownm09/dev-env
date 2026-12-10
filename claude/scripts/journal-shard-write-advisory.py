@@ -84,6 +84,7 @@ try:
         parse_manifest_text,
     )
     from _journal_shards import shard_number
+    import _journal_canon  # dev-env#1409: one journal-path resolver
 except Exception:
     # Module-level import failure would otherwise crash before main()'s own
     # try/except is ever reached, escaping the safe-exit guard entirely (an
@@ -95,7 +96,7 @@ MAX_CANDIDATES = 20
 MAX_SHARD_BYTES = 1_048_576
 MAX_FILES_SHOWN = 10
 MAX_COMMAND_CHARS = 2_000
-JOURNAL_FALLBACK = Path.home() / "Git" / "engineering-journal"
+JOURNAL_FALLBACK = _journal_canon.home_journal_repo()
 
 # Raw scans over the whole command text — see module docstring for why this is
 # deliberately not `scan_top_level`-anchored. `re.ASCII` restricts `\w` to plain

@@ -43,8 +43,8 @@ What it checks, and why each one matters on a second machine (dev-env#1114, part
 - The global core.hooksPath exists, and every clone under ~/Git whose effective hooks
   directory is not the global one -- those repos silently skip the ADR-005 pre-push
   guards (#1108).
-- ~/Git/engineering-journal exists and contains origin/draft/<today> when another machine
-  or session already pushed it (#1111).
+- The journal clone (~/Git/engineering-journal, or DEV_ENV_JOURNAL_PATH) exists and contains
+  origin/draft/<today> when another machine or session already pushed it (#1111).
 - dev-env's gitignored .claude/hook-config.json, which the project-board hook needs.
 - This machine's routine-host flag in ~/.claude/machine.json (#1110) -- informational.
 - Each machine-local install in claude/machine-installs.json (#1397): its scheduled tasks
@@ -77,6 +77,7 @@ from typing import Callable, Iterable, NamedTuple
 import _winsubp  # noqa: F401  -- UTF-8 decoding + no console flash for child processes (ADR-007)
 import _machine_installs
 import _repo_scan
+import _journal_canon
 # The files a hook command names, extracted exactly as the settings sync's hooks_guard does
 # (ADR-148), so the doctor and the sync can never disagree about which files a hook needs.
 from _settings_sync import py_tokens
@@ -93,7 +94,7 @@ HOME = Path.home()
 CLAUDE_HOME = HOME / ".claude"
 GIT_ROOT = HOME / "Git"
 EXPECTED_DEV_ENV = GIT_ROOT / "dev-env"
-JOURNAL = GIT_ROOT / "engineering-journal"
+JOURNAL = _journal_canon.home_journal_repo()  # DEV_ENV_JOURNAL_PATH honored (dev-env#1409)
 
 # What setup.sh links: CLAUDE_FILE_LINKS + CLAUDE_DIR_LINKS + CLAUDE_JUNCTION_LINKS into
 # ~/.claude, and HOME_LINKS into the home directory. test_dev_env_doctor.py pins both against

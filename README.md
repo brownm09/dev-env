@@ -14,6 +14,7 @@ Development environment configuration for cross-device use.
 | `claude/hooks/` | `~/.claude/hooks/` (directory symlink) | Global git hooks — the target of the global `core.hooksPath` ([ADR-005](docs/adr/005-global-core-hooks-path.md)) |
 | `claude/routines/` | `~/.claude/routines/` (junction) | Scheduled-task source definitions — registering a live task is a separate step, see [Routines](#routines) |
 | `claude/templates/` | `~/.claude/templates/` (directory symlink) | Document templates, read at runtime by skills |
+| `claude/cloud/` | *not linked*; `setup.sh` is pasted into a cloud environment | The setup script that installs dev-env in a Claude Code cloud session — see [Cloud environment setup](docs/REFERENCE.md#cloud-environment-setup) |
 | `claude/mods/` | *installed as a plugin marketplace* (not linked), read from this folder | Claude Code mods: panes and rows the app draws beside the chat — see [Mods](#mods) |
 
 ## Setup

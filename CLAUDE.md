@@ -37,7 +37,7 @@ with neither a row nor an entry, or a script in `claude/scripts/` with neither a
 test.
 
 **Run the whole suite** with `py -3 claude/scripts/run-hook-tests.py`, exactly what
-`.github/workflows/hook-tests.yml` runs on `windows-latest` for every `pull_request`
+`.github/workflows/hook-tests.yml` runs its suite on `windows-latest` (plus a small Linux job for the cloud setup) for every `pull_request`
 ([ADR-103](docs/adr/103-shared-hookout-emitter.md)). It first waits for a machine-wide test slot,
 possibly behind other sessions' suites, so run it in the background. When changing a script, also run its item's
 command, or the `Run:` line of each test `git grep` finds, before `gh pr create`. A one-line map

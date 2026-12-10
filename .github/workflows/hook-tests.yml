@@ -101,3 +101,34 @@ jobs:
           mkdir -p "$TMPDIR"
           export TMPDIR TMP="$TMPDIR" TEMP="$TMPDIR"
           python claude/scripts/run-hook-tests.py
+
+  cloud:
+    name: Cloud bootstrap tests (linux)
+    # claude/cloud/setup.sh and the sync's home relocation target Linux cloud sessions, where
+    # test_cloud_setup.py runs; on the Windows job above it skips (dev-env#1409, ADR-174).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Configure git identity
+        run: |
+          git config --global user.email "dev-env-ci@users.noreply.github.com"
+          git config --global user.name "dev-env CI"
+          git config --global init.defaultBranch main
+
+      - name: Lint the cloud setup script
+        run: shellcheck claude/cloud/setup.sh
+
+      - name: Run the cloud tests
+        run: |
+          python claude/scripts/tests/test_cloud_setup.py
+          python claude/scripts/tests/test_settings_sync.py

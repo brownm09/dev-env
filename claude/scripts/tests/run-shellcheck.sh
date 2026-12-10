@@ -31,7 +31,7 @@ fi
 # Enumerate shell files: *.sh under scripts/ (+ test dirs) plus #!sh hook files.
 mapfile -t FILES < <(
   {
-    ls claude/scripts/*.sh claude/scripts/tests/*.sh claude/hooks/tests/*.sh 2>/dev/null
+    ls claude/scripts/*.sh claude/scripts/tests/*.sh claude/hooks/tests/*.sh claude/cloud/*.sh 2>/dev/null
     for f in claude/hooks/*; do
       # `.*sh\b` (not `\bsh\b`): the interpreter basename ENDS in sh — matches
       # `#!/bin/sh`, `#!/usr/bin/env bash`, `zsh`. A leading `\b` would miss

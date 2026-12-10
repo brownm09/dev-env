@@ -55,7 +55,7 @@ from _worktree_topology import (
 # mirrors pre-tool-use-canonical-mutate-guard.py's CANONICAL_MUTATE_GUARD_JOURNAL_PATH.
 # Constant + env-var-override resolution now single-sourced in _journal_canon.py
 # (dev-env#982, ADR-133) — three other hooks duplicated this identical pattern. The
-# former default, `Path.home() / "Git" / "engineering-journal"`, is a verified no-op
+# former default, `~/Git/engineering-journal`, is a verified no-op
 # equivalent to _journal_canon.DEFAULT_JOURNAL_PATH on this machine.
 JOURNAL_REPO = Path(_journal_canon.resolve_journal_path("JOURNAL_CANONICAL_GUARD_REPO_PATH"))
 

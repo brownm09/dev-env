@@ -106,7 +106,8 @@ from _gh_issue_state import (
     repo_from_issue_url,
 )
 
-JOURNAL_REPO = Path.home() / "Git" / "engineering-journal"
+import _journal_canon  # dev-env#1409: one journal-path resolver
+JOURNAL_REPO = _journal_canon.home_journal_repo()
 
 # The status vocabulary, defined once so code, tests, and callers can never drift apart on the
 # literal strings (found already drifted once within this same PR -- an early draft of

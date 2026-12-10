@@ -111,9 +111,12 @@ class Env:
     def __exit__(self, *exc):
         shutil.rmtree(self.root, ignore_errors=True)
 
-    def sync(self):
+    def sync(self, home: str = _settings_sync.AUTHOR_HOME, posix: bool = False):
+        # Defaults to the author's own Windows home, where relocation is a no-op, so the
+        # sections below pin the sync itself; section [9] pins relocation (dev-env#1409).
         return _settings_sync.sync(
-            self.shared, self.live, self.backups, self.launcher_src, self.launcher_dest
+            self.shared, self.live, self.backups, self.launcher_src, self.launcher_dest,
+            home=home, posix=posix,
         )
 
     def live_data(self) -> dict:
@@ -694,6 +697,109 @@ n_walked = len(list(_settings_sync.iter_hook_entries(shipped_hooks)))
 n_entries = sum(len(group["hooks"]) for groups in shipped_hooks.values() for group in groups)
 check(n_walked > 0 and n_walked == n_entries,
       f"walker reaches every hook entry in the shipped settings ({n_walked}/{n_entries}), not a vacuous subset")
+
+
+# --- 9. relocation to this machine's home (dev-env#1409, ADR-139 Amendment 1) -------------
+
+print("\n[9] owned keys are moved to this machine's home; permissions are never widened")
+
+AUTHOR = _settings_sync.AUTHOR_HOME
+CMD = f"pyw -3 {AUTHOR}/.claude/hook-launch.py {AUTHOR}/.claude/scripts/x.py"
+RELOC_SHARED = {
+    "hooks": {"Stop": [{"hooks": [{"type": "command", "command": CMD}]}]},
+    "permissions": {
+        "allow": [f"Write({AUTHOR}/.claude/scratch/**)", f"Bash(rm -f {AUTHOR}/.claude/scratch/*)",
+                  "Bash(node -e *)", f"Edit({AUTHOR}ing/x)"],
+        "deny": ["PowerShell"],
+        "defaultMode": "plan",
+    },
+    "env": {"KEEP": f"{AUTHOR}/seed-value"},
+}
+
+
+def first_command(settings: dict) -> str:
+    return _settings_sync._hook_commands(settings["hooks"])[0]
+
+
+linux = _settings_sync.relocate_owned(RELOC_SHARED, "/home/user", posix=True)
+check(first_command(linux) == "python3 /home/user/.claude/hook-launch.py /home/user/.claude/scripts/x.py",
+      "a fake Linux home: pyw -3 + author paths -> python3 + <home> paths")
+check(linux["permissions"]["allow"] == [
+    "Write(//home/user/.claude/scratch/**)", "Bash(rm -f /home/user/.claude/scratch/*)",
+    "Bash(node -e *)", f"Edit({AUTHOR}ing/x)",
+], "permission rules get the prefix rewritten at a path boundary only; a file-tool rule takes //")
+check(linux["permissions"]["deny"] == ["PowerShell"] and linux["permissions"]["defaultMode"] == "plan",
+      "deny rules and defaultMode are unchanged")
+check(linux["env"] == RELOC_SHARED["env"], "seed keys are never rewritten")
+check(AUTHOR in first_command(RELOC_SHARED), "the input is not mutated")
+
+spaced = _settings_sync.relocate_owned(RELOC_SHARED, "/home/Jane Doe", posix=True)
+check(_settings_sync.py_tokens(first_command(spaced)) == [
+    "/home/Jane Doe/.claude/hook-launch.py", "/home/Jane Doe/.claude/scripts/x.py"],
+      "a home with a space is quoted per argument, so the guard reads each path whole")
+check(spaced["permissions"]["allow"][:2] == [
+    "Write(//home/Jane Doe/.claude/scratch/**)", f"Bash(rm -f {AUTHOR}/.claude/scratch/*)"],
+      "a home with a space: the Bash rule is left alone, since unquoted it would reach /home/Jane")
+
+windows_other = _settings_sync.relocate_owned(RELOC_SHARED, "C:/Users/someone", posix=False)
+check(first_command(windows_other).startswith("pyw -3 C:/Users/someone/.claude/hook-launch.py"),
+      "another Windows home: prefix rewritten, pyw -3 kept")
+
+check(_settings_sync.relocate_owned(RELOC_SHARED, AUTHOR, posix=False) is RELOC_SHARED,
+      "the author home on Windows is a no-op")
+
+for unsafe in ("", "/", "C:", "C:/", "/home/*", "/home/u?", "/home/[ab]", "/home/a)b", '/home/"q',
+               "/home/a$b", "/home/a`b", "/home/a&b", "/home/a;b", "/home/a|b", "/home/a>b",
+               "/home/a\\b", "/home/a\tb"):
+    check(_settings_sync.relocate_owned(RELOC_SHARED, unsafe, posix=True) is RELOC_SHARED,
+          f"unsafe home {unsafe!r}: refused, so no rule is widened")
+
+
+def never_widened(before: dict, after: dict, home: str) -> bool:
+    """Same rules, same order, each equal to its source with only the author prefix
+    replaced (by `//<home>` in a file-tool rule) -- and no glob character introduced."""
+    for kind in ("allow", "deny", "ask"):
+        old, new = before.get(kind, []), after.get(kind, [])
+        if len(old) != len(new):
+            return False
+        for o, n in zip(old, new):
+            moved = home if o.startswith("Bash(") else "/" + home
+            if n != o.replace(AUTHOR + "/", moved + "/") or n.count("*") != o.count("*"):
+                return False
+    return True
+
+
+real_shared = _settings_sync.read_json(_settings_sync.SHARED_PATH) or {}
+real_linux = _settings_sync.relocate_owned(real_shared, "/home/user", posix=True)
+check(never_widened(real_shared["permissions"], real_linux["permissions"], "/home/user"),
+      "the real shipped permissions: every rule rewritten in place, none widened")
+# A rule left unrewritten matches nothing here: harmless for allow, but a deny or ask rule
+# would stop protecting. None may name the author home.
+check(not any(AUTHOR in rule for kind in ("deny", "ask")
+              for rule in real_shared["permissions"].get(kind, [])),
+      "no shipped deny or ask rule names the author home")
+real_cmds = _settings_sync._hook_commands(real_linux["hooks"])
+check(real_cmds and all(c.startswith("python3 /home/user/.claude/hook-launch.py ") for c in real_cmds)
+      and not any(AUTHOR in c for c in real_cmds),
+      f"the real shipped hooks: all {len(real_cmds)} commands run python3 from the fake home")
+
+# End to end: a sync on a fake Linux home writes commands that name it, and they pass the
+# guard because the files exist there.
+with Env() as env:
+    home = (env.root / "home").as_posix()
+    write_json(env.shared, dict(env.shared_data, hooks=RELOC_SHARED["hooks"],
+                                permissions=RELOC_SHARED["permissions"]))
+    (env.root / "home" / ".claude" / "scripts" / "x.py").write_text("pass\n", encoding="utf-8")
+    result = env.sync(home=home, posix=True)
+    data = env.live_data()
+    check(result.error is None and not (result.note or "").count("NOT applied"),
+          "a fake Linux home: the relocated hooks pass the guard")
+    check(first_command(data) == f"python3 {home}/.claude/hook-launch.py {home}/.claude/scripts/x.py",
+          "settings.json hook commands name the fake home")
+    rule_home = "/" + home if home.startswith("/") else home
+    check(data["permissions"]["allow"][0] == f"Write({rule_home}/.claude/scratch/**)",
+          "settings.json permission rules name the fake home")
+    check(not env.sync(home=home, posix=True).changed, "a second relocated sync is a no-op")
 
 print(f"\nResults: {PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

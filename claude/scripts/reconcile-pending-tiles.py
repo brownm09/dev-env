@@ -168,7 +168,8 @@ from _gh_issue_state import (
     should_stop_paging,
 )
 
-JOURNAL_REPO = Path.home() / "Git" / "engineering-journal"
+import _journal_canon  # dev-env#1409: one journal-path resolver
+JOURNAL_REPO = _journal_canon.home_journal_repo()
 SENTINEL_PREFIX = "pending-tiles-reconciled-"
 
 # Index lines shown before truncating. The full total and the dropped count are always

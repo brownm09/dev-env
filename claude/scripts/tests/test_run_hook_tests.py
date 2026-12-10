@@ -307,6 +307,25 @@ def test_run_with_retries_on_attempt_called_per_attempt_with_final_flag():
 
 
 # ---------------------------------------------------------------------------
+# main: environment handed to the test processes
+# ---------------------------------------------------------------------------
+
+
+def test_runner_drops_the_session_journal_override():
+    # A cloud session exports it, and the test processes would inherit it (dev-env#1409).
+    before = os.environ.get("DEV_ENV_JOURNAL_PATH")
+    os.environ["DEV_ENV_JOURNAL_PATH"] = "/somewhere/journal"
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            mod.main(["--list"])
+        assert os.environ.get("DEV_ENV_JOURNAL_PATH") is None
+    finally:
+        os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
+        if before is not None:
+            os.environ["DEV_ENV_JOURNAL_PATH"] = before
+
+
+# ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
 
