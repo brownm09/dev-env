@@ -151,6 +151,40 @@ action, loses or writes nothing, and isn't from a `fail` or `partial` accessibil
 - **Cost of the choice:** a session could use `accepted` to skip a fix it should make. The bar
   above, the user reading each reason before approving, and Step 2h's check bound that.
 
+## Amendment (2026-12-10) — desktop and phone sizes, and native mobile apps
+
+The task test ran once, at whatever size the browser opened, and `/signoff` added one phone
+screenshot in one theme. Nothing exercised a page's phone layout or touch, and a native mobile app
+(lifting-logbook's Expo app) had no path at all, though an Android emulator was set up for it. The
+user asked that web UIs be checked at both sizes and mobile UIs handled
+([dev-env#1575](https://github.com/brownm09/dev-env/issues/1575)), and chose how:
+
+- **The same tester repeats the tasks at the second size.** A web page used on phones is tested at
+  desktop (1280 by 800) then phone (375 by 812, touch emulated by the built-in browser's mobile
+  preset), one task table per size. A page reachable only on the machine serving it, or that its
+  project calls desktop-only, is tested at desktop size and says why. A native app runs its tasks on
+  the Android emulator `pixel_8_api_36`, driven with `adb`; iOS isn't available and is recorded as
+  untested.
+- **Rejected: a second fresh tester for the second size.** It would catch first-use confusion
+  peculiar to the phone layout, which the repeating tester, already knowing the UI, can miss, but
+  it doubles the cost (about 100,000 subscription tokens per run, Amendment 1).
+- **Rejected: screenshots and measurements only at phone size.** Cheapest, but menus, taps and
+  scrolling at phone size are never used, which is what the user asked to have checked.
+- **Measured, not judged, at phone size.** The session adds two accessibility rows itself: no
+  sideways scrolling at 320 CSS px ([WCAG 2.2 SC 1.4.10](https://www.w3.org/TR/WCAG22/#reflow))
+  and controls of at least 24 by 24 CSS px
+  ([SC 2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)); for a native app, every
+  tappable element named and at least 48 by 48 dp
+  ([Android accessibility guidance](https://developer.android.com/guide/topics/ui/accessibility/apps)).
+- **Screenshots follow the sizes tested:** every theme at desktop and phone size (ADR-170's Step 2b
+  had phone in one theme only), and light and dark from the emulator for a native app. `/review`
+  Step 2h reports a one-size test with no desktop-only reason, and a readout missing its phone
+  images, as non-blocking gaps.
+- **Cost of the choice:** roughly 30 to 50 percent more tester tokens on a page used on phones,
+  and a blind spot for first-use confusion that appears only on the phone. Calibration
+  (Amendment 1) covered one size; the second-size run is uncalibrated, so its findings stay
+  non-blocking like the rest.
+
 ## References
 
 The full source list, with each source's load status and the searches run, is section 6 of the

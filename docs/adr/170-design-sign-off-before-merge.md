@@ -242,6 +242,8 @@ described the screens; the user had to run the branch to see them.
 **Decision.** When a sign-off PR changes what a person sees in a browser or app window, `/signoff`
 Step 2b captures each changed screen at the head commit, in every theme and colour mode, plus a
 phone-width view for a web page used on phones, from the same no-writes UI the usability test uses.
+(Widened by [ADR-173](173-usability-evidence.md)'s 2026-12-10 amendment: every theme at each screen
+size tested, and a native app from the Android emulator.)
 The session sends the files with `SendUserFile` before asking, and the readout gets a
 `## Screenshots` section embedding them. Output read as text (hook messages, command output, skill
 instructions) is quoted, as before. A carried-forward approval keeps the earlier screenshots, since
