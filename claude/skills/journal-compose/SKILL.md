@@ -238,7 +238,10 @@ If it prints `C:/Users/brown/Git/engineering-journal/.git` (the session's direct
 canonical or any worktree of it), call the **`EnterWorktree` tool with `path` set to `$WT`'s
 literal path**. That makes `$WT` this session's own worktree, for the coordinator and every
 Phase 1 subagent, so Write and Edit reach it directly; Step 11 leaves it with `ExitWorktree`
-before removing it. Any other output (a dev-env session, or a folder that is not a repository)
+before removing it. If `EnterWorktree` refuses, do not stop: draft each file in
+`C:/Users/brown/.claude/scratch/` with Write and copy it into `$WT` with Bash `cp` (a README edit:
+a Python script written to scratch and run with `py -3 <file>`, never an inline `-c`), and record
+the refusal as a #1119 occurrence (Step 6.7's counter) with the tool's message. Any other output (a dev-env session, or a folder that is not a repository)
 means skip this: the app does not restrict a worktree of a different repo. Every command in this
 skill uses absolute paths, so the move changes nothing else.
 
