@@ -49,7 +49,7 @@ costs in tokens and in the user's attention, with primary sources. Two facts sha
 3. **Every reported problem is checked against the code,** then fixed in the PR (the task re-run) or
    filed. A pass is weak evidence; a failure or hesitation is a finding.
 4. **One form, one file.** [`claude/templates/usability-evidence.md`](../../claude/templates/usability-evidence.md)
-   holds the steps and the PR-body form. `/review` Step 2h checks the section against it and reports
+   holds the steps and the PR-body form. `/review` Step 2i checks the section against it and reports
    gaps as non-blocking findings. `/signoff` copies it into the readout after Design decisions, with
    a **Try it yourself** line so the user can run the same tasks before approving; that is offered,
    not required.
@@ -141,7 +141,7 @@ and 29) asked whether a trivial one, such as a small help line the tester paused
 an issue. The user decided ([dev-env#1495](https://github.com/brownm09/dev-env/issues/1495)) to add
 a third disposition, `accepted: <why>`, for a confirmed problem that stopped no task, cost no wrong
 action, loses or writes nothing, and isn't from a `fail` or `partial` accessibility check. The reason is carried into the
-`/signoff` readout, where the user can still ask for the fix; `/review` Step 2h reports an
+`/signoff` readout, where the user can still ask for the fix; `/review` Step 2i reports an
 `accepted` problem that doesn't meet that bar.
 
 - **Rejected: keep fix-or-file and say so plainly.** Nothing slips through, but every cosmetic
@@ -149,7 +149,7 @@ action, loses or writes nothing, and isn't from a `fail` or `partial` accessibil
 - **Rejected: always fix a trivial one in the PR.** Keeps the backlog clean, but forces another
   commit and task re-run for cosmetic points, the loop #1496 had to stop by rule.
 - **Cost of the choice:** a session could use `accepted` to skip a fix it should make. The bar
-  above, the user reading each reason before approving, and Step 2h's check bound that.
+  above, the user reading each reason before approving, and Step 2i's check bound that.
 
 ## References
 

@@ -100,7 +100,7 @@ Otherwise, or if that call fails, set LINKED_ISSUE="none" and judge scope from P
 PR_BODY alone.
 
 Store **DESIGN_SIGNOFF** from PR_BODY's `## Design sign-off` section: `yes` or `no` from its
-`Required:` line, or `missing` (ADR-170). Step 2h checks it, and Step 8 uses it.
+`Required:` line, or `missing` (ADR-170). Step 2i checks it, and Step 8 uses it.
 
 **If DIFF_MODE is true:**
 
@@ -605,7 +605,60 @@ Proceed to Step 2h.
 
 ---
 
-## Step 2h — Design sign-off classification
+## Step 2h — Competing-PR check
+
+Applies to PR_URL mode only. Skip it if DIFF_MODE is true: a pasted diff has no linked issue.
+Note "DIFF_MODE: competing PRs not checked."
+
+A PR that another PR already superseded is not worth reviewing, and merging it can silently
+revert the other PR's decision. Look before analysis, not after.
+
+1. **Other PRs that close the same issue.** For each issue number N in `closingIssuesReferences`
+   (fetched in Step 2g), list the candidate PRs, open or merged:
+
+   ```bash
+   gh pr list --repo <OWNER>/<REPO> --search "<N>" --state all --json number,title,state,mergedAt
+   ```
+
+   Add `--limit 100` when the repo is busy: the default is 30 results.
+
+   The search also matches N as plain text, and this output carries no body, so read each
+   candidate other than this PR: `gh pr view <M> --repo <OWNER>/<REPO> --json closingIssuesReferences,body`.
+   A **competitor** is a PR whose own `closingIssuesReferences` includes N, or whose body has a
+   `Closes`, `Fixes` or `Resolves` line naming N. A PR that only mentions N (a "filed #N" or
+   "follow-up in #N" line, a sibling PR of a multi-PR initiative) is not one. Closed, unmerged
+   PRs are not competitors.
+2. **ADR number collisions.** For each ADR file the diff adds (CHANGED_FILE_LIST entries with
+   `changeType` `ADDED` under `docs/adr/`), take its number from the leading digits of the file
+   name (`docs/adr/173-usability-evidence.md` is 173). Compare it with the ADR directory listing
+   on the repository's default branch (`gh repo view <OWNER>/<REPO> --json defaultBranchRef --jq .defaultBranchRef.name`;
+   `baseRefName` differs on a stacked PR),
+   `gh api "repos/<OWNER>/<REPO>/contents/docs/adr?ref=<default-branch>" --jq '.[].name'`, and with
+   the files every other open PR (not this one) adds: list them with
+   `gh pr list --repo <OWNER>/<REPO> --state open --json number`, then run
+   `gh pr diff <N> --name-only` on each, keeping only paths under `docs/adr/` whose number matches
+   (a PR that edits an existing ADR with that number is not a collision: check its file's
+   `changeType` with `gh pr view <N> --json files` when unsure). ADRs are numbered by hand, and two with the same number
+   only fail validation once both are on one ref. A hit names the colliding file, and for an
+   open PR the PR that adds it.
+
+**On a hit, stop before Step 3 and ask.** Name the competing PR (or colliding file), whether it
+merged or is open, and whether its diff overlaps this one (compare `gh pr diff <M> --name-only` with CHANGED_FILE_LIST). Put it to the user through
+`AskUserQuestion`, as [ADR-125](../../../docs/adr/125-check-open-pr-before-implementing-issue.md)
+describes, for a merged competitor and an open one alike. Options, in this order:
+**Stop (Recommended)**, **Review anyway**. Continue only on **Review anyway**.
+
+A declined answer, no response, or a non-interactive session (including one without
+`AskUserQuestion`) stops, and the stop leaves a trail: unless `--no-comment` is set, post one
+short PR comment saying the review stopped, which PR or file caused it, and that re-running
+`/review` and choosing **Review anyway** overrides it. With `--no-comment`, print that message
+instead. Never post a review marker for a stopped review.
+
+No hit: proceed to Step 2i.
+
+---
+
+## Step 2i — Design sign-off classification
 
 Applies to PR_URL mode only; skip it in DIFF_MODE. It runs here, once, for both analysis paths.
 
@@ -795,7 +848,7 @@ is appropriately scoped or should be split.>
 ---
 
 ### Design decisions
-<Include when DESIGN_SIGNOFF is `yes`, or when Step 2h found that it should be. Written for the
+<Include when DESIGN_SIGNOFF is `yes`, or when Step 2i found that it should be. Written for the
 user, who signs off with `/signoff` (ADR-170): plain words, no jargon they'd need to look up.>
 
 **Driving attributes:** <the 2-3 qualities this change is mainly about, e.g. usability of the
@@ -981,6 +1034,9 @@ If POST_COMMENT is false (i.e., `--no-comment` was passed), or DIFF_MODE is true
   `MSYS_NO_PATHCONV=1 git show origin/<headRefName>:<path>` (see the next note for why the
   prefix is not optional). The local tree may be stale or on a different branch, producing
   false "still outstanding" results.
+  Before recommending merge, compare the PR head with the current default branch
+  (`git fetch origin <default-branch>`, then `git log <head>..origin/<default-branch>`): a
+  branch cut before a related merge can revert that merged work without a conflict.
 - **Remote reads on Windows — `git show <ref>:<path>` mangles, silently.** Git-Bash/MSYS path
   conversion rewrites a `<ref>:<path>` argument into a single Windows-style token —
   `origin/main:.github/workflows/x.yml` becomes `origin\main;.github\workflows\x.yml` — and git
