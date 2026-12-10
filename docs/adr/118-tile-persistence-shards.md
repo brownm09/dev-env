@@ -552,3 +552,33 @@ check at all.
 
 **References:** [ADR-131](131-retro-chain-idempotent-refill.md) — the mechanism this field supports;
 [dev-env#967](https://github.com/brownm09/dev-env/issues/967) — tracking issue.
+
+## Amendment 7 (2026-12-10, dev-env#1093) — two shards for one issue: the later spawn wins at compose
+
+**Context.** This ADR keys a shard by issue number and assumes one tile per issue, but nothing
+enforces that. On 2026-09-03 and 2026-09-04 two sessions each tiled career-playbook#1471, each
+adding `tiles/1471.json` on its own draft branch. The 2026-09-04 compose (engineering-journal
+PR #247) hit an add/add in `journal-compose-replay.sh`, which correctly refused to guess and
+exited 2, so an unattended compose stopped for a judgement a person then made by hand: keep the
+newer shard.
+
+**Decision.** `journal-compose-replay.sh` resolves that one shape itself. When a path matching
+`sessions/<project>/tiles/<N>.json` is changed on both sides and the 3-way merge fails, the side
+with the later `spawned` date is kept (origin/main's on a tie or a missing date, since it is
+already on disk), and the choice is printed on a `TILE_SHARD_KEPT=` line with a NOTE asking the
+composer to name it in the PR body. Every other both-sides conflict still exits 2.
+
+**Why the later spawn.** A shard is a complete one-shot record of how to restart a tile, not prose
+to splice, so there is nothing to merge. The later one was written with more of the issue's
+history in view, which is what happened in the incident. The paired issue is the same either way,
+so the only loss is the older prompt's wording, and that stays in git history on the composed
+draft branch.
+
+**Alternatives rejected.** Keeping both, as `<N>.json` and a suffixed copy: readers key on the
+filename being the issue number (the reconcile and re-surface hooks), so a second file would be an
+invalid shard. Merging the JSON field by field: two prompts can't be merged meaningfully. Leaving
+it manual: an unattended compose can't make the call, which is the failure.
+
+**Not done here.** Stopping the duplicate when the second tile is written is
+[dev-env#1554](https://github.com/brownm09/dev-env/issues/1554): the writing session can't see the
+other draft branch's shard without reading remote branches.
