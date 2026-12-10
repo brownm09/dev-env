@@ -661,6 +661,85 @@ def test_checks_that_keep_timing_out_never_force_stop():
     assert not os.path.exists(os.path.join(lifecycle.state_dir(), "unhealthy-since")), "clock started"
 
 
+def _backend_started(minutes_ago, now, engine_seen_minutes_ago=None):
+    """Make the fake backend's process creation time `minutes_ago`, and record the
+    last engine answer `engine_seen_minutes_ago` (None: never)."""
+    lifecycle.process_created = lambda _pid: now - minutes_ago * 60
+    if engine_seen_minutes_ago is not None:
+        lifecycle.mark_engine_seen()
+        stamp = now - engine_seen_minutes_ago * 60
+        os.utime(os.path.join(lifecycle.state_dir(), "engine-seen"), (stamp, stamp))
+
+
+def _with_process_created(test):
+    def wrapped():
+        original = lifecycle.process_created
+        try:
+            test()
+        finally:
+            lifecycle.process_created = original
+    wrapped.__name__ = test.__name__
+    return wrapped
+
+
+@_with_process_created
+def test_a_start_that_never_produced_an_engine_is_force_stopped():
+    # 2026-12-09 10:27: the start returned rc=1, the backend waited 14 hours for the VM's
+    # init control API, and every engine check timed out, so the tick skipped 166 times.
+    _reset_state()
+    now = time.time()
+    _backend_started(lifecycle.WEDGE_SECONDS // 60 + 1, now, engine_seen_minutes_ago=3 * 60)
+    fake = FakeDocker(backend=True, tray=True, failing=("docker version",))
+    _eq(watchdog.tick(runner=fake, now=now), lifecycle.FORCE_STOP, "action")
+    assert fake.ran("docker", "desktop", "stop", "--force"), fake.calls
+
+
+@_with_process_created
+def test_a_start_with_no_engine_inside_the_wedge_limit_is_left_alone():
+    # 2026-11-11: the first start after SVM was enabled ran 7.4 minutes with no engine.
+    _reset_state()
+    now = time.time()
+    _backend_started(8, now)
+    fake = FakeDocker(backend=True, tray=True, failing=("docker version",))
+    _eq(watchdog.tick(runner=fake, now=now), lifecycle.UNKNOWN, "action")
+    assert not fake.ran("docker", "desktop", "stop"), fake.calls
+
+
+@_with_process_created
+def test_an_engine_that_answered_since_its_start_is_never_force_stopped_on_a_timeout():
+    # 2026-12-06: the start succeeded, then checks timed out for hours with containers
+    # running, and the engine answered once in between. That one answer must protect it.
+    _reset_state()
+    now = time.time()
+    _backend_started(3 * 60, now, engine_seen_minutes_ago=60)
+    fake = FakeDocker(backend=True, tray=True, containers=1, failing=("docker version",))
+    _eq(watchdog.tick(runner=fake, now=now), lifecycle.UNKNOWN, "action")
+    assert not fake.ran("docker", "desktop", "stop"), fake.calls
+
+
+@_with_process_created
+def test_an_unreadable_backend_start_time_stops_nothing():
+    _reset_state()
+    now = time.time()
+    lifecycle.process_created = lambda _pid: None
+    fake = FakeDocker(backend=True, tray=True, failing=("docker version",))
+    _eq(watchdog.tick(runner=fake, now=now), lifecycle.UNKNOWN, "action")
+    assert not fake.ran("docker", "desktop", "stop"), fake.calls
+
+
+def test_the_tick_records_an_engine_answer():
+    _reset_state()
+    now = time.time()
+    watchdog.tick(runner=FakeDocker(engine=True, backend=True, tray=True), now=now)
+    assert lifecycle.engine_seen_recently(time.time()), "the tick's answer wasn't recorded"
+
+
+def test_process_created_reads_this_process():
+    created = lifecycle.process_created(os.getpid())
+    assert created is not None and 0 <= time.time() - created < 3600, created
+    _eq(lifecycle.process_created(0), None, "an unreadable process")
+
+
 def test_tick_holds_when_docker_ps_times_out():
     _reset_state()
     now = time.time()
