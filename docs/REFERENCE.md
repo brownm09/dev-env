@@ -2324,6 +2324,7 @@ The local-checkout failure can't stop the server-side merge, but a conflict or a
 
 **Recovery — branch deleted after a failed merge:** push the branch back at its old commit (the PR page or `gh api "repos/{owner}/{repo}/pulls/<N>" --jq .head.sha` gives the SHA), then reopen the PR:
 ```bash
+git fetch origin pull/<N>/head                       # the commit, if this clone doesn't have it
 git push origin <old-head-sha>:refs/heads/<branch>
 gh pr reopen <N>
 ```
