@@ -90,6 +90,7 @@ pinned="$HOME/.dev-env-pinned"
 head="$(cat "$dev_env/.git/HEAD" 2>/dev/null)" || head=""
 case "$head" in
   "ref: refs/heads/"*) branch="branch ${head#ref: refs/heads/}" ;;
+  "") branch="a checkout whose branch can't be read" ;;
   *) branch="a detached commit (${head:0:12})" ;;
 esac
 rm -rf "$pinned.new"
