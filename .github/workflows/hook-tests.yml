@@ -29,6 +29,9 @@ concurrency:
 
 jobs:
   suite:
+    # This name is a required status check on main (ADR-177) and is listed in
+    # main-red-notify.py's TEST_JOBS: rename all three together, or every PR waits
+    # forever on a check that never reports.
     name: Hook & script test suite (windows)
     # windows-latest is faithful to the real runtime: the Windows `py -3`
     # launcher (ADR-007), Git Bash for the *.sh gates, and cp1252 stdio
@@ -109,6 +112,7 @@ jobs:
           python claude/scripts/run-hook-tests.py
 
   cloud:
+    # This name is listed in main-red-notify.py's TEST_JOBS: rename both together.
     name: Cloud bootstrap tests (linux)
     # claude/cloud/setup.sh and the sync's home relocation target Linux cloud sessions, where
     # test_cloud_setup.py runs; on the Windows job above it skips (dev-env#1409, ADR-174).
@@ -142,11 +146,18 @@ jobs:
   main-red-notify:
     name: Report a red main
     needs: [suite, cloud]
-    # Push runs on main only, and only when both test jobs finished (not cancelled).
-    # This job runs merged code, never a PR's, so it may hold a token.
-    if: github.event_name == 'push' && (success() || failure())
+    # Push runs on main only; runs unless the whole workflow run was cancelled, so a
+    # test job that was cancelled or timed out is still reported. This job runs
+    # merged code, never a PR's, so it may hold a token.
+    if: github.event_name == 'push' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One notifier at a time, so two red merges cannot each open an issue. GitHub
+    # keeps one pending job per group and drops older pending ones; that is safe
+    # because the script decides against the tip of main, not this run's commit.
+    concurrency:
+      group: main-red-notify
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
@@ -156,6 +167,7 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
+          sparse-checkout: claude/scripts
 
       - name: Open, update or close the main-red issue
         shell: bash
@@ -166,13 +178,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           OWNER: ${{ github.repository_owner }}
         run: |
-          # main is red when either test job failed, green only when both passed.
-          if [ "$SUITE_RESULT" = failure ] || [ "$CLOUD_RESULT" = failure ]; then
-            RESULT=failure
-          elif [ "$SUITE_RESULT" = success ] && [ "$CLOUD_RESULT" = success ]; then
+          # main is green only when both test jobs passed; any other result
+          # (failure, cancelled, skipped) counts as red.
+          if [ "$SUITE_RESULT" = success ] && [ "$CLOUD_RESULT" = success ]; then
             RESULT=success
           else
-            RESULT="$SUITE_RESULT"
+            RESULT=failure
           fi
           python3 claude/scripts/main-red-notify.py --repo "$GITHUB_REPOSITORY" \
             --sha "$GITHUB_SHA" --result "$RESULT" --run-url "$RUN_URL" \

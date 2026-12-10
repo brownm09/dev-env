@@ -25,13 +25,22 @@ both passed and failed.
 1. `hook-tests.yml` also runs on `push` to `main`. Push runs group by commit and are never
    cancelled, so every merge keeps its own result.
 2. A `main-red-notify` job runs after each push run's two test jobs (`suite` and `cloud`) and calls
-   `claude/scripts/main-red-notify.py`; `main` counts as red when either job failed. A red run opens one issue (or comments on the open one) naming the merge commit, its PR and
-   whether its parent passed; a green run on a commit containing the first red one closes it. The
-   issue mentions the repo owner, so a red `main` reaches a person about one CI run after the merge.
-   The job holds `issues: write` and `actions: read` only, and runs merged code only.
+   `claude/scripts/main-red-notify.py`; `main` counts as red unless both jobs passed. A red run
+   opens one issue (or comments on the open one) naming the merge commit, its PR and whether its
+   parent's test jobs passed. Push runs finish in any order, so the script decides against the tip
+   of `main`, not the order runs finish in: a green run closes the issue only when its commit is
+   still the tip, and a red run opens nothing when a later tip containing it already passed. Commit
+   results come from the test jobs alone, so a failed notifier never makes a commit look red. The
+   job runs one at a time (its own concurrency group) and closes any duplicate issue a race left.
+   The issue mentions the repo owner, so a red `main` reaches a person about one CI run after the
+   merge. The job holds `issues: write` and `actions: read` only, and runs merged code only.
 3. The PR check `Hook & script test suite (windows)` is a required status check on `main` with
    `strict: false`: a red PR cannot merge without `--admin`, but a green PR need not be up to date.
    Once `main` is red, every PR's merge-ref run is red too, so merging stops until a fix lands.
+   Applied with `gh api -X PATCH repos/brownm09/dev-env/branches/main/protection/required_status_checks
+   --input <file>`, where the file holds `{"strict": false, "contexts": ["Hook & script test suite
+   (windows)"]}`. The context is the job's display name, so the workflow comments that name as one
+   to rename only together with this setting.
 
 ## Alternatives rejected
 

@@ -3,14 +3,18 @@
 
 Purpose: Called by the `main-red-notify` job of `.github/workflows/hook-tests.yml` after each push
 run on `main`. A red run opens one issue naming the merge commit and its PR (or comments on the
-open one); a green run on a commit that descends from the first red one closes it. This is how a
-failure that only appears once two PRs are combined reaches a person, attributed to the merge that
-caused it. ADR-177.
+open one); a green run on the current tip of `main` closes it. This is how a failure that only
+appears once two PRs are combined reaches a person, attributed to the merge that caused it. ADR-177.
 
     python3 claude/scripts/main-red-notify.py --repo OWNER/NAME --sha SHA --result success|failure \
-        --run-url URL [--workflow hook-tests.yml] [--notify @login]
+        --run-url URL [--notify @login]
 
-Needs GH_TOKEN with issues: write and actions: read. Prints the action it took.
+Push runs finish in any order, so every decision is made against the tip of `main` when this job
+runs, never against the order runs happen to finish in. A commit's own result, and its parent's,
+come from the test jobs alone (TEST_JOBS), so a failed notifier never makes a commit look red.
+
+Needs GH_TOKEN with issues: write and actions: read. Prints the action it took; a failed `gh`
+call prints gh's stderr and fails the job.
 """
 from __future__ import annotations
 
@@ -20,16 +24,33 @@ import json
 import re
 import subprocess
 import sys
+import time
 
+WORKFLOW = "hook-tests.yml"
+TEST_JOBS = ("Hook & script test suite (windows)", "Cloud bootstrap tests (linux)")
+BOT = "github-actions[bot]"
 MARKER = "<!-- main-red-notify first="
 _MARKER_RE = re.compile(r"<!-- main-red-notify first=([0-9a-f]{7,40}) -->")
 _PR_RE = re.compile(r"\(#(\d+)\)")
+_RED = ("failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale")
 
 
 def pr_number(message: str) -> str | None:
     """The PR a squash or merge commit came from: the last `(#N)` on its title line."""
     found = _PR_RE.findall((message or "").splitlines()[0] if message else "")
     return found[-1] if found else None
+
+
+def jobs_result(jobs) -> str:
+    """success | failure | pending | none, from a run's jobs: only the test jobs count."""
+    tests = [j for j in jobs if j.get("name") in TEST_JOBS]
+    if not tests:
+        return "none"
+    if any(j.get("conclusion") in _RED for j in tests):
+        return "failure"
+    if len(tests) == len(TEST_JOBS) and all(j.get("conclusion") == "success" for j in tests):
+        return "success"
+    return "pending"
 
 
 def _describe(sha: str, pr: str | None) -> str:
@@ -39,80 +60,113 @@ def _describe(sha: str, pr: str | None) -> str:
 def _parent_line(parent: str | None, parent_result: str | None) -> str:
     if not parent:
         return "It has no parent commit to compare with."
+    p = f"`{parent[:8]}`"
     if parent_result == "success":
-        return f"Its parent `{parent[:8]}` passed, so **this merge turned `main` red**."
+        return f"Its parent {p} passed, so **this merge turned `main` red**."
     if parent_result == "failure":
-        return f"Its parent `{parent[:8]}` was already red, so the failure started earlier."
-    return (f"Its parent `{parent[:8]}` has no finished hook-tests run yet, so an earlier merge "
-            "may be the cause: check the parent's run when it finishes.")
+        return f"Its parent {p} was already red, so the failure started earlier."
+    if parent_result == "pending":
+        return (f"Its parent {p} has not finished its hook-tests run yet, so an earlier merge may "
+                "be the cause: check the parent's run when it finishes.")
+    return (f"Its parent {p} has no hook-tests push run (it may have arrived in the same push), so "
+            "an earlier merge may be the cause.")
 
 
-def decide(result, sha, pr, run_url, parent, parent_result, issue, ancestry, notify=""):
+def decide(result, sha, pr, run_url, parent, parent_result, issues, tip, tip_result, ancestry,
+           notify=""):
     """Pick one action. Pure, so the reproduction can drive it.
 
-    issue: None or {"number", "first"}; ancestry(a, b) -> True when a is an ancestor of b (or equal).
-    Returns (action, payload): ("open", (title, body)), ("comment", body), ("close", body),
-    or ("none", reason).
+    issues: open main-red issues, oldest first, each {"number", "first"}. tip: the sha `main`
+    points at now; tip_result: its test result. ancestry(a, b) -> True when a is an ancestor of b
+    (or equal). Returns (action, payload): ("open", (title, body)), ("comment", body),
+    ("close", body), or ("none", reason).
     """
     what = _describe(sha, pr)
     if result == "failure":
-        if issue is None:
+        if not issues:
+            if tip and tip != sha and tip_result == "success" and ancestry(sha, tip):
+                return "none", (f"{sha[:8]} is red but the tip {tip[:8]}, which contains it, "
+                                "already passed: nothing to report")
             title = f"main is red: hook-tests failed at {sha[:8]}" + (f" (#{pr})" if pr else "")
             body = (f"{notify + ' ' if notify else ''}hook-tests failed on `main` at merge {what}.\n\n"
                     f"{_parent_line(parent, parent_result)}\n\nRun: {run_url}\n\n"
-                    "Every PR's CI now runs against this red `main`, and the required check blocks "
-                    "their merges until a fix lands. This issue closes itself when a later commit "
-                    f"passes.\n\n{MARKER}{sha} -->\n")
+                    "Every PR's CI now runs against this red `main`, so the required check stops "
+                    "them merging until a fix lands. This issue closes itself when the tip of "
+                    f"`main` passes.\n\n{MARKER}{sha} -->\n")
             return "open", (title, body)
-        first = issue["first"]
+        first = issues[0]["first"]
         if first and sha != first and ancestry(sha, first):
             return "comment", (f"Also red at {what}, which is earlier than `{first[:8]}`: the failure "
                                f"started at or before this merge. {_parent_line(parent, parent_result)}"
                                f"\n\nRun: {run_url}")
         return "comment", f"Still red at {what}.\n\nRun: {run_url}"
     if result == "success":
-        if issue is None:
+        if not issues:
             return "none", "main is green and no main-red issue is open"
-        first = issue["first"]
-        if first and not ancestry(first, sha):
-            return "none", (f"{sha[:8]} passed but does not contain the first red commit "
-                            f"{first[:8]}: an older run finished late")
-        return "close", f"Green again at {what}.\n\nRun: {run_url}"
+        if tip and sha != tip:
+            return "none", (f"{sha[:8]} passed but is no longer the tip of main ({tip[:8]}): "
+                            "the tip's own run decides")
+        return "close", f"Green again at {what}, the tip of `main`.\n\nRun: {run_url}"
     return "none", f"result {result!r} is neither success nor failure"
 
 
 class GitHub:
     """The few REST calls the job needs, through `gh api`."""
 
-    def __init__(self, repo: str, workflow: str):
-        self.repo, self.workflow = repo, workflow
+    RETRY_DELAYS = (5, 15)
+
+    def __init__(self, repo: str):
+        self.repo = repo
 
     def _api(self, path, *args, data=None):
         cmd = ["gh", "api", path, *args]
         if data is not None:
             cmd += ["--input", "-"]
-        out = subprocess.run(cmd, input=json.dumps(data) if data is not None else None,
-                             capture_output=True, text=True, check=True).stdout
-        return json.loads(out) if out.strip() else None
+        # Only reads are retried: a retried write could post a comment twice.
+        delays = self.RETRY_DELAYS if data is None and "-X" not in args else ()
+        for attempt in range(len(delays) + 1):
+            try:
+                out = subprocess.run(cmd, input=json.dumps(data) if data is not None else None,
+                                     capture_output=True, text=True, encoding="utf-8",
+                                     check=True).stdout
+                return json.loads(out) if out.strip() else None
+            except subprocess.CalledProcessError as e:
+                print(f"[main-red-notify] gh api {path} failed (attempt {attempt + 1}): "
+                      f"{(e.stderr or '').strip()}", file=sys.stderr)
+                if attempt == len(delays):
+                    raise
+                time.sleep(delays[attempt])
 
     def commit(self, sha):
         c = self._api(f"repos/{self.repo}/commits/{sha}")
         parents = c.get("parents") or []
         return (parents[0]["sha"] if parents else None), c["commit"]["message"]
 
-    def run_result(self, sha):
-        runs = self._api(f"repos/{self.repo}/actions/workflows/{self.workflow}/runs"
-                         f"?head_sha={sha}&event=push&per_page=5").get("workflow_runs") or []
-        return runs[0].get("conclusion") if runs else None
+    def tip(self):
+        return self._api(f"repos/{self.repo}/git/ref/heads/main")["object"]["sha"]
 
-    def open_issue(self):
+    def tests_result(self, sha):
+        runs = self._api(f"repos/{self.repo}/actions/workflows/{WORKFLOW}/runs"
+                         f"?head_sha={sha}&event=push&per_page=1").get("workflow_runs") or []
+        if not runs:
+            return "none"
+        jobs = self._api(f"repos/{self.repo}/actions/runs/{runs[0]['id']}/jobs?per_page=100")
+        return jobs_result(jobs.get("jobs") or [])
+
+    def open_issues(self):
+        """Open main-red issues this job's own token opened, oldest first.
+
+        `creator` keeps the list short (the repo has hundreds of open issues); the login check
+        below keeps a marker pasted into someone else's issue from being acted on.
+        """
         issues = self._api(f"repos/{self.repo}/issues?state=open&creator=github-actions%5Bbot%5D"
                            "&per_page=100") or []
+        found = []
         for i in issues:
             m = _MARKER_RE.search(i.get("body") or "")
-            if m and "pull_request" not in i:
-                return {"number": i["number"], "first": m.group(1)}
-        return None
+            if m and "pull_request" not in i and (i.get("user") or {}).get("login") == BOT:
+                found.append({"number": i["number"], "first": m.group(1)})
+        return sorted(found, key=lambda i: i["number"])
 
     def ancestry(self, a, b):
         if a == b:
@@ -135,19 +189,26 @@ class GitHub:
 def run(gh, result, sha, run_url, notify=""):
     """Gather the inputs, decide, act. Returns the line it prints."""
     parent, message = gh.commit(sha)
-    parent_result = gh.run_result(parent) if parent else None
-    issue = gh.open_issue()
+    parent_result = gh.tests_result(parent) if parent else None
+    issues = gh.open_issues()
+    tip = gh.tip()
+    tip_result = gh.tests_result(tip) if tip != sha else result
     action, payload = decide(result, sha, pr_number(message), run_url, parent, parent_result,
-                             issue, gh.ancestry, notify)
+                             issues, tip, tip_result, gh.ancestry, notify)
     if action == "open":
         return f"opened {gh.create_issue(*payload)}"
     if action == "comment":
-        gh.comment(issue["number"], payload)
-        return f"commented on #{issue['number']}"
+        keep, dupes = issues[0]["number"], [i["number"] for i in issues[1:]]
+        gh.comment(keep, payload)
+        for n in dupes:  # left by two notify jobs that raced before the concurrency group held
+            gh.comment(n, f"Duplicate of #{keep}.")
+            gh.close(n)
+        return f"commented on #{keep}" + (f", closed duplicates {dupes}" if dupes else "")
     if action == "close":
-        gh.comment(issue["number"], payload)
-        gh.close(issue["number"])
-        return f"closed #{issue['number']}"
+        for i in issues:
+            gh.comment(i["number"], payload)
+            gh.close(i["number"])
+        return "closed " + ", ".join(f"#{i['number']}" for i in issues)
     return f"none: {payload}"
 
 
@@ -157,10 +218,9 @@ def main(argv=None) -> int:
     ap.add_argument("--sha", required=True)
     ap.add_argument("--result", required=True)
     ap.add_argument("--run-url", required=True)
-    ap.add_argument("--workflow", default="hook-tests.yml")
     ap.add_argument("--notify", default="")
     a = ap.parse_args(argv)
-    print(f"[main-red-notify] {run(GitHub(a.repo, a.workflow), a.result, a.sha, a.run_url, a.notify)}")
+    print(f"[main-red-notify] {run(GitHub(a.repo), a.result, a.sha, a.run_url, a.notify)}")
     return 0
 
 

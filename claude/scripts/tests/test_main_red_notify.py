@@ -7,14 +7,22 @@ Run: `py -3 claude/scripts/tests/test_main_red_notify.py`
 
 The reproduction mirrors #1497 and #1499: in a throwaway git repo, branch A adds a check that pins a
 line of a skill file, branch B rewords that line. Each branch passes its check alone; merging both
-fails. The fake GitHub below answers from that repo (commits, ancestry) and from the check results
-the test records per commit, so `run()` sees what the workflow job would see.
+fails. The fake GitHub below answers from that repo (commits, ancestry, the tip of main) and from
+the test results recorded per commit, so `run()` sees what the workflow job would see. Push runs
+finish in any order, so several tests finish them out of order. The last tests drive the real
+`GitHub` class against canned `gh api` output.
 """
 import importlib.util
+import io
+import json
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stderr
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -23,11 +31,14 @@ mrn = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mrn)
 
 RUN = "https://example.invalid/run"
+_TEMP_DIRS = []
+# Hermetic git: no global or system config (signing, hooks, templates) leaks into the fixture.
+_GIT_ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 
 def git(repo, *args):
     return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
-                          encoding="utf-8", check=True).stdout.strip()
+                          encoding="utf-8", check=True, env=_GIT_ENV).stdout.strip()
 
 
 def write(repo, name, text):
@@ -54,17 +65,19 @@ class FakeGitHub:
         parents = git(self.repo, "rev-list", "--parents", "-n", "1", sha).split()[1:]
         return (parents[0] if parents else None), git(self.repo, "log", "-1", "--format=%B", sha)
 
-    def run_result(self, sha):
-        return self.results.get(sha)
+    def tip(self):
+        return git(self.repo, "rev-parse", "main")
 
-    def open_issue(self):
-        for i in self.issues:
-            if i["state"] == "open":
-                return {"number": i["number"], "first": mrn._MARKER_RE.search(i["body"]).group(1)}
-        return None
+    def tests_result(self, sha):
+        return self.results.get(sha, "pending")
+
+    def open_issues(self):
+        return [{"number": i["number"], "first": mrn._MARKER_RE.search(i["body"]).group(1)}
+                for i in self.issues if i["state"] == "open"]
 
     def ancestry(self, a, b):
-        return subprocess.run(["git", "-C", self.repo, "merge-base", "--is-ancestor", a, b]).returncode == 0
+        return subprocess.run(["git", "-C", self.repo, "merge-base", "--is-ancestor", a, b],
+                              env=_GIT_ENV).returncode == 0
 
     def create_issue(self, title, body):
         self.next_number += 1
@@ -89,8 +102,17 @@ def squash_merge(repo, branch, title):
     return git(repo, "rev-parse", "HEAD")
 
 
+def commit_on_main(repo, name, text, title):
+    git(repo, "checkout", "-q", "main")
+    write(repo, name, text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", title)
+    return git(repo, "rev-parse", "HEAD")
+
+
 def build_two_branches():
     repo = tempfile.mkdtemp(prefix="mrn-")
+    _TEMP_DIRS.append(repo)
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.email", "t@example.invalid")
     git(repo, "config", "user.name", "t")
@@ -107,7 +129,21 @@ def build_two_branches():
     write(repo, "skill.md", "Step 3: New wording of the readout.\n")
     git(repo, "commit", "-q", "-am", "reword the readout")
     alone_b = check(repo)
+    git(repo, "checkout", "-q", "main")
     return repo, base, alone_a, alone_b
+
+
+def red_main():
+    """main = base, A (#1497, green), B (#1499, red), with B's issue open."""
+    repo, base, _, _ = build_two_branches()
+    gh = FakeGitHub(repo)
+    gh.results[base] = "success"
+    a = squash_merge(repo, "pin", "pin the readout (#1497)")
+    gh.results[a] = "success"
+    b = squash_merge(repo, "reword", "reword the readout (#1499)")
+    gh.results[b] = "failure"
+    assert mrn.run(gh, "failure", b, RUN).startswith("opened")
+    return repo, gh, a, b
 
 
 def test_two_branches_pass_alone_fail_together_and_the_issue_names_the_second_merge():
@@ -129,78 +165,181 @@ def test_two_branches_pass_alone_fail_together_and_the_issue_names_the_second_me
     assert "this merge turned `main` red" in issue["body"], issue["body"]
     assert a[:8] in issue["body"]
     # A fix lands (like #1508) and closes the issue.
-    write(repo, "pin.txt", "New wording\n")
-    git(repo, "commit", "-q", "-am", "fix the pin (#1508)")
-    c = git(repo, "rev-parse", "HEAD")
+    c = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
     gh.results[c] = check(repo)
     assert mrn.run(gh, gh.results[c], c, RUN).startswith("closed"), gh.issues
-    assert "#1508" in issue["comments"][-1]
+    assert "#1508" in issue["comments"][-1] and issue["state"] == "closed"
     return "two-branches case opens one issue naming the second merge, closed by the fix"
 
 
-def test_out_of_order_runs_parent_pending_then_late_green_does_not_close():
+def test_parent_still_running_is_named_as_a_possible_cause():
     repo, base, _, _ = build_two_branches()
     gh = FakeGitHub(repo)
-    a = squash_merge(repo, "pin", "pin the readout (#1497)")
+    squash_merge(repo, "pin", "pin the readout (#1497)")
     b = squash_merge(repo, "reword", "reword the readout (#1499)")
-    # B's run finishes first, while A's is still running.
-    out = mrn.run(gh, "failure", b, RUN)
-    assert out.startswith("opened")
-    assert "has no finished hook-tests run yet" in gh.issues[0]["body"]
-    gh.results[b] = "failure"
-    # A's green run finishes late: it does not contain B, so it must not close the issue.
+    assert mrn.run(gh, "failure", b, RUN).startswith("opened")   # A's run has not finished
+    assert "has not finished its hook-tests run yet" in gh.issues[0]["body"]
+    return "a red run whose parent is still running says so"
+
+
+def test_late_green_on_an_older_commit_does_not_close():
+    repo, gh, a, b = red_main()
+    # A's green run finishes after B's red one: A is no longer the tip, so it must not close.
     assert mrn.run(gh, "success", a, RUN).startswith("none:")
     assert gh.issues[0]["state"] == "open"
-    return "late green run on an older commit leaves the issue open"
+    return "a late green run on a commit behind the tip leaves the issue open"
+
+
+def test_late_green_fix_does_not_close_when_a_newer_merge_is_red():
+    repo, gh, a, b = red_main()
+    g = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
+    r = commit_on_main(repo, "pin.txt", "Missing wording\n", "break it again (#1510)")
+    gh.results[r] = "failure"
+    assert mrn.run(gh, "failure", r, RUN).startswith("commented")   # R finishes first
+    gh.results[g] = "success"
+    assert mrn.run(gh, "success", g, RUN).startswith("none:")       # the fix finishes late
+    assert gh.issues[0]["state"] == "open", "main (R) is red, so the issue must stay open"
+    return "a late green fix does not close the issue while a newer merge is red"
+
+
+def test_late_red_after_the_tip_already_passed_opens_nothing():
+    repo, base, _, _ = build_two_branches()
+    gh = FakeGitHub(repo)
+    gh.results[base] = "success"
+    squash_merge(repo, "pin", "pin the readout (#1497)")
+    b = squash_merge(repo, "reword", "reword the readout (#1499)")
+    c = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
+    gh.results[c] = "success"
+    assert mrn.run(gh, "success", c, RUN).startswith("none:")       # the fix finishes first
+    out = mrn.run(gh, "failure", b, RUN)                             # the red run finishes late
+    assert out.startswith("none:") and not gh.issues, out
+    return "a late red run opens nothing once the tip containing it has passed"
+
+
+def test_red_while_the_tip_is_still_running_opens_then_the_tip_closes():
+    repo, base, _, _ = build_two_branches()
+    gh = FakeGitHub(repo)
+    squash_merge(repo, "pin", "pin the readout (#1497)")
+    b = squash_merge(repo, "reword", "reword the readout (#1499)")
+    c = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
+    assert mrn.run(gh, "failure", b, RUN).startswith("opened")     # tip C not finished yet
+    gh.results[c] = "success"
+    assert mrn.run(gh, "success", c, RUN).startswith("closed")
+    return "a red run opens while the tip is pending; the tip's green run closes it"
 
 
 def test_earlier_red_commit_is_called_out_as_the_earlier_start():
-    repo, base, _, _ = build_two_branches()
-    gh = FakeGitHub(repo)
-    a = squash_merge(repo, "pin", "pin the readout (#1497)")
-    b = squash_merge(repo, "reword", "reword the readout (#1499)")
-    mrn.run(gh, "failure", b, RUN)
+    repo, gh, a, b = red_main()
     assert mrn.run(gh, "failure", a, RUN).startswith("commented")
     assert "started at or before this merge" in gh.issues[0]["comments"][-1]
     return "an earlier red run comments that the failure started at or before it"
 
 
-def test_still_red_comments_once_per_run_without_a_second_issue():
-    repo, base, _, _ = build_two_branches()
-    gh = FakeGitHub(repo)
-    squash_merge(repo, "pin", "pin the readout (#1497)")
-    b = squash_merge(repo, "reword", "reword the readout (#1499)")
-    mrn.run(gh, "failure", b, RUN)
-    write(repo, "other.txt", "x\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "unrelated (#1503)")
-    d = git(repo, "rev-parse", "HEAD")
+def test_still_red_comments_without_a_second_issue():
+    repo, gh, a, b = red_main()
+    d = commit_on_main(repo, "other.txt", "x\n", "unrelated (#1503)")
     assert mrn.run(gh, "failure", d, RUN).startswith("commented")
     assert len(gh.issues) == 1 and "Still red" in gh.issues[0]["comments"][-1]
     return "a later red run comments on the open issue"
 
 
-def test_pr_number_and_unknown_result():
+def test_duplicate_issues_are_merged_and_all_closed_when_green():
+    repo, gh, a, b = red_main()
+    gh.create_issue("dupe", f"{mrn.MARKER}{b} -->")                  # a raced second notifier
+    d = commit_on_main(repo, "other.txt", "x\n", "unrelated (#1503)")
+    out = mrn.run(gh, "failure", d, RUN)
+    assert "closed duplicates [102]" in out, out
+    assert [i["state"] for i in gh.issues] == ["open", "closed"]
+    gh.create_issue("dupe again", f"{mrn.MARKER}{b} -->")
+    c = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
+    gh.results[c] = "success"
+    assert mrn.run(gh, "success", c, RUN) == "closed #101, #103"
+    assert all(i["state"] == "closed" for i in gh.issues)
+    return "duplicates are closed into the oldest; a green tip closes every open one"
+
+
+def test_pure_helpers():
     assert mrn.pr_number("fix: thing (#12) (#34)\n\nbody (#99)") == "34"
-    assert mrn.pr_number("direct push") is None
-    assert mrn.pr_number("") is None
-    action, _ = mrn.decide("cancelled", "a" * 40, None, RUN, None, None, None, lambda a, b: True)
-    assert action == "none"
-    action, (title, body) = mrn.decide("failure", "a" * 40, None, RUN, None, None, None,
-                                       lambda a, b: True, notify="@owner")
-    assert "PR unknown" in body and body.startswith("@owner") and "(#" not in title
-    return "PR extraction falls back to unknown; non-success results do nothing"
+    assert mrn.pr_number("direct push") is None and mrn.pr_number("") is None
+    assert mrn.decide("cancelled", "a" * 40, None, RUN, None, None, [], None, None,
+                      lambda a, b: True)[0] == "none"
+    action, (title, body) = mrn.decide("failure", "a" * 40, None, RUN, None, None, [], "a" * 40,
+                                       "failure", lambda a, b: True, notify="@owner")
+    assert action == "open" and "PR unknown" in body and body.startswith("@owner") and "(#" not in title
+    assert "no hook-tests push run" in mrn._parent_line("b" * 40, "none")
+    names = mrn.TEST_JOBS
+    ok = [{"name": n, "conclusion": "success"} for n in names]
+    notifier_red = ok + [{"name": "Report a red main", "conclusion": "failure"}]
+    assert mrn.jobs_result(notifier_red) == "success", "the notifier's own job must not count"
+    assert mrn.jobs_result([{"name": names[0], "conclusion": "timed_out"}, ok[1]]) == "failure"
+    assert mrn.jobs_result([ok[0], {"name": names[1], "conclusion": None}]) == "pending"
+    assert mrn.jobs_result([]) == "none"
+    return "PR extraction, result fallbacks, parent wording and job-only results"
+
+
+def _done(obj):
+    return subprocess.CompletedProcess([], 0, stdout=json.dumps(obj), stderr="")
+
+
+def test_github_class_against_canned_gh_output():
+    gh = mrn.GitHub("o/r")
+    gh.RETRY_DELAYS = (0, 0)
+    issues = [
+        {"number": 5, "body": f"{mrn.MARKER}{'c' * 40} -->", "user": {"login": mrn.BOT}},
+        {"number": 3, "body": f"{mrn.MARKER}{'d' * 40} -->", "user": {"login": mrn.BOT}},
+        {"number": 4, "body": f"{mrn.MARKER}{'e' * 40} -->", "user": {"login": mrn.BOT},
+         "pull_request": {}},
+        {"number": 6, "body": f"{mrn.MARKER}{'f' * 40} -->", "user": {"login": "someone"}},
+        {"number": 7, "body": "no marker", "user": {"login": mrn.BOT}},
+    ]
+    with mock.patch.object(mrn.subprocess, "run", return_value=_done(issues)) as m:
+        assert gh.open_issues() == [{"number": 3, "first": "d" * 40}, {"number": 5, "first": "c" * 40}]
+        assert "creator=github-actions%5Bbot%5D" in m.call_args[0][0][2]
+    for status, want in (("ahead", True), ("identical", True), ("behind", False), ("diverged", False)):
+        with mock.patch.object(mrn.subprocess, "run", return_value=_done({"status": status})):
+            assert gh.ancestry("a", "b") is want, status
+    jobs = {"jobs": [{"name": n, "conclusion": "success"} for n in mrn.TEST_JOBS]
+            + [{"name": "Report a red main", "conclusion": "failure"}]}
+    with mock.patch.object(mrn.subprocess, "run", side_effect=[_done({"workflow_runs": [{"id": 9}]}),
+                                                               _done(jobs)]) as m:
+        assert gh.tests_result("s") == "success"
+        assert m.call_args[0][0][2] == "repos/o/r/actions/runs/9/jobs?per_page=100"
+    with mock.patch.object(mrn.subprocess, "run", return_value=_done({"workflow_runs": []})):
+        assert gh.tests_result("s") == "none"
+    err = subprocess.CalledProcessError(1, "gh", stderr="HTTP 502 Bad Gateway")
+    with mock.patch.object(mrn.subprocess, "run", side_effect=[err, _done({"object": {"sha": "t"}})]), \
+            redirect_stderr(io.StringIO()):
+        assert gh.tip() == "t", "a read is retried after a transient failure"
+    buf = io.StringIO()
+    with mock.patch.object(mrn.subprocess, "run", side_effect=err) as m, redirect_stderr(buf):
+        try:
+            gh.comment(1, "x")
+            raise AssertionError("a failed write must raise")
+        except subprocess.CalledProcessError:
+            pass
+        assert m.call_count == 1, "a write is never retried: it could post twice"
+    assert "HTTP 502 Bad Gateway" in buf.getvalue(), "gh's stderr must reach the job log"
+    return "filters, ancestry statuses, job-only results, read retries and write no-retry"
+
+
+def _rm_readonly(func, path, _):
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
 
 
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0
-    for t in tests:
-        try:
-            print(f"PASS {t.__name__}: {t()}")
-        except Exception as e:  # report every test, then fail the file
-            failed += 1
-            print(f"FAIL {t.__name__}: {type(e).__name__}: {e}")
+    try:
+        for t in tests:
+            try:
+                print(f"PASS {t.__name__}: {t()}")
+            except Exception as e:  # report every test, then fail the file
+                failed += 1
+                print(f"FAIL {t.__name__}: {type(e).__name__}: {e}")
+    finally:
+        for d in _TEMP_DIRS:
+            shutil.rmtree(d, onerror=_rm_readonly)
     print(f"{len(tests) - failed} passed, {failed} failed")
     return 1 if failed else 0
 
