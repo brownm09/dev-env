@@ -396,3 +396,31 @@ be staged into a journal commit, and it survives Step 11's worktree removal.
 **Alternative rejected:** a helper script to write, read and clear the checkpoint. The values are
 ones the composing agent already holds as literals, and the Write and Edit tools take them with no
 shell quoting, so a script would add code without making the record any more reliable.
+
+## Amendment 4 (2026-12-10) — check the README date order after the replay (dev-env#1177)
+
+### What went wrong
+
+A clean 3-way merge (`AUTO_MERGED`) can put dated README content out of order with no conflict
+markers. The 2026-10-30 compose (engineering-journal PR #305) landed two folder READMEs' day
+paragraphs and Entries rows as 10-28, 10-30, 10-29, and the 2026-11-29 compose (PR #364) did the
+same in `sessions/meta/README.md`. Both were caught only by reading the files.
+
+Engineering-journal#370 since bounded each folder README to one day paragraph, which
+`scripts/check-readme-format.js` enforces, so paragraphs can no longer stack out of order. The
+Entries table still grows a row a day, and the checker skipped table rows. A plain append on both
+sides conflicts and goes to `MANUAL_RECONCILE`, but a merge whose two sides insert at different
+anchors still lands rows out of order cleanly, and a hand reconciliation can too.
+
+### Decision
+
+`check-readme-format.js` fails a folder README whose Entries rows go down in date from one row to
+the next, naming the file, line and both dates, and fails one with no dated rows at all. Step 10.5
+already runs that checker on the compose branch before its commit, after both the `AUTO_MERGED`
+and the hand-reconciled paths, and Step 8b runs it on every compose. The session reorders the
+rows by hand; nothing reorders them automatically. Calibration is in the checker's header.
+
+**Alternative rejected:** the check inside `journal-compose-replay.sh`, over the `AUTO_MERGED`
+paths only, as the issue first proposed. It would miss a misorder introduced by a hand
+reconciliation or by a compose with no conflict, and it would put a second copy of the README
+format in dev-env, apart from the engineering-journal checker that owns it.
