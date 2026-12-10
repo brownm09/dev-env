@@ -145,7 +145,7 @@ backup="$HOME/.claude/backups/settings.cloud-setup.bak"
 backed_up=""
 if [ -f "$settings" ] && [ ! -e "$backup" ]; then
   cp -p "$settings" "$backup"
-  backed_up=" To undo just this change: cp \"$backup\" \"$settings\""
+  backed_up=" To undo only this change: cp \"$backup\" \"$settings\""
 fi
 # Exits 3 when the value is already set, so a rerun says so instead of reporting a write.
 rc=0

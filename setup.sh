@@ -772,13 +772,26 @@ make_scratch() {
   fi
 }
 
-# report_undo -- the one command that undoes this run, when it moved or recorded anything.
+# report_undo -- the one command that undoes this run, when it moved or recorded anything,
+# naming only what its backup holds: --restore puts back what was replaced and leaves
+# anything added where nothing was.
 report_undo() {
-  if [ -n "${SETUP_BACKUP_USED:-}" ]; then
-    echo ""
-    echo "To undo this run's changes to ~/.claude, settings.json and git's core.hooksPath:"
-    echo "  bash \"$REPO_DIR/setup.sh\" --restore \"$SETUP_BACKUP_DIR\""
-  fi
+  [ -n "${SETUP_BACKUP_USED:-}" ] || return 0
+  local f links="" settings="" hooks_path="" what=""
+  for f in "$SETUP_BACKUP_DIR"/*; do
+    [ -e "$f" ] || continue
+    case "$(basename "$f")" in
+      settings.json)               settings=1 ;;
+      git-global-core.hooksPath*)  hooks_path=1 ;;
+      *)                           links=1 ;;
+    esac
+  done
+  [ -z "$links" ] || what="the links and files it replaced"
+  [ -z "$settings" ] || what="${what:+$what, }settings.json as it was before"
+  [ -z "$hooks_path" ] || what="${what:+$what, }git's global core.hooksPath"
+  echo ""
+  echo "To undo this run, putting back $what (what it added where nothing was stays):"
+  echo "  bash \"$REPO_DIR/setup.sh\" --restore \"$SETUP_BACKUP_DIR\""
 }
 
 # ---------------------------------------------------------------------------

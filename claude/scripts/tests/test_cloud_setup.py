@@ -106,6 +106,10 @@ with tempfile.TemporaryDirectory() as tmp:
     undo = [line for line in out.splitlines() if "--restore" in line]
     check(len(undo) == 1 and undo[0].startswith("  bash ") and "setup.sh\" --restore \"" in undo[0],
           f"the one line naming --restore gives the whole command: {undo}")
+    heading = [line for line in out.splitlines() if line.startswith("To undo this run")]
+    check(len(heading) == 1 and "git's global core.hooksPath" in heading[0]
+          and "settings.json" not in heading[0] and "added where nothing was stays" in heading[0],
+          f"on a fresh home the undo names only what its backup holds, not settings.json: {heading}")
     check(f"Set DEV_ENV_JOURNAL_PATH={journal}" in out, "the first run says it set the journal path")
 
     again = run(home)
