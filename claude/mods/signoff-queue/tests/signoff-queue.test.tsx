@@ -140,7 +140,7 @@ for (const surface of SURFACES) {
     // What each control writes is said beside it.
     expect((await ui.find({ type: 'Text', text: /^ Ticks the Approve merge box/ }))?.text)
       .toBe(' Ticks the Approve merge box in your readout on GitHub, the record the merge gate reads.')
-    expect(await ui.find({ type: 'Text', text: ' Writes nothing: the PR stays in the queue, and Start over on the last screen shows it again.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: ' Writes nothing: the PR stays in the queue, and you can go back to it from the top of the pane.' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Approve merge ticks the readout's box/ })).toBeUndefined() // the old dim line
     await ui.press({ key: 'approve' })
@@ -175,12 +175,111 @@ for (const surface of SURFACES) {
     // The summary: decisions counted apart from the Hold, which wrote nothing, then what each answer wrote.
     expect(await ui.find({ type: 'Text', text: 'End of the queue.' })).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /^Of 3/ }))?.text).toBe(
-      'Of 3: 2 decided, 1 held. Nothing was written for it: it stays in the queue, and Start over shows it again.',
+      'Of 3: 2 decided, 1 held. Nothing was written for it: it stays in the queue, and Go back below answers it now.',
     )
     expect((await ui.find({ type: 'Text', text: /2\. brownm09\/dev-env#1464: Held/ }))?.text).toContain('nothing written')
+    expect((await ui.find({ key: 'back-1' }))?.props.label).toBe('Go back')
     await ui.unmount()
   })
 }
+
+// dev-env#1501: an answer moves on, so the pane says so first, and every answered PR can be reopened.
+
+test('before the first answer the pane says it moves on and how to come back', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, THREE)
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({
+    type: 'Text', text: 'After an answer the pane moves to the next PR. Each PR you answer gets a button at the top to go back to it.',
+  })).toBeDefined()
+  expect(await ui.find({ key: 'back-0' })).toBeUndefined()
+  await ui.press({ key: 'hold' })
+  expect((await ui.find({ key: 'back-0' }))?.props.label).toBe('1. dev-env#1463 (Held)')
+  await ui.unmount()
+})
+
+for (const surface of SURFACES) {
+  test(`a held PR is reopened and answered without Start over (${surface})`, async ($, on) => {
+    mock.clock(on)
+    mock.store(on)
+    const runs = fakeScript(on, THREE)
+    await start($, on)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'hold' })
+    expect((await ui.find({ type: 'Text', text: /2 of 3/ }))?.text).toContain('2 of 3')
+    await ui.press({ key: 'back-0' })
+    expect((await ui.find({ type: 'Text', text: /1 of 3/ }))?.text).toContain('1 of 3')
+    expect((await ui.find({ type: 'Text', text: /You held this PR earlier/ }))?.text).toContain('nothing was written')
+    await ui.press({ key: 'approve' })
+    const approve = runs.find(r => r.argv.includes('--approve'))
+    expect(approve?.argv.slice(3)).toEqual(['--approve', 'brownm09/dev-env#1463', '--head', HEAD, '--shown', DIGEST])
+    // Back to the first PR not yet answered, with the held one now approved.
+    expect((await ui.find({ type: 'Text', text: /2 of 3/ }))?.text).toContain('2 of 3')
+    expect((await ui.find({ key: 'back-0' }))?.props.label).toBe('1. dev-env#1463 (Approved)')
+    await ui.unmount()
+  })
+}
+
+test('a held PR reopened can be left held with Back to the queue', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  const runs = fakeScript(on, THREE)
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'hold' })
+  await ui.press({ key: 'back-0' })
+  await ui.press({ key: 'queue' })
+  expect((await ui.find({ type: 'Text', text: /2 of 3/ }))?.text).toContain('2 of 3')
+  expect(runs.some(r => r.argv.includes('--approve'))).toBe(false)
+  await ui.unmount()
+})
+
+test('an approved or change-requested PR reopens to what was written, linked on GitHub', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  const runs = fakeScript(on, THREE)
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'approve' })
+  await ui.input({ key: `changes-brownm09/dev-env#1464@${HEAD}`, text: 'Shorter labels, please.' })
+  expect((await ui.find({ type: 'Text', text: /3 of 3/ }))?.text).toContain('3 of 3')
+
+  await ui.press({ key: 'back-0' })
+  expect((await ui.find({ type: 'Text', text: /^Approved \(/ }))?.text).toBe('Approved (ticked Approve merge in the readout). See ')
+  expect((await ui.find({ type: 'Link', text: 'your approved readout on GitHub' }))?.props.href).toBe('https://github.com/brownm09/dev-env/pull/1463#issuecomment-1')
+  expect(await ui.find({ type: 'Text', text: 'The readout you approved, as posted on GitHub:' })).toBeDefined()
+  expect((await ui.find({ type: 'Markdown' }))?.text).toContain('Pane, not page')
+  expect(await ui.find({ key: 'approve' })).toBeUndefined() // nothing more is written from here
+
+  await ui.press({ key: 'back-1' })
+  expect((await ui.find({ type: 'Text', text: /^Changes requested \(/ }))?.text).toContain('posted your words as a reply')
+  expect((await ui.find({ type: 'Link', text: 'your reply on GitHub' }))?.props.href).toBe('https://github.com/c')
+  expect(await ui.find({ type: 'Text', text: 'Shorter labels, please.' })).toBeDefined()
+  expect(await ui.find({ type: 'Input' })).toBeUndefined()
+
+  const before = runs.length
+  await ui.press({ key: 'queue' })
+  expect((await ui.find({ type: 'Text', text: /3 of 3/ }))?.text).toContain('3 of 3')
+  expect(runs.length).toBe(before)
+  await ui.unmount()
+})
+
+test('a skipped PR reopened says it waits for a readout, not to answer it', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, [item('brownm09/dev-env', 1463, { status: 'no-readout', readout: null }), ...THREE.slice(1)])
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'skip' })
+  await ui.press({ key: 'back-0' })
+  expect(await ui.find({
+    type: 'Text', text: 'You skipped this PR earlier, so nothing was written for it. It can be answered once its readout is posted.',
+  })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Answer it now/ })).toBeUndefined()
+  await ui.unmount()
+})
 
 test('a readout posted before the template changed is reworded too', async ($, on) => {
   mock.clock(on)

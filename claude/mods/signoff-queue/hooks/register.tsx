@@ -41,6 +41,8 @@ const nameOf = (it: QueueItem) => `${it.repo}#${it.number}`
 // An answer holds for the commit it was given on; a new commit puts the PR back in the queue.
 const keyOf = (it: QueueItem) => `${nameOf(it)}@${it.head}`
 const canAnswer = (it: QueueItem) => (it.status === 'ready' || it.status === 'approved') && it.readout !== null
+// Answers that wrote nothing, so the PR can be reopened and answered again (dev-env#1501).
+const unwritten = (a: Answer | undefined) => a !== undefined && (a.decision === 'Held' || a.decision === 'Skipped')
 
 async function scriptArgv($: EngineInterface): Promise<string[]> {
   // The script beside the mod in the same dev-env checkout, so the two never come from different
@@ -203,7 +205,8 @@ function failure(out: Reply): string {
 }
 
 /** One answer on the PR `it`, as drawn when the user pressed. One at a time: a second press, or a
- * press left over from an earlier drawing of a PR already answered, does nothing. */
+ * press left over from an earlier drawing of a PR already approved or with changes requested, does
+ * nothing. A PR held or skipped can be answered again. */
 async function act($: EngineInterface, it: QueueItem, action: 'approve' | 'changes' | 'hold', text = ''): Promise<void> {
   const name = nameOf(it)
   if (action === 'changes' && !text.trim()) {
@@ -213,7 +216,8 @@ async function act($: EngineInterface, it: QueueItem, action: 'approve' | 'chang
   const doing = action === 'hold' ? 'Holding' : action === 'approve' ? `Approving ${name}...` : `Posting the request on ${name}...`
   if (!(await claimView($, { busy: doing, flash: null }))) return
   try {
-    if (keyOf(it) in (await read($, answers))) return
+    const prior = (await read($, answers))[keyOf(it)]
+    if (prior && !unwritten(prior)) return
     let answer: Answer
     if (action === 'hold') {
       answer = { name, decision: canAnswer(it) ? 'Held' : 'Skipped', notes: ['nothing written'], link: it.url }
@@ -229,10 +233,10 @@ async function act($: EngineInterface, it: QueueItem, action: 'approve' | 'chang
         await setView($, { flash: { text: failure(out), isError: true } })
         return
       }
-      answer = { name, decision: out.decision ?? '', notes: out.notes ?? [], link: out.link ?? it.url }
+      answer = { name, decision: out.decision ?? '', notes: out.notes ?? [], link: out.link ?? it.url, ...(action === 'changes' ? { text: text.trim() } : {}) }
     }
     await update($, answers, a => ({ ...a, [keyOf(it)]: answer }))
-    await setView($, { flash: { text: `${answer.decision}: ${name} (${answer.notes.join('; ')}).`, isError: false } })
+    await setView($, { open: null, flash: { text: `${answer.decision}: ${name} (${answer.notes.join('; ')}).`, isError: false } })
   } finally {
     await setView($, { busy: '' })
   }
@@ -292,7 +296,7 @@ function tally(rows: Answer[]): string {
   const text = `Of ${rows.length}: ${parts.join(', ')}.`
   if (held + skipped === 0) return text
   const [them, stay] = held + skipped === 1 ? ['it', 'it stays'] : ['them', 'they stay']
-  return `${text} Nothing was written for ${them}: ${stay} in the queue, and Start over shows ${them} again.`
+  return `${text} Nothing was written for ${them}: ${stay} in the queue, and Go back below answers ${them} now.`
 }
 
 export const register: Register = on => {
@@ -332,7 +336,7 @@ export const register: Register = on => {
     const snap = await read($, snapshot)
     const newest = await read($, latest)
     const done = await read($, answers)
-    const { busy, reading, flash } = await read($, view)
+    const { busy, reading, flash, open } = await read($, view)
     const items = snap?.items ?? []
     const waiting = items.filter(it => it.waiting).length
 
@@ -340,12 +344,23 @@ export const register: Register = on => {
       return <Text>{snap ? `Sign-off: ${waiting} waiting` : 'Sign-off: reading...'}</Text>
     }
 
-    const i = items.findIndex(it => !(keyOf(it) in done))
+    // The PR the user went back to, while it is still in the build drawn; else the next unanswered one.
+    const opened = open ? items.findIndex(x => keyOf(x) === open && keyOf(x) in done) : -1
+    const i = opened !== -1 ? opened : items.findIndex(x => !(keyOf(x) in done))
     const it = i === -1 ? null : items[i]
     const nav = items.map((x, n) => `${n + 1}. ${x.repo.split('/')[1]}#${x.number} (${done[keyOf(x)]?.decision ?? (n === i ? 'current' : 'waiting')})`)
+    const goBack = (x: QueueItem) => setView($, { open: keyOf(x), flash: null })
+    const backButton = (x: QueueItem, n: number, label: string) => <Button key={`back-${n}`} label={label} onPress={() => goBack(x)} />
+    const answered = items.flatMap((x, n) => (keyOf(x) in done && n !== i ? [{ x, n }] : []))
     const head = (
       <Box flexDirection="column">
         {nav.length > 0 && <Text dimColor>{nav.join('  ')}</Text>}
+        {it && answered.length > 0 && (
+          <Box>
+            <Text dimColor>Go back to: </Text>
+            {answered.map(({ x, n }) => backButton(x, n, `${n + 1}. ${x.repo.split('/')[1]}#${x.number} (${done[keyOf(x)]?.decision})`))}
+          </Box>
+        )}
         {(busy || reading) && <Text>Working: {busy || 'Reading the queue from GitHub...'}</Text>}
         {flash && <Text color={flash.isError ? 'red' : 'green'}>{flash.text}</Text>}
         {snap?.error && <Text color="red">The queue could not be read: {snap.error}</Text>}
@@ -359,18 +374,23 @@ export const register: Register = on => {
     }
 
     if (!it) {
-      const rows = Object.values(done)
+      const rows = Object.entries(done)
       return (
         <Box flexDirection="column">
           {head}
           <Text bold>{items.length === 0 ? 'Nothing awaits your sign-off.' : 'End of the queue.'}</Text>
-          {rows.length > 0 && <Text>{tally(rows)}</Text>}
-          {rows.map((a, n) => (
-            <Box key={`row-${n}`}>
-              <Text>{n + 1}. {a.name}: {a.decision} ({a.notes.join('; ')}) </Text>
-              <Link href={a.link} label="on GitHub" />
-            </Box>
-          ))}
+          {rows.length > 0 && <Text>{tally(rows.map(([, a]) => a))}</Text>}
+          {rows.map(([key, a], n) => {
+            const x = items.find(y => keyOf(y) === key)
+            return (
+              <Box key={`row-${n}`}>
+                <Text>{n + 1}. {a.name}: {a.decision} ({a.notes.join('; ')}) </Text>
+                <Link href={a.link} label="on GitHub" />
+                {x && <Text> </Text>}
+                {x && backButton(x, items.indexOf(x), 'Go back')}
+              </Box>
+            )
+          })}
           <Box>
             {refreshButton}
             {rows.length > 0 && <Button key="again" label="Start over" onPress={() => update($, answers, () => ({}))} />}
@@ -393,6 +413,56 @@ export const register: Register = on => {
       </Box>
     )
 
+    const prior = done[keyOf(it)]
+    const backToQueue = <Button key="queue" label="Back to the queue" hotkey="q" onPress={() => setView($, { open: null, flash: null })} />
+
+    // An approval or a change request is on GitHub: reopened, the pane shows what was written.
+    if (prior && !unwritten(prior)) {
+      // From the decision, as the page does: an answer stored before `text` existed has none.
+      const replied = prior.decision === 'Changes requested'
+      return (
+        <Box flexDirection="column">
+          {head}
+          {title}
+          {facts}
+          <Box>
+            <Text>{prior.decision} ({prior.notes.join('; ')}). See </Text>
+            {/* Named for what it opens: the readout link above may sit beside it (a tester mixed them up). */}
+            <Link href={prior.link} label={replied ? 'your reply on GitHub' : 'your approved readout on GitHub'} />
+          </Box>
+          <Text>This pane writes nothing more for this PR. To change your answer, edit or reply on GitHub.</Text>
+          <Box>
+            {backToQueue}
+            {refreshButton}
+          </Box>
+          {replied ? (
+            <Box flexDirection="column">
+              <Text dimColor>What you posted:</Text>
+              <Text>{prior.text ?? ''}</Text>
+            </Box>
+          ) : (
+            <Box flexDirection="column">
+              <Text dimColor>The readout you approved, as posted on GitHub:</Text>
+              <Markdown text={readoutTop(it.readout?.body ?? '')} />
+            </Box>
+          )}
+        </Box>
+      )
+    }
+
+    // Said before the first answer, so moving on is expected and the way back is known (dev-env#1501).
+    // A skipped PR has no readout yet, so it can't be answered: say so instead of "Answer it now".
+    const movesOn = !prior ? (
+      <Text dimColor>After an answer the pane moves to the next PR. Each PR you answer gets a button at the top to go back to it.</Text>
+    ) : canAnswer(it) ? (
+      <Text color="green">
+        You {prior.decision.toLowerCase()} this PR earlier, so nothing was written for it. Answer it now, or press Back to the queue to leave it{' '}
+        {prior.decision.toLowerCase()}.
+      </Text>
+    ) : (
+      <Text color="green">You skipped this PR earlier, so nothing was written for it. It can be answered once its readout is posted.</Text>
+    )
+
     if (!canAnswer(it)) {
       const why =
         it.status === 'error'
@@ -406,8 +476,10 @@ export const register: Register = on => {
           {title}
           {facts}
           <Text>{why} Run /signoff {it.url} in a session to post one; it will be in the queue next time.</Text>
+          {movesOn}
           <Box>
             <Button key="skip" label="Skip" hotkey="s" variant="primary" onPress={() => act($, it, 'hold')} />
+            {prior && backToQueue}
             {refreshButton}
           </Box>
         </Box>
@@ -421,13 +493,14 @@ export const register: Register = on => {
         {head}
         {title}
         {facts}
+        {movesOn}
         <Box>
           <Button key="approve" label={approveLabel} hotkey="a" variant="primary" onPress={() => act($, it, 'approve')} />
           <Text> {approveWhat}</Text>
         </Box>
         <Box>
           <Button key="hold" label="Hold" hotkey="h" onPress={() => act($, it, 'hold')} />
-          <Text> Writes nothing: the PR stays in the queue, and Start over on the last screen shows it again.</Text>
+          <Text> Writes nothing: the PR stays in the queue, and you can go back to it from the top of the pane.</Text>
         </Box>
         <Input
           key={`changes-${keyOf(it)}`}
@@ -439,7 +512,10 @@ export const register: Register = on => {
         <Text>{it.state === 'merged'
           ? "Posts your words as a reply on the PR. The PR has already merged, so this can't stop or undo the merge: the reply asks for a follow-up issue."
           : 'Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.'}</Text>
-        <Box>{refreshButton}</Box>
+        <Box>
+          {prior && backToQueue}
+          {refreshButton}
+        </Box>
         <Text dimColor>
           Below is the readout as posted on GitHub. Its Approve merge checkbox is left out here:{' '}
           {it.status === 'approved' ? 'it is already ticked.' : 'the Approve button above ticks it.'}

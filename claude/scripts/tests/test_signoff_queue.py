@@ -531,6 +531,60 @@ class Page(unittest.TestCase):
                          [("PATCH", f"repos/brownm09/dev-env/issues/comments/{self.q.items[0]['readout']['id']}"),
                           ("POST", "repos/brownm09/dev-env/issues/13/comments")])
 
+    # dev-env#1501: an answer moves on, so the page says so first, and every answered PR can be reopened.
+
+    def test_before_the_first_answer_the_page_says_it_moves_on(self):
+        _, page = self.request("GET", "/s3cret/")
+        self.assertIn("After you answer, the next PR opens. To come back to this one, pick it in the list "
+                      "at the top.", page)
+
+    def test_held_pr_is_reopened_and_answered(self):
+        self.request("POST", "/s3cret/item/0", {"action": "hold"})
+        _, page = self.request("GET", "/s3cret/")
+        self.assertIn("Readout text for PR 12", page)
+        self.assertIn('<a href="/s3cret/item/0">1. dev-env#11 (Held)</a>', page)
+        _, page = self.request("GET", "/s3cret/item/0")
+        self.assertIn("You held this PR earlier in this run, so nothing was written for it.", page)
+        self.assertEqual(len(re.findall(r'value="approve"', page)), 1)
+        shown = re.search(r'name="shown" value="([0-9a-f]{64})"', page).group(1)
+        r, _ = self.request("POST", "/s3cret/item/0", {"action": "approve", "shown": shown})
+        self.assertEqual((r.status, r.getheader("Location")), (303, "/s3cret/"))
+        self.assertEqual(self.q.done[0][0], "Approved")
+        self.assertEqual(gate.decide(self.g.gate_json("brownm09/dev-env", 11)), (True, "signed off"))
+        _, page = self.request("GET", "/s3cret/")
+        self.assertIn("Readout text for PR 12", page)  # on to the first PR not yet answered
+
+    def test_skipped_pr_reopened_says_it_waits_for_a_readout(self):
+        self.q.items[2].update(status="no-readout", readout=None)
+        self.request("POST", "/s3cret/item/2", {"action": "hold"})
+        self.assertEqual(self.q.done[2][0], "Skipped")
+        _, page = self.request("GET", "/s3cret/item/2")
+        self.assertIn("You skipped this PR earlier in this run, so nothing was written for it. It can be "
+                      "answered once its readout is posted.", page)
+        self.assertNotIn("Answer it now", page)  # only Skip is offered without a readout
+
+    def test_approved_or_changes_requested_pr_reopens_to_what_was_written(self):
+        self.request("POST", "/s3cret/item/0", {"action": "approve"})
+        self.request("POST", "/s3cret/item/1", {"action": "changes", "text": "Use plainer words."})
+        writes = list(self.g.writes)
+        _, page = self.request("GET", "/s3cret/item/0")
+        self.assertIn("Approved (ticked Approve merge in the readout).", page)
+        self.assertIn(f'href="{self.q.items[0]["readout"]["url"]}" target="_blank" rel="noreferrer noopener">'
+                      'your approved readout on GitHub</a>', page)
+        self.assertIn("The readout you approved, as posted on GitHub:", page)
+        self.assertIn("Readout text for PR 11", page)
+        self.assertIn("To change your answer, edit or reply on GitHub.", page)
+        self.assertNotIn("<form", page)  # nothing more is written from here
+        _, page = self.request("GET", "/s3cret/item/1")
+        self.assertIn("Changes requested (posted your words as a reply).", page)
+        self.assertIn("What you posted:</p><pre>Use plainer words.</pre>", page)
+        self.assertIn(">your reply on GitHub</a>", page)
+        self.assertNotIn("<form", page)
+        # A stale form posted again writes nothing more.
+        r, _ = self.request("POST", "/s3cret/item/0", {"action": "approve"})
+        self.assertEqual(r.getheader("Location"), "/s3cret/")
+        self.assertEqual(self.g.writes, writes)
+
     def test_wrong_secret_is_not_found(self):
         self.assertEqual(self.request("GET", "/guess/")[0].status, 404)
         self.assertEqual(self.request("POST", "/guess/item/0", {"action": "approve"})[0].status, 404)

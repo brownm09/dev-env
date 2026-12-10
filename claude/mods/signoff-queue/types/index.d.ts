@@ -24,12 +24,14 @@ export type QueueItem = {
  * `claimedAt`: when a session claimed its rebuild, so others wait for it. */
 export type Snapshot = { at: number; items: QueueItem[]; error?: string; claimedAt?: number }
 
-/** What one answer wrote, for the line after it and the summary. */
-export type Answer = { name: string; decision: string; notes: string[]; link: string }
+/** What one answer wrote, for the line after it and the summary; `text`, the change request posted,
+ * shown when the PR is reopened (dev-env#1501). */
+export type Answer = { name: string; decision: string; notes: string[]; link: string; text?: string }
 
 /** The pane's passing state: an answer being written (`busy`), the pane's own rebuild (`reading`),
- * and the line saying what the last action did. */
-export type View = { busy: string; reading: boolean; flash: { text: string; isError: boolean } | null }
+ * the line saying what the last action did, and `open`, the answered PR the user went back to (its
+ * `repo#number@head`), drawn instead of the next unanswered one (dev-env#1501). */
+export type View = { busy: string; reading: boolean; flash: { text: string; isError: boolean } | null; open?: string | null }
 
 declare module 'claude-code' {
   interface PluginState {
