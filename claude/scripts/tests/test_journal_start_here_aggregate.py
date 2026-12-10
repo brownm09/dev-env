@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for journal-start-here-aggregate.js, the /journal-compose Step 8a priority list (dev-env#1101).
 
-Required when changing journal-start-here-aggregate.js, or a bash block in claude/skills/journal-compose/SKILL.md.
+Required when changing journal-start-here-aggregate.js, a bash block in claude/skills/journal-compose/SKILL.md, or pre-tool-use-shell-content-write-guard.py.
 Run: py -3 claude/scripts/tests/test_journal_start_here_aggregate.py
 
 Two halves:
@@ -14,6 +14,7 @@ Two halves:
   Source 3 is exercised with `gh` deliberately absent from PATH, so no test touches the network:
   the query fails and the script must report it and carry on.
 """
+import atexit
 import importlib.util
 import json
 import os
@@ -94,10 +95,23 @@ def _write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
+_TEMP_DIRS = []
+
+
+def _tempdir():
+    """A temp directory removed at exit, so a run leaves nothing in %TEMP%."""
+    path = Path(tempfile.mkdtemp())
+    _TEMP_DIRS.append(path)
+    return path
+
+
+atexit.register(lambda: [shutil.rmtree(p, ignore_errors=True) for p in _TEMP_DIRS])
+
+
 def _run(root, map_payload=None, date=DATE, map_text=None):
     """Run the script with gh off PATH. Returns (proc, items or None)."""
     assert NODE, "node is not on PATH; this test needs it"
-    work = Path(tempfile.mkdtemp())
+    work = _tempdir()
     mapfile = work / "map.json"
     if map_text is not None:
         mapfile.write_text(map_text, encoding="utf-8")
@@ -105,7 +119,7 @@ def _run(root, map_payload=None, date=DATE, map_text=None):
         mapfile.write_text(json.dumps(map_payload), encoding="utf-8")
     outfile = work / "out.json"
     env = dict(os.environ)
-    env["PATH"] = str(work)  # an empty directory: `gh` cannot be found
+    env["PATH"] = str(work)  # no gh executable in it: `gh` cannot be found
     proc = subprocess.run(
         [NODE, str(SCRIPT), str(root), date, str(mapfile), str(outfile)],
         capture_output=True, encoding="utf-8", env=env,
@@ -115,7 +129,7 @@ def _run(root, map_payload=None, date=DATE, map_text=None):
 
 
 def _journal():
-    root = Path(tempfile.mkdtemp())
+    root = _tempdir()
     (root / "sessions").mkdir()
     return root
 
@@ -189,7 +203,7 @@ def test_usage_errors_exit_2_and_write_nothing():
     root = _journal()
     proc, items = _run(root, EMPTY_MAP, date="YYYY-MM-DD")
     assert proc.returncode == 2 and items is None, (proc.returncode, proc.stderr)
-    proc, items = _run(Path(tempfile.mkdtemp()), EMPTY_MAP)
+    proc, items = _run(_tempdir(), EMPTY_MAP)
     assert proc.returncode == 2 and items is None, (proc.returncode, proc.stderr)
     assert "no sessions/" in proc.stderr
 

@@ -14,8 +14,10 @@
  * shell-content write guard (ADR-138) blocked every compose that followed the skill literally
  * (dev-env#1101). Shipped as a file, the skill's step is a one-line command.
  *
- * Exit 0 on success, 2 on a usage error. A Source 3 failure is reported on stderr
- * (SOURCE3_MAP_UNREADABLE, SOURCE3_QUERY_FAILED, SOURCE3_QUERY_UNPARSEABLE) and never aborts.
+ * Exit 0 on success, 2 on a usage error. An unreadable manifest or open-PR file is skipped, never
+ * fatal. A Source 3 failure, including a `gh` call that runs past 30 seconds, is
+ * reported on stderr (SOURCE3_MAP_UNREADABLE, SOURCE3_QUERY_FAILED, SOURCE3_QUERY_UNPARSEABLE) and
+ * never aborts.
  */
 'use strict';
 const fs = require('fs');
@@ -68,7 +70,9 @@ for (const proj of projects) {
   // legacy per-day file: <date>.manifest.jsonl (one object per line)
   const legacy = path.join(projDir, date + '.manifest.jsonl');
   if (fs.existsSync(legacy)) {
-    for (const line of fs.readFileSync(legacy, 'utf8').split('\n').filter(Boolean)) manifestLines.push(line);
+    try {
+      for (const line of fs.readFileSync(legacy, 'utf8').split('\n').filter(Boolean)) manifestLines.push(line);
+    } catch (e) {}
   }
   for (const line of manifestLines) {
     try {
@@ -100,7 +104,9 @@ if (items.length < 5) {
     // legacy single file (pre-ADR-056)
     const legacy = path.join(projDir, 'open-prs.jsonl');
     if (fs.existsSync(legacy)) {
-      for (const line of fs.readFileSync(legacy, 'utf8').split('\n').filter(Boolean)) prLines.push(line);
+      try {
+        for (const line of fs.readFileSync(legacy, 'utf8').split('\n').filter(Boolean)) prLines.push(line);
+      } catch (e) {}
     }
     for (const line of prLines) {
       if (items.length >= 5) break;
@@ -131,7 +137,7 @@ if (items.length < 5) {
     let out = '';
     try {
       out = execFileSync('gh', ['issue', 'list', '--repo', slug, '--label', 'start-here', '--state', 'open',
-        '--json', 'number,title,url', '--limit', '5'], { encoding: 'utf8', windowsHide: true });
+        '--json', 'number,title,url', '--limit', '5'], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
     } catch (e) { console.error('SOURCE3_QUERY_FAILED ' + slug + ' -- ' + e.message); continue; }
     let issues = [];
     try { issues = JSON.parse(out); } catch (e) { console.error('SOURCE3_QUERY_UNPARSEABLE ' + slug); continue; }
