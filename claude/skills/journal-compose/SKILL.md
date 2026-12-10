@@ -537,7 +537,7 @@ Step 6 — Write the output file to:
   directory. Writing anywhere else breaks the commit flow and can leak output into an unrelated
   repo's worktree.
 
-Step 6.5 — Self-check before claiming done. After writing the file, run `wc -l` on it and compare to the combined source stub line count. If the journal is < 50% of source length, the compose is incomplete — expand it before proceeding. Report the ratio in your final status as `LINE_COUNT=<n> SOURCE_LINES=<m> FIDELITY=<n/m>`.
+Step 6.5 — Self-check before claiming done. After writing the file, run `wc -l` on it and compare to the combined source stub line count. If the journal is < 50% of source length, the compose is incomplete — expand it before proceeding. Report the ratio in your final status as `LINE_COUNT=<n> SOURCE_LINES=<m> FIDELITY=<n/m>`, using the number `wc -l` printed, never an estimate: the coordinator measures the file again and reports any difference. If you were sent back to expand, run `wc -l` before and after, and if the count did not grow, say so (`STATUS=no-progress`) rather than reporting the expansion done.
 
 Step 6.6 — Structural assertion. <!-- mirrors the main flow's Step 6.5 structural-assertion block — keep the 11 chk() lines in sync between the two copies. --> A composed journal missing a required section (e.g. no
   "## Next Session Context") is a quality failure just like low fidelity. Verify the file you
@@ -573,7 +573,7 @@ When done, report exactly this structure:
   STRUCTURE=<ok | missing:<list>>
   LOCK_TAKEOVER=<age>s    <- optional; include ONLY if Step 1 took over your own project's
                              lock from a failed predecessor. Omit the line entirely otherwise.
-  STATUS=done
+  STATUS=<done | no-progress>   <- no-progress: an expansion round left LINE_COUNT unchanged
 ```
 
 ---
@@ -587,15 +587,35 @@ does not replace its first one's (in the 2026-09-30 compose, engineering-journal
 career-playbook report listed three trigger types and the retry reported none). Step 6.7 collects
 them all and its helper dedupes.
 
-**Error check first:** If any subagent did not return `STATUS=done`, **or** returned
-`STRUCTURE=missing:<list>`, stop immediately and report which project(s) failed — and, for a
-structure failure, which sections were missing — before touching any README or running git
-commands. Do not proceed with a partial set: a missing output file breaks the commit, and a
-malformed journal ships a broken document. Re-spawn a failed subagent once, appending the
-missing-heading list (or the failure reason) to its prompt; if it fails the same way twice, fix
-the file by hand before continuing.
+**Error check first: measure every journal, never trust the report.** A subagent's `STRUCTURE`,
+`LINE_COUNT` and `FIDELITY` lines are claims, and they have been wrong: a first pass reporting 102%
+that measured 61%, `STRUCTURE=ok` on a journal missing four headings, and a re-prompt reporting a
+finished expansion that added zero lines
+([#971](https://github.com/brownm09/dev-env/issues/971)). For each subagent that returned
+`STATUS=done`, run (one call per project, before Step 9 deletes the stubs it measures against):
+```bash
+py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py verify C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD YYYY-MM-DD <project> <OUTPUT_FILE>
+```
+It prints `VERIFY=ok|fail`, `STRUCTURE`, `LINE_COUNT`, `SOURCE_LINES`, `FIDELITY` and
+`FIDELITY_FLOOR=ok|under-80|under-50`, and exits 2 on a missing heading or a journal under 50% of
+its stubs. Those measured values are the ones every later step and the PR body use. Note any
+`FIDELITY` that differs from the subagent's own as `FIDELITY_MISREPORTED <project> claimed <x>
+measured <y>` for the PR body.
 
-If all subagents returned `STATUS=done` and `STRUCTURE=ok`, run **Step 6.7 (Meta journal pass)**
+A project fails when its subagent did not return `STATUS=done` or `verify` exited non-zero. Stop
+and report which project(s) failed, and why (the missing sections, or the measured fidelity),
+before touching any README or running git commands. Do not proceed with a partial set: a missing
+output file breaks the commit, and a malformed journal ships a broken document. Re-spawn a failed
+subagent once, appending the failure reason with the **measured** `LINE_COUNT` and
+`SOURCE_LINES` to its prompt, then run `verify` again. If it fails a second time, do not send it
+back again (a re-prompt can return the same file and call it expanded): fix a missing section by
+hand; for fidelity, compare the new `LINE_COUNT` with the first one (an unchanged count means the
+round did nothing), expand the file by hand from the stubs, and run `verify` again. If it is still
+under 50% after that, continue, and put `FIDELITY_SHORTFALL <project> <n/m>` in the PR body so the
+day is flagged rather than silently shipped as complete.
+
+Once every project has `STATUS=done` and a passing `verify` (or a recorded
+`FIDELITY_SHORTFALL`), run **Step 6.7 (Meta journal pass)**
 now, with every `META_TRIGGER=` line collected above. It composes `sessions/meta/` in this session.
 **Do not ask the user anything about meta triggers:** the old y/n prompt could not be answered in a
 scheduled run and its `_draft.md` was never composed
@@ -649,7 +669,8 @@ composed journal, before Step 10.5.
 Open one PR covering all projects (Step 11). List each composed journal in the PR body, plus
 the combined `RECONCILED_SHARDS` list from every project's Step 9.5, plus any `LOCK_TAKEOVER`
 reported in Phase 1 — a takeover means that project's subagent died and was re-spawned mid-run,
-which is worth recording alongside the shard list rather than dropping — plus Step 6.7's
+which is worth recording alongside the shard list rather than dropping — plus every
+`FIDELITY_MISREPORTED` and `FIDELITY_SHORTFALL` line from the error check, plus Step 6.7's
 `Meta journal:` status line with every `META_TRIGGER_REJECTED` line it printed.
 
 After completing Phase 2, skip to the end — do not re-run Steps 2–9 individually.
@@ -1161,6 +1182,16 @@ chk '^## Further Reading$'                   'Further Reading'
 
 If `STRUCTURE` is not `ok`, fix the missing section(s) using Step 5's exact heading text and
 content, then re-run this check before proceeding to Step 6.7 (and then Step 7).
+
+Then measure the file the way Phase 2 does, so the ratio you report is counted, not estimated
+([#971](https://github.com/brownm09/dev-env/issues/971)); `meta` is measured by Step 6.7's
+`install` instead:
+```bash
+py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py verify "$WT" YYYY-MM-DD <project> "$WT/sessions/<project>/YYYY-MM-DD-<slug>.md"
+```
+Exit 2 means a missing heading or a journal under 50%: fix or expand it and run it again. If it is
+still under 50% after one expansion that did not raise `LINE_COUNT`, continue and put
+`FIDELITY_SHORTFALL <project> <n/m>` in the Step 11 PR body.
 
 ## Step 6.7 — Meta journal pass (both modes; never prompts)
 

@@ -27,7 +27,14 @@ Subcommands (``<WT>`` is the compose worktree root: an absolute path, and never 
     abandon      <WT> <DATE>
     check-clean  <WT> <DATE>
     check-staged <WT> <DATE>
+    verify       <WT> <DATE> <project> <journal.md>
 
+``verify`` (dev-env#971) measures a Phase 1 subagent's composed journal itself, so Phase 2 never
+acts on the subagent's own ``STRUCTURE`` / ``FIDELITY`` lines: a subagent has reported a fidelity
+it did not reach, a missing section as ``ok``, and a no-op re-prompt as a finished expansion. It
+prints ``VERIFY``, ``STRUCTURE``, ``LINE_COUNT``, ``SOURCE_LINES`` (the project's ``DATE_*.stub.md``
+files, so it runs before Step 9 deletes them), ``FIDELITY`` and ``FIDELITY_FLOOR`` (``ok``,
+``under-80`` or ``under-50``), and exits 2 when a heading is missing or the journal is under 50%.
 ``stub`` reads records ``{"project", "type", "stub", "reason", "evidence"}`` -- one JSON object per
 line (JSON Lines), or a JSON list, or an object with a ``records`` list -- verifies each, and writes
 one *derived stub* per trigger category into ``<WT>/sessions/meta/`` as ``DATE_2359NN.stub.md`` plus
@@ -51,7 +58,8 @@ Exit 0 -- ok. Exit 1 -- usage or precondition error, or a write failure (a faile
 either the earlier derived set untouched or no derived files at all -- never a mixture, apart from
 a file that stayed locked, which is named). Exit 2 --
 verification failure (``stub``: records arrived and none was accepted; ``install``: the journal
-was refused; ``check-clean`` / ``check-staged``: something was left behind). Reports go to stdout
+was refused; ``check-clean`` / ``check-staged``: something was left behind; ``verify``: the journal
+failed). Reports go to stdout
 as ``KEY=value`` lines, errors to stderr prefixed ``[journal-compose-meta]``.
 
 Calibration (ADR-144). Two checks classify stubs the tests do not enumerate.
@@ -1059,6 +1067,67 @@ def cmd_check_clean(wt, date):
     return 2
 
 
+# Step 6.5's floor: a journal under half its stubs' line count is incomplete (#290). Calibrated on
+# 276 project composes on engineering-journal (main plus every PR head, 2026-12-10): it fires on 5,
+# each a genuinely compressed journal (8.8% to 47.2%), and the 10th percentile of the rest is 80.9%.
+FIDELITY_FLOOR_PERCENT = 50
+# Phase 1's "rough heuristic" target: reported, never acted on.
+FIDELITY_TARGET_PERCENT = 80
+
+
+def cmd_verify(wt, date, project, journal):
+    """Measure a Phase 1 journal instead of trusting its subagent's report (dev-env#971)."""
+    if not _PROJECT_RE.fullmatch(project) or project == "meta":
+        return _fail(f"{project!r} is not a Phase 1 project name (meta is checked by install)")
+    project_dir = os.path.join(wt, "sessions", project)
+    path = journal if os.path.isabs(journal) else os.path.join(wt, journal)
+    path = os.path.normpath(path)
+    name = os.path.basename(path)
+    if (
+        os.path.normcase(os.path.dirname(path)) != os.path.normcase(os.path.normpath(project_dir))
+        or not name.startswith(f"{date}-")
+        or not name.endswith(".md")
+    ):
+        return _fail(f"{journal!r} is not sessions/{project}/{date}-<slug>.md inside {wt!r}")
+    text, err = read_utf8(path)
+    if text is None:
+        return _fail(f"cannot read {rel(wt, path)} ({err})")
+    stubs = sorted(
+        os.path.join(project_dir, entry)
+        for entry in os.listdir(project_dir)
+        if entry.startswith(f"{date}_") and entry.endswith(".stub.md")
+    )
+    if not stubs:
+        return _fail(f"no {date}_*.stub.md in sessions/{project}/ to measure against -- run verify before Step 9")
+    source_lines = 0
+    for stub_path in stubs:
+        body, err = read_utf8(stub_path)
+        if body is None:
+            return _fail(f"cannot read {rel(wt, stub_path)} ({err})")
+        source_lines += len(body.splitlines())
+    journal_lines = len(text.splitlines())
+    missing = missing_headings(text)
+    if source_lines and journal_lines * 100 < source_lines * FIDELITY_FLOOR_PERCENT:
+        floor = f"under-{FIDELITY_FLOOR_PERCENT}"
+    elif source_lines and journal_lines * 100 < source_lines * FIDELITY_TARGET_PERCENT:
+        floor = f"under-{FIDELITY_TARGET_PERCENT}"
+    else:
+        floor = "ok"
+    failed = bool(missing) or floor == f"under-{FIDELITY_FLOOR_PERCENT}"
+    _emit(
+        [
+            f"VERIFY={'fail' if failed else 'ok'}",
+            f"PROJECT={project}",
+            "STRUCTURE=ok" if not missing else "STRUCTURE=missing:" + ",".join(missing),
+            f"LINE_COUNT={journal_lines}",
+            f"SOURCE_LINES={source_lines}",
+            f"FIDELITY={journal_lines}/{source_lines}",
+            f"FIDELITY_FLOOR={floor}",
+        ]
+    )
+    return 2 if failed else 0
+
+
 # Untracked files that are expected to sit in a compose worktree and are never committed.
 _EPHEMERAL = (".draft-compose.lock", ".compose-creating")
 
@@ -1112,10 +1181,11 @@ USAGE = (
     "       py -3 journal-compose-meta.py abandon <worktree> <YYYY-MM-DD>\n"
     "       py -3 journal-compose-meta.py check-clean <worktree> <YYYY-MM-DD>\n"
     "       py -3 journal-compose-meta.py check-staged <worktree> <YYYY-MM-DD>\n"
+    "       py -3 journal-compose-meta.py verify <worktree> <YYYY-MM-DD> <project> <journal.md>\n"
 )
 
 # Positional arguments each subcommand takes after its own name.
-ARITY = {"stub": 3, "install": 4, "abandon": 2, "check-clean": 2, "check-staged": 2}
+ARITY = {"stub": 3, "install": 4, "abandon": 2, "check-clean": 2, "check-staged": 2, "verify": 4}
 
 
 def main(argv):
@@ -1148,6 +1218,8 @@ def main(argv):
         return cmd_abandon(wt, date)
     if name == "check-staged":
         return cmd_check_staged(wt, date)
+    if name == "verify":
+        return cmd_verify(wt, date, params[2], params[3])
     return cmd_check_clean(wt, date)
 
 

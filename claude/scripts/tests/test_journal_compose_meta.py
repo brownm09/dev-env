@@ -1866,6 +1866,135 @@ def test_routine_states_the_unattended_meta_rule_in_its_own_words():
 
 
 # ---------------------------------------------------------------------------
+# verify: Phase 2 measures each Phase 1 journal itself (dev-env#971)
+# ---------------------------------------------------------------------------
+
+DEV_JOURNAL = f"sessions/dev-env/{DATE}-compose-hardening.md"
+DEV_SOURCE_LINES = len(DEV_STUB.splitlines()) + len(TAIL_STUB.splitlines())
+
+
+def _verify(root, journal=DEV_JOURNAL, project="dev-env"):
+    rc, out, err = run("verify", root, DATE, project, journal)
+    return rc, kv(out), err
+
+
+def _pad_stub(root, lines):
+    """A third dev-env stub of ``lines`` lines, so the fixture journal falls under a floor."""
+    _write(root, f"sessions/dev-env/{DATE}_130000.stub.md", "".join(f"line {i}\n" for i in range(lines)))
+
+
+def test_verify_measures_a_complete_journal_and_passes_it():
+    with worktree() as root:
+        text = composed_journal()
+        _write(root, DEV_JOURNAL, text)
+        rc, values, err = _verify(root)
+        assert rc == 0, err
+        assert values["VERIFY"] == "ok" and values["STRUCTURE"] == "ok" and values["PROJECT"] == "dev-env"
+        # Both the career-playbook stub and other dates' files are outside this project's measure.
+        assert values["SOURCE_LINES"] == str(DEV_SOURCE_LINES)
+        assert values["LINE_COUNT"] == str(len(text.splitlines()))
+        assert values["FIDELITY"] == f"{values['LINE_COUNT']}/{values['SOURCE_LINES']}"
+        assert values["FIDELITY_FLOOR"] == "ok"
+
+
+def test_verify_fails_a_journal_whose_subagent_reported_structure_ok_but_lacks_headings():
+    # The 2026-10-01 career-playbook report said STRUCTURE=ok; four headings were missing.
+    with worktree() as root:
+        text = composed_journal()
+        for heading in ("## Key Decisions\n", "## Reflection\n"):
+            text = text.replace(heading, "")
+        _write(root, DEV_JOURNAL, text)
+        rc, values, _err = _verify(root)
+        assert rc == 2
+        assert values["VERIFY"] == "fail"
+        assert values["STRUCTURE"] == "missing:Key Decisions,Reflection"
+
+
+def test_verify_fails_under_half_and_only_reports_under_eighty():
+    with worktree() as root:
+        text = composed_journal()
+        journal_lines = len(text.splitlines())
+        _write(root, DEV_JOURNAL, text)
+        # Source of 3x the journal: 33% -- the 2026-08-08 first pass measured 26.9%.
+        _pad_stub(root, journal_lines * 3 - DEV_SOURCE_LINES)
+        rc, values, _err = _verify(root)
+        assert rc == 2 and values["VERIFY"] == "fail" and values["FIDELITY_FLOOR"] == "under-50"
+        assert values["STRUCTURE"] == "ok"
+    with worktree() as root:
+        _write(root, DEV_JOURNAL, text)
+        # Source of 1.5x the journal: 67%, under the 80% heuristic but over the floor.
+        _pad_stub(root, journal_lines * 3 // 2 - DEV_SOURCE_LINES)
+        rc, values, _err = _verify(root)
+        assert rc == 0 and values["VERIFY"] == "ok" and values["FIDELITY_FLOOR"] == "under-80"
+
+
+def test_verify_floor_boundary_is_exactly_half():
+    with worktree() as root:
+        text = composed_journal()
+        journal_lines = len(text.splitlines())
+        _write(root, DEV_JOURNAL, text)
+        _pad_stub(root, journal_lines * 2 - DEV_SOURCE_LINES)          # exactly 50%: passes
+        assert _verify(root)[1]["FIDELITY_FLOOR"] == "under-80"
+        _pad_stub(root, journal_lines * 2 - DEV_SOURCE_LINES + 1)      # one line under: fails
+        assert _verify(root)[1]["FIDELITY_FLOOR"] == "under-50"
+
+
+def test_issue_971_a_no_op_expansion_round_still_measures_the_same_and_fails():
+    # The re-prompted subagent returned the same file and reported the expansion complete. verify reads
+    # only the file, so the second measurement equals the first and the journal still fails.
+    with worktree() as root:
+        text = composed_journal()
+        _write(root, DEV_JOURNAL, text)
+        _pad_stub(root, len(text.splitlines()) * 3)
+        first = _verify(root)
+        _write(root, DEV_JOURNAL, text)              # the "expanded" file, byte for byte the same
+        second = _verify(root)
+        assert first[0] == second[0] == 2
+        assert first[1]["LINE_COUNT"] == second[1]["LINE_COUNT"]
+
+
+def test_verify_counts_crlf_and_bom_journals_like_lf_ones():
+    with worktree() as root:
+        text = composed_journal()
+        path = os.path.join(root, *DEV_JOURNAL.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write((BOM + text.replace("\n", "\r\n")).encode("utf-8"))
+        rc, values, _err = _verify(root)
+        assert rc == 0 and values["STRUCTURE"] == "ok"
+        assert values["LINE_COUNT"] == str(len(text.splitlines()))
+
+
+def test_verify_preconditions_exit_1_and_never_measure_the_wrong_file():
+    with worktree() as root:
+        _write(root, DEV_JOURNAL, composed_journal())
+        assert _verify(root, project="meta")[0] == 1                                   # meta: install's job
+        assert _verify(root, project="../dev-env")[0] == 1
+        assert _verify(root, journal=f"sessions/career-playbook/{DATE}-x.md")[0] == 1  # another project's dir
+        assert _verify(root, journal=f"sessions/dev-env/2026-09-30-x.md")[0] == 1      # another date
+        assert _verify(root, journal=f"sessions/dev-env/{DATE}-missing.md")[0] == 1    # unreadable
+        assert _verify(root, journal=os.path.join(root, *DEV_JOURNAL.split("/")))[0] == 0  # absolute is fine
+        if os.name == "nt":  # the worktree root spelled in another case is the same folder there
+            assert _verify(root, journal=os.path.join(root.swapcase(), *DEV_JOURNAL.split("/")))[0] == 0
+        assert run("verify", root, DATE, "dev-env")[0] == 1                            # too few arguments
+        _consume_the_day(root)                                                         # Step 9 already ran
+        rc, _values, err = _verify(root)
+        assert rc == 1 and "before Step 9" in err
+
+
+def test_skill_phase_2_measures_with_verify_and_never_resends_a_twice_failed_subagent():
+    skill = _read_doc(_SKILL)
+    phase_2 = _section(skill, r"^### Phase 2 — Serial coordinator")
+    assert phase_2, "Phase 2 section was not extracted"
+    flat = re.sub(r"\s+", " ", phase_2)
+    assert "journal-compose-meta.py verify " in flat
+    for phrase in ("never trust the report", "do not send it back again", "FIDELITY_SHORTFALL", "FIDELITY_MISREPORTED"):
+        assert phrase in flat, f"Phase 2 lost {phrase!r}"
+    template = _section(skill, r"^### Phase 1 — Parallel compose")
+    assert template and "STATUS=no-progress" in re.sub(r"\s+", " ", template)
+
+
+# ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
 
