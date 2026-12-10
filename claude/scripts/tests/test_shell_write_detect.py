@@ -199,6 +199,9 @@ def test_next_token_joins_adjacent_quoted_and_unquoted_parts() -> str:
         "'/c/ej'/sessions/x.stub.md": "/c/ej/sessions/x.stub.md",
         'a"b c"d e': "ab cd",
         '"unterminated tail': "unterminated tail",
+        # An escaped quote is literal: it must not open a quoted part that
+        # swallows the rest of the line (`; echo "sessions/x.stub.md"`).
+        'notes\\"x.txt; echo "sessions/x.stub.md"': 'notes\\"x.txt;',
     }
     for raw, want in cases.items():
         got = swd.next_token(raw)

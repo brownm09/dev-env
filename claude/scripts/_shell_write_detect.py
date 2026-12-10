@@ -165,8 +165,10 @@ def next_token(text):
         else:
             start = i
             while i < len(text) and not text[i].isspace() and text[i] not in ("'", '"'):
-                i += 1
-            parts.append(text[start:i])
+                # An unquoted backslash escapes the next character, so `\"`
+                # is a literal quote, not the start of a quoted part.
+                i += 2 if text[i] == "\\" else 1
+            parts.append(text[start:min(i, len(text))])
     return "".join(parts)
 
 
