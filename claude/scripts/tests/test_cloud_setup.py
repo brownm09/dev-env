@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # A fork's dev-env, sorting ahead of the real one: its setup.sh must never run.
     (home / "a-other" / "dev-env" / "claude").mkdir(parents=True)
     (home / "a-other" / "dev-env" / "claude" / "settings.shared.json").write_text("{}\n", encoding="utf-8")
-    clone_of(home / "a-other" / "dev-env", "https://github.com/someone/dev-env.git")
+    clone_of(home / "a-other" / "dev-env", "https://user:pa/ss@github.com/someone/dev-env.git")
 
     # Both sort ahead of the real clone, so name order alone would pick one of them.
     (home / "a-notes" / JOURNAL / ".git").mkdir(parents=True)
@@ -112,13 +112,24 @@ with tempfile.TemporaryDirectory() as tmp:
         command = settings["hooks"][event][0]["hooks"][0]["command"]
         ran = subprocess.run(command.split(), input="{}", capture_output=True, text=True,
                              timeout=120, env={**os.environ, "HOME": str(home)}, cwd=str(home))
-        check(ran.returncode == 0 and "Traceback" not in ran.stderr,
-              f"the first {event} hook runs under python3 (exit {ran.returncode}) {ran.stderr[-600:]}")
+        # The launcher exits 0 for a missing script too, so the path is checked here.
+        script = Path(command.split()[2])
+        check(script.is_file() and ran.returncode == 0 and "Traceback" not in ran.stderr,
+              f"the first {event} hook loads {script.name} under python3 (exit {ran.returncode}) "
+              f"{ran.stderr[-600:]}")
+
+    for branch, warns in (("main", False), ("session-branch", True)):
+        subprocess.run(["git", "-C", str(clone), "symbolic-ref", "HEAD", f"refs/heads/{branch}"],
+                       check=True)
+        on_branch = run(home)
+        check(on_branch.returncode == 0 and ("that clone is not on main" in on_branch.stdout) is warns,
+              f"a dev-env clone on {branch} {'warns' if warns else 'does not warn'} about live hooks")
 
     # Only the fork is attached: the message must name it as the reason.
     fork = run(home / "a-other")
     check(fork.returncode != 0 and "someone/dev-env" in fork.stderr and "Skipped" in fork.stderr,
           "a fork is refused, and the error names it and its origin")
+    check("pa/ss" not in fork.stderr, "the skipped clone's credentials are not printed")
 
     # A path set by hand gets the same origin check as a found one.
     for name, value in (("DEV_ENV_REPO", home / "a-other" / "dev-env"),

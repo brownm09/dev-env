@@ -1305,7 +1305,7 @@ dev-env#1409). Once per cloud environment:
    as dev-env or the journal only when its `origin` is `brownm09/dev-env` or
    `brownm09/engineering-journal`. Before its first edit of `settings.json`, the script copies it
    once to `~/.claude/backups/settings.cloud-setup.bak`.
-3. Start a session and check the setup log: it ends with a `[cloud-setup] Done:` line saying
+3. Start a session and check the setup log: it has a `[cloud-setup] Done:` line saying
    that dev-env's hooks and settings are active. A missing dev-env clone, a `DEV_ENV_REPO` or
    `DEV_ENV_JOURNAL_PATH` that names something else, or a settings sync that leaves the hooks
    out, stops the script with an error. A missing journal clone only warns, and the journal

@@ -49,7 +49,7 @@ list_skipped() {
     [ -d "$root" ] || continue
     while IFS= read -r dir; do
       "$matches" "$dir" && continue
-      url="$(git config --file "$dir/.git/config" --get remote.origin.url 2>/dev/null | sed 's#//[^/@]*@#//#')" || url=""
+      url="$(git config --file "$dir/.git/config" --get remote.origin.url 2>/dev/null | sed 's#://.*@#://#')" || url=""
       echo "  Skipped $dir: not a clone of brownm09/$name (origin: ${url:-none})."
     done < <(find "$root" -maxdepth 3 -type d -name "$name" 2>/dev/null | LC_ALL=C sort)
   done
@@ -111,7 +111,7 @@ if [ -z "$journal" ]; then
   echo "  The journal hooks have no journal to work on. Attach brownm09/engineering-journal,"
   echo "  or set DEV_ENV_JOURNAL_PATH, and run this script again."
   # An earlier run's value stays in settings.json; say so rather than leave it unseen.
-  stale="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("env", {}).get("DEV_ENV_JOURNAL_PATH", ""))' "$settings")" || stale=""
+  stale="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("env", {}).get("DEV_ENV_JOURNAL_PATH", ""))' "$settings" 2>/dev/null)" || stale=""
   [ -z "$stale" ] || echo "  $settings still sets DEV_ENV_JOURNAL_PATH=$stale from an earlier run."
   report_active
   exit 0
