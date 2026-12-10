@@ -74,17 +74,17 @@ check. Record the commit each re-run used (section 3).
    - how to reach the UI: for a page, only its URL (the session's start command stays out); for a
      native app, that it is open on the emulator (the session installs and opens it first); for a
      command-line tool, the command to start from; for session-facing output, the situation and the
-     exact text a session would see. A page on `localhost` or `127.0.0.1` is reached with the built-in browser
-     (the `mcp__Claude_Browser__*` tools), or the Chrome extension (`mcp__claude-in-chrome__*`)
-     where the session has no built-in browser; the extension's tools may be deferred, so tell the
-     tester to load them with `ToolSearch` before its first action. Either browser must run on the
-     machine that serves the page: the Chrome extension drives the user's own Chrome, which can't
-     reach a server a cloud session started, nor one on the user's other machine. Before briefing
-     the tester, call `list_connected_browsers` and have the tester `select_browser` the one
-     marked `onThisComputer` first (`isLocal` only means the same OS). When none is marked, the
-     tool doesn't know where they run: ask the user which machine each is on before using one.
-     When no browser can reach it, the session may ask the
-     user, if they are at their machine, to start the UI there (give the exact commands, checking
+     exact text a session would see. A page on `localhost` or `127.0.0.1` is reached with the
+     built-in browser (the `mcp__Claude_Browser__*` tools), or the Chrome extension
+     (`mcp__claude-in-chrome__*`) where the session has no built-in browser; the extension's tools
+     may be deferred, so tell the tester to load them with `ToolSearch` before its first action.
+     Either browser must run on the machine that serves the page: the Chrome extension drives the
+     user's own Chrome, which can't reach a server a cloud session started, nor one on the user's
+     other machine. Before briefing the tester, call `list_connected_browsers` and have the tester
+     `select_browser` the one marked `onThisComputer` first (`isLocal` only means the same OS).
+     When none is marked, the tool doesn't know where they run: ask the user which machine each is
+     on before using one. When no browser can reach it, the session may ask the user, if they are
+     at their machine, to start the UI there (give the exact commands, checking
      out the branch included) and point the tester at that. Otherwise the test can't run: start no
      tester, record `Not run` (section 3), and keep the tester prompt you drafted for a later run.
      For a page tested at two sizes, add the sizes and how to switch: the built-in browser's
