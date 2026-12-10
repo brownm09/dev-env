@@ -39,9 +39,11 @@ both passed and failed.
 3. The PR check `Hook & script test suite (windows)` is a required status check on `main` with
    `strict: false`: a red PR cannot merge without `--admin`, but a green PR need not be up to date.
    Once `main` is red, every PR's merge-ref run is red too, so merging stops until a fix lands.
-   Applied with `gh api -X PATCH repos/brownm09/dev-env/branches/main/protection/required_status_checks
-   --input <file>`, where the file holds `{"strict": false, "contexts": ["Hook & script test suite
-   (windows)"]}`. The context is the job's display name, so the workflow comments that name as one
+   Applied on 2026-12-10 with `gh api -X PUT repos/brownm09/dev-env/branches/main/protection --input
+   <file>`, the file repeating every existing protection setting and adding
+   `"required_status_checks": {"strict": false, "contexts": ["Hook & script test suite (windows)"]}`
+   (the `PATCH .../required_status_checks` endpoint answers 404 while no check is required yet); a
+   read-back showed that the only setting changed. The context is the job's display name, so the workflow comments that name as one
    to rename only together with this setting.
 
 ## Alternatives rejected
