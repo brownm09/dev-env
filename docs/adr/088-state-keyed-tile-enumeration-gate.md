@@ -44,7 +44,9 @@ command-keyed ADR-060 hook, and the Stop-hook analog of `pre-merge-findings-gate
   (`_hookio.output_has_merge_marker` — covers a manual merge and the two-step workaround's
   `gh pr merge <N> --squash` first command), or a `gh api .../pulls/N/merge` whose result is
   `"merged": true`.
-- **Auto-merge / pure-`gh api`:** a `gh pr view`/`gh pr checks` output showing `"state":"MERGED"`,
+- **Auto-merge / pure-`gh api`:** a `gh pr view`/`gh pr checks` output showing `"state":"MERGED"`
+  (or, since dev-env#1029, a line that is just the bare value `MERGED` or `state: MERGED`, as `-q .state`
+  and gh's non-tty view print it),
   **correlated** with a PR the session actually acted on (created via `gh pr create`, or targeted by any
   `gh pr merge` including a queued `--auto`). The correlation is what distinguishes "this PR auto-merged
   this session" from "I merely inspected an unrelated old merged PR" — the latter must never fire. The

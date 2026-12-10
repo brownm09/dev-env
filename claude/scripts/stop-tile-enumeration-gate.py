@@ -319,7 +319,14 @@ _CLOSES_KEYWORD_RE = re.compile(
 # above); this regex runs only after that gate already passed, purely to pull
 # the number out for `directly.add(int(pm.group(1)))` below.
 _PULLS_MERGE_PATH_RE = re.compile(r"/pulls/(\d+)/merge\b")     # gh api PUT target
-_MERGED_STATE_RE = re.compile(r'"state"\s*:\s*"MERGED"')      # gh pr view state
+# gh pr view state: the `--json` form, OR a line that is just the bare value --
+# `-q`/`--jq '.state'` prints `MERGED` alone (dev-env#1029) and gh's non-tty
+# plain view prints `state:\tMERGED`. A bare value is matched rather than the
+# `-q` expression parsed (unbounded). Over-matching only adds a number the
+# session already acted on to the merged set; missing it disables the gate.
+_MERGED_STATE_RE = re.compile(
+    r'"state"\s*:\s*"MERGED"|^[ \t]*(?:state:[ \t]*)?MERGED[ \t]*\r?$', re.MULTILINE,
+)
 _OUTPUT_NUMBER_RE = re.compile(r'"number"\s*:\s*(\d+)')       # gh pr view number
 
 # --- enumeration / override text markers ---------------------------------------
@@ -700,6 +707,25 @@ def session_created_issues(calls: list) -> dict:
     return created
 
 
+def _join_continuations(segments: list) -> list:
+    """Rejoin top-level segments that a ``\\``+newline line continuation split.
+
+    ``split_top_level`` deliberately leaves continuations unjoined (its
+    docstring: post-verb data is other helpers' job), so a multi-line
+    ``gh pr create \\`` puts its heredoc ``--body`` -- and the Closes keyword in
+    it -- in a later segment than the verb (dev-env#989). A segment ending in a
+    backslash is, as in the shell, the same statement as the next one. Only the
+    Closes-keyword scan uses this; every other detector keeps the raw split.
+    """
+    joined: list = []
+    for seg in segments:
+        if joined and joined[-1].rstrip(" \t\r").endswith("\\"):
+            joined[-1] = joined[-1] + "\n" + seg
+        else:
+            joined.append(seg)
+    return joined
+
+
 def session_resolved_issue_numbers(calls: list, merged_prs: set) -> set:
     """Issue numbers resolved this session.
 
@@ -743,7 +769,7 @@ def session_resolved_issue_numbers(calls: list, merged_prs: set) -> set:
         pr_create_segments: list = []
         pr_edit_segments: list = []  # (segment, its own first-line) pairs
 
-        for seg in split_top_level(command):
+        for seg in _join_continuations(split_top_level(command)):
             first = _first_line(seg).lstrip()
             if _ISSUE_CLOSE_STMT_RE.match(first):
                 n = _closed_issue_number(first)
