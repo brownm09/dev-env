@@ -177,6 +177,27 @@ costs a turn each time; (b) feeding the same inline program to `node -` through 
 the guard allows: it removes the block but keeps the logic untestable and its inputs interpolated
 into source text.
 
+## Amendment 3 — An open-PR record is listed only if its PR is still open (2026-12-10)
+
+Source 2 read `sessions/*/open-prs/*.json` as they stood on disk. Step 9.5, which asks `gh` for
+each record's PR state and removes merged and closed ones, runs after Step 8a and only for the
+projects composed that day, so the dashboard could present a merged PR as a current priority until
+the next compose. In the 2026-07-21 compose it listed dev-env#879, which Step 9.5 found merged
+minutes later; win11-init-tools had no stubs that day, so its records were never checked at all
+([dev-env#891](https://github.com/brownm09/dev-env/issues/891)).
+
+The aggregation script now asks `gh pr view <url> --json state` for each Source 2 candidate before
+listing it. `MERGED` or `CLOSED` leaves it out and prints `SOURCE2_SKIPPED_RESOLVED <ref> <state>`;
+a state `gh` cannot give keeps it and prints `SOURCE2_STATE_UNKNOWN`, the same conservative default
+as Step 9.5. A ref already listed costs no call. Measured against the real journal on 2026-12-10, a
+run with five open PRs took 5.4 seconds.
+
+**Rejected:** (a) moving Step 9.5 ahead of Step 8a: it fixes the ordering but not the projects
+Step 9.5 never visits; (b) widening Step 9.5 to every project's records: it would commit deletions
+for projects with no journal that day into the compose PR, a larger change to what a compose
+publishes, for a problem only the dashboard has. The stale records themselves are still removed by
+`reconcile-open-prs.py` and by the next compose of their own project.
+
 ---
 
 ## References

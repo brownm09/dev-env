@@ -1450,6 +1450,14 @@ a bad date or a `$WT` with no `sessions/` directory. A Source 3 problem never ab
 `SOURCE3_MAP_UNREADABLE`, `SOURCE3_QUERY_FAILED` or `SOURCE3_QUERY_UNPARSEABLE` on stderr and
 carries on.
 
+The open-PR records are read before Step 9.5 reconciles them, and Step 9.5 covers only the
+composed projects, so the script asks `gh` for each record's PR state itself: a merged or closed PR
+is left out and named as `SOURCE2_SKIPPED_RESOLVED <ref> <state>`; a state `gh` cannot give keeps
+the entry and prints `SOURCE2_STATE_UNKNOWN`
+([dev-env#891](https://github.com/brownm09/dev-env/issues/891)). **Report every
+`SOURCE2_STATE_UNKNOWN` line to the user**, as for `SOURCE3_SKIP`: it means `gh` could not answer,
+and that entry may be a PR that has already merged.
+
 **Why a committed script.** This step used to be an inline `node -e "..."` block that wrote the
 output file, and the shell-content write guard
 ([ADR-138](https://github.com/brownm09/dev-env/blob/main/docs/adr/138-shell-content-write-guard.md))
