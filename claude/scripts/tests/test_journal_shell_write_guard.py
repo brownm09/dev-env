@@ -173,6 +173,24 @@ def test_find_bash_redirect_targets_quoted_target_unquoted_on_read() -> str:
     return "a quoted redirect target is read with its quotes stripped"
 
 
+def test_main_quoted_variable_glued_to_journal_tail_blocks() -> str:
+    """dev-env#1127: `"$WT"/sessions/...stub.md` was read as target `$WT` and allowed."""
+    blocked = [
+        'echo x > "$WT"/sessions/meta/2026-10-01_235900.stub.md',
+        'echo x > "$WT"/sessions/meta/2026-10-01_235900.manifest.jsonl',
+        "echo x > '/c/ej'/sessions/meta/2026-10-01_235900.stub.md",
+    ]
+    for cmd in blocked:
+        r = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": cmd}})
+        if r.returncode != 2:
+            raise AssertionError(f"expected exit 2 for {cmd!r}, got {r.returncode}")
+    r = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                   "tool_input": {"command": 'echo x > "$WT"/notes.txt'}})
+    if r.returncode != 0:
+        raise AssertionError(f"a non-journal tail must stay allowed, got {r.returncode}")
+    return "a quoted variable glued to a journal path tail is blocked; a non-journal tail is not"
+
+
 def test_find_bash_redirect_targets_ignores_quoted_gt_in_prose() -> str:
     got = jswg.find_bash_redirect_targets('echo "score: 5 > 3" > sessions/dev-env/open-prs/54.json')
     if got != [(">", "sessions/dev-env/open-prs/54.json")]:
@@ -887,6 +905,7 @@ def main() -> int:
         ("find_bash_redirect_targets: >> vs >", test_find_bash_redirect_targets_append_operator),
         ("find_bash_redirect_targets: quoted target unquoted on read", test_find_bash_redirect_targets_quoted_target_unquoted_on_read),
         ("find_bash_redirect_targets: ignores quoted > in prose", test_find_bash_redirect_targets_ignores_quoted_gt_in_prose),
+        ("main: quoted variable glued to journal tail blocks (#1127)", test_main_quoted_variable_glued_to_journal_tail_blocks),
         ("find_bash_redirect_targets: heredoc declaration line (CRITICAL)", test_find_bash_redirect_targets_heredoc_declaration_line),
         ("find_bash_redirect_targets: no operator -> []", test_find_bash_redirect_targets_no_operator),
         ("find_bash_redirect_targets: escaped apostrophe in prose (CRITICAL)", test_find_bash_redirect_targets_escaped_apostrophe_in_prose),

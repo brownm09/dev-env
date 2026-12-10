@@ -192,6 +192,24 @@ def test_next_token_plain_and_quoted() -> str:
     return "next_token() reads plain, quoted, and empty targets correctly"
 
 
+def test_next_token_joins_adjacent_quoted_and_unquoted_parts() -> str:
+    """dev-env#1127: a shell joins `"$WT"/tail` into one word; so must we."""
+    cases = {
+        '"$WT"/sessions/x.stub.md rest': "$WT/sessions/x.stub.md",
+        "'/c/ej'/sessions/x.stub.md": "/c/ej/sessions/x.stub.md",
+        'a"b c"d e': "ab cd",
+        '"unterminated tail': "unterminated tail",
+        # An escaped quote is literal: it must not open a quoted part that
+        # swallows the rest of the line (`; echo "sessions/x.stub.md"`).
+        'notes\\"x.txt; echo "sessions/x.stub.md"': 'notes\\"x.txt;',
+    }
+    for raw, want in cases.items():
+        got = swd.next_token(raw)
+        if got != want:
+            raise AssertionError(f"next_token({raw!r}) -> {got!r}, want {want!r}")
+    return "next_token() joins adjacent quoted and unquoted parts into one word"
+
+
 def test_find_redirect_targets_single_and_append() -> str:
     if swd.find_redirect_targets("echo hi > a.txt") != [(">", "a.txt")]:
         raise AssertionError("a single `>` redirect must be found")
@@ -266,6 +284,7 @@ def main() -> int:
         ("mask(): preserves length", test_mask_preserves_length),
         ("mask(): redirect survives heredoc opener", test_mask_keeps_redirect_visible_after_heredoc_opener),
         ("next_token(): plain and quoted", test_next_token_plain_and_quoted),
+        ("next_token(): adjacent quoted + unquoted parts join (#1127)", test_next_token_joins_adjacent_quoted_and_unquoted_parts),
         ("find_redirect_targets(): > and >>", test_find_redirect_targets_single_and_append),
         ("find_redirect_targets(): ignores quoted operator", test_find_redirect_targets_ignores_quoted_operator),
         ("find_redirect_targets(): multiple in order", test_find_redirect_targets_multiple_in_order),

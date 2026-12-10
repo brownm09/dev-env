@@ -423,7 +423,7 @@ automatically would not have produced an entry.
 - **Write path.** The harness refuses the coordinator's Write/Edit into the isolated compose worktree
   ([dev-env#1119](https://github.com/brownm09/dev-env/issues/1119)), and
   [ADR-129](129-journal-shell-write-guard.md)'s guard blocks the common Bash alternatives for stub and manifest
-  paths (one quoting form is a known gap, [dev-env#1127](https://github.com/brownm09/dev-env/issues/1127)).
+  paths (including a quoted variable glued to a literal tail since [dev-env#1127](https://github.com/brownm09/dev-env/issues/1127)).
 
 **Decision.**
 

@@ -146,17 +146,30 @@ def next_token(text):
     *text* (after skipping leading spaces/tabs). Used to read a redirect's
     real target from the RAW (unmasked) line at the offset a match was found
     in the masked line -- offsets stay aligned because masking preserves
-    string length."""
+    string length.
+
+    Adjacent quoted and unquoted parts join into one word, as a shell joins
+    them: `"$WT"/sessions/x.stub.md` reads as `$WT/sessions/x.stub.md`, not
+    `$WT` (dev-env#1127). Quotes are stripped; variables stay unexpanded."""
     text = text.lstrip(" \t")
-    if not text:
-        return ""
-    if text[0] in ("'", '"'):
-        end = text.find(text[0], 1)
-        return text[1:end] if end != -1 else text[1:]
-    end = 0
-    while end < len(text) and not text[end].isspace():
-        end += 1
-    return text[:end]
+    parts = []
+    i = 0
+    while i < len(text) and not text[i].isspace():
+        if text[i] in ("'", '"'):
+            end = text.find(text[i], i + 1)
+            if end == -1:
+                parts.append(text[i + 1:])
+                break
+            parts.append(text[i + 1:end])
+            i = end + 1
+        else:
+            start = i
+            while i < len(text) and not text[i].isspace() and text[i] not in ("'", '"'):
+                # An unquoted backslash escapes the next character, so `\"`
+                # is a literal quote, not the start of a quoted part.
+                i += 2 if text[i] == "\\" else 1
+            parts.append(text[start:min(i, len(text))])
+    return "".join(parts)
 
 
 def find_redirect_targets(line, masked=None):

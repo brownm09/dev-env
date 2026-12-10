@@ -11,8 +11,7 @@ an LLM or to the Write tool:
 
 * The harness refuses the coordinator's Write/Edit into the isolated compose worktree (#1119), and a
   Bash write would have the coordinator author stub and manifest content by hand (the
-  ``pre-tool-use-journal-shell-write-guard.py`` hook blocks most such redirects; one quoting form is
-  a known gap, #1127). A derived stub is generated from records this script has verified, so a
+  ``pre-tool-use-journal-shell-write-guard.py`` hook blocks such redirects). A derived stub is generated from records this script has verified, so a
   Python process launched by Bash with no inline literal is the writer (ADR-129 Amendment 2).
 * A Phase 1 subagent's trigger report is a claim. ``stub`` checks each record against the stub it
   cites before anything is written, and names every rejection -- nothing is dropped silently.
