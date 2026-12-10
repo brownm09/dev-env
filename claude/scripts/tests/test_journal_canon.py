@@ -3,9 +3,10 @@
 
 Pins: default resolution, env-var override (using two of the four real hook env-var
 names) including an explicitly-empty override falling back to the default, the
-normalization scheme's case/separator/trailing-slash/dot-segment behavior (Windows-only
-by construction -- guarded with `os.name == "nt"` assertions, since `os.path.normcase`
-is the identity function on POSIX), its agreement with the REAL delegating wrappers in
+normalization scheme's case/separator/trailing-slash/dot-segment behavior (the case and
+separator folding is Windows-only by construction, since `os.path.normcase` is the
+identity function on POSIX, so those cases are skipped with a printed reason elsewhere,
+dev-env#1540), its agreement with the REAL delegating wrappers in
 `pre-tool-use-canonical-mutate-guard.py` and `pre-tool-use-worktree-path-check.py` (loaded
 and called directly, not reimplemented in this file), and the one documented,
 provably-unreachable-in-production divergence from the retired legacy scheme on empty
@@ -37,6 +38,17 @@ import _journal_canon  # noqa: E402
 DEFAULT_JOURNAL_PATH = _journal_canon.DEFAULT_JOURNAL_PATH
 resolve_journal_path = _journal_canon.resolve_journal_path
 normalize_journal_path = _journal_canon.normalize_journal_path
+
+
+class Skipped(Exception):
+    """A case that doesn't apply on this platform; main() prints the reason."""
+
+
+def _require_windows(what: str) -> None:
+    # os.path.normcase folds case and "/" to "\\" only on Windows; on POSIX it is the
+    # identity, which is right for a case-sensitive filesystem (dev-env#1540).
+    if os.name != "nt":
+        raise Skipped(f"{what} is Windows path semantics; os.path.normcase is the identity on POSIX")
 
 UNSET_ENV_VAR = "_JOURNAL_CANON_TEST_UNSET_VAR_XYZ"
 
@@ -190,11 +202,7 @@ def test_home_journal_repo_honors_the_shared_var() -> str:
 
 
 def test_normalize_journal_path_case_insensitive() -> str:
-    # os.path.normcase is a Windows-specific case-fold; on POSIX it's the identity
-    # function and this assertion would fail. This repo's CLAUDE.md declares Windows 11 as
-    # the only supported platform and CI runs windows-latest exclusively, so this is a
-    # documented precondition, not an unstated one (dev-env#982 review).
-    assert os.name == "nt", "normcase case-insensitivity is Windows-specific; see docstring"
+    _require_windows("case-folding")
     assert normalize_journal_path("C:/Users/Brown/Git/Engineering-Journal") == normalize_journal_path(
         "C:/Users/brown/Git/engineering-journal"
     )
@@ -209,9 +217,7 @@ def test_normalize_journal_path_trailing_slash() -> str:
 
 
 def test_normalize_journal_path_mixed_separators() -> str:
-    # os.path.normcase also folds "/" to "\\" only on Windows (identity on POSIX) --
-    # same documented precondition as the case-insensitivity test above.
-    assert os.name == "nt", "normcase separator-folding is Windows-specific; see docstring"
+    _require_windows("separator-folding")
     assert normalize_journal_path("C:/Users/brown/Git/engineering-journal") == normalize_journal_path(
         r"C:\Users\brown\Git\engineering-journal"
     )
@@ -233,6 +239,7 @@ def test_normalize_journal_path_internally_consistent_for_real_world_inputs() ->
     # Every one of these representations of the same real-world path must normalize to
     # the SAME value -- a compound check the pairwise case/trailing-slash/separator tests
     # above don't exercise together. dev-env#982 stress test.
+    _require_windows("folding mixed-case, back-slash paths together")
     real_world_inputs = [
         "C:/Users/brown/Git/engineering-journal",
         r"C:\Users\brown\Git\engineering-journal",
@@ -350,11 +357,16 @@ def main() -> int:
         ),
     ]
     failed = 0
+    skipped = 0
     for name, fn in tests:
         try:
             detail = fn()
             print(f"PASS: {name}")
             print(f"      {detail}")
+        except Skipped as e:
+            skipped += 1
+            # Not "SKIP:", which run-hook-tests.py reads as a whole-file skip.
+            print(f"SKIPPED: {name}: {e}")
         except AssertionError as e:
             failed += 1
             print(f"FAIL: {name}")
@@ -364,7 +376,7 @@ def main() -> int:
             failed += 1
             print(f"ERROR: {name}: {type(e).__name__}: {e}")
     print()
-    print(f"Tests: {len(tests) - failed} passed, 0 skipped, {failed} failed")
+    print(f"Tests: {len(tests) - failed - skipped} passed, {skipped} skipped, {failed} failed")
     return 1 if failed else 0
 
 
