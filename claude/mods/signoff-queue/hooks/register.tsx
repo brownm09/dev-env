@@ -418,6 +418,8 @@ export const register: Register = on => {
 
     // An approval or a change request is on GitHub: reopened, the pane shows what was written.
     if (prior && !unwritten(prior)) {
+      // From the decision, as the page does: an answer stored before `text` existed has none.
+      const replied = prior.decision === 'Changes requested'
       return (
         <Box flexDirection="column">
           {head}
@@ -426,17 +428,17 @@ export const register: Register = on => {
           <Box>
             <Text>{prior.decision} ({prior.notes.join('; ')}). See </Text>
             {/* Named for what it opens: the readout link above may sit beside it (a tester mixed them up). */}
-            <Link href={prior.link} label={prior.text !== undefined ? 'your reply on GitHub' : 'your approved readout on GitHub'} />
+            <Link href={prior.link} label={replied ? 'your reply on GitHub' : 'your approved readout on GitHub'} />
           </Box>
           <Text>This pane writes nothing more for this PR. To change your answer, edit or reply on GitHub.</Text>
           <Box>
             {backToQueue}
             {refreshButton}
           </Box>
-          {prior.text !== undefined ? (
+          {replied ? (
             <Box flexDirection="column">
               <Text dimColor>What you posted:</Text>
-              <Text>{prior.text}</Text>
+              <Text>{prior.text ?? ''}</Text>
             </Box>
           ) : (
             <Box flexDirection="column">
@@ -449,13 +451,16 @@ export const register: Register = on => {
     }
 
     // Said before the first answer, so moving on is expected and the way back is known (dev-env#1501).
-    const movesOn = prior ? (
+    // A skipped PR has no readout yet, so it can't be answered: say so instead of "Answer it now".
+    const movesOn = !prior ? (
+      <Text dimColor>After an answer the pane moves to the next PR. Each PR you answer gets a button at the top to go back to it.</Text>
+    ) : canAnswer(it) ? (
       <Text color="green">
         You {prior.decision.toLowerCase()} this PR earlier, so nothing was written for it. Answer it now, or press Back to the queue to leave it{' '}
         {prior.decision.toLowerCase()}.
       </Text>
     ) : (
-      <Text dimColor>After an answer the pane moves to the next PR. Each PR you answer gets a button at the top to go back to it.</Text>
+      <Text color="green">You skipped this PR earlier, so nothing was written for it. It can be answered once its readout is posted.</Text>
     )
 
     if (!canAnswer(it)) {

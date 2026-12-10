@@ -554,6 +554,15 @@ class Page(unittest.TestCase):
         _, page = self.request("GET", "/s3cret/")
         self.assertIn("Readout text for PR 12", page)  # on to the first PR not yet answered
 
+    def test_skipped_pr_reopened_says_it_waits_for_a_readout(self):
+        self.q.items[2].update(status="no-readout", readout=None)
+        self.request("POST", "/s3cret/item/2", {"action": "hold"})
+        self.assertEqual(self.q.done[2][0], "Skipped")
+        _, page = self.request("GET", "/s3cret/item/2")
+        self.assertIn("You skipped this PR earlier in this run, so nothing was written for it. It can be "
+                      "answered once its readout is posted.", page)
+        self.assertNotIn("Answer it now", page)  # only Skip is offered without a readout
+
     def test_approved_or_changes_requested_pr_reopens_to_what_was_written(self):
         self.request("POST", "/s3cret/item/0", {"action": "approve"})
         self.request("POST", "/s3cret/item/1", {"action": "changes", "text": "Use plainer words."})

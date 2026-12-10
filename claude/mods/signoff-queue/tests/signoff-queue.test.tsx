@@ -266,6 +266,21 @@ test('an approved or change-requested PR reopens to what was written, linked on 
   await ui.unmount()
 })
 
+test('a skipped PR reopened says it waits for a readout, not to answer it', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, [item('brownm09/dev-env', 1463, { status: 'no-readout', readout: null }), ...THREE.slice(1)])
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'skip' })
+  await ui.press({ key: 'back-0' })
+  expect(await ui.find({
+    type: 'Text', text: 'You skipped this PR earlier, so nothing was written for it. It can be answered once its readout is posted.',
+  })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Answer it now/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('a readout posted before the template changed is reworded too', async ($, on) => {
   mock.clock(on)
   mock.store(on)

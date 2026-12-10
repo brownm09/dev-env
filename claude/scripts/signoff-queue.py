@@ -546,7 +546,11 @@ def render_item(q, i):
     # Said before the first answer, so moving on is expected and the way back is known (dev-env#1501).
     moves_on = ('<p class="help">After you answer, the next PR opens. To come back to this one, pick it '
                 'in the list at the top.</p>')
-    if done and done[0] in UNWRITTEN:
+    if done and done[0] == "Skipped":
+        # No readout yet, so only Skip is offered: no "Answer it now".
+        moves_on = ('<p class="msg" role="status">You skipped this PR earlier in this run, so nothing was '
+                    'written for it. It can be answered once its readout is posted.</p>')
+    elif done and done[0] in UNWRITTEN:
         verb = done[0].lower()
         moves_on = (f'<p class="msg" role="status">You {verb} this PR earlier in this run, so nothing was '
                     f'written for it. Answer it now, or leave it {verb}: it stays in the queue for next '
