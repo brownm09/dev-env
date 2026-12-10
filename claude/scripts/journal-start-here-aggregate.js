@@ -18,10 +18,17 @@
  * fatal. A Source 3 failure, including a `gh` call that runs past 30 seconds, is
  * reported on stderr (SOURCE3_MAP_UNREADABLE, SOURCE3_QUERY_FAILED, SOURCE3_QUERY_UNPARSEABLE) and
  * never aborts.
+ *
+ * Source 2 asks `gh` for each record's live PR state before listing it (dev-env#891). The records
+ * are read from disk, and Step 9.5, which removes merged and closed ones, runs after this step and
+ * only for the projects composed that day, so a record can name a PR merged hours ago. A MERGED or
+ * CLOSED PR is left out (SOURCE2_SKIPPED_RESOLVED on stderr); a state `gh` cannot report keeps the
+ * entry, as Step 9.5 does (SOURCE2_STATE_UNKNOWN).
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const [root, date, mapFile, outFile] = process.argv.slice(2);
 if (!root || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !mapFile || !outFile) {
@@ -84,6 +91,20 @@ for (const proj of projects) {
   }
 }
 
+// A PR's live state as {state, why}: state is '' when `gh` cannot say, and why says what went wrong
+// (gh absent, a failing or timed-out call, or no URL to ask about).
+const prState = (url) => {
+  if (!url) return { state: '', why: 'record has no url' };
+  try {
+    const out = execFileSync('gh', ['pr', 'view', url, '--json', 'state', '--jq', '.state'],
+      { encoding: 'utf8', windowsHide: true, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return { state: out, why: out ? '' : 'gh printed no state' };
+  } catch (e) {
+    const detail = (e.code === 'ENOENT') ? 'gh not found' : String(e.stderr || e.message || e).trim();
+    return { state: '', why: detail.split('\n')[0] };
+  }
+};
+
 // Source 2: open PRs across projects -- per-PR shards (ADR-056) + legacy file (fills to 5)
 if (items.length < 5) {
   for (const proj of projects) {
@@ -113,6 +134,15 @@ if (items.length < 5) {
       try {
         const o = JSON.parse(line);
         const ref = (o.url || '').replace(/^https:\/\/github.com\//, '').replace(/\/pull\//, '#');
+        if (ref && seen.has(normRef(ref))) continue;  // already listed: no `gh` call needed
+        const { state, why } = prState(o.url);
+        if (state === 'MERGED' || state === 'CLOSED') {
+          console.error('SOURCE2_SKIPPED_RESOLVED ' + ref + ' ' + state);
+          continue;
+        }
+        if (state !== 'OPEN') {
+          console.error('SOURCE2_STATE_UNKNOWN ' + (ref || 'pr ' + o.pr) + ' -- listed as open (' + (why || 'state ' + state) + ')');
+        }
         push({ source: 'open-prs', project: proj, label: o.topic || ('PR #' + o.pr), ref, why: 'open since ' + o.opened, url: o.url });
       } catch (e) {}
     }
@@ -125,7 +155,6 @@ if (items.length < 5) {
 // slugs here -- dev-env#1045 was exactly that, and it was silent. query_order is already deduped
 // by slug, so each repo is queried once even when two projects share it.
 if (items.length < 5) {
-  const { execFileSync } = require('child_process');
   let repoMap = { query_order: [] };
   // Never swallow this read: an empty map here would silently zero out Source 3, which is the
   // exact failure mode dev-env#1045 existed to end. Report and continue with zero entries.

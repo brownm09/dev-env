@@ -12,7 +12,8 @@ Two halves:
   the check able to fail by feeding it that form. Step 11's heredoc PR body is checked textually.
 - **The script.** Fixture journal trees in temp directories; the script runs under real `node`.
   Source 3 is exercised with `gh` deliberately absent from PATH, so no test touches the network:
-  the query fails and the script must report it and carry on.
+  the query fails and the script must report it and carry on. Source 2's live PR-state check
+  (dev-env#891) runs against a fake `gh` (a copy of node that answers `gh pr view` from a table).
 """
 import atexit
 import importlib.util
@@ -108,8 +109,30 @@ def _tempdir():
 atexit.register(lambda: [shutil.rmtree(p, ignore_errors=True) for p in _TEMP_DIRS])
 
 
-def _run(root, map_payload=None, date=DATE, map_text=None):
-    """Run the script with gh off PATH. Returns (proc, items or None)."""
+FAKE_PR_SCRIPT = """\
+const states = JSON.parse(process.env.FAKE_PR_STATES || '{}');
+const url = process.argv[3];
+if (process.argv[2] !== 'view' || !(url in states)) process.exit(1);
+console.log(states[url]);
+"""
+
+
+def _fake_gh(work, states):
+    """Put a `gh` on PATH that answers `gh pr view <url> --json state --jq .state` from ``states``.
+
+    It is a copy of node: run as `gh pr view ...` it executes the file `pr` in its working
+    directory, so the test runs the script with ``cwd=work``. Any other `gh` command (Source 3's
+    `gh issue list`) names a file that does not exist and fails, as an absent gh does.
+    """
+    shutil.copy(NODE, work / ("gh.exe" if os.name == "nt" else "gh"))
+    (work / "pr").write_text(FAKE_PR_SCRIPT, encoding="utf-8")
+    return {"FAKE_PR_STATES": json.dumps(states)}
+
+
+def _run(root, map_payload=None, date=DATE, map_text=None, pr_states=None):
+    """Run the script with gh off PATH, or with a fake gh when ``pr_states`` is given.
+
+    Returns (proc, items or None)."""
     assert NODE, "node is not on PATH; this test needs it"
     work = _tempdir()
     mapfile = work / "map.json"
@@ -120,9 +143,11 @@ def _run(root, map_payload=None, date=DATE, map_text=None):
     outfile = work / "out.json"
     env = dict(os.environ)
     env["PATH"] = str(work)  # no gh executable in it: `gh` cannot be found
+    if pr_states is not None:
+        env.update(_fake_gh(work, pr_states))
     proc = subprocess.run(
         [NODE, str(SCRIPT), str(root), date, str(mapfile), str(outfile)],
-        capture_output=True, encoding="utf-8", env=env,
+        capture_output=True, encoding="utf-8", env=env, cwd=str(work),
     )
     items = json.loads(outfile.read_text(encoding="utf-8")) if outfile.exists() else None
     return proc, items
@@ -197,6 +222,56 @@ def test_unreadable_map_is_reported_not_fatal():
     assert proc.returncode == 0, proc.stderr
     assert "SOURCE3_MAP_UNREADABLE" in proc.stderr
     assert items == []
+
+
+def _pr_url(repo, n):
+    return f"https://github.com/brownm09/{repo}/pull/{n}"
+
+
+def test_issue_891_a_merged_or_closed_pr_is_left_out_and_named():
+    # 2026-07-21: dev-env#879 was on the dashboard though it had merged; Step 9.5 removed its record
+    # minutes later. win11-init-tools had no stubs that day, so Step 9.5 never looked at its records.
+    root = _journal()
+    _open_pr(root, "dev-env", 879, "dev-env", "merged already")
+    _open_pr(root, "dev-env", 880, "dev-env", "still open")
+    _open_pr(root, "win11-init-tools", 44, "win11-init-tools", "closed, other project")
+    _open_pr(root, "win11-init-tools", 45, "win11-init-tools", "open, other project")
+    states = {
+        _pr_url("dev-env", 879): "MERGED",
+        _pr_url("dev-env", 880): "OPEN",
+        _pr_url("win11-init-tools", 44): "CLOSED",
+        _pr_url("win11-init-tools", 45): "OPEN",
+    }
+    proc, items = _run(root, EMPTY_MAP, pr_states=states)
+    assert proc.returncode == 0, proc.stderr
+    assert sorted(i["label"] for i in items) == ["open, other project", "still open"], items
+    assert "SOURCE2_SKIPPED_RESOLVED brownm09/dev-env#879 MERGED" in proc.stderr
+    assert "SOURCE2_SKIPPED_RESOLVED brownm09/win11-init-tools#44 CLOSED" in proc.stderr
+    assert "SOURCE2_STATE_UNKNOWN" not in proc.stderr
+
+
+def test_a_pr_whose_state_gh_cannot_report_stays_listed_and_is_named():
+    # Conservative like Step 9.5: no answer is not proof of a merge. Without gh at all, every record
+    # is listed, as before this change.
+    root = _journal()
+    _open_pr(root, "dev-env", 7, "dev-env", "unknown to gh")
+    _open_pr(root, "dev-env", 8, "dev-env", "known open")
+    proc, items = _run(root, EMPTY_MAP, pr_states={_pr_url("dev-env", 8): "OPEN"})
+    assert proc.returncode == 0, proc.stderr
+    assert sorted(i["label"] for i in items) == ["known open", "unknown to gh"], items
+    assert "SOURCE2_STATE_UNKNOWN brownm09/dev-env#7 -- listed as open" in proc.stderr
+    proc, items = _run(root, EMPTY_MAP)  # gh absent
+    assert len(items) == 2 and proc.stderr.count("SOURCE2_STATE_UNKNOWN") == 2
+    assert proc.stderr.count("listed as open (gh not found)") == 2, proc.stderr
+
+
+def test_a_record_already_listed_by_a_manifest_costs_no_gh_call():
+    root = _journal()
+    _manifest(root, "dev-env", f"{DATE}_090000.manifest.jsonl", [{"label": "M", "ref": "dev-env#7"}])
+    _open_pr(root, "dev-env", 7, "dev-env", "same PR")
+    proc, items = _run(root, EMPTY_MAP, pr_states={})  # any gh call for #7 would print UNKNOWN
+    assert [i["label"] for i in items] == ["M"], items
+    assert "SOURCE2_STATE_UNKNOWN" not in proc.stderr, proc.stderr
 
 
 def test_usage_errors_exit_2_and_write_nothing():
