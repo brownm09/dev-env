@@ -26,6 +26,8 @@ Logic (cheapest checks first — no subprocess spawn unless a mutating segment
 is actually found):
   1. Read stdin JSON. Fail open (exit 0) on anything unparseable, a missing or
      empty `cwd`, or a tool_name that is neither `Bash` nor `PowerShell`.
+     Exit 0 in a cloud session (`CLAUDE_CODE_REMOTE=true`, dev-env#1545): each
+     one runs in its own virtual machine, so no other session shares its clones.
   2. Note whether `cwd` matches a worktree path pattern — either
      `.../.claude/worktrees/<name>` or the sibling-directory
      `.../<repo>-worktrees/<name>` (dev-env#760) — AND is confirmed a *live*,
@@ -195,6 +197,7 @@ import sys
 
 from _hookio import is_absolute_path, load_hook_input, read_command, SHELL_TOOLS, split_top_level
 from _worktree_topology import find_worktree_by_path, parse_worktree_porcelain
+import _gh_rest
 import _hookutil
 import _journal_canon
 import _worktree_canon
@@ -1126,6 +1129,11 @@ def _emit_block(matched: str, root: str, redirected: bool = False) -> None:
 
 def main() -> None:
     _hookutil.record_heartbeat("pre-tool-use-canonical-mutate-guard")
+    # A cloud session has its virtual machine, and so every clone in it, to itself: there is
+    # no second session to collide with, and its attached clones are plain checkouts
+    # (dev-env#1545, ADR-174 Amendment 2).
+    if _gh_rest.is_cloud():
+        sys.exit(0)
     data = load_hook_input(SHELL_TOOLS)
     if data is None:
         sys.exit(0)
