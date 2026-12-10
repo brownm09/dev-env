@@ -36,6 +36,7 @@ Test-only override: DOCKER_LIFECYCLE_DIR_OVERRIDE replaces the state directory.
 import contextlib
 import csv
 import ctypes
+from ctypes import wintypes
 import glob
 import json
 import msvcrt
@@ -183,6 +184,43 @@ def mark_engine_seen() -> None:
 def engine_seen_recently(now: float) -> bool:
     stamp = _mtime(_path("engine-seen"))
     return stamp is not None and 0 <= now - stamp < ENGINE_SEEN_SECONDS
+
+
+def process_created(pid: int) -> Optional[float]:
+    """When a process started, in epoch seconds; None if it can't be read. A Win32
+    call, not a subprocess, so it still answers when memory pressure times out every
+    command."""
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return None
+        ticks = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+        return ticks / 10_000_000 - 11_644_473_600  # 100 ns ticks since 1601 to the epoch
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def silent_since_backend_start(now: float, runner: Runner = run) -> Optional[float]:
+    """Seconds the running backend has gone without the engine answering once since
+    it started. None when that isn't known for certain: no backend, a process that
+    can't be read, or an answer recorded since the oldest backend process started.
+    The age runs from the newest backend process, so both readings err towards
+    leaving Docker alone."""
+    pids = backend_pids(runner)
+    if not pids:
+        return None
+    created = [process_created(pid) for pid in pids]
+    if any(stamp is None for stamp in created):
+        return None
+    seen = _mtime(_path("engine-seen"))
+    if seen is not None and seen >= min(created):
+        return None
+    return now - max(created)
 
 
 # --- Engine and process checks ----------------------------------------------

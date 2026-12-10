@@ -97,9 +97,19 @@ def tick(runner=lifecycle.run, now=None) -> str:
         engine = lifecycle.engine_up(runner)
         if engine is None:
             # Under memory pressure every check can time out. Acting on a guess could
-            # stop a working engine or forget a session's, so this tick does nothing.
+            # stop a working engine or forget a session's, so this tick does nothing,
+            # unless the engine has never answered since its backend started. A start
+            # whose VM never came up looks like this too: the API proxy holds the check
+            # until it times out (dev-env#1536).
+            silent = lifecycle.silent_since_backend_start(now, runner)
+            if silent is not None and silent >= lifecycle.WEDGE_SECONDS:
+                lifecycle.log(f"wedge: no engine answer in the {int(silent // 60)} minutes since the backend started")
+                force_stop(runner)
+                return lifecycle.FORCE_STOP
             lifecycle.log("skipped: the engine check didn't answer")
             return lifecycle.UNKNOWN
+        if engine:
+            lifecycle.mark_engine_seen()
         backend = lifecycle.backend_running(runner)
         tray = lifecycle.tray_running(runner)
         marker = lifecycle.owns_engine(runner) is True if engine else lifecycle.has_marker()

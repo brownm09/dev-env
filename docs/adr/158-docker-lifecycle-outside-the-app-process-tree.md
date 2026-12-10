@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-06
 **Status:** Accepted
+**Amended:** 2026-12-10 (see Amendment below)
 **Closes:** [dev-env#1278](https://github.com/brownm09/dev-env/issues/1278)
 **Tags:** docker, wsl, memory, hooks, scheduled-task, watchdog, windows, hypervisor, adr-041, adr-079
 **Related:** [ADR-041](041-no-terminal-spawn-in-windows-scripts.md), [ADR-079](079-backup-restore-convention.md), [ADR-144](144-gate-calibration-pass-3-dimension.md), [ADR-155](155-record-console-flashes-before-fixing-them.md)
@@ -87,3 +88,32 @@ Re-run after the PR #1284 review widened the block, on 55,081 commands from 3,98
 - A second machine needs `register-docker-watchdog.ps1` run once; until then the hook reports that it can't start Docker.
 - A stack started by hand on a session-started engine is stopped after the 2-hour limit. Named volumes and images survive. The user accepted this.
 - If a later app version stops redirecting AppData, the block on direct starts would be needlessly strict, though harmless. Re-run the table above before relaxing it.
+
+## Amendment (2026-12-10): a start that never produces an engine is a wedge even when the check times out
+
+**Closes:** [dev-env#1536](https://github.com/brownm09/dev-env/issues/1536). Diagnosis: [dev-env#1466](https://github.com/brownm09/dev-env/issues/1466#issuecomment-7587625368).
+
+**What went wrong.** On 2026-12-09 at 10:27 a start returned `rc=1`. WSL's VM came up, but Docker's distro never wrote a line to `log\vm\init.log`. The backend then logged `still waiting for init control API` for 14 hours, the same signature as the 35-hour wedge above. The watchdog logged `skipped: the engine check didn't answer` 166 times and never force-stopped it. While a start is pending, Docker's API proxy accepts `docker version` and holds it until the 15-second timeout, so the engine check reads as unknown, not down. Decision 2's wedge clock only ran on "down", so the rule *a check that fails reads as the state that destroys nothing* made the wedge path unreachable in the one state it was built for.
+
+**Decision.** When the engine check times out, the tick force-stops Docker if **the engine hasn't answered once since the running backend started** and that backend is at least `WEDGE_SECONDS` (20 minutes) old. Otherwise it still does nothing.
+
+- The backend's start time comes from `GetProcessTimes` on its process IDs: a Win32 call, not a subprocess, so it still answers under the memory pressure that times out commands. If any backend process can't be read, nothing is stopped.
+- "Answered" is the `engine-seen` stamp. The session hook already wrote it, and the tick now writes it whenever its own check succeeds, so an engine with no session traffic still counts as having answered.
+- Both readings err towards leaving Docker alone. The age runs from the newest backend process, and any answer since the oldest one counts.
+
+**Why the rule above still holds.** The 2026-11-11 case it protects is an engine that was working and then stopped answering under load. That engine had answered since its start, so a timeout still never stops it. Only an engine that never came up is stopped. That covers neither a running test's database nor a working engine the user started.
+
+**Calibration** (per [ADR-144](144-gate-calibration-pass-3-dimension.md)):
+
+| # | Case | Reference | Result |
+|---|---|---|---|
+| 1 | Known bad: 2026-12-09, start `rc=1`, no answer for 14 h | `test_a_start_that_never_produced_an_engine_is_force_stopped` | Force stop at 20 minutes instead of 14 hours |
+| 2 | Known good: 2026-11-11, first start after SVM was enabled, 7.4 minutes with no engine | `test_a_start_with_no_engine_inside_the_wedge_limit_is_left_alone` | Nothing: 12.6 minutes of margin, the same margin Decision 2's limit already had |
+| 3 | Known good: 2026-12-06, start `rc=0`, hours of timeouts with containers running, one answer in between | `test_an_engine_that_answered_since_its_start_is_never_force_stopped_on_a_timeout` | Nothing |
+| 4 | Known good: 2026-11-11 00:45, every check timed out under pressure | `test_checks_that_keep_timing_out_never_force_stop` (`tasklist` also times out) and `test_an_unreadable_backend_start_time_stops_nothing` | Nothing |
+
+The 20-minute limit is Decision 2's, unchanged. The 2026-12-09 backend and VM logs are the only full trace of a start that never finished; on the watchdog log, the shorter stalls after `start rc=-1` on 2026-12-05, 2026-12-07 and 2026-12-08 fit the same pattern, but their Docker logs have rotated away.
+
+**Alternative rejected:** reading `docker desktop status`, which asks the backend rather than the engine. While Docker is starting it returns an HTTP 500 (see Decision 2's engine check), and it is a subprocess, so it times out under the same pressure. It also can't tell a slow start from one that will never finish, which only elapsed time with no answer can.
+
+**What it doesn't fix.** Why the VM's init never ran is still unknown; memory pressure is the leading suspect. After the force stop, the next `docker` command starts Docker through `ClaudeDockerStart` as before, and a start that wedges again is stopped again 20 minutes later rather than holding for hours.
