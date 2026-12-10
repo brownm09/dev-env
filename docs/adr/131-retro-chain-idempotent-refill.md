@@ -278,6 +278,25 @@ why it is deliberately **not** added to `TILE_REQUIRED_FIELDS`.
   ADR — filed as separate follow-up issues referencing dev-env#967, per this repo's tiling
   discipline, rather than folded in here.
 
+## Amendment 1 (2026-12-10): the header fallback needs a queue step after the cutover
+
+[dev-env#975](https://github.com/brownm09/dev-env/issues/975). The day this ADR merged, two
+ordinary tiles (dev-env#973, #974) disclaimed being chain links and, doing so, reproduced the
+CHAIN header at a line start; `is_chain_shard` read them as links and dev-env's chain reported
+`ALIVE`. The header fallback now holds only for a shard spawned before 2026-08-09
+(`CHAIN_SIGNATURE_CUTOVER`). From that date on, a shard without a valid `chain` field counts as a
+link only when the header is followed by the refill template's step "tick its checkbox in the
+queue issue: <URL>" with a URL that passes host validation. A shard with no usable `spawned` gets
+the stricter rule.
+
+**Rejected:** a plain date cutover trusting only the `chain` field afterwards, as the issue
+proposed. Three genuine links spawned 2026-08-28 and still open (career-playbook#1395,
+gas-lifting-logbook#56 and #63) carry the header and the queue step but no `chain` field; a date
+cutover would have made those chains read dead and invited a duplicate refill. Backfilling their
+`chain` field was also rejected as the only fix, since nothing stops a future writer omitting it
+again. On the live store the classifier's output is identical before and after this change for
+all six repos with chain shards.
+
 ## References
 
 - `claude/scripts/_gh_issue_state.py` — shared GitHub issue/PR state helpers, extracted from

@@ -3998,6 +3998,14 @@ For a one-line navigational map of the older tests, see
     live `gh`/subprocess boundary (`fetch_open_labeled_issues`, `check_issue_state`) is not covered
     here, matching this repo's fixture-only convention.
 
+    `test_is_chain_shard_header_after_cutover_needs_queue_step` pins dev-env#975: a shard spawned
+    on or after `CHAIN_SIGNATURE_CUTOVER` (2026-08-09) whose prompt reproduces the CHAIN header in
+    a disclaimer is not a chain link; the same header before the cutover still is; a missing
+    `spawned` gets the stricter rule; and a post-cutover block carrying the refill template's
+    "tick its checkbox in the queue issue: <URL>" step after the header, with a URL passing host
+    validation, is one (the shape of three genuine 2026-08-28 links with no `chain` field). It goes
+    red with the rule removed.
+
     ```bash
     py -3 claude/scripts/tests/test_retro_chain_status.py
     ```
