@@ -205,6 +205,16 @@ already blocking a merge). Full runbook entry:
 [docs/REFERENCE.md → Git Workflow Runbooks](../REFERENCE.md#git-workflow-runbooks). Incident:
 lifting-logbook [PR #664](https://github.com/merickvaughn/lifting-logbook/pull/664); dev-env#553.
 
+### Correction (2026-12-10) — confirm the merge before deleting the branch (dev-env#1268)
+
+The two-step workaround above called the merge "server-side only; always succeeds". That holds only
+for the local-checkout failure this amendment is about: the merge can still fail on a conflict or a
+moved base, and deleting an open PR's head branch makes GitHub close the PR (switchyard PR #40,
+2026-11-06). The workaround now runs the two calls as separate commands and deletes only once
+`gh api "repos/{owner}/{repo}/pulls/<N>" --jq .merged` prints `true`; recovery is to push the branch
+back at its old commit and `gh pr reopen <N>`. The block above is left as recorded; the current form
+is in `claude/CLAUDE.md` and `docs/REFERENCE.md` → Detail: Base branch worktree.
+
 ## Amendment (2026-07-09) — `dev-env-sync.py` never detected a detached canonical HEAD (dev-env#619)
 
 This ADR's `dev-env-sync.py` wiring determines the canonical's current branch via `git symbolic-ref

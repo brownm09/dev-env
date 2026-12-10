@@ -1431,11 +1431,16 @@ original dev-env incident — unrelated to PR #664 itself. As before, the squash
 succeeded via the GitHub API; only the local checkout-and-delete step failed, so **both** the local
 and remote branch deletes were skipped.
 
-**Avoid the noisy failure — split the merge into two API-only calls up front**, rather than letting
-`--delete-branch` fail and cleaning up after:
+**Avoid the noisy failure — split the merge into API-only calls up front**, rather than letting
+`--delete-branch` fail and cleaning up after. Run them as separate commands and delete only once the
+merge is confirmed: the merge itself can still fail (a conflict, a moved base), and deleting an open
+PR's head branch closes the PR. Recovery for that case is in
+[Detail: Base branch worktree](#detail-base-branch-worktree) (push the branch back at its old commit,
+then `gh pr reopen <N>`).
 
 ```bash
-gh pr merge <N> --squash                                          # server-side only; always succeeds
+gh pr merge <N> --squash                                          # server-side only; can still fail
+gh api "repos/{owner}/{repo}/pulls/<N>" --jq .merged               # must print true before the delete
 gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/<branch>"    # pure REST ref delete — see
                                                                     # "Deleting a remote branch in
                                                                     # Claude Code web sessions" below
@@ -2301,7 +2306,7 @@ Motivating incident: [lifting-logbook PR #604](https://github.com/merickvaughn/l
 
 #### Worktree holding the base branch blocks `gh pr merge --delete-branch`'s local step
 
-**Pattern:** `gh pr merge --squash --delete-branch` merges server-side first (a pure API call that always succeeds), then locally checks out the base branch and deletes the merged branch. Git allows a branch to be checked out in at most one worktree at a time, so that local step aborts whenever **any** worktree in the repo — canonical or sibling — already holds the base branch. The abort lands after the remote merge but before the remote branch delete, so **both** the local and the remote branch deletes are silently skipped even though the PR is already merged.
+**Pattern:** `gh pr merge --squash --delete-branch` merges server-side first (a pure API call that no local checkout state can block), then locally checks out the base branch and deletes the merged branch. Git allows a branch to be checked out in at most one worktree at a time, so that local step aborts whenever **any** worktree in the repo — canonical or sibling — already holds the base branch. The abort lands after the remote merge but before the remote branch delete, so **both** the local and the remote branch deletes are silently skipped even though the PR is already merged.
 
 **Symptom:** `failed to run git: fatal: '<base>' is already checked out at '<path>'` immediately after `gh pr merge --squash --delete-branch`, on a PR that nonetheless shows as merged (`gh pr view <N> --json state,mergedAt`).
 
@@ -2309,14 +2314,23 @@ Motivating incident: [lifting-logbook PR #604](https://github.com/merickvaughn/l
 - The **canonical checkout correctly sitting on the base branch** — its normal, expected state in any repo that keeps its canonical on the default branch by convention. This is the common, "healthy" case, not a bug.
 - An **idle worktree left squatting the base branch** from an earlier merge's `--delete-branch` step.
 
-**Fix — proactive:** split the merge into two pure-API calls that never depend on which worktree currently holds the base branch:
+**Fix — proactive:** split the merge into pure-API calls that never depend on which worktree currently holds the base branch. Run them as separate commands, never chained with `;` or on consecutive lines of one invocation, and delete only after confirming the merge:
 ```bash
-gh pr merge <N> --squash                                          # server-side only; always succeeds
+gh pr merge <N> --squash                                          # server-side only; can still fail (e.g. a conflict)
+gh api "repos/{owner}/{repo}/pulls/<N>" --jq .merged              # must print true before the next line
 gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/<branch>"   # pure REST ref delete
 ```
+The local-checkout failure can't stop the server-side merge, but a conflict or a moved base can, and deleting an open PR's head branch makes GitHub close the PR ([dev-env#1268](https://github.com/brownm09/dev-env/issues/1268): switchyard PR #40, 2026-11-06, where `main` had moved and a chained delete ran after the failed merge).
+
+**Recovery — branch deleted after a failed merge:** push the branch back at its old commit (the PR page or `gh api "repos/{owner}/{repo}/pulls/<N>" --jq .head.sha` gives the SHA), then reopen the PR:
+```bash
+git push origin <old-head-sha>:refs/heads/<branch>
+gh pr reopen <N>
+```
+No commit is lost; resolve whatever made the merge fail, then merge again.
 **Fix — reactive** (already hit the failure): the remote merge already succeeded — delete the ref with the same `gh api -X DELETE` call above, or `git push origin --delete <branch>`.
 
-Confirmed as a **general git-worktree mechanic**, not a quirk of any one repo's worktree count: [dev-env#575](https://github.com/brownm09/dev-env/pull/575) (canonical correctly on `main`) and [lifting-logbook#664](https://github.com/merickvaughn/lifting-logbook/pull/664) (an idle worktree left squatting `main` by an earlier merge; that repo's CLAUDE.md "Standard Issue Workflow" step 8 carries its own copy of this same two-step pattern). Full detection, root cause, and non-destructive auto-correction (parking idle squatters instead of removing them): dev-env [ADR-058](adr/058-worktree-squatting-main-detection-correction.md); complete runbook: dev-env [`docs/REFERENCE.md` → Git Workflow Runbooks](#git-workflow-runbooks).
+Confirmed as a **general git-worktree mechanic**, not a quirk of any one repo's worktree count: [dev-env#575](https://github.com/brownm09/dev-env/pull/575) (canonical correctly on `main`) and [lifting-logbook#664](https://github.com/merickvaughn/lifting-logbook/pull/664) (an idle worktree left squatting `main` by an earlier merge; that repo has since turned on `delete_branch_on_merge`, so its CLAUDE.md "Standard Issue Workflow" step 8 runs a bare `gh pr merge <N> --squash` and GitHub deletes the branch only once the merge lands). Full detection, root cause, and non-destructive auto-correction (parking idle squatters instead of removing them): dev-env [ADR-058](adr/058-worktree-squatting-main-detection-correction.md); complete runbook: dev-env [`docs/REFERENCE.md` → Git Workflow Runbooks](#git-workflow-runbooks).
 
 ### Detail: Bare force
 
