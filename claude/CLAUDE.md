@@ -575,7 +575,7 @@ git -C C:/Users/brown/Git/engineering-journal commit -m "journal: close open-pr 
 **Stub filename:** `sessions/<project>/YYYY-MM-DD_HHMMSS.stub.md`
 where `YYYY-MM-DD` is the **local calendar date** and `HHMMSS` is the **local start time**
 of the session (`date +%Y-%m-%d` / `date +%H%M%S`). UTC is reserved for internal
-operational artifacts (compose lock files, log file timestamps).
+operational artifacts (compose lock files, log file timestamps). [Detail](../docs/REFERENCE.md#detail-journal-steps)
 
 **Sync the canonical with `fetch` + `merge --ff-only origin/<branch>`, never `git pull`.** Concurrent sessions share `.git/FETCH_HEAD`, so `git pull` can merge the wrong branch. If the fast-forward fails on divergence, run the same `merge` without `--ff-only`. [Detail](../docs/REFERENCE.md#detail-journal-canonical)
 

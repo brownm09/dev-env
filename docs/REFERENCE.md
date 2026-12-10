@@ -2092,7 +2092,7 @@ Moved here from the rule in `claude/CLAUDE.md` to make room under its size ceili
 
 ### Detail: Platform and environment
 
-Moved here from the *Platform & Environment* rules in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)):
+These three bullets moved here from the *Platform & Environment* rules in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)); the rest of this section was already here:
 
 - **Parsing JSON without `jq`.** Write the command's output to a temp file in the scratch directory and read it with `node -e` (no cleanup line: scratch leftovers are harmless — see the Scratch directory bullet below):
   ```bash
