@@ -1388,7 +1388,44 @@ def test_main_blocks_mutating_command_from_canonical_root() -> str:
             raise AssertionError(f"stderr was not JSON: {proc.stderr!r}")
         if "canonical-mutate-guard" not in reason or "ALLOW_CANONICAL_MUTATE=1" not in reason:
             raise AssertionError(f"block reason missing expected markers: {reason!r}")
-    return "mutating command from a canonical (non-worktree) git repo blocked (exit 2), reason on stderr"
+        # dev-env#1505 items 5-7: the outcome first, a filled-in remedy, full links, and no
+        # redirect history for a command that used no redirect flag.
+        root = reason.split("Root    : ", 1)[1].split("\n", 1)[0]
+        for want in ("BLOCKED: this command did not run, and nothing in the checkout changed. "
+                     "Running it again unchanged is blocked again.",
+                     f"worktree add {root}/.claude/worktrees/some-branch -b some-branch origin/main",
+                     f"Then run the command in that worktree, giving it and each later command `git -C "
+                     f"{root}/.claude/worktrees/some-branch`. Leave out the -b/-c that created the branch",
+                     "Background: https://github.com/brownm09/dev-env/issues/453"):
+            if want not in reason:
+                raise AssertionError(f"block reason missing {want!r}: {reason!r}")
+        for unwanted in ("<branch>", "<path>", "dev-env#", "--git-dir", "was issued"):
+            if unwanted in reason:
+                raise AssertionError(f"block reason still has {unwanted!r}: {reason!r}")
+    return ("mutating command from a canonical (non-worktree) git repo blocked (exit 2), reason on "
+            "stderr, saying the command did not run and naming the branch in its remedy")
+
+
+def test_branch_hint_names_only_a_branch_the_command_creates() -> str:
+    """dev-env#1505 item 6: the remedy's `worktree add` names the branch the blocked command
+    creates, read with the classifier's own tokenizer so a `-C <path>` redirect is not taken
+    for `switch -C <branch>`."""
+    cases = {
+        "git checkout -b fix/x": "fix/x",
+        "git checkout -B fix/x origin/main": "fix/x",
+        "git switch -c feat/y": "feat/y",
+        "git switch --create feat/y": "feat/y",
+        "git -C C:/repo checkout -b z": "z",
+        "git -C C:/repo commit -m 'msg'": "<new-branch>",
+        "git -C C:/repo switch main": "<new-branch>",
+        "git reset --hard": "<new-branch>",
+        "gh pr merge -d": "<new-branch>",
+    }
+    for cmd, want in cases.items():
+        got = cmg._branch_hint(cmd)
+        if got != want:
+            raise AssertionError(f"_branch_hint({cmd!r}) = {got!r}, want {want!r}")
+    return f"{len(cases)} commands: the created branch, or a placeholder, never a -C path"
 
 
 def test_main_allows_readonly_command_from_canonical_root() -> str:
@@ -1980,7 +2017,25 @@ def test_main_blocks_redirect_into_other_canonical_from_canonical_cwd() -> str:
             raise AssertionError(
                 f"expected exit 2 (redirect into other canonical), got {proc.returncode}. stderr={proc.stderr!r}"
             )
-    return "git -C <other canonical> from a canonical cwd blocked (dev-env#576)"
+        reason = json.loads(proc.stderr).get("reason", "")
+        # dev-env#1505 item 7: the redirect note appears only when a redirect flag was used.
+        if ("reached this checkout through -C/--git-dir/--work-tree" not in reason
+                or "https://github.com/brownm09/dev-env/issues/576" not in reason):
+            raise AssertionError(f"redirect block reason lacks its redirect note: {reason!r}")
+        # `checkout -b x` names its branch; a commit through -C names none, so no -b clause then.
+        if "Leave out the -b/-c" not in reason:
+            raise AssertionError(f"a branch-creating command's remedy should say to drop its -b: {reason!r}")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo_a, repo_b = Path(tmp) / "a", Path(tmp) / "b"
+        for r in (repo_a, repo_b):
+            r.mkdir()
+            _init_throwaway_repo(r)
+        proc = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(repo_a),
+                          "tool_input": {"command": f'git -C {repo_b.as_posix()} commit -m "x"'}})
+        reason = json.loads(proc.stderr).get("reason", "")
+        if "-b <new-branch> origin/main" not in reason or "Leave out the -b/-c" in reason:
+            raise AssertionError(f"a commit's remedy should name no branch and no -b clause: {reason!r}")
+    return "git -C <other canonical> from a canonical cwd blocked (dev-env#576), with the redirect note"
 
 
 def test_main_blocks_work_tree_redirect_into_canonical() -> str:
@@ -2433,6 +2488,7 @@ def test_main_wiring_shares_one_toplevel_resolution_for_cwd() -> str:
 def main_e2e() -> list:
     return [
         ("main() blocks mutating command from canonical root", test_main_blocks_mutating_command_from_canonical_root),
+        ("_branch_hint names only a branch the command creates (dev-env#1505)", test_branch_hint_names_only_a_branch_the_command_creates),
         ("main() allows read-only command from canonical root", test_main_allows_readonly_command_from_canonical_root),
         ("main() allows quoted fake-verb git log (dev-env#511)", test_main_allows_quoted_fake_verb_git_log_from_canonical_root),
         ("main() blocks commit with heredoc message (dev-env#511 follow-up)", test_main_blocks_commit_with_heredoc_message_from_canonical_root),

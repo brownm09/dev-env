@@ -1393,3 +1393,37 @@ All pre-amendment tests across `test_worktree_topology.py`, `test_worktree_path_
 `test_canonical_mutate_guard.py` were re-run and pass unchanged (the two `_blockable_ambient_root` tests
 required a signature update, not a behavior change — see above). The full suite (`py -3
 claude/scripts/run-hook-tests.py`) passes.
+
+## Amendment 7 (2026-12-10) — the block message leads with the outcome and fills in its remedy (dev-env#1505)
+
+Fresh-agent usability testers ([dev-env#1481](https://github.com/brownm09/dev-env/issues/1481)) read
+the block message as written and could not tell whether the command had run. They also had to invent
+the remedy's `<branch>` and `<path>`, and could not tell which of the cited issues applied to them.
+[dev-env#1505](https://github.com/brownm09/dev-env/issues/1505) restructured the message. The
+blocking logic, the exit code (2), the stream (stderr) and the `{"reason": ...}` JSON shape are
+unchanged.
+
+- **Outcome first.** The message now opens with "this command did not run, and nothing in the
+  checkout changed. Running it again unchanged is blocked again." It then gives the harm model.
+- **A filled-in remedy.** `_branch_hint()` names the branch the blocked command creates
+  (`checkout -b|-B`, `switch -c|-C|--create|--force-create`), and the remedy's `worktree add` uses it
+  with a path under the Root's `.claude/worktrees/`. It then says to give each later command
+  `git -C <that path>` and to drop the `-b`. A command that creates no branch (`commit`, `reset`,
+  `gh pr merge -d`) gets `<new-branch>` and `<name>`, and no `-b` clause. `_branch_hint()` reads the
+  segment through `_git_rest_tokens()` and `_parse_git_prefix()`, the classifier's own tokenizer, and
+  not a regex over the command text. A regex was rejected because it reads `git -C <path>`, a
+  git-level redirect, as `switch -C <branch>`.
+- **Links and the redirect note.** Issue references are full URLs. The note that the Root was reached
+  through `-C`/`--git-dir`/`--work-tree` (Amendment 2) appears only when the blocked segment used a
+  redirect flag. `_emit_block()` takes that as a third argument.
+- **The remedy says the `worktree add` is allowed** (`worktree` is not a mutating verb here), and when
+  to use `EnterWorktree` instead. Testers stalled on both points.
+
+A gap the testers found and this amendment leaves open: a blocked `commit` gives no way to carry the
+session's uncommitted edits from the canonical checkout into the new worktree. That is
+[dev-env#1538](https://github.com/brownm09/dev-env/issues/1538).
+
+Tests: `test_main_blocks_mutating_command_from_canonical_root` and
+`test_main_blocks_redirect_into_other_canonical_from_canonical_cwd` assert the new wording, and
+`test_branch_hint_names_only_a_branch_the_command_creates` pins `_branch_hint()` on nine commands
+(`docs/TESTING.md` item 33).

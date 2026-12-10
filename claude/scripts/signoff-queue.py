@@ -459,6 +459,15 @@ def approve_wording(it):
                              f"merge gate reads{label_too}.")
 
 
+def changes_wording(it):
+    """What Post request writes, said beside it; on a merged PR, that it can't stop the merge
+    (dev-env#1505)."""
+    if it["state"] == "merged":
+        return ("Posts your words as a reply on the PR. The PR has already merged, so this can't "
+                "stop or undo the merge: the reply asks for a follow-up issue.")
+    return "Posts your words as a reply on the PR."
+
+
 # The readout is written for the PR page (`/signoff` Step 3). Here the answers are the controls above
 # it, so its directions for GitHub are reworded, and its own Approve merge box, which only the
 # Approve button ticks here, is not drawn (dev-env#1479). The test pins the first two to /signoff's
@@ -481,7 +490,20 @@ def readout_html(readout):
     """The readout as GitHub renders it, worded for this page."""
     readout = readout or {}
     if readout.get("html"):
-        body = CHECKBOX_RE.sub("", readout["html"], count=1)
+        body = readout["html"]
+        box = CHECKBOX_RE.search(body)
+        if box:  # the whole list item, so no bare "Approve merge for <sha>" is left (dev-env#1505)
+            item = re.search(r"<li\b[^>]*>\s*$", body[:box.start()])
+            end = body.find("</li>", box.end())
+            if item and end != -1:
+                before, after = body[:item.start()], body[end + len("</li>"):]
+                # A list left with no items goes too, so no empty list is drawn.
+                opened, closed = re.search(r"<ul\b[^>]*>\s*$", before), re.match(r"\s*</ul>", after)
+                if opened and closed:
+                    before, after = before[:opened.start()], after[closed.end():]
+                body = before + after
+            else:
+                body = body[:box.start()] + body[box.end():]
     else:  # no rendering from GitHub: the raw text, less the same box line
         body = f"<pre>{_e(BOX_LINE_RE.sub('', readout.get('body', ''), count=1))}</pre>"
     for old, new in READOUT_REWORD.items():
@@ -530,7 +552,7 @@ def render_item(q, i):
                    f'<textarea id="text" name="text" maxlength="{MAX_TEXT}" accesskey="r" '
                    'placeholder="What should change? Posted on the PR as your reply."></textarea>'
                    '<button name="action" aria-describedby="what-changes" value="changes">Post request</button>'
-                   '</span><span class="what" id="what-changes">Posts your words as a reply on the PR.</span>'
+                   f'</span><span class="what" id="what-changes">{_e(changes_wording(it))}</span>'
                    '</div></form>'
                    '<p class="help">Keys: Alt+A approve, Alt+H hold, Alt+R to type a change request '
                    '(Alt+Shift in Firefox).</p>')
@@ -560,17 +582,24 @@ def render_summary(q):
     for i, it in enumerate(q.items):
         decision, notes, link = q.done.get(i, ("Not decided", [], it["url"]))
         name = f"{it['repo']}#{it['number']}"
+        # A Hold, a Skip or no answer wrote nothing, so there is nothing on GitHub to link to (dev-env#1505).
+        written = (_e("Nothing written") if decision in ("Held", "Skipped", "Not decided")
+                   else _link(link, "; ".join(notes) or "open"))
         rows.append(f"<tr><td>{i + 1}</td><td>{_link(it['url'], name)}</td><td>{_e(it['title'])}</td>"
-                    f"<td>{_e(decision)}</td><td>{_link(link, '; '.join(notes) or 'open')}</td></tr>")
+                    f"<td>{_e(decision)}</td><td>{written}</td></tr>")
     header = (_nav(q, None) + _flash(q, None) + "<h1>Sign-off queue: done</h1>"
               f'<p>{_e(tally(q.done, len(q.items)))}</p>'
               f'<form method="post" action="/{q.token}/quit" class="actions"><div class="act">'
               '<button name="action" value="quit" aria-describedby="what-quit" accesskey="q">Stop the queue'
               '</button><span class="what" id="what-quit">What your answers wrote is already on GitHub; '
-              'this only stops this page.</span></div></form>')
+              f'this only stops this page. {RESTART_TEXT}.</span></div></form>')
     main = ('<table><caption>What was recorded</caption><thead><tr><th>#</th><th>PR</th><th>Title</th>'
             f'<th>Answer</th><th>Written</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
     return _page("Sign-off queue: done", header, main)
+
+
+RESTART_TEXT = ("To see what still waits, run the queue again from a terminal: "
+                "<code>py -3 ~/.claude/scripts/signoff-queue.py</code>")
 
 
 SECURITY_HEADERS = {
@@ -662,7 +691,7 @@ def make_handler(q):
             action = (form.get("action") or [""])[0]
             if rest == ["quit"]:
                 self._send(200, _page("Sign-off queue stopped", "<h1>The sign-off queue has stopped.</h1>",
-                                      "<p>Close this tab. Run the queue again to see what still waits.</p>"))
+                                      f"<p>Close this tab. {RESTART_TEXT}.</p>"))
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
             i = self._index(rest)

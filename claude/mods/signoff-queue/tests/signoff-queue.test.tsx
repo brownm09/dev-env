@@ -163,6 +163,10 @@ for (const surface of SURFACES) {
     expect((await ui.find({ type: 'Text', text: /The PR has merged/ }))?.text).toBe(
       ' The PR has merged, so this records your sign-off: it ticks the Approve merge box in your readout on GitHub and removes the signoff-pending label.',
     )
+    // ...and Request changes says it can't stop the merge (dev-env#1505).
+    expect((await ui.find({ type: 'Text', text: /^Posts your words/ }))?.text).toBe(
+      "Posts your words as a reply on the PR. The PR has already merged, so this can't stop or undo the merge: the reply asks for a follow-up issue.",
+    )
     await ui.input({ key: `changes-merickvaughn/lifting-logbook#12@${HEAD}`, text: 'Rename the column.' })
     const changes = runs.find(r => r.argv.includes('--request-changes'))
     expect(changes?.argv.slice(3)).toEqual(['--request-changes', 'merickvaughn/lifting-logbook#12', '--head', HEAD])

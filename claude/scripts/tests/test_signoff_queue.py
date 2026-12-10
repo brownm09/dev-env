@@ -648,6 +648,36 @@ class Page(unittest.TestCase):
         self.assertRegex(page, r'aria-describedby="what-quit"[^>]*>Stop the queue</button><span class="what" '
                                r'id="what-quit">What your answers wrote is already on GitHub')
 
+    def test_done_screen_links_only_what_was_written(self):
+        # A Hold, a Skip or no answer wrote nothing: its Written cell says so, with no link (dev-env#1505).
+        q = sq.Queue(self.g, self.q.viewer, self.q.items, token="t")
+        q.done = {0: ("Approved", ["ticked Approve merge in the readout"], "https://github.com/r/1#c"),
+                  1: ("Held", ["nothing written"], self.q.items[1]["url"])}
+        rows = re.findall(r"<tr><td>\d.*?</tr>", sq.render_summary(q))
+        self.assertIn('href="https://github.com/r/1#c"', rows[0])
+        for row in rows[1:]:  # held, and not decided
+            self.assertTrue(row.endswith("<td>Nothing written</td></tr>"), row)
+            self.assertNotIn("nothing written</a>", row)
+
+    def test_stopped_page_says_how_to_run_the_queue_again(self):
+        r, page = self.request("POST", "/s3cret/quit", {"action": "quit"})
+        self.assertEqual(r.status, 200)
+        self.assertIn("The sign-off queue has stopped.", page)
+        self.assertIn("run the queue again from a terminal: <code>py -3 ~/.claude/scripts/signoff-queue.py</code>",
+                      page)
+        self.assertIn("py -3 ~/.claude/scripts/signoff-queue.py ", sq.__doc__)  # the command the docstring documents
+        # The done page says it before the user stops the queue, beside Stop the queue.
+        q = sq.Queue(self.g, self.q.viewer, self.q.items, token="t")
+        self.assertRegex(sq.render_summary(q), r'id="what-quit">[^<]*run the queue again from a terminal: '
+                                               r'<code>py -3 ~/.claude/scripts/signoff-queue.py</code>')
+
+    def test_merged_pr_request_changes_says_it_cannot_stop_the_merge(self):
+        _, page = self.rendered(state="merged", labels=[gate.PENDING_LABEL])
+        self.assertIn('id="what-changes">Posts your words as a reply on the PR. The PR has already merged, so '
+                      "this can&#x27;t stop or undo the merge: the reply asks for a follow-up issue.</span>", page)
+        _, page = self.rendered()
+        self.assertNotIn("can&#x27;t stop", page)
+
     def test_one_approve_control_the_readouts_own_box_is_not_drawn(self):
         for ticked in (False, True):
             item, page = self.rendered(labels=[gate.PENDING_LABEL] if ticked else [], ticked=ticked)
@@ -664,6 +694,15 @@ class Page(unittest.TestCase):
         html_ = sq.readout_html({"html": DEMO_HTML.format(title="t", sha7=HEAD[:7]) + later, "body": ""})
         self.assertEqual(len(re.findall(r"<input\b[^>]*checkbox", html_)), 1)
         self.assertIn("checked disabled> Docs", html_)
+        # The box's whole line goes, not just the box: no bare "Approve merge for <sha>" (dev-env#1505).
+        self.assertNotIn("Approve merge</strong>", html_)
+        self.assertNotIn(f"for <code>{HEAD[:7]}</code></li>", html_)
+        self.assertIn("<li><input", html_)  # the later list item is whole
+        self.assertNotIn('<ul class="contains-task-list">', html_)  # and the emptied list is gone with it
+        self.assertEqual(sq.readout_html({"html": "<ul><li><input type=checkbox> A</li><li>B</li></ul>"}),
+                         "<ul><li>B</li></ul>")  # a list with items left keeps them
+        # A box not drawn inside a list item loses just the box.
+        self.assertEqual(sq.readout_html({"html": '<p><input type="checkbox"> x</p>'}), "<p> x</p>")
         # With no rendering from GitHub, the raw text loses the box line, as the caption says.
         raw = sq.readout_html({"html": "", "body": readout(HEAD)})
         self.assertTrue(raw.startswith("<pre>"))

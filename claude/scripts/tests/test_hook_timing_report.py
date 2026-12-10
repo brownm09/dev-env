@@ -61,7 +61,8 @@ def test_load_hook_filters_window_and_malformed() -> str:
             {"run_ms": 3},  # no timestamp
         ])
         data = report.load_hook(ledger / "h.dur.jsonl", now - 3600)
-    assert data == {"runs": [5, 7], "startups": [900], "oldest": now - 10}, data
+    assert data == {"runs": [5, 7], "startups": [900], "oldest": now - 10,
+                    "fire_times": [now - 10, now - 10]}, data
     return "load_hook keeps in-window samples and skips malformed or untimestamped lines"
 
 
@@ -87,11 +88,51 @@ def test_main_renders_numbered_table_slowest_first() -> str:
 
 def test_main_no_data_and_missing_dir() -> str:
     with tempfile.TemporaryDirectory() as tmp:
+        ledger = Path(tmp)
         rc, out = _run(["--dir", tmp])
-        assert rc == 0 and out.startswith("No hook duration data"), out
-        rc, out = _run(["--dir", str(Path(tmp) / "absent")])
-        assert rc == 0 and out.startswith("No heartbeat ledger"), out
-    return "an empty or missing ledger reports so and exits 0"
+        assert rc == 0 and out.startswith("No hook duration data: ") and "is empty." in out, out
+        (ledger / "h.ts").write_text("1", encoding="utf-8")  # a heartbeat, but no duration file
+        rc, out = _run(["--dir", tmp])
+        assert rc == 0 and "has no *.dur.jsonl files." in out, out
+        assert f"The default ledger is {report._hookutil.HEARTBEAT_DIR}." in out, out
+        _write(ledger, "old-hook", [{"t": time.time() - 7200, "run_ms": 5, "startup_ms": None}])
+        rc, out = _run(["--dir", tmp, "--since-hours", "1"])
+        assert rc == 0 and "has 1 *.dur.jsonl file(s), but every fire in them is older" in out, out
+        # It says how old the newest fire is and a window that reaches it, and that window does.
+        assert "The newest is 2 hours old: --since-hours 3 shows it." in out, out
+        rc, out = _run(["--dir", tmp, "--since-hours", "3"])
+        assert "| 1 | old-hook | 1 |" in out, out
+        rc, out = _run(["--dir", str(ledger / "absent")])
+        assert rc == 0 and out.startswith("No heartbeat ledger at "), out
+        assert "the folder does not exist" in out and "<hook>.dur.jsonl" in out, out
+    return ("an empty ledger, one with no duration files, data older than the window and a "
+            "missing folder each get their own message, exit 0 (dev-env#1505 items 3, 4)")
+
+
+def test_help_describes_both_options() -> str:
+    out = io.StringIO()
+    with unittest.mock.patch.object(sys, "stdout", out):
+        try:
+            report.main(["--help"])
+        except SystemExit as exc:
+            assert exc.code == 0, exc.code
+    text = " ".join(out.getvalue().split())
+    assert "--since-hours N only count fires from the N hours before now" in text, text
+    assert "(default: 168, one week)" in text, text
+    assert "--dir PATH the heartbeat ledger folder, holding one <hook>.dur.jsonl file" in text, text
+    return "--help describes --since-hours and --dir, with unit, default and contents (dev-env#1505 item 1)"
+
+
+def test_table_has_a_legend_and_names_its_sort_key() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        _write(Path(tmp), "h", [{"t": time.time(), "run_ms": 3, "startup_ms": None}])
+        rc, out = _run(["--dir", tmp])
+    assert rc == 0, rc
+    assert "slowest Run p50 first" in out.splitlines()[0], out
+    for column in ("Fires", "Run p50, p90", "Startup p50, p90", "Startup samples", "Data spans (h)"):
+        assert f"\n  {column} " in out, (column, out)
+    assert "rows sorted by Run p50" in out, out
+    return "the table is followed by a legend for every column and names its sort key (dev-env#1505 item 2)"
 
 
 def test_main_rejects_nonpositive_window() -> str:
@@ -135,6 +176,8 @@ def main() -> int:
         ("main: numbered table, slowest first", test_main_renders_numbered_table_slowest_first),
         ("main: no data / missing dir", test_main_no_data_and_missing_dir),
         ("main: rejects --since-hours 0", test_main_rejects_nonpositive_window),
+        ("--help describes both options", test_help_describes_both_options),
+        ("table: legend and sort key", test_table_has_a_legend_and_names_its_sort_key),
         ("round trip: reads _hookutil.record_duration output", test_reads_what_hookutil_writes),
         ("a sample stamped just after now spans 0, not -0", test_sample_stamped_just_after_now_spans_zero),
     ]

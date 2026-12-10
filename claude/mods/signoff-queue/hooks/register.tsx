@@ -436,7 +436,9 @@ export const register: Register = on => {
           submitLabel="post request"
           onSubmit={text => act($, it, 'changes', text)}
         />
-        <Text>Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.</Text>
+        <Text>{it.state === 'merged'
+          ? "Posts your words as a reply on the PR. The PR has already merged, so this can't stop or undo the merge: the reply asks for a follow-up issue."
+          : 'Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.'}</Text>
         <Box>{refreshButton}</Box>
         <Text dimColor>
           Below is the readout as posted on GitHub. Its Approve merge checkbox is left out here:{' '}
