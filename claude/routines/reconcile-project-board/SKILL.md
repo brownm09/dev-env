@@ -1,6 +1,6 @@
 ---
 name: reconcile-project-board
-description: Add open issues missing from each configured repo's GitHub project board (across every repo under C:/Users/brown/Git with a .claude/hook-config.json) and surface any still missing a required field. Backstop for issues filed in background and SDK sessions where the add-hook is inert.
+description: Add open issues and PRs missing from each configured repo's GitHub project board (across every repo under C:/Users/brown/Git with a .claude/hook-config.json) and surface any still missing a required field. Backstop for issues filed in background and SDK sessions where the add-hook is inert.
 schedule: "0 6 * * *"
 ---
 
@@ -12,7 +12,7 @@ py -3 ~/.claude/scripts/routine-findings.py save --routine reconcile-project-boa
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output. `sync-routine-worktree` does this itself on its abort paths.
 
-Reconcile every configured repo's GitHub project board against its own open issues. Run fully
+Reconcile every configured repo's GitHub project board against its own open issues and PRs. Run fully
 autonomously — do not ask the user anything, and **never guess Impact or Why (or any other
 required field)**.
 
