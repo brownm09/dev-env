@@ -97,7 +97,8 @@ def parse_iso_to_epoch(ts):
 
 
 def last_activity_epoch(records_reverse):
-    """Epoch of the last assistant record with a parseable timestamp, or None.
+    """Epoch of the last activity: the last assistant record with a parseable
+    timestamp, or a compaction after it (see the last paragraph), or None.
 
     *records_reverse* must yield records most-recent-first — a materialized
     list built via ``reversed(records)``, or (the live path) a lazy generator
