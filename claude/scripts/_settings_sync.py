@@ -495,7 +495,7 @@ def format_sync_note(
         lines.extend(_describe_settings(plan.owned_updates))
     if plan.seed_inserts:
         lines.append(
-            "[dev-env-sync] Set defaults ~/.claude/settings.json did not have yet: "
+            "[dev-env-sync] Added defaults missing from ~/.claude/settings.json: "
             + ", ".join(sorted(plan.seed_inserts))
         )
         lines.extend(_describe_settings(plan.seed_inserts))

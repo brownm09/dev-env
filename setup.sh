@@ -622,7 +622,7 @@ link_claude_windows() {
   for item in "${HOME_LINKS[@]}"; do
     verb="$(link_verb "$REPO_DIR/$item" "$HOME/$item")"
     win_link "$REPO_DIR/$item" "$HOME/$item" junction
-    echo "  $verb ~/$item/"
+    echo "  $verb ~/$item/$(link_note "$item")"
   done
 }
 
@@ -692,7 +692,7 @@ link_claude_unix() {
   for item in "${HOME_LINKS[@]}"; do
     verb="$(link_verb "$REPO_DIR/$item" "$HOME/$item")"
     unix_link "$REPO_DIR/$item" "$HOME/$item"
-    echo "  $verb ~/$item/"
+    echo "  $verb ~/$item/$(link_note "$item")"
   done
 }
 
@@ -728,7 +728,7 @@ set_hooks_path() {
   fi
   if [ -z "$prior" ]; then
     save_backup_record git-global-core.hooksPath.unset "" || return 1
-    echo "  Recorded that git's global core.hooksPath was unset"
+    echo "  git's global core.hooksPath was unset before this run; undo unsets it again"
   elif ! same_path "$prior_path" "$hooks"; then
     save_backup_record git-global-core.hooksPath "$prior" || return 1
     echo "  Saved the previous global core.hooksPath ($prior) to $SETUP_BACKUP_DIR/"
