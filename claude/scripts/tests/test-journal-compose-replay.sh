@@ -307,10 +307,13 @@ echo "Fixture E: tile-shard add/add keeps the later spawn"
 new_repo
 mkdir -p "$WT/sessions/cp/tiles" "$WT/sessions/proj"
 echo "# Journal index" > "$WT/README.md"
+# 1600 exists at the base, so both sides MODIFY it (the M path, merge tried first).
+echo '{"issue":1600,"title":"base tile","spawned":"2026-08-30"}' > "$WT/sessions/cp/tiles/1600.json"
 commit_all "$WT" base
 BASE=$(git -C "$WT" rev-parse HEAD)
 
 git -C "$WT" checkout -q -b draftside
+echo '{"issue":1600,"title":"draft rewrite","spawned":"2026-09-05"}' > "$WT/sessions/cp/tiles/1600.json"
 echo '{"issue":1471,"title":"draft tile","spawned":"2026-09-03"}' > "$WT/sessions/cp/tiles/1471.json"
 echo '{"issue":1500,"title":"older draft tile","spawned":"2026-09-01"}' > "$WT/sessions/cp/tiles/1500.json"
 commit_all "$WT" draft
@@ -320,6 +323,7 @@ git -C "$WT" checkout -q -b mainside "$BASE"
 mkdir -p "$WT/sessions/cp/tiles"   # the checkout removed the emptied directory
 echo '{"issue":1471,"title":"main tile","spawned":"2026-09-02"}' > "$WT/sessions/cp/tiles/1471.json"
 echo '{"issue":1500,"title":"newer main tile","spawned":"2026-09-02"}' > "$WT/sessions/cp/tiles/1500.json"
+echo '{"issue":1600,"title":"main rewrite","spawned":"2026-09-04"}' > "$WT/sessions/cp/tiles/1600.json"
 commit_all "$WT" main
 git -C "$WT" update-ref refs/remotes/origin/main HEAD
 git -C "$WT" checkout -q -b compose origin/main
@@ -334,6 +338,7 @@ contains "TILE_SHARD_KEPT names the draft choice" "$(field "$OUT" TILE_SHARD_KEP
   "sessions/cp/tiles/1471.json=draft:2026-09-03>main:2026-09-02"
 contains "TILE_SHARD_KEPT names the main choice" "$(field "$OUT" TILE_SHARD_KEPT)" \
   "sessions/cp/tiles/1500.json=main:2026-09-02>=draft:2026-09-01"
+file_has "$WT" "sessions/cp/tiles/1600.json" "draft rewrite" "both-modified tile shard: later draft spawn (09-05) kept"
 contains "prints the PR-body note" "$OUT" "Name each choice in the compose PR body"
 no_markers "$WT" "no conflict markers after a tile-shard add/add"
 
