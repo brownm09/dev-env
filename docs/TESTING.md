@@ -3434,6 +3434,15 @@ For a one-line navigational map of the older tests, see
     after an `echo`, and returns a value that isn't `owner/repo` (`$R`) as written, which
     `is_repo_slug` then rejects.
 
+    Since [dev-env#1143](https://github.com/brownm09/dev-env/issues/1143) the module also holds
+    `extract_pr_number_from_command`, `extract_repo_from_command` (moved from `post-pr-merge-project.py`,
+    whose suite still covers them in depth) and `merge_target`. `test_merge_target_shapes` pins a
+    positional number, `--repo`, a quoted PR URL, no argument, decoys in `--subject`, a decoy in an
+    earlier `echo`, and a non-merge command. `test_no_hook_confirms_without_the_commands_pr` fails if any
+    of the six merge-consequence hooks calls `confirm_merge_via_gh(None, ...)` again (ADR-050 Amendment
+    34). The behavioural side is in `test_usage_snapshot.py`, `test_pr_merge_reminder.py` and
+    `test_hookio.py`.
+
     ```bash
     py -3 claude/scripts/tests/test_repo_target.py
     ```

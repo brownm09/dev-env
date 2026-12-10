@@ -48,7 +48,6 @@ from _hookio import (
     is_pr_merge_command,
     is_rest_merge_command,
     load_hook_input,
-    mask_prose_flag_values,
     merge_pr_number_from_output,
     output_has_merge_marker,
     output_has_rest_merge_marker,
@@ -60,12 +59,10 @@ from _hookio import (
 import _gh_rest
 import _hookutil
 from _repo_target import (
-    merge_args,
-    positional_number,
+    extract_pr_number_from_command,
+    extract_repo_from_command,
     pr_number_from_pr_url,
     pr_number_from_rest_merge_path,
-    repo_from_flag,
-    repo_from_pr_url,
     repo_from_rest_merge_path,
 )
 
@@ -138,112 +135,6 @@ def merge_succeeded(command: str, output: str) -> bool:
     if is_pr_merge_command(command) and output_has_merge_marker(output):
         return True
     return is_rest_merge_command(command) and output_has_rest_merge_marker(output)
-
-
-def extract_pr_number_from_command(command: str) -> int | None:
-    """Derive the merged PR number from the `gh pr merge` invocation.
-
-    `gh pr merge` output carries no `/pull/N` URL, so the command is the reliable
-    source when the PR is named. Extraction is scoped to the merge invocation's
-    own arguments (`_MERGE_ARGS_RE`), not the whole command, so a `/pull/N` URL in
-    a `--subject`/`--body` value or a chained sibling command cannot hijack it.
-    The positional number is preferred over a URL argument:
-        gh pr merge 380 --squash             -> 380
-        gh pr merge --squash 380             -> 380  (flag-before-arg)
-        gh pr merge <url>/pull/380 --squash  -> 380
-    A bare `gh pr merge --squash --delete-branch` (the current branch's PR) names
-    no number; the caller then falls back to the output success marker. (#380)
-
-    Args-region bounding is quote-aware (`_merge_args`, dev-env#660, ADR-050
-    Amendment 20): a positional number placed AFTER a --subject/--body value
-    containing a bare separator character (e.g. `--subject "part1 && part2"
-    42 --repo o/r`) is no longer silently missed.
-
-    The positional-number match itself also runs against a `mask_quoted_spans`-
-    masked copy of `args` (dev-env#650, ADR-050 Amendment 19), so a
-    `--subject`/`--body` value containing a space-separated bare number
-    ("resolves 42 items") cannot be mistaken for the real merged PR number —
-    the same quoted-value blind spot Amendment 15 closed for the repo-flag
-    regex family, just for a bare-digit token instead of a `--repo`/`-R` flag.
-    These two fixes are complementary, not overlapping: Amendment 20 ensures
-    `args` itself is not prematurely truncated before this search ever runs;
-    Amendment 19 ensures the search WITHIN `args` isn't hijacked by a decoy.
-
-    The `_PR_URL_RE` fallback below runs against a `mask_prose_flag_values`-
-    masked copy of `args` instead (dev-env#664, ADR-050 Amendment 21), so a
-    `--subject`/`--body` value containing a URL-shaped decoy (e.g. "see
-    https://github.com/other/repo/pull/99 for context") can't false-match
-    either — mirrors `extract_repo_from_command`'s own `_PR_URL_REPO_RE` fix
-    (dev-env#634, Amendment 17), just for the PR-number extraction path
-    instead of the repo-name one. A bare quoted PR-URL positional argument
-    (`gh pr merge "https://github.com/o/r/pull/380"`, never preceded by
-    `--subject`/`--body`, see `test_cmd_url`) is a legitimate, already-
-    supported shape that `mask_prose_flag_values` leaves untouched, unlike
-    blanket `mask_quoted_spans`.
-    """
-    args = merge_args(command)
-    if args is None:
-        return None
-    # Positional number token (`380`), tolerant of flags before it; a digit run
-    # inside a flag value (`--foo=12`) or a branch name (`my-branch-2`) is not a
-    # standalone token and is correctly ignored. `positional_number` masks the
-    # args (dev-env#650) so a bare decoy number in a --subject/--body value is
-    # ignored; the URL fallback masks --subject/--body values (dev-env#664) so a
-    # URL-shaped decoy there can't false-match either.
-    num = positional_number(args)
-    if num is not None:
-        return num
-    return pr_number_from_pr_url(mask_prose_flag_values(args))
-
-
-def extract_repo_from_command(command: str) -> str | None:
-    """Derive the owner/repo a `gh pr merge` invocation explicitly targets.
-
-    Mirrors `extract_pr_number_from_command`: scoped to the merge invocation's
-    own arguments (`_MERGE_ARGS_RE`) so a `/pull/N` URL in a `--subject`/`--body`
-    value or a chained sibling command cannot hijack it. An explicit `--repo`
-    flag is checked first — the highest-confidence signal, mirroring
-    `_effective_merge_repo`'s resolution order in `pr-merge-reminder.py`
-    (dev-env#470) — so a `--subject`/`--body` value that happens to mention an
-    unrelated PR URL cannot override an explicitly-named `--repo` (review
-    finding on dev-env#559 / PR #572: without this check, `gh pr merge --repo
-    a/b 380 --subject "see https://github.com/c/d/pull/1"` would extract "c/d"
-    instead of "a/b", falsely mismatching a legitimate same-repo merge and
-    silently skipping its Done-move). Only a `--repo` flag or a PR URL names a
-    repo explicitly — `gh pr merge 380 --squash` (bare number) and
-    `gh pr merge --squash --delete-branch` (the current branch's own PR) both
-    return None; the caller then falls back to cwd's own config.
-
-    This is what `get_pr_body`/`confirm_merge_via_gh` should query — the merge
-    command's actual target repo, not necessarily the one named in cwd's
-    config (dev-env#559: a `gh pr merge <cross-repo URL>` run from an unrelated
-    cwd silently resolved to cwd's own repo and fetched the wrong PR's body).
-
-    The `--repo`/`-R` flag check runs against a `mask_quoted_spans`-masked copy
-    of `args` (dev-env#626, ADR-050 Amendment 15), so a `--subject`/`--body`
-    value containing a space-separated "-R other/repo" substring cannot be
-    mistaken for a real flag. The URL fallback runs against a
-    `mask_prose_flag_values`-masked copy of `args` instead (dev-env#634, ADR-050
-    Amendment 17), so a `--subject`/`--body` value containing a URL-shaped
-    decoy can't false-match either — while a *bare* quoted `/pull/N` URL
-    positional argument (e.g. `gh pr merge "https://github.com/o/r/pull/1"`,
-    never preceded by `--subject`/`--body`) is a legitimate, already-supported
-    shape (see `test_repo_from_cross_repo_url`) that `mask_prose_flag_values`
-    leaves untouched, unlike blanket `mask_quoted_spans`.
-
-    Args-region bounding is quote-aware (`_merge_args`, dev-env#660, ADR-050
-    Amendment 20): a `--repo` flag placed AFTER a --subject/--body value
-    containing a bare separator character (e.g. `--subject "part1 && part2"
-    --repo o/r`, or even an ordinary subject like `--subject "R&D tracking"`)
-    is no longer silently dropped.
-    """
-    args = merge_args(command)
-    if args is None:
-        return None
-    flag_repo = repo_from_flag(args)
-    if flag_repo:
-        return flag_repo
-    return repo_from_pr_url(mask_prose_flag_values(args))
 
 
 def extract_pr_number(output: str) -> int | None:

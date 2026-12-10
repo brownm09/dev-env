@@ -444,8 +444,45 @@ def test_rest_merge_path_placeholder_repo_none_pr_number_resolved() -> str:
     return "{owner}/{repo} placeholder -> repo=None, pr_number=42 (dev-env#986)"
 
 
+# --- merge_target: the PR a gh pr merge command names (dev-env#1143) ----------
+
+def test_merge_target_shapes() -> str:
+    cases = {
+        "gh pr merge 380 --squash --delete-branch": (380, ""),
+        "gh pr merge --squash 380 --repo o/r 2>&1 | tail -5": (380, "o/r"),
+        'gh pr merge "https://github.com/o/r/pull/77" --squash': (77, "o/r"),
+        "gh pr merge --squash --delete-branch": (None, ""),
+        'gh pr merge 42 --subject "resolves 99, see https://github.com/x/y/pull/5 -R x/y"': (42, ""),
+        'echo "gh pr merge 99"; gh pr merge 5 --squash': (5, ""),
+        "git status": (None, ""),
+    }
+    for command, want in cases.items():
+        got = rt.merge_target(command)
+        assert got == want, f"merge_target({command!r}) -> {got!r}, want {want!r}"
+    return "number and repo from the merge's own arguments; quoted decoys and other commands ignored"
+
+
+def test_no_hook_confirms_without_the_commands_pr() -> str:
+    # dev-env#1143: every merge-consequence hook reaches confirm_merge_via_gh
+    # (gh prints no marker to a pipe), so passing None there confirms whatever
+    # PR the merge directory's branch has, not the merged one.
+    scripts = REPO_ROOT / "claude" / "scripts"
+    hooks = ["post-merge-tile-checkpoint.py", "post-pr-merge-project.py", "post-pr-merge-pull.py",
+             "post-pr-merge-reclaim.py", "pr-merge-reminder.py", "usage-snapshot.py"]
+    offenders = []
+    for name in hooks:
+        text = (scripts / name).read_text(encoding="utf-8")
+        assert "confirm_merge_via_gh" in text, f"{name} no longer calls confirm_merge_via_gh; update this list"
+        if "confirm_merge_via_gh(None" in text or "confirm_fn(None" in text:
+            offenders.append(name)
+    assert not offenders, f"still confirming with no PR number: {offenders}"
+    return "none of the six merge-consequence hooks calls confirm_merge_via_gh(None, ...)"
+
+
 def main() -> int:
     tests = [
+        ("merge_target: shapes and decoys (dev-env#1143)", test_merge_target_shapes),
+        ("no hook confirms a merge without the command's PR (dev-env#1143)", test_no_hook_confirms_without_the_commands_pr),
         # repo_from_flag
         ("flag: --repo space form", test_flag_long_space_form),
         ("flag: --repo=... equals form (dev-env#482)", test_flag_long_equals_form),

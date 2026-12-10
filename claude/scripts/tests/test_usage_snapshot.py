@@ -605,6 +605,28 @@ def test_resolve_merge_gh_view_confirmed_reason() -> str:
     return "marker lost + live gh pr view confirms -> confirmed, reason='gh_view_confirmed' (dev-env#489/#496)"
 
 
+def test_resolve_merge_confirms_the_commands_own_pr() -> str:
+    # dev-env#1143: gh prints no marker to a pipe, so every merge reaches the
+    # live check, which must ask about the PR the command names -- not the
+    # merge directory's current branch.
+    cases = {
+        "gh pr merge 380 --squash --repo o/r 2>&1 | tail -5": (380, "o/r"),
+        "gh pr merge https://github.com/o/r/pull/77 --squash": (77, "o/r"),
+        'gh pr merge 42 --squash --subject "see -R x/y and 99"': (42, ""),
+    }
+    for command, want in cases.items():
+        calls = []
+
+        def confirm_fn(pr_number, repo, cwd):
+            calls.append((pr_number, repo))
+            return pr_number
+
+        result = resolve_merge(command, "", cwd="C:/repo", confirm_fn=confirm_fn)
+        assert result["confirmed"] is True, (command, result)
+        assert calls == [want], (command, calls)
+    return "the live check gets the command's own PR number and repo, decoys in --subject ignored"
+
+
 def test_resolve_merge_gh_view_unconfirmed_reason() -> str:
     # Live gh pr view found nothing (genuinely failed merge, or the network call
     # itself errored/timed out) -> stays unconfirmed, distinguishable in the
@@ -637,7 +659,8 @@ def test_resolve_merge_worktree_holding_branch_url_argument_issue_1028() -> str:
 
     result = resolve_merge(command, output, cwd=cwd, confirm_fn=confirm_fn)
     assert result == {"is_merge_shaped": True, "confirmed": True, "reason": "gh_view_confirmed"}, result
-    assert calls == [(None, "", cwd)], calls
+    # Since dev-env#1143 the live check asks about the URL's own PR and repo.
+    assert calls == [(1356, "brownm09/career-playbook", cwd)], calls
     return "dev-env#1028's exact URL-argument command + stderr -> gh_view_confirmed (the original hypothesis, not confirmed)"
 
 
@@ -664,17 +687,22 @@ def test_log_merge_trace_swallows_write_failure() -> str:
 
 
 def test_log_merge_trace_caps_to_max_lines() -> str:
-    # dev-env#474 review finding: an uncapped trace grows forever. Writing 5
-    # entries with max_lines=3 must keep only the 3 most recent.
+    # dev-env#474 review finding: an uncapped trace grows forever. Since
+    # dev-env#1143 entries are appended and the file is trimmed to max_lines
+    # only once it passes 2 * max_lines, so with max_lines=3 six entries all
+    # stay and the seventh trims to the 3 most recent.
+    import json as _json
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / "trace.log")
-        for i in range(5):
+        for i in range(6):
             _log_merge_trace({"i": i}, path=path, max_lines=3)
         lines = Path(path).read_text(encoding="utf-8").splitlines()
-        import json as _json
+        assert [_json.loads(ln)["i"] for ln in lines] == [0, 1, 2, 3, 4, 5], lines
+        _log_merge_trace({"i": 6}, path=path, max_lines=3)
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
         indices = [_json.loads(ln)["i"] for ln in lines]
-        assert indices == [2, 3, 4], indices
-    return "_log_merge_trace caps to the most recent max_lines entries, dropping the oldest"
+        assert indices == [4, 5, 6], indices
+    return "_log_merge_trace appends, and trims to the newest max_lines once past twice that"
 
 
 # ---------------------------------------------------------------------------
@@ -771,6 +799,33 @@ def test_main_classify_error_fallback_fires_on_resolve_merge_exception() -> str:
     # live-instrumented reproduction to learn which layer failed.
     assert calls[0]["error"] == "RuntimeError: simulated classification failure", calls[0]
     return "resolve_merge() raising -> classify_error fallback traces the merge-shaped command AND the exception detail"
+
+
+def test_main_trace_records_pr_and_survives_parser_error() -> str:
+    # dev-env#1143: the trace names the command's own PR, and a merge_target
+    # exception lands in the classify_error trace instead of crashing main().
+    payload = {
+        "tool_name": "Bash",
+        "tool_input": {"command": "gh pr merge 1143 --help"},
+        "tool_response": {"stdout": "", "stderr": ""},
+        "cwd": "C:/repo",
+    }
+    exit_code, calls = _run_main_capturing_trace(payload)
+    assert exit_code == 0 and len(calls) == 1, (exit_code, calls)
+    assert calls[0]["pr"] == 1143, calls[0]
+
+    def raising_merge_target(_command):
+        raise RuntimeError("simulated parser failure")
+
+    real_merge_target = usage_snapshot.merge_target
+    usage_snapshot.merge_target = raising_merge_target
+    try:
+        exit_code, calls = _run_main_capturing_trace(payload)
+    finally:
+        usage_snapshot.merge_target = real_merge_target
+    assert exit_code == 0, exit_code
+    assert [c["reason"] for c in calls] == ["classify_error"], calls
+    return "trace entry carries the command's PR; a merge_target exception is traced as classify_error"
 
 
 def test_main_classify_error_fallback_does_not_fire_for_non_merge_command() -> str:
@@ -1112,6 +1167,7 @@ def main() -> int:
         ("resolve_merge: queued --auto -> live check, unconfirmed (dev-env#1251)", test_resolve_merge_queued_auto_pays_live_check_and_stays_unconfirmed),
         ("resolve_merge: live gh pr view confirms -> gh_view_confirmed", test_resolve_merge_gh_view_confirmed_reason),
         ("resolve_merge: live gh pr view finds nothing -> gh_view_unconfirmed", test_resolve_merge_gh_view_unconfirmed_reason),
+        ("resolve_merge: live check uses the command's own PR (#1143)", test_resolve_merge_confirms_the_commands_own_pr),
         (
             "resolve_merge: dev-env#1028 exact URL-argument command + stderr -> gh_view_confirmed",
             test_resolve_merge_worktree_holding_branch_url_argument_issue_1028,
@@ -1123,6 +1179,8 @@ def main() -> int:
             "main(): --help + tool_response:null does not crash, still traces (dev-env#1028)",
             test_main_help_command_with_null_tool_response_does_not_crash,
         ),
+        ("main(): trace has the command's PR; parser error -> classify_error (#1143)",
+         test_main_trace_records_pr_and_survives_parser_error),
         (
             "main(): resolve_merge() exception -> classify_error fallback traces (dev-env#1028)",
             test_main_classify_error_fallback_fires_on_resolve_merge_exception,
