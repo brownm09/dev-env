@@ -79,7 +79,10 @@ check. Record the commit each re-run used (section 3).
      where the session has no built-in browser; the extension's tools may be deferred, so tell the
      tester to load them with `ToolSearch` before its first action. Either browser must run on the
      machine that serves the page: the Chrome extension drives the user's own Chrome, which can't
-     reach a server a cloud session started. When no browser can reach it, the session may ask the
+     reach a server a cloud session started, nor one on the user's other machine. Before briefing
+     the tester, call `list_connected_browsers` and, when more than one Chrome is connected, have
+     the tester `select_browser` the one marked `onThisComputer` first (`isLocal` only means the
+     same OS). When no browser can reach it, the session may ask the
      user, if they are at their machine, to start the UI there (give the exact commands, checking
      out the branch included) and point the tester at that. Otherwise the test can't run: start no
      tester, record `Not run` (section 3), and keep the tester prompt you drafted for a later run.
