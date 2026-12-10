@@ -16,9 +16,7 @@ Usage:
 
 Exit 0 = all pass.
 """
-import contextlib
 import importlib.util
-import io
 import os
 import re
 import sys
@@ -35,8 +33,6 @@ from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
 isolate_heartbeat()  # keep this file's hook fires out of the real heartbeat ledger (dev-env#1163)
 
 import _journal_canon  # noqa: E402
-# A cloud session exports this for every command; the tests set it where they mean to.
-os.environ.pop(_journal_canon.SHARED_ENV_VAR, None)
 
 DEFAULT_JOURNAL_PATH = _journal_canon.DEFAULT_JOURNAL_PATH
 resolve_journal_path = _journal_canon.resolve_journal_path
@@ -158,31 +154,36 @@ def test_home_journal_path_follows_home() -> str:
     return "home_journal_path() is ~/Git/engineering-journal, the scripts' default"
 
 
+# A journal path used as a value: built under a Git folder, or the author's literal assigned,
+# mapped or defaulted to. Prose that only mentions the path is not matched.
+_HARDCODED = re.compile(
+    r'(?:GIT_ROOT|"Git")\s*[/,]\s*"engineering-journal"'
+    r'|(?:[=:(]|:-)\s*["\'](?:C:/Users/brown|\$HOME)/Git/engineering-journal["\']'
+    r'|:-\$HOME/Git/engineering-journal'
+)
+# _journal_canon.py defines the default. The other three are left to dev-env#1543.
+_HARDCODE_ALLOWED = {
+    "_journal_canon.py",
+    "post-pr-merge-pull.py",
+    "merge-stale-pr.sh",
+    "journal-compose-with-retry.sh",
+}
+
+
 def test_no_script_hardcodes_the_home_journal_path() -> str:
-    built = re.compile(r'(?:GIT_ROOT|"Git")\s*/\s*"engineering-' + 'journal"')
-    offenders = [p.name for p in sorted(SCRIPTS_DIR.glob("*.py"))
-                 if built.search(p.read_text(encoding="utf-8"))]
+    scripts = sorted(SCRIPTS_DIR.glob("*.py")) + sorted(SCRIPTS_DIR.glob("*.sh"))
+    found = {p.name for p in scripts if _HARDCODED.search(p.read_text(encoding="utf-8"))}
+    offenders = sorted(found - _HARDCODE_ALLOWED)
     assert not offenders, f"build the journal path through _journal_canon instead: {offenders}"
-    return "no claude/scripts/*.py builds the journal path itself"
+    unused = sorted(_HARDCODE_ALLOWED - found)
+    assert not unused, f"no longer hardcodes it, so drop from the allow-list: {unused}"
+    return "only the listed claude/scripts files hardcode the journal path"
 
 
 def test_home_journal_repo_honors_the_shared_var() -> str:
     got = _with_env(SHARED, "/somewhere/journal", _journal_canon.home_journal_repo)
     assert got == Path("/somewhere/journal"), f"got {got!r}"
     return "home_journal_repo() is the shared override when one is set"
-
-
-def test_runner_drops_the_session_override() -> str:
-    runner = _load_hook_module("run-hook-tests.py", "journal_canon_test_runner")
-
-    def listed():
-        with contextlib.redirect_stdout(io.StringIO()):
-            runner.main(["--list"])
-        return os.environ.get(SHARED)
-
-    got = _with_env(SHARED, "/somewhere/journal", listed)
-    assert got is None, f"the suite's tests would inherit {got!r}"
-    return "run-hook-tests.py drops DEV_ENV_JOURNAL_PATH before running any test"
 
 
 # --- normalize_journal_path --------------------------------------------------------------
@@ -324,7 +325,6 @@ def main() -> int:
         ("home_journal_path follows the home", test_home_journal_path_follows_home),
         ("no script hardcodes the journal path", test_no_script_hardcodes_the_home_journal_path),
         ("home_journal_repo honors the shared var", test_home_journal_repo_honors_the_shared_var),
-        ("the test runner drops the session override", test_runner_drops_the_session_override),
         ("normalize_journal_path: case-insensitive", test_normalize_journal_path_case_insensitive),
         ("normalize_journal_path: trailing slash", test_normalize_journal_path_trailing_slash),
         ("normalize_journal_path: mixed separators", test_normalize_journal_path_mixed_separators),

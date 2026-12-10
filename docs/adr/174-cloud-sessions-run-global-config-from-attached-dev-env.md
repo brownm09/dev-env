@@ -63,6 +63,10 @@ there, but three things stopped it:
 - A cloud session with dev-env attached is meant to run the same hooks, skills and `CLAUDE.md`
   as a Windows machine. This has not been checked in a real cloud environment. The interpreter is
   `python3`, on the assumption that the hooks need no particular Python 3 version.
+- The hooks are the files checked out in the attached clone, not a pinned copy. A branch checked
+  out there changes the hooks that run; the script only warns when the clone is off `main` at
+  setup. The canonical-mutate guard is also expected to block commits in a plain cloud clone.
+  Both are tracked by [dev-env#1545](https://github.com/brownm09/dev-env/issues/1545).
 - `env` stays a seed key: the setup script adds one variable to the block the sync seeded,
   and later syncs never touch it.
 - `test_cloud_setup.py` runs the script end to end against a temporary home, on Linux and macOS

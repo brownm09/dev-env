@@ -353,7 +353,7 @@ The orphaned-worktree recovery recipe is `claude/scripts/_worktree_recovery.py` 
 
 #### Machine-local permissions
 
-The `permissions.allow` block **and every hook command** in `claude/settings.shared.json` contain paths with a hardcoded Windows username (`C:/Users/brown/...`). They are correct on a machine whose profile is `C:\Users\brown`. On any other, the hook commands name missing scripts and block every prompt — `dev-env-doctor.py` reports it, and since dev-env#1409 the settings sync rewrites the prefix (and, on Linux and macOS, `pyw -3`) to this machine's home ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)); see [Adding a Second Machine](#adding-a-second-machine). If scratch-dir writes or edits start prompting for permission after a re-bootstrap, re-run the sync; don't edit the `allow` entries by hand.
+The `permissions.allow` block **and every hook command** in `claude/settings.shared.json` contain paths with a hardcoded Windows username (`C:/Users/brown/...`). They are correct on a machine whose profile is `C:\Users\brown`. On any other, those paths name missing files — `dev-env-doctor.py` reports it. Since dev-env#1409 the settings sync rewrites the prefix (and, on Linux and macOS, `pyw -3`) to this machine's home ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)); see [Adding a Second Machine](#adding-a-second-machine). It holds the hooks back for a home it won't rewrite into a command, and leaves `Bash(...)` rules as written for a home holding a space, so re-running it doesn't change those. If scratch-dir writes or edits start prompting for permission after a re-bootstrap, re-run the sync; don't edit the `allow` entries by hand.
 
 **Known scope decisions:**
 
@@ -1174,7 +1174,7 @@ every machine know its name.
   blocks every prompt. On a profile other than `C:\Users\brown` the settings sync rewrites that
   prefix to the profile path in the hooks and permissions it writes (dev-env#1409,
   [ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)); scripts that
-  still hardcode it are [dev-env#1113](https://github.com/brownm09/dev-env/issues/1113). Setup also refuses to run
+  still hardcode it are [dev-env#1543](https://github.com/brownm09/dev-env/issues/1543). Setup also refuses to run
   when Git Bash's `HOME` isn't the profile (a Windows-level `HOME` variable), since Claude Code
   reads `~/.claude` from the profile, and it can't link under a path containing one of cmd.exe's
   special characters (`& ^ % ! , ; =`).
@@ -1305,10 +1305,17 @@ dev-env#1409). Once per cloud environment:
    as dev-env or the journal only when its `origin` is `brownm09/dev-env` or
    `brownm09/engineering-journal`. Before its first edit of `settings.json`, the script copies it
    once to `~/.claude/backups/settings.cloud-setup.bak`.
-3. Start a session and check the setup log: it ends with `DEV_ENV_JOURNAL_PATH=<path>`. A
-   missing dev-env clone, or a settings sync that leaves the hooks out, stops the script with an
-   error; a missing journal clone only warns, and the journal hooks then have nothing to work on
-   until you attach the clone or set `DEV_ENV_JOURNAL_PATH` and run the script again.
+3. Start a session and check the setup log: it ends with a `[cloud-setup] Done:` line saying
+   that dev-env's hooks and settings are active. A missing dev-env clone, a `DEV_ENV_REPO` or
+   `DEV_ENV_JOURNAL_PATH` that names something else, or a settings sync that leaves the hooks
+   out, stops the script with an error. A missing journal clone only warns, and the journal
+   hooks then have nothing to work on until you attach the clone or set
+   `DEV_ENV_JOURNAL_PATH` and run the script again.
+
+The hooks run from the files checked out in the attached dev-env clone, so keep that clone on
+`main`. A plain clone is also not a worktree, so expect the canonical-mutate guard to require
+one before a commit. Neither point has been checked in a real cloud environment
+([dev-env#1545](https://github.com/brownm09/dev-env/issues/1545)).
 
 The settings sync writes every hook as `python3 <home>/.claude/hook-launch.py
 <home>/.claude/scripts/<name>.py`, and permission rules with this machine's home in place of

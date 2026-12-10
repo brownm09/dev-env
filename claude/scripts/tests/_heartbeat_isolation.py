@@ -30,17 +30,23 @@ import tempfile
 ENV_VAR = "HOOK_HEARTBEAT_DIR_OVERRIDE"
 
 
+def isolate_journal_env() -> None:
+    """Drop ``DEV_ENV_JOURNAL_PATH``, which a cloud session exports to every command and which
+    a hook reads before ``HOME``: left set, a test's fake home would not keep the hook off the
+    real journal clone (dev-env#1409). ``isolate_heartbeat()`` calls this.
+    """
+    os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
+
+
 def isolate_heartbeat() -> str:
     """Point ``HOOK_HEARTBEAT_DIR_OVERRIDE`` at a temp directory for this process.
 
     Idempotent: a value already set (by an earlier call, or by the caller's own
     environment) is kept. Returns the directory in effect.
 
-    Also drops ``DEV_ENV_JOURNAL_PATH``, which a cloud session exports to every command and
-    which a hook reads before ``HOME``: left set, a test's fake home would not keep the hook
-    off the real journal clone (dev-env#1409).
+    Also calls ``isolate_journal_env()``.
     """
-    os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
+    isolate_journal_env()
     existing = os.environ.get(ENV_VAR)
     if existing:
         return existing

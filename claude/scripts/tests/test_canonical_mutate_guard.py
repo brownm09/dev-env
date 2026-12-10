@@ -99,7 +99,6 @@ from pathlib import Path
 from _heartbeat_isolation import isolate_heartbeat
 
 isolate_heartbeat()  # keep this file's hook fires out of the real heartbeat ledger (dev-env#1163)
-os.environ.pop("DEV_ENV_JOURNAL_PATH", None)  # a cloud session exports it (dev-env#1409)
 
 # tests/ -> scripts/ -> claude/ -> repo root
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]

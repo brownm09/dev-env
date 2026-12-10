@@ -41,19 +41,39 @@ find_clone() {
   return 1
 }
 
+# list_skipped <name> <test> -- says which <name> directories were passed over and what their
+# origin is, so a fork doesn't read as "nothing there". Credentials are cut from the URL.
+list_skipped() {
+  local name="$1" matches="$2" root dir url
+  for root in $roots; do
+    [ -d "$root" ] || continue
+    while IFS= read -r dir; do
+      "$matches" "$dir" && continue
+      url="$(git config --file "$dir/.git/config" --get remote.origin.url 2>/dev/null | sed 's#//[^/@]*@#//#')" || url=""
+      echo "  Skipped $dir: not a clone of brownm09/$name (origin: ${url:-none})."
+    done < <(find "$root" -maxdepth 3 -type d -name "$name" 2>/dev/null | LC_ALL=C sort)
+  done
+}
+
 dev_env="${DEV_ENV_REPO:-}"
 if [ -z "$dev_env" ]; then
   dev_env="$(find_clone dev-env is_dev_env)" || {
-    echo "[cloud-setup] ERROR: no dev-env clone found under: $roots" >&2
-    echo "  Attach brownm09/dev-env to this environment, or set DEV_ENV_REPO." >&2
+    echo "[cloud-setup] ERROR: no clone of brownm09/dev-env found under: $roots" >&2
+    list_skipped dev-env is_dev_env >&2
+    echo "  Attach brownm09/dev-env to this environment, or set DEV_ENV_REPO to a clone of it." >&2
     exit 1
   }
+elif ! is_dev_env "$dev_env"; then
+  echo "[cloud-setup] ERROR: DEV_ENV_REPO=$dev_env is not a clone of brownm09/dev-env." >&2
+  exit 1
 fi
 journal="${DEV_ENV_JOURNAL_PATH:-}"
 if [ -z "$journal" ]; then
   journal="$(find_clone engineering-journal is_journal)" || journal=""
 elif ! is_journal "$journal"; then
-  echo "[cloud-setup] WARNING: DEV_ENV_JOURNAL_PATH=$journal is not a clone of brownm09/engineering-journal."
+  echo "[cloud-setup] ERROR: DEV_ENV_JOURNAL_PATH=$journal is not a clone of brownm09/engineering-journal." >&2
+  echo "  Point it at one, or unset it so the attached clone is found." >&2
+  exit 1
 fi
 echo "[cloud-setup] dev-env: $dev_env"
 
@@ -76,10 +96,24 @@ PY
   exit 1
 }
 
+# The links point into the clone's working tree, so what runs is whatever it has checked out.
+report_active() {
+  echo "[cloud-setup] Done: sessions here now run dev-env's hooks and settings (permission and"
+  echo "  model defaults included) from the files in $dev_env."
+  if [ -f "$dev_env/.git/HEAD" ] && [ "$(cat "$dev_env/.git/HEAD")" != "ref: refs/heads/main" ]; then
+    echo "[cloud-setup] WARNING: that clone is not on main, so its branch's hooks are the live ones."
+  fi
+}
+
 if [ -z "$journal" ]; then
   echo "[cloud-setup] WARNING: no engineering-journal clone found under: $roots."
+  list_skipped engineering-journal is_journal
   echo "  The journal hooks have no journal to work on. Attach brownm09/engineering-journal,"
   echo "  or set DEV_ENV_JOURNAL_PATH, and run this script again."
+  # An earlier run's value stays in settings.json; say so rather than leave it unseen.
+  stale="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("env", {}).get("DEV_ENV_JOURNAL_PATH", ""))' "$settings")" || stale=""
+  [ -z "$stale" ] || echo "  $settings still sets DEV_ENV_JOURNAL_PATH=$stale from an earlier run."
+  report_active
   exit 0
 fi
 
@@ -108,3 +142,4 @@ with open(path, encoding="utf-8") as f:
     assert json.load(f)["env"]["DEV_ENV_JOURNAL_PATH"] == journal
 PY
 echo "[cloud-setup] DEV_ENV_JOURNAL_PATH=$journal (persisted in $settings)"
+report_active

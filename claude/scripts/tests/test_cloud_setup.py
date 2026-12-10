@@ -101,10 +101,40 @@ with tempfile.TemporaryDirectory() as tmp:
           "a re-run keeps the backup taken before the first edit")
 
     missing = run(Path(tmp) / "empty")
-    check(missing.returncode != 0 and "no dev-env clone found" in missing.stderr,
+    check(missing.returncode != 0 and "no clone of brownm09/dev-env found" in missing.stderr,
           "no attached dev-env clone -> a loud failure, nothing half-done")
 
+    check("[cloud-setup] Done: sessions here now run dev-env's hooks" in result.stdout,
+          "a full run ends by saying the hooks are active")
+
+    # The wired hooks must start under python3 here, not only be named in settings.json.
+    for event in ("SessionStart", "Stop"):
+        command = settings["hooks"][event][0]["hooks"][0]["command"]
+        ran = subprocess.run(command.split(), input="{}", capture_output=True, text=True,
+                             timeout=120, env={**os.environ, "HOME": str(home)}, cwd=str(home))
+        check(ran.returncode == 0 and "Traceback" not in ran.stderr,
+              f"the first {event} hook runs under python3 (exit {ran.returncode}) {ran.stderr[-600:]}")
+
+    # Only the fork is attached: the message must name it as the reason.
+    fork = run(home / "a-other")
+    check(fork.returncode != 0 and "someone/dev-env" in fork.stderr and "Skipped" in fork.stderr,
+          "a fork is refused, and the error names it and its origin")
+
+    # A path set by hand gets the same origin check as a found one.
+    for name, value in (("DEV_ENV_REPO", home / "a-other" / "dev-env"),
+                        ("DEV_ENV_JOURNAL_PATH", home / "a-other" / JOURNAL)):
+        refused = run(home, **{name: str(value)})
+        check(refused.returncode != 0 and f"{name}={value} is not a clone" in refused.stderr,
+              f"{name} naming someone else's clone is refused")
+
+    # The journal detached after an earlier run: the value left behind is named.
+    shutil.rmtree(journal)
+    stale = run(home)
+    check(stale.returncode == 0 and f"still sets DEV_ENV_JOURNAL_PATH={journal}" in stale.stdout,
+          "a journal gone since the last run is reported, with the stale value")
+
     # A home the sync refuses to rewrite: it holds the hooks back, and setup.sh carries on.
+    clone_of(journal, f"https://github.com/brownm09/{JOURNAL}.git")
     held = run(Path(tmp) / "a&b", DEV_ENV_REPO=str(clone), DEV_ENV_JOURNAL_PATH=str(journal))
     check(held.returncode != 0 and "no dev-env hooks" in held.stderr,
           "hooks held back by the sync -> a loud failure, not a success line")
