@@ -1,0 +1,44 @@
+name: test-slot-linux
+
+# The test slot (claude/scripts/_test_slot.py, ADR-169) has a non-Windows path,
+# fcntl.flock for its slot and queue locks and /proc/meminfo for free memory,
+# which cloud sessions run on Linux. hook-tests runs on windows-latest only, so
+# this job runs the slot's own tests on Linux whenever the slot changes
+# (dev-env#1454). Pull-request trigger only, like hook-tests.
+on:
+  pull_request:
+    paths:
+      - claude/scripts/_test_slot.py
+      - claude/scripts/test-slot.py
+      - claude/scripts/tests/test_test_slot.py
+      - .github/workflows/test-slot-linux.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-slot-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-slot:
+    name: Test slot tests (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      # The same Python as hook-tests, so the two jobs differ only in the OS.
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      # Run the file directly, not through run-hook-tests.py: the rest of the
+      # suite targets Windows. The file's runner prints PASS / SKIP / FAIL per
+      # case and exits non-zero on any failure.
+      - name: Run test_test_slot.py
+        run: python claude/scripts/tests/test_test_slot.py
