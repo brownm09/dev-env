@@ -1686,9 +1686,17 @@ cleanly. See [ADR-121](https://github.com/brownm09/dev-env/blob/main/docs/adr/12
 (engineering-journal#370) over the root `README.md` and every folder README:
 
 ```bash
-node "$WT"/scripts/check-readme-format.js "$WT"
+if [ -f "$WT/scripts/check-readme-format.js" ]; then
+  node "$WT"/scripts/check-readme-format.js "$WT"
+else
+  echo "README format check skipped: $SOURCE_BRANCH predates scripts/check-readme-format.js (engineering-journal#370)"
+fi
 ```
 
+- **Skipped:** the draft branch was cut before the checker landed on `main`, so its READMEs are
+  still the old stacked ones. Don't migrate them here; proceed to Step 9. Step 10.5 runs the
+  check on the compose branch, cut from `origin/main`, if the draft conflicts, and the next
+  compose's check catches anything left on `main` otherwise.
 - **Exit 0:** proceed to Step 9.
 - **Exit 1:** each line names a README and the rule it breaks (a second `**Recent**`/`**Open:**`/
   `**Next:**` bullet, an undated `**Recent:**` label, a `(Previously:` chain, a line of only `)`,
@@ -2057,13 +2065,21 @@ The script prints six `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO
   `origin/main`'s content on disk (never a half-merged file, never conflict markers).
   Reconcile each by hand — read `origin/main`'s version, re-apply the day's composed additions
   *on top of it* rather than replacing it, `git -C "$WT" add` the result — and only then run
-  step 3. This is the shape the 2026-07-21 compose hit: `origin/main` had advanced by the
-  2026-07-20 compose (engineering-journal [PR #181](https://github.com/brownm09/engineering-journal/pull/181)),
+  step 3. In a README, "on top of it" means the day's Entries row is added to `origin/main`'s
+  table, while the Progress Summary's day paragraph and "Where to start" line, and the
+  top-level `**Recent (YYYY-MM-DD):**`/`**Open:**`/`**Next:**` bullets, are **replaced** with
+  the day's, per Steps 7 and 8: never both versions side by side. This is the shape the
+  2026-07-21 compose hit: `origin/main` had advanced by the 2026-07-20 compose (engineering-journal [PR #181](https://github.com/brownm09/engineering-journal/pull/181)),
   which had edited the same 6 README sections, and a blind replay would have silently reverted
   the previous day's entry rows and Progress Summary updates
   ([PR #182](https://github.com/brownm09/engineering-journal/pull/182) is the hand-reconciled result).
 - **`1`** — usage or precondition error (bad worktree, `origin/main` not fetched, `$PREV` not a
   commit). Fix and re-run; nothing has been changed.
+
+**Before step 3's commit, run the README format check** from Step 8b on the compose branch:
+`node "$WT"/scripts/check-readme-format.js "$WT"`. The branch is cut from `origin/main`, so the
+checker is there even when Step 8b skipped it. On exit 1, fix each README it names the way
+Step 8b says, `git -C "$WT" add` it, and re-run until exit 0.
 
 A non-empty `SHARD_RESTORE_SKIPPED` is not an error: those are open-PR shards `origin/main`
 deleted since the merge base — a concurrent session verified those PRs merged, so restoring
@@ -2104,6 +2120,8 @@ REPLAY_RC=$?
   echo "STOP: reconcile the MANUAL_RECONCILE paths listed above before committing"
 
 # Run the commit ONLY when REPLAY_RC is 0; on 2, reconcile MANUAL_RECONCILE by hand first.
+# Then run the README format check, as in the single-project block, until it exits 0.
+node "$WT"/scripts/check-readme-format.js "$WT"
 git -C "$WT" commit -m \
   "[docs] Add YYYY-MM-DD journals: <slug-a>, <slug-b> (compose branch — draft had conflicts)"
 git -C "$WT" push -u origin compose/YYYY-MM-DD
