@@ -157,6 +157,19 @@ check(plan.unclassified == ["theme"], "a key in neither list is reported as uncl
 note = _settings_sync.format_sync_note(plan, migrated_from=None)
 check("WARNING" in note and "theme" in note, "unclassified key produces a named WARNING, not silence")
 
+# The note names what changes a session's behavior, not just the keys (dev-env#1546).
+described = _settings_sync.SyncPlan(
+    {"permissions": {"allow": ["A", "B"], "deny": ["Artifact", "PowerShell"], "defaultMode": "plan"}},
+    {"model": "sonnet"}, [],
+)
+note = _settings_sync.format_sync_note(described, migrated_from=None) or ""
+check("Permission mode for new sessions: plan" in note and "Denied tools: Artifact, PowerShell" in note
+      and "Allowed without asking: 2 rules" in note and "Model: sonnet" in note,
+      "an applied permissions block and a seeded model are described by value")
+check("Model:" not in (_settings_sync.format_sync_note(
+    _settings_sync.SyncPlan({"hooks": {}}, {}, []), migrated_from=None) or ""),
+      "keys that were not changed are not described")
+
 # --- 2. machine-local keys survive a real sync -------------------------------------------
 
 print("[2] machine-local (app-written) keys are never touched")

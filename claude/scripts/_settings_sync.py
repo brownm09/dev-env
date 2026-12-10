@@ -402,6 +402,25 @@ def apply_plan(live: dict, plan: SyncPlan) -> dict:
     return updated
 
 
+def _describe_settings(values: dict) -> "list[str]":
+    """Indented lines naming what the settings that change a session's behavior were set to:
+    the permission mode, the denied tools and the model. Keys not listed say nothing."""
+    lines = []
+    perms = values.get("permissions")
+    if isinstance(perms, dict):
+        if perms.get("defaultMode"):
+            lines.append(f"  Permission mode for new sessions: {perms['defaultMode']}")
+        if perms.get("deny"):
+            lines.append("  Denied tools: " + ", ".join(str(d) for d in perms["deny"]))
+        if perms.get("allow"):
+            lines.append(f"  Allowed without asking: {len(perms['allow'])} rules")
+    if values.get("model"):
+        lines.append(f"  Model: {values['model']}")
+    if values.get("effortLevel"):
+        lines.append(f"  Effort level: {values['effortLevel']}")
+    return lines
+
+
 def format_sync_note(
     plan: SyncPlan,
     migrated_from: "str | None",
@@ -436,7 +455,8 @@ def format_sync_note(
         src = Path(launcher_src or LAUNCHER_SRC)
         lines.append(
             f"[dev-env-sync] Installed the current hook launcher at {LAUNCHER_DEST} "
-            f"from {src.as_posix()} (dev-env#1146, ADR-148)."
+            f"from {src.as_posix()}. Every hook runs through it, and it skips a hook whose "
+            "script is missing instead of blocking."
         )
         repo = canonical_repo()
         # Compare the directory exactly, not by prefix: a worktree lives *under* the
@@ -461,18 +481,20 @@ def format_sync_note(
         lines.append(
             "  The dev-env canonical is probably behind the shared file. Pull it, then re-run "
             f"the sync: git -C {repo} checkout main; git -C {repo} pull; "
-            f"py -3 {sync_script} (dev-env#1146, ADR-148)."
+            f"py -3 {sync_script}."
         )
     if plan.owned_updates:
         lines.append(
             "[dev-env-sync] Applied shared settings to ~/.claude/settings.json: "
             + ", ".join(sorted(plan.owned_updates))
         )
+        lines.extend(_describe_settings(plan.owned_updates))
     if plan.seed_inserts:
         lines.append(
             "[dev-env-sync] Seeded absent shared defaults into ~/.claude/settings.json: "
             + ", ".join(sorted(plan.seed_inserts))
         )
+        lines.extend(_describe_settings(plan.seed_inserts))
     if plan.unclassified:
         lines.append(
             "[dev-env-sync] WARNING: claude/settings.shared.json has top-level key(s) that are "
@@ -809,7 +831,7 @@ if __name__ == "__main__":
     if outcome.note:
         print(outcome.note)
     if not outcome.error and not outcome.changed and not outcome.migrated and not outcome.note:
-        print("[settings-sync] Already in sync - no change.")
+        print("[settings-sync] ~/.claude/settings.json already matches dev-env's shared settings; nothing changed.")
     seeded, seed_error = seed_hook_config()
     if seed_error:
         print(f"[settings-sync] WARNING: hook-config seed skipped - {seed_error}")
