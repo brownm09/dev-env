@@ -1391,11 +1391,12 @@ def test_main_blocks_mutating_command_from_canonical_root() -> str:
         # dev-env#1505 items 5-7: the outcome first, a filled-in remedy, full links, and no
         # redirect history for a command that used no redirect flag.
         root = reason.split("Root    : ", 1)[1].split("\n", 1)[0]
-        for want in ("BLOCKED: this command did not run, and nothing in the checkout changed.",
+        for want in ("BLOCKED: this command did not run, and nothing in the checkout changed. "
+                     "Running it again unchanged is blocked again.",
                      f"worktree add {root}/.claude/worktrees/some-branch -b some-branch origin/main",
-                     f"Then run the command from that worktree: give each command `git -C "
-                     f"{root}/.claude/worktrees/some-branch`",
-                     "https://github.com/brownm09/dev-env/issues/453"):
+                     f"Then run the command in that worktree, giving it and each later command `git -C "
+                     f"{root}/.claude/worktrees/some-branch`. Leave out the -b/-c that created the branch",
+                     "Background: https://github.com/brownm09/dev-env/issues/453"):
             if want not in reason:
                 raise AssertionError(f"block reason missing {want!r}: {reason!r}")
         for unwanted in ("<branch>", "<path>", "dev-env#", "--git-dir", "was issued"):
@@ -2021,6 +2022,19 @@ def test_main_blocks_redirect_into_other_canonical_from_canonical_cwd() -> str:
         if ("reached this checkout through -C/--git-dir/--work-tree" not in reason
                 or "https://github.com/brownm09/dev-env/issues/576" not in reason):
             raise AssertionError(f"redirect block reason lacks its redirect note: {reason!r}")
+        # `checkout -b x` names its branch; a commit through -C names none, so no -b clause then.
+        if "Leave out the -b/-c" not in reason:
+            raise AssertionError(f"a branch-creating command's remedy should say to drop its -b: {reason!r}")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo_a, repo_b = Path(tmp) / "a", Path(tmp) / "b"
+        for r in (repo_a, repo_b):
+            r.mkdir()
+            _init_throwaway_repo(r)
+        proc = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(repo_a),
+                          "tool_input": {"command": f'git -C {repo_b.as_posix()} commit -m "x"'}})
+        reason = json.loads(proc.stderr).get("reason", "")
+        if "-b <new-branch> origin/main" not in reason or "Leave out the -b/-c" in reason:
+            raise AssertionError(f"a commit's remedy should name no branch and no -b clause: {reason!r}")
     return "git -C <other canonical> from a canonical cwd blocked (dev-env#576), with the redirect note"
 
 

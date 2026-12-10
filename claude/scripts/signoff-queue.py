@@ -495,8 +495,15 @@ def readout_html(readout):
         if box:  # the whole list item, so no bare "Approve merge for <sha>" is left (dev-env#1505)
             item = re.search(r"<li\b[^>]*>\s*$", body[:box.start()])
             end = body.find("</li>", box.end())
-            body = (body[:item.start()] + body[end + len("</li>"):] if item and end != -1
-                    else body[:box.start()] + body[box.end():])
+            if item and end != -1:
+                before, after = body[:item.start()], body[end + len("</li>"):]
+                # A list left with no items goes too, so no empty list is drawn.
+                opened, closed = re.search(r"<ul\b[^>]*>\s*$", before), re.match(r"\s*</ul>", after)
+                if opened and closed:
+                    before, after = before[:opened.start()], after[closed.end():]
+                body = before + after
+            else:
+                body = body[:box.start()] + body[box.end():]
     else:  # no rendering from GitHub: the raw text, less the same box line
         body = f"<pre>{_e(BOX_LINE_RE.sub('', readout.get('body', ''), count=1))}</pre>"
     for old, new in READOUT_REWORD.items():
@@ -585,7 +592,7 @@ def render_summary(q):
               f'<form method="post" action="/{q.token}/quit" class="actions"><div class="act">'
               '<button name="action" value="quit" aria-describedby="what-quit" accesskey="q">Stop the queue'
               '</button><span class="what" id="what-quit">What your answers wrote is already on GitHub; '
-              'this only stops this page.</span></div></form>')
+              f'this only stops this page. {RESTART_TEXT}.</span></div></form>')
     main = ('<table><caption>What was recorded</caption><thead><tr><th>#</th><th>PR</th><th>Title</th>'
             f'<th>Answer</th><th>Written</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
     return _page("Sign-off queue: done", header, main)
@@ -684,7 +691,7 @@ def make_handler(q):
             action = (form.get("action") or [""])[0]
             if rest == ["quit"]:
                 self._send(200, _page("Sign-off queue stopped", "<h1>The sign-off queue has stopped.</h1>",
-                                      f"<p>Close this tab. {RESTART_TEXT}</p>"))
+                                      f"<p>Close this tab. {RESTART_TEXT}.</p>"))
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
             i = self._index(rest)

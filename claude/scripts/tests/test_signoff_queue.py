@@ -666,6 +666,10 @@ class Page(unittest.TestCase):
         self.assertIn("run the queue again from a terminal: <code>py -3 ~/.claude/scripts/signoff-queue.py</code>",
                       page)
         self.assertIn("py -3 ~/.claude/scripts/signoff-queue.py ", sq.__doc__)  # the command the docstring documents
+        # The done page says it before the user stops the queue, beside Stop the queue.
+        q = sq.Queue(self.g, self.q.viewer, self.q.items, token="t")
+        self.assertRegex(sq.render_summary(q), r'id="what-quit">[^<]*run the queue again from a terminal: '
+                                               r'<code>py -3 ~/.claude/scripts/signoff-queue.py</code>')
 
     def test_merged_pr_request_changes_says_it_cannot_stop_the_merge(self):
         _, page = self.rendered(state="merged", labels=[gate.PENDING_LABEL])
@@ -694,6 +698,9 @@ class Page(unittest.TestCase):
         self.assertNotIn("Approve merge</strong>", html_)
         self.assertNotIn(f"for <code>{HEAD[:7]}</code></li>", html_)
         self.assertIn("<li><input", html_)  # the later list item is whole
+        self.assertNotIn('<ul class="contains-task-list">', html_)  # and the emptied list is gone with it
+        self.assertEqual(sq.readout_html({"html": "<ul><li><input type=checkbox> A</li><li>B</li></ul>"}),
+                         "<ul><li>B</li></ul>")  # a list with items left keeps them
         # A box not drawn inside a list item loses just the box.
         self.assertEqual(sq.readout_html({"html": '<p><input type="checkbox"> x</p>'}), "<p> x</p>")
         # With no rendering from GitHub, the raw text loses the box line, as the caption says.

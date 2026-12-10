@@ -61,7 +61,8 @@ def test_load_hook_filters_window_and_malformed() -> str:
             {"run_ms": 3},  # no timestamp
         ])
         data = report.load_hook(ledger / "h.dur.jsonl", now - 3600)
-    assert data == {"runs": [5, 7], "startups": [900], "oldest": now - 10}, data
+    assert data == {"runs": [5, 7], "startups": [900], "oldest": now - 10,
+                    "fire_times": [now - 10, now - 10]}, data
     return "load_hook keeps in-window samples and skips malformed or untimestamped lines"
 
 
@@ -93,10 +94,14 @@ def test_main_no_data_and_missing_dir() -> str:
         (ledger / "h.ts").write_text("1", encoding="utf-8")  # a heartbeat, but no duration file
         rc, out = _run(["--dir", tmp])
         assert rc == 0 and "has no *.dur.jsonl files." in out, out
+        assert f"The default ledger is {report._hookutil.HEARTBEAT_DIR}." in out, out
         _write(ledger, "old-hook", [{"t": time.time() - 7200, "run_ms": 5, "startup_ms": None}])
         rc, out = _run(["--dir", tmp, "--since-hours", "1"])
         assert rc == 0 and "has 1 *.dur.jsonl file(s), but every fire in them is older" in out, out
-        assert "--since-hours" in out, out
+        # It says how old the newest fire is and a window that reaches it, and that window does.
+        assert "The newest is 2 hours old: --since-hours 3 shows it." in out, out
+        rc, out = _run(["--dir", tmp, "--since-hours", "3"])
+        assert "| 1 | old-hook | 1 |" in out, out
         rc, out = _run(["--dir", str(ledger / "absent")])
         assert rc == 0 and out.startswith("No heartbeat ledger at "), out
         assert "the folder does not exist" in out and "<hook>.dur.jsonl" in out, out
@@ -112,7 +117,7 @@ def test_help_describes_both_options() -> str:
         except SystemExit as exc:
             assert exc.code == 0, exc.code
     text = " ".join(out.getvalue().split())
-    assert "--since-hours N only count fires from the last N hours" in text, text
+    assert "--since-hours N only count fires from the N hours before now" in text, text
     assert "(default: 168, one week)" in text, text
     assert "--dir PATH the heartbeat ledger folder, holding one <hook>.dur.jsonl file" in text, text
     return "--help describes --since-hours and --dir, with unit, default and contents (dev-env#1505 item 1)"
