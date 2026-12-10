@@ -3033,6 +3033,16 @@ For a one-line navigational map of the older tests, see
     line) is, like `main` itself, exercised end-to-end only by the first green CI run on the PR that
     adds it — not by this offline suite.
 
+    Also pins `resolve_bash` and `is_wsl_launcher` (dev-env#887, ADR-103 Amendment 1), which
+    choose the bash that runs the `.sh` gates, with stub `which`/`exists` callables rather than the
+    host's PATH. Covered: WSL's launcher (`System32`, any case, and the `WindowsApps` alias) is
+    recognised and Git's own bash is not; PATH's bash is kept when it is already Git Bash; the
+    launcher is replaced by Git Bash beside the `git` on PATH (`bin\bash.exe` first, `usr\bin`
+    fallback), then under `ProgramFiles`; and with no Git Bash the result is `None`, never the
+    launcher. The Windows-path cases return early off Windows; outside Windows, PATH's bash is
+    used unchanged. The cross-shell check (the same `Tests:` line from a PowerShell PATH and from
+    Git Bash) needs a real PATH, so it is a manual step in the PR, not a test here.
+
     `test_per_case_skip_in_worktree_npm_install_does_not_skip_the_file` (dev-env#1212) is the one
     case that isn't a pure helper check. It runs item 9's cases in-process with the symlink case
     forced to skip, then asserts `classify_result` still reads the output as a pass. A per-case skip
