@@ -36,8 +36,10 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import _hookout
+import _journal_canon
 from _hookio import (
     confirm_merge_via_gh,
     effective_merge_dir,
@@ -58,16 +60,20 @@ from _repo_target import merge_args, merge_target, repo_from_flag, repo_from_pr_
 from _worktree_topology import canonical_on_main, merge_park_target, parse_worktree_porcelain
 
 
-# Map GitHub repo slugs to local clone paths.
-# Repos with no local clone (e.g. profile-only repos) map to None.
-REPO_LOCAL_PATHS: dict[str, str | None] = {
-    "brownm09/dev-env":                "C:/Users/brown/Git/dev-env",
-    "brownm09/engineering-journal":    "C:/Users/brown/Git/engineering-journal",
-    "brownm09/engineering-playbooks":  "C:/Users/brown/Git/engineering-playbooks",
-    "brownm09/lifting-logbook":        "C:/Users/brown/Git/lifting-logbook",
-    "brownm09/brownm09":               None,
-    "brownm09/leadership-playbooks":   None,
-}
+def repo_local_paths() -> dict[str, str | None]:
+    """Map GitHub repo slugs to local clone paths under this machine's home, read at call time
+    so a test's HOME/USERPROFILE applies (dev-env#1543); the journal also honors
+    `DEV_ENV_JOURNAL_PATH` (ADR-174). Repos with no local clone (e.g. profile-only repos) map
+    to None."""
+    git = Path.home() / "Git"
+    return {
+        "brownm09/dev-env":                str(git / "dev-env"),
+        "brownm09/engineering-journal":    str(_journal_canon.home_journal_repo()),
+        "brownm09/engineering-playbooks":  str(git / "engineering-playbooks"),
+        "brownm09/lifting-logbook":        str(git / "lifting-logbook"),
+        "brownm09/brownm09":               None,
+        "brownm09/leadership-playbooks":   None,
+    }
 
 
 def extract_repo(command: str, cwd: str) -> str | None:
@@ -389,7 +395,7 @@ def main() -> None:
     if not repo:
         sys.exit(0)
 
-    local_path = REPO_LOCAL_PATHS.get(repo)
+    local_path = repo_local_paths().get(repo)
     if local_path is None:
         # Repo known but no local clone (e.g. brownm09/brownm09 profile)
         sys.exit(0)

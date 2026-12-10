@@ -173,10 +173,9 @@ _HARDCODED = re.compile(
     r'|(?:[=:(]|:-)\s*["\'](?:C:/Users/brown|\$HOME)/Git/engineering-journal["\']'
     r'|:-\$HOME/Git/engineering-journal'
 )
-# _journal_canon.py defines the default. The other three are left to dev-env#1543.
+# _journal_canon.py defines the default. The two shell scripts are left to dev-env#1586.
 _HARDCODE_ALLOWED = {
     "_journal_canon.py",
-    "post-pr-merge-pull.py",
     "merge-stale-pr.sh",
     "journal-compose-with-retry.sh",
 }

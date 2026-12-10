@@ -389,6 +389,8 @@ def _emit_block(matched: str, root) -> None:
     stderr-only convention as the sibling hook (Claude Code discards a
     PreToolUse hook's stdout on exit 2)."""
     target_line = f"\n  Target  : {root}" if root else ""
+    # The canonical this guard protects, as configured, not the author's literal (dev-env#1543).
+    j = _journal_canon.resolve_journal_path("JOURNAL_DRAFT_WORKTREE_GUARD_REPO_PATH").replace("\\", "/")
     reason = (
         f"[journal-draft-worktree-guard] BLOCKED: this command would check out a "
         f"draft/YYYY-MM-DD engineering-journal branch outside the canonical checkout. "
@@ -403,14 +405,14 @@ def _emit_block(matched: str, root) -> None:
         f"The Stub file workflow is a deliberate, narrow exception to \"isolate "
         f"cross-repo work in a worktree\" -- run every step directly against the "
         f"canonical instead:\n"
-        f"  git -C C:/Users/brown/Git/engineering-journal fetch origin main && "
-        f"git -C C:/Users/brown/Git/engineering-journal checkout main && "
-        f"git -C C:/Users/brown/Git/engineering-journal merge --ff-only origin/main\n"
-        f"  git -C C:/Users/brown/Git/engineering-journal checkout -b draft/YYYY-MM-DD"
+        f"  git -C {j} fetch origin main && "
+        f"git -C {j} checkout main && "
+        f"git -C {j} merge --ff-only origin/main\n"
+        f"  git -C {j} checkout -b draft/YYYY-MM-DD"
         f"      # first session of the day\n"
-        f"  git -C C:/Users/brown/Git/engineering-journal fetch origin draft/YYYY-MM-DD && "
-        f"git -C C:/Users/brown/Git/engineering-journal checkout draft/YYYY-MM-DD && "
-        f"git -C C:/Users/brown/Git/engineering-journal merge --ff-only "
+        f"  git -C {j} fetch origin draft/YYYY-MM-DD && "
+        f"git -C {j} checkout draft/YYYY-MM-DD && "
+        f"git -C {j} merge --ff-only "
         f"origin/draft/YYYY-MM-DD   # subsequent sessions\n"
         f"\n"
         f"See claude/CLAUDE.md -> Engineering Journal -> Stub file workflow, and ADR-105.\n"

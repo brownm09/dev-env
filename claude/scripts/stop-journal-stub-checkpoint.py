@@ -74,6 +74,7 @@ Exit 2 — a report/analysis/verification session is ending with no stub;
 from __future__ import annotations
 
 import _hookutil
+import _journal_canon
 import re
 import sys
 
@@ -356,6 +357,9 @@ def format_reminder(cwd: str = "") -> str:
     if cwd:
         cwd = cwd.encode("ascii", "replace").decode("ascii")
     where = f"\n  cwd: {cwd}" if cwd else ""
+    # This machine's journal clone, not the author's literal path (dev-env#1543); ASCII-coerced
+    # like cwd, since a home can hold any character.
+    journal = _journal_canon.home_journal_repo().as_posix().encode("ascii", "replace").decode("ascii")
     return (
         "[journal-stub-checkpoint] This session requested a report, analysis, or "
         "verification and did substantive work, but is ending with no "
@@ -364,7 +368,7 @@ def format_reminder(cwd: str = "") -> str:
         "investigation / verification is itself a journal boundary -- no PR required. "
         "Before ending the turn:\n"
         "  1. Identify the project journal path from cwd (sessions/<project>/ under "
-        "C:/Users/brown/Git/engineering-journal).\n"
+        f"{journal}).\n"
         "  2. Check out or create today's draft/YYYY-MM-DD branch there.\n"
         "  3. Write sessions/<project>/YYYY-MM-DD_HHMMSS.stub.md capturing what was "
         "investigated/verified and the outcome. Inline a short analysis; put anything "

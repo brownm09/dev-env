@@ -3,7 +3,7 @@
 UserPromptSubmit hook: correct a hijacked engineering-journal canonical checkout.
 
 Every prompt, checks whether the canonical engineering-journal repo
-(`C:/Users/brown/Git/engineering-journal`, no worktree, no `-C` redirect) is sitting on the
+(`_journal_canon`'s journal path, no worktree, no `-C` redirect) is sitting on the
 dev-env#630 hijack signature — detached HEAD, or a stray `claude/<slug>` branch belonging to
 no live worktree — and if so, restores it to `main`.
 
