@@ -38,6 +38,8 @@ HOME_LINKS=(bin)                                  # ~/<name> -> <name>, junction
 # Where this run puts anything it replaces. Computed once per run and created lazily: a
 # re-run that changes nothing creates no backup directory at all.
 SETUP_BACKUP_DIR="${SETUP_BACKUP_DIR:-$HOME/.claude/backups/setup-$(date +%Y%m%d-%H%M%S)}"
+# Set once this run writes into it; the directory alone may be an earlier run's.
+SETUP_BACKUP_USED=""
 
 # seed_claude_settings -- materialize/refresh the real, machine-local
 # ~/.claude/settings.json from the tracked claude/settings.shared.json. Idempotent:
@@ -85,9 +87,8 @@ seed_claude_settings() {
     fi
   fi
 
-  if "${runner[@]}" "$REPO_DIR/claude/scripts/_settings_sync.py"; then
-    echo "  Seeded settings.json (machine-local; see ADR-139)"
-  else
+  # The sync prints what it changed in settings.json, or that nothing changed.
+  if ! "${runner[@]}" "$REPO_DIR/claude/scripts/_settings_sync.py"; then
     echo "  WARNING: seeding ~/.claude/settings.json failed. Re-run manually:"
     echo "    ${runner[*]} $REPO_DIR/claude/scripts/_settings_sync.py"
   fi
@@ -141,9 +142,11 @@ setup_windows() {
     echo ""
     echo "Setup made its changes, but the install isn't healthy yet. Fix the FAIL lines above,"
     echo "then re-run: py -3 ~/.claude/scripts/dev-env-doctor.py"
+    report_undo
     exit 1
   fi
 
+  report_undo
   echo ""
   echo "Done. Open a new Git Bash window so ~/bin is on PATH."
 }
@@ -323,6 +326,7 @@ save_backup_record() {
     return 1
   fi
   mkdir -p "$SETUP_BACKUP_DIR" || return 1
+  SETUP_BACKUP_USED=1
   printf '%s\n' "$2" > "$saved" || return 1
   if [ "$(cat "$saved")" != "$2" ]; then
     echo "ERROR: $saved did not read back." >&2
@@ -340,6 +344,7 @@ keep_in_backup() {
     return 1
   fi
   mkdir -p "$SETUP_BACKUP_DIR" || return 1
+  SETUP_BACKUP_USED=1
   mv "$1" "$saved" || return 1
   if [ -e "$1" ] || [ ! -e "$saved" ]; then
     echo "ERROR: moving $1 to $saved did not complete." >&2
@@ -364,7 +369,7 @@ prepare_link_target() {
     if ! [ "$dst" -ef "$src" ]; then
       prior="$(readlink "$dst")" && [ -n "$prior" ] || return 2
       save_backup_record "$name.link" "$prior" || return 2
-      echo "  Replacing link $name (it pointed at $prior; recorded for --restore)"
+      echo "  Replacing link $name (it pointed at $prior; recorded in $SETUP_BACKUP_DIR)"
     fi
     remove_link "$dst" || return 2
     return 0
@@ -585,36 +590,39 @@ restore_hooks_path() {
 # the shared link arrays. Split out from setup_windows() so the enumeration is testable
 # without its preflight -- see claude/scripts/tests/test-setup-link-loop.sh.
 link_claude_windows() {
-  local item
+  local item verb
   mkdir -p "$HOME/.claude"
-  echo "Creating ~/.claude layout..."
+  echo "Linking ~/.claude to this repo..."
 
   for item in "${CLAUDE_FILE_LINKS[@]}"; do
+    verb="$(link_verb "$REPO_DIR/claude/$item" "$HOME/.claude/$item")"
     win_link "$REPO_DIR/claude/$item" "$HOME/.claude/$item" file
-    echo "  Linked $item"
+    echo "  $verb $item"
   done
 
   for item in "${CLAUDE_DIR_LINKS[@]}"; do
+    verb="$(link_verb "$REPO_DIR/claude/$item" "$HOME/.claude/$item")"
     win_link "$REPO_DIR/claude/$item" "$HOME/.claude/$item" dir
-    echo "  Linked $item/"
+    echo "  $verb $item/$(link_note "$item")"
   done
 
   # Read-only mirror so a routine can self-reference its own canonical source at
   # run time. Does NOT register scheduled tasks — the scheduled-tasks MCP tool owns
   # a separate, non-linked ~/.claude/scheduled-tasks/ directory. See ADR-003 amendment.
   for item in "${CLAUDE_JUNCTION_LINKS[@]}"; do
+    verb="$(link_verb "$REPO_DIR/claude/$item" "$HOME/.claude/$item")"
     win_link "$REPO_DIR/claude/$item" "$HOME/.claude/$item" junction
-    echo "  Linked $item/ (junction)"
+    echo "  $verb $item/ (junction)"
   done
 
-  mkdir -p "$HOME/.claude/scratch"
-  echo "  Created scratch/"
+  make_scratch
 
   seed_claude_settings
 
   for item in "${HOME_LINKS[@]}"; do
+    verb="$(link_verb "$REPO_DIR/$item" "$HOME/$item")"
     win_link "$REPO_DIR/$item" "$HOME/$item" junction
-    echo "  Linked ~/$item/"
+    echo "  $verb ~/$item/$(link_note "$item")"
   done
 }
 
@@ -629,8 +637,12 @@ setup_unix() {
 
   set_hooks_path
 
-  echo ""
-  echo "Done. Reload your shell so ~/bin is on PATH (or open a new terminal)."
+  report_undo
+  # claude/cloud/setup.sh prints its own closing line, which fits a cloud session.
+  if [ -z "${DEV_ENV_CLOUD_SETUP:-}" ]; then
+    echo ""
+    echo "Done. Reload your shell so ~/bin is on PATH (or open a new terminal)."
+  fi
 }
 
 # unix_link <target> <link> -- the POSIX counterpart of win_link: the same prepare step,
@@ -648,36 +660,39 @@ unix_link() {
 # link_claude_unix -- create/refresh the ~/.claude symlink layout and ~/bin from the shared
 # link arrays -- see claude/scripts/tests/test-setup-link-loop.sh.
 link_claude_unix() {
-  local item
+  local item verb
   mkdir -p "$HOME/.claude"
-  echo "Creating ~/.claude layout..."
+  echo "Linking ~/.claude to this repo..."
 
   for item in "${CLAUDE_FILE_LINKS[@]}"; do
+    verb="$(link_verb "$REPO_DIR/claude/$item" "$HOME/.claude/$item")"
     unix_link "$REPO_DIR/claude/$item" "$HOME/.claude/$item"
-    echo "  Linked $item"
+    echo "  $verb $item"
   done
 
   for item in "${CLAUDE_DIR_LINKS[@]}"; do
+    verb="$(link_verb "$REPO_DIR/claude/$item" "$HOME/.claude/$item")"
     unix_link "$REPO_DIR/claude/$item" "$HOME/.claude/$item"
-    echo "  Linked $item/"
+    echo "  $verb $item/$(link_note "$item")"
   done
 
   # Read-only mirror so a routine can self-reference its own canonical source at
   # run time. Does NOT register scheduled tasks — the scheduled-tasks MCP tool owns
   # a separate, non-linked ~/.claude/scheduled-tasks/ directory. See ADR-003 amendment.
   for item in "${CLAUDE_JUNCTION_LINKS[@]}"; do
+    verb="$(link_verb "$REPO_DIR/claude/$item" "$HOME/.claude/$item")"
     unix_link "$REPO_DIR/claude/$item" "$HOME/.claude/$item"
-    echo "  Linked $item/"
+    echo "  $verb $item/"
   done
 
-  mkdir -p "$HOME/.claude/scratch"
-  echo "  Created scratch/"
+  make_scratch
 
   seed_claude_settings
 
   for item in "${HOME_LINKS[@]}"; do
+    verb="$(link_verb "$REPO_DIR/$item" "$HOME/$item")"
     unix_link "$REPO_DIR/$item" "$HOME/$item"
-    echo "  Linked ~/$item/"
+    echo "  $verb ~/$item/$(link_note "$item")"
   done
 }
 
@@ -707,9 +722,13 @@ set_hooks_path() {
   # all) is compared; the raw value is saved, so a restore writes back exactly what was there.
   prior="$(git config --global core.hooksPath || true)"
   prior_path="$(git config --global --type=path core.hooksPath || true)"
+  if [ "$prior" = "$hooks" ]; then
+    echo "  Already set: git's global core.hooksPath -> $hooks"
+    return 0
+  fi
   if [ -z "$prior" ]; then
     save_backup_record git-global-core.hooksPath.unset "" || return 1
-    echo "  Recorded that the global core.hooksPath was unset (--restore unsets it again)"
+    echo "  git's global core.hooksPath was unset before this run; undo unsets it again"
   elif ! same_path "$prior_path" "$hooks"; then
     save_backup_record git-global-core.hooksPath "$prior" || return 1
     echo "  Saved the previous global core.hooksPath ($prior) to $SETUP_BACKUP_DIR/"
@@ -720,7 +739,59 @@ set_hooks_path() {
     echo "ERROR: the global core.hooksPath did not read back as $hooks" >&2
     return 1
   fi
-  echo "  Set core.hooksPath -> $hooks"
+  echo "  Set git's global core.hooksPath -> $hooks (git in every repo here runs dev-env's git hooks)"
+}
+
+# link_verb <target> <link> -- "Already linked" when <link> already reaches <target>, else
+# "Linked". Asked before linking, so a re-run doesn't read like a fresh install.
+link_verb() {
+  if [ -L "$2" ] && [ "$2" -ef "$1" ]; then
+    echo "Already linked"
+  else
+    echo "Linked"
+  fi
+}
+
+# link_note <name> -- what a linked directory holds, where its name misleads: hooks/ holds
+# git hooks, and the Claude Code hooks are scripts in scripts/.
+link_note() {
+  case "$1" in
+    scripts) echo " (the Claude Code hook scripts that settings.json runs, and tools)" ;;
+    hooks)   echo " (git hooks for every repo, through core.hooksPath; not the Claude Code hooks)" ;;
+    bin)     echo " (dev-env's command wrappers)" ;;
+  esac
+}
+
+# make_scratch -- create ~/.claude/scratch, saying so only when it was absent.
+make_scratch() {
+  if [ -d "$HOME/.claude/scratch" ]; then
+    echo "  Already there: scratch/"
+  else
+    mkdir -p "$HOME/.claude/scratch"
+    echo "  Created scratch/ (sessions' temporary files)"
+  fi
+}
+
+# report_undo -- the one command that undoes this run, when it moved or recorded anything,
+# naming only what its backup holds: --restore puts back what was replaced and leaves
+# anything added where nothing was.
+report_undo() {
+  [ -n "${SETUP_BACKUP_USED:-}" ] || return 0
+  local f links="" settings="" hooks_path="" what=""
+  for f in "$SETUP_BACKUP_DIR"/*; do
+    [ -e "$f" ] || continue
+    case "$(basename "$f")" in
+      settings.json)               settings=1 ;;
+      git-global-core.hooksPath*)  hooks_path=1 ;;
+      *)                           links=1 ;;
+    esac
+  done
+  [ -z "$links" ] || what="the links and files it replaced"
+  [ -z "$settings" ] || what="${what:+$what, }settings.json as it was before"
+  [ -z "$hooks_path" ] || what="${what:+$what, }git's global core.hooksPath"
+  echo ""
+  echo "To undo this run, putting back $what (what it added where nothing was stays):"
+  echo "  bash \"$REPO_DIR/setup.sh\" --restore \"$SETUP_BACKUP_DIR\""
 }
 
 # ---------------------------------------------------------------------------

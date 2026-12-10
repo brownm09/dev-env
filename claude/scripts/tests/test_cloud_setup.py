@@ -93,18 +93,46 @@ with tempfile.TemporaryDirectory() as tmp:
     check(bool(seeded) and set(seeded) <= set(settings.get("env", {})),
           "the seeded env block is kept alongside it")
 
+    # What a first-time reader needs from the output (dev-env#1546).
+    out = result.stdout
+    check("ADR-" not in out and "dev-env#" not in out, "the output uses plain words, not ADR or issue numbers")
+    check(out.count("Done") == 1 and out.rstrip().splitlines()[-2].startswith("[cloud-setup] Done:"),
+          "one closing Done line, from the cloud script, at the end")
+    check("Reload your shell" not in out, "no shell-reload advice in a cloud session")
+    check("scripts/ (the Claude Code hook scripts" in out and "not the Claude Code hooks)" in out,
+          "the output says scripts/ holds the Claude Code hooks and hooks/ does not")
+    check("Permission mode for new sessions: " in out and "Model: " in out and "tools sessions may not use: " in out,
+          "the applied settings name the permission mode, model and denied tools")
+    undo = [line for line in out.splitlines() if "--restore" in line]
+    check(len(undo) == 1 and undo[0].startswith("  bash ") and "setup.sh\" --restore \"" in undo[0],
+          f"the one line naming --restore gives the whole command: {undo}")
+    heading = [line for line in out.splitlines() if line.startswith("To undo this run")]
+    check(len(heading) == 1 and "git's global core.hooksPath" in heading[0]
+          and "settings.json" not in heading[0] and "added where nothing was stays" in heading[0],
+          f"on a fresh home the undo names only what its backup holds, not settings.json: {heading}")
+    check(f"Set DEV_ENV_JOURNAL_PATH={journal}" in out, "the first run says it set the journal path")
+
     again = run(home)
     settings2 = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
     check(again.returncode == 0 and settings2 == settings, "a re-run leaves settings.json unchanged")
+    fresh_words = [line for line in again.stdout.splitlines()
+                   if line.lstrip().startswith(("Linked", "Created", "Seeded", "Recorded", "Set "))
+                   or ("[dev-env-sync]" in line and "nothing changed" not in line)
+                   or "[cloud-setup] Set " in line]
+    check(not fresh_words and "Already linked scripts/" in again.stdout
+          and "nothing changed" in again.stdout and "--restore" not in again.stdout
+          and f"Already set: DEV_ENV_JOURNAL_PATH={journal}" in again.stdout,
+          f"a re-run reports nothing as newly made: {fresh_words}")
     backup = claude / "backups" / "settings.cloud-setup.bak"
     check("DEV_ENV_JOURNAL_PATH" not in backup.read_text(encoding="utf-8"),
           "a re-run keeps the backup taken before the first edit")
 
     missing = run(Path(tmp) / "empty")
-    check(missing.returncode != 0 and "no clone of brownm09/dev-env found" in missing.stderr,
-          "no attached dev-env clone -> a loud failure, nothing half-done")
+    check(missing.returncode != 0 and "no clone of brownm09/dev-env found" in missing.stderr
+          and "Nothing was changed." in missing.stderr and not (Path(tmp) / "empty" / ".claude").exists(),
+          "no attached dev-env clone -> a loud failure that says nothing was changed, and nothing was")
 
-    check("[cloud-setup] Done: sessions here now run dev-env's hooks" in result.stdout,
+    check("[cloud-setup] Done: sessions here run the Claude Code hooks in ~/.claude/scripts" in result.stdout,
           "a full run ends by saying the hooks are active")
 
     # The wired hooks must start under python3 here, not only be named in settings.json.
@@ -122,8 +150,11 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "-C", str(clone), "symbolic-ref", "HEAD", f"refs/heads/{branch}"],
                        check=True)
         on_branch = run(home)
-        check(on_branch.returncode == 0 and ("that clone is not on main" in on_branch.stdout) is warns,
-              f"a dev-env clone on {branch} {'warns' if warns else 'does not warn'} about live hooks")
+        text = on_branch.stdout
+        named = f"has branch {branch} checked out, not main" in text and "checkout main" in text
+        check(on_branch.returncode == 0 and named is warns
+              and (not warns or text.index("checked out, not main") < text.index("[cloud-setup] Done")),
+              f"a dev-env clone on {branch} {'warns, naming it and the fix, before Done' if warns else 'does not warn'}")
 
     # Only the fork is attached: the message must name it as the reason.
     fork = run(home / "a-other")
@@ -135,14 +166,17 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, value in (("DEV_ENV_REPO", home / "a-other" / "dev-env"),
                         ("DEV_ENV_JOURNAL_PATH", home / "a-other" / JOURNAL)):
         refused = run(home, **{name: str(value)})
-        check(refused.returncode != 0 and f"{name}={value} is not a clone" in refused.stderr,
-              f"{name} naming someone else's clone is refused")
+        check(refused.returncode != 0 and f"{name}={value} is not a clone" in refused.stderr
+              and "Nothing was changed." in refused.stderr,
+              f"{name} naming someone else's clone is refused, saying nothing was changed")
 
     # The journal detached after an earlier run: the value left behind is named.
     shutil.rmtree(journal)
     stale = run(home)
     check(stale.returncode == 0 and f"still sets DEV_ENV_JOURNAL_PATH={journal}" in stale.stdout,
           "a journal gone since the last run is reported, with the stale value")
+    check(stale.stdout.rstrip().splitlines()[-2].startswith("[cloud-setup] Done, but the journal is NOT set up"),
+          "with no journal clone, the closing lines say the journal is not set up")
 
     # A home the sync refuses to rewrite: it holds the hooks back, and setup.sh carries on.
     clone_of(journal, f"https://github.com/brownm09/{JOURNAL}.git")

@@ -1330,12 +1330,14 @@ dev-env#1409). Once per cloud environment:
    as dev-env or the journal only when its `origin` is `brownm09/dev-env` or
    `brownm09/engineering-journal`. Before its first edit of `settings.json`, the script copies it
    once to `~/.claude/backups/settings.cloud-setup.bak`.
-3. Start a session and check the setup log: it has a `[cloud-setup] Done:` line saying
-   that dev-env's hooks and settings are active. A missing dev-env clone, a `DEV_ENV_REPO` or
-   `DEV_ENV_JOURNAL_PATH` that names something else, or a settings sync that leaves the hooks
-   out, stops the script with an error. A missing journal clone only warns, and the journal
-   hooks then have nothing to work on until you attach the clone or set
-   `DEV_ENV_JOURNAL_PATH` and run the script again.
+3. Start a session and check the setup log. It ends with a `[cloud-setup] Done:` line naming
+   `~/.claude/scripts`, the clone the hooks run from and the journal. A missing dev-env clone, a
+   `DEV_ENV_REPO` or `DEV_ENV_JOURNAL_PATH` that names something else, or a settings sync that
+   leaves the hooks out, stops the script with an error that says whether anything was changed.
+   A missing journal clone ends the log with `[cloud-setup] Done, but the journal is NOT set up`
+   instead (exit 0): the journal hooks have nothing to work on until you attach the clone or set
+   `DEV_ENV_JOURNAL_PATH` and run the script again. A clone not on `main` is named, with the
+   command to fix it, just before the closing line.
 
 The hooks run from the files checked out in the attached dev-env clone, so keep that clone on
 `main`. A plain clone is also not a worktree, so expect the canonical-mutate guard to require

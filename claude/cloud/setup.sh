@@ -60,11 +60,14 @@ if [ -z "$dev_env" ]; then
   dev_env="$(find_clone dev-env is_dev_env)" || {
     echo "[cloud-setup] ERROR: no clone of brownm09/dev-env found under: $roots" >&2
     list_skipped dev-env is_dev_env >&2
-    echo "  Attach brownm09/dev-env to this environment, or set DEV_ENV_REPO to a clone of it." >&2
+    echo "  Attach brownm09/dev-env to this environment, or set the DEV_ENV_REPO environment variable" >&2
+    echo "  to the path of a clone of it." >&2
+    echo "  Nothing was changed." >&2
     exit 1
   }
 elif ! is_dev_env "$dev_env"; then
   echo "[cloud-setup] ERROR: DEV_ENV_REPO=$dev_env is not a clone of brownm09/dev-env." >&2
+  echo "  Nothing was changed." >&2
   exit 1
 fi
 journal="${DEV_ENV_JOURNAL_PATH:-}"
@@ -72,12 +75,13 @@ if [ -z "$journal" ]; then
   journal="$(find_clone engineering-journal is_journal)" || journal=""
 elif ! is_journal "$journal"; then
   echo "[cloud-setup] ERROR: DEV_ENV_JOURNAL_PATH=$journal is not a clone of brownm09/engineering-journal." >&2
-  echo "  Point it at one, or unset it so the attached clone is found." >&2
+  echo "  Point it at one, or unset it so the attached clone is found. Nothing was changed." >&2
   exit 1
 fi
 echo "[cloud-setup] dev-env: $dev_env"
 
-bash "$dev_env/setup.sh"
+# setup.sh leaves the closing line to this script, which knows it runs in the cloud.
+DEV_ENV_CLOUD_SETUP=1 bash "$dev_env/setup.sh"
 
 settings="$HOME/.claude/settings.json"
 # setup.sh carries on when the settings sync fails or holds the hooks back, and a session with
@@ -92,16 +96,33 @@ except (OSError, ValueError):
 commands = [h.get("command", "") for groups in hooks.values() for g in groups for h in g.get("hooks", [])]
 sys.exit(0 if any(c.startswith("python3 ") and "/.claude/hook-launch.py" in c for c in commands) else 1)
 PY
-  echo "[cloud-setup] ERROR: no dev-env hooks in $settings. See the [setup] lines above for why." >&2
+  echo "[cloud-setup] ERROR: no dev-env hooks in $settings. See the [dev-env-sync] lines above for why." >&2
   exit 1
 }
 
-# The links point into the clone's working tree, so what runs is whatever it has checked out.
+# report_active [no-journal] -- the closing lines. The links point into the clone's working
+# tree, so what runs is whatever it has checked out: a branch other than main is named first.
 report_active() {
-  echo "[cloud-setup] Done: sessions here now run dev-env's hooks and settings (permission and"
-  echo "  model defaults included) from the files in $dev_env."
-  if [ -f "$dev_env/.git/HEAD" ] && [ "$(cat "$dev_env/.git/HEAD")" != "ref: refs/heads/main" ]; then
-    echo "[cloud-setup] WARNING: that clone is not on main, so its branch's hooks are the live ones."
+  local head=""
+  [ -f "$dev_env/.git/HEAD" ] && head="$(cat "$dev_env/.git/HEAD")"
+  if [ -n "$head" ] && [ "$head" != "ref: refs/heads/main" ]; then
+    case "$head" in
+      "ref: refs/heads/"*) head="branch ${head#ref: refs/heads/}" ;;
+      *) head="a detached commit (${head:0:12})" ;;
+    esac
+    echo "[cloud-setup] WARNING: $dev_env has $head checked out, not main. The hooks and"
+    echo "  settings this run applied come from that $head, and sessions here run its hooks."
+    echo "  To run main's: git -C $dev_env checkout main, then run this script again."
+    head="$dev_env, $head (see the warning above)"
+  else
+    head="$dev_env"
+  fi
+  if [ "${1:-}" = no-journal ]; then
+    echo "[cloud-setup] Done, but the journal is NOT set up: sessions here run the Claude Code hooks"
+    echo "  in ~/.claude/scripts, from $head, and the journal hooks have no journal to write to."
+  else
+    echo "[cloud-setup] Done: sessions here run the Claude Code hooks in ~/.claude/scripts, from"
+    echo "  $head, and write the journal in $journal."
   fi
 }
 
@@ -113,7 +134,7 @@ if [ -z "$journal" ]; then
   # An earlier run's value stays in settings.json; say so rather than leave it unseen.
   stale="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("env", {}).get("DEV_ENV_JOURNAL_PATH", ""))' "$settings" 2>/dev/null)" || stale=""
   [ -z "$stale" ] || echo "  $settings still sets DEV_ENV_JOURNAL_PATH=$stale from an earlier run."
-  report_active
+  report_active no-journal
   exit 0
 fi
 
@@ -121,8 +142,14 @@ mkdir -p "$HOME/.claude/backups"
 # Named outside the sync's `settings.json.*.bak` pattern, so its pruning leaves this one alone.
 backup="$HOME/.claude/backups/settings.cloud-setup.bak"
 # Written only if absent, so a rerun keeps the file as it was before the first edit (ADR-079).
-[ ! -f "$settings" ] || [ -e "$backup" ] || cp -p "$settings" "$backup"
-python3 - "$settings" "$journal" <<'PY'
+backed_up=""
+if [ -f "$settings" ] && [ ! -e "$backup" ]; then
+  cp -p "$settings" "$backup"
+  backed_up=" To undo only this change: cp \"$backup\" \"$settings\""
+fi
+# Exits 3 when the value is already set, so a rerun says so instead of reporting a write.
+rc=0
+python3 - "$settings" "$journal" <<'PY' || rc=$?
 import json, os, sys
 path, journal = sys.argv[1], sys.argv[2]
 try:
@@ -131,6 +158,8 @@ try:
 except FileNotFoundError:
     data = {}
 env = data.get("env") if isinstance(data.get("env"), dict) else {}
+if env.get("DEV_ENV_JOURNAL_PATH") == journal:
+    sys.exit(3)
 env["DEV_ENV_JOURNAL_PATH"] = journal
 data["env"] = env
 tmp = f"{path}.{os.getpid()}.tmp"
@@ -141,5 +170,9 @@ os.replace(tmp, path)
 with open(path, encoding="utf-8") as f:
     assert json.load(f)["env"]["DEV_ENV_JOURNAL_PATH"] == journal
 PY
-echo "[cloud-setup] DEV_ENV_JOURNAL_PATH=$journal (persisted in $settings)"
+case "$rc" in
+  0) echo "[cloud-setup] Set DEV_ENV_JOURNAL_PATH=$journal in $settings, where the journal hooks read it.$backed_up" ;;
+  3) echo "[cloud-setup] Already set: DEV_ENV_JOURNAL_PATH=$journal in $settings" ;;
+  *) echo "[cloud-setup] ERROR: could not set DEV_ENV_JOURNAL_PATH in $settings (exit $rc)." >&2; exit 1 ;;
+esac
 report_active
