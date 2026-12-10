@@ -450,6 +450,18 @@ Fires before matched tool calls. Matcher values are set per entry in `settings.j
 
 Fires after a matched tool call completes. Matcher values are set per entry in `settings.json`.
 
+**The six merge hooks also run on `PostToolUseFailure`.** Claude Code runs
+[`PostToolUseFailure`](https://code.claude.com/docs/en/hooks) instead of PostToolUse for a shell
+call that exits non-zero, and a `gh pr merge` can merge and then exit non-zero when its branch
+delete fails. So `pr-merge-reminder.py`, `post-merge-tile-checkpoint.py`, `post-pr-merge-pull.py`,
+`post-pr-merge-reclaim.py`, `post-pr-merge-project.py` and `usage-snapshot.py` are wired for that
+event too, through a second `hook-dispatch.py` command naming only those six. The failure payload
+has `error` and no `tool_response`, so each one confirms the merge with its live `gh pr view`
+check. On that event `pr-merge-reminder.py` skips its `gh pr create` and `git push` reminders,
+since a failed create or push made nothing ([ADR-053, 2026-12-10 amendment](adr/053-posttooluse-hooks-inert-in-background-sessions.md),
+[dev-env#1436](https://github.com/brownm09/dev-env/issues/1436)). Test:
+`py -3 claude/scripts/tests/test_merge_hooks_on_failure.py`.
+
 **One process for the Bash/PowerShell group.** The ten Bash/PowerShell hooks in the table below are
 wired as a single command, `hook-launch.py hook-dispatch.py <ten handler paths>`. `hook-dispatch.py`
 runs each handler as `__main__` from its own file, concurrently in threads, with its own stdin

@@ -240,3 +240,33 @@ check above, and no longer names a launch path. Its detection is unchanged. It s
 gap in row 2, and stopping it from firing is a separate decision with its own calibration:
 [dev-env#1331](https://github.com/brownm09/dev-env/issues/1331), since decided in
 [ADR-055's 2026-11-07 amendment](055-reliable-event-inert-posttooluse-advisory.md#amendment-2026-11-07-key-on-the-calls-own-outcome-and-the-bash_state-write).
+
+## Amendment (2026-12-10) — the merge hooks also run when the merge call fails (dev-env#1436)
+
+**What happened.** The amendment above found that a shell call exiting non-zero runs Claude Code's
+[`PostToolUseFailure`](https://code.claude.com/docs/en/hooks) event, not PostToolUse, and nothing
+was wired for it. A `gh pr merge` can merge and still exit non-zero, most often when the branch
+delete that follows it fails. A replay of 60 days of transcripts (2026-10-11 to 2026-12-10) found
+59 failed `gh pr merge` results. In 7 the PR's merge time came one to two seconds before the error
+result: all in career-playbook, all ending in the branch delete's `Reference does not exist`. Those
+7 merges got no fast-forward, reclaim, board move, tile checkpoint, usage snapshot or journal
+reminder. Of the other 52, most were blocked by a hook or merge gate before gh ran and merged on a
+retry; 8 never merged, and 12 couldn't be checked because their worktree is gone, none of them
+showing a post-merge error.
+
+**The decision.** `claude/settings.shared.json` wires the six merge-consequence hooks for
+`PostToolUseFailure` on Bash and PowerShell, through a second `hook-dispatch.py` command naming
+only them. Five need no change: they act only on a merge, a failure payload's missing
+`tool_response` reads as empty output, and since ADR-050 Amendment 34 the live check asks about the
+PR the command names. `pr-merge-reminder.py` also reminds after `gh pr create` and `git push`, and
+it reads empty output as a created PR (the `run_in_background` case), so on `PostToolUseFailure` it
+drops those two checks and keeps only the merge one. Their output is event-independent
+(`emit_block`, or an `audience="user"` advisory).
+`claude/scripts/tests/test_merge_hooks_on_failure.py` runs each hook's `main()` on a failure payload
+and checks the wiring.
+
+**Alternatives considered.** Wiring the whole ten-handler PostToolUse group: the other four act on
+successful calls (a created PR or issue, a push, a journal shard write, the tracked directory) and
+would act on failed ones. Leaving it unwired because the count is small: each miss is a merge the
+board, local main and journal silently skip, and the wiring costs one live `gh pr view` only on a
+failed call whose command is a merge.
