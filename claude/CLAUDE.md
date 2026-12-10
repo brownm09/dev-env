@@ -538,9 +538,9 @@ Use that path wherever `sessions/<project>/` appears below.
 
 - **Flag incomplete journals; never compose proactively.** Incomplete: a past day's `draft/*`
   branch on the remote (`git -C C:/Users/brown/Git/engineering-journal ls-remote --heads origin "draft/*"`)
-  or an open engineering-journal PR (`gh pr list --repo brownm09/engineering-journal`). Tell the
-  user once at the next pause, naming each; suggest `/journal-compose <date>` in a dedicated
-  session, then carry on: never compose, merge or ask. [Detail](../docs/REFERENCE.md#detail-journal-composition)
+  or an open engineering-journal PR (`gh pr list --repo brownm09/engineering-journal`). On learning
+  of one, tell the user once at the next pause, naming each; suggest `/journal-compose <date>`,
+  then carry on: never compose, merge or ask. [Detail](../docs/REFERENCE.md#detail-journal-composition)
 
 - **PR grouping heuristic.** Stubs sharing a PR number (`prs_opened` in one, `prs_closed` in another), or written on a day the open-PR records show that PR open, compose under a single H2, annotated "→ merged in session N". [Detail](../docs/REFERENCE.md#detail-journal-composition)
 
