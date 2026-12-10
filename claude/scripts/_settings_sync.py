@@ -158,13 +158,13 @@ _POSIX_PY_RULE = "Bash(python3 "
 # expanded or split by the shell that runs a hook command, so the rewrite is refused and the
 # author-home values stay as they are (hooks_guard then withholds the hooks, which is safe).
 _UNSAFE_HOME_CHARS = set("*?[]{}()\"'$`&;|<>\\\t\r\n")
-# A file-tool permission rule that names the author home. On Linux/macOS Claude Code reads a
-# rule path with one leading slash as relative to the settings file's folder, so an absolute
-# one takes two: https://code.claude.com/docs/en/permissions#read-and-edit
 # `Edit(<home>/Git/**)` stays at `<home>/Git` even in a cloud session whose clones sit under
 # /workspace (dev-env#1548): no wider path is known to leave out `<home>/.claude`, where
 # settings.json holds these very permissions, and cloud setup also searches `$HOME`. An edit
 # it doesn't cover prompts, which fails safe.
+# A file-tool permission rule that names the author home. On Linux/macOS Claude Code reads a
+# rule path with one leading slash as relative to the settings file's folder, so an absolute
+# one takes two: https://code.claude.com/docs/en/permissions#read-and-edit
 _PATH_RULE_RE = re.compile(
     r"^(Read|Edit|Write|MultiEdit|NotebookEdit|Glob)\(" + re.escape(AUTHOR_HOME) + r"(?![\w.-])"
 )
