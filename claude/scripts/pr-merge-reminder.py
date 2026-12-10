@@ -55,7 +55,7 @@ from _hookio import (
 )
 import _gh_rest
 import _hookutil
-from _repo_target import create_args, merge_args, repo_from_flag
+from _repo_target import create_args, merge_args, merge_target, repo_from_flag
 
 # Matches the start of a statement token against `gh pr create` or `git push`
 # (`gh pr merge` is `_hookio.is_pr_merge_command`, dev-env#1168).
@@ -485,7 +485,7 @@ def main() -> None:
         and not is_merge_help_only(command)
     ):
         live_confirmed = (
-            confirm_merge_via_gh(None, "", effective_merge_dir(command, cwd)) is not None
+            confirm_merge_via_gh(*merge_target(command), effective_merge_dir(command, cwd)) is not None
         )
 
     messages = _build_messages(

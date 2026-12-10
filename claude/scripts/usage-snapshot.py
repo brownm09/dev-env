@@ -111,6 +111,7 @@ from _hookio import (
     SHELL_TOOLS,
 )
 import _hookutil
+from _repo_target import merge_target
 from _worktree_canon import canonical_root_from_worktree
 
 CREDS_PATH = "C:/Users/brown/.claude/.credentials.json"
@@ -220,13 +221,12 @@ def resolve_merge(
     if is_merge_help_only(command):
         return {"is_merge_shaped": True, "confirmed": False, "reason": "help_only"}
 
-    # No PR number to extract here: merge_confirmed() already ruled out "not a
-    # merge command" above, so its False result means the marker itself is
-    # missing from `output` — and merge_pr_number_from_output() scans that same
-    # `output` for the identical marker regex, so it would always return None
-    # too. `gh pr view` with no number infers the PR from cwd's checked-out
-    # branch instead (matching the other five hooks' identical fallback call).
-    confirmed_pr = confirm_fn(None, "", effective_merge_dir(command, cwd))
+    # The marker is missing (gh prints it only to a terminal, dev-env#1143), so
+    # ask GitHub about the PR the command names; with none named, `gh pr view`
+    # infers it from the merge directory's branch (the same call as the other
+    # five merge-consequence hooks).
+    pr_number, repo = merge_target(command)
+    confirmed_pr = confirm_fn(pr_number, repo, effective_merge_dir(command, cwd))
     reason = "gh_view_confirmed" if confirmed_pr is not None else "gh_view_unconfirmed"
     return {"is_merge_shaped": True, "confirmed": confirmed_pr is not None, "reason": reason}
 
@@ -240,18 +240,24 @@ def _log_merge_trace(entry: dict, path: str = MERGE_TRACE_PATH, max_lines: int =
     exists specifically so a future occurrence of dev-env#474's question can be
     answered from history, so a deliberate cap (rather than accepting unbounded
     growth) keeps that history bounded without ever needing a separate cleanup pass.
-    500 lines is generous for a low-frequency event while keeping the read-modify-write
-    below cheap. An observability aid must never become a new way to break the hook --
-    any I/O failure here (including an unreadable pre-existing file) is swallowed.
+    500 lines is generous for a low-frequency event. An observability aid must never
+    become a new way to break the hook -- any I/O failure here (including an
+    unreadable pre-existing file) is swallowed.
+
+    The entry is appended, not written back with the rest of the file: a
+    read-modify-write lets two sessions merging at once overwrite each other's
+    entries, one candidate for the missing entry in dev-env#1143. The file is
+    trimmed back to *max_lines* only once it passes twice that, so the rewrite
+    that can still race runs once per *max_lines* merges.
     """
     try:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
-        lines.append(json.dumps(entry, sort_keys=True))
-        if len(lines) > max_lines:
-            lines = lines[-max_lines:]
-        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, sort_keys=True) + "\n")
+        lines = p.read_text(encoding="utf-8").splitlines()
+        if len(lines) > 2 * max_lines:
+            p.write_text("\n".join(lines[-max_lines:]) + "\n", encoding="utf-8")
     except Exception:
         pass
 
@@ -665,6 +671,7 @@ def main() -> None:
                 {
                     "ts": datetime.now(timezone.utc).isoformat(),
                     "cwd": cwd,
+                    "pr": merge_target(command)[0],
                     **resolution,
                 }
             )

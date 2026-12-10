@@ -1622,8 +1622,19 @@ def test_created_item_url_known_limits() -> str:
     return "documented limits: a lone URL counts, and a reshaped URL doesn't"
 
 
+def test_confirm_merge_refuses_a_number_with_no_repo_or_dir() -> str:
+    # dev-env#1143: with neither a repo nor the merge's directory, `gh pr view N`
+    # would resolve N against the hook process's own directory's repo. These
+    # return before any subprocess or network call.
+    import _hookio
+    assert _hookio.confirm_merge_via_gh(380, "", None) is None, "number, no repo, no dir -> None"
+    assert _hookio.confirm_merge_via_gh(None, "", None) is None, "nothing at all -> None"
+    return "a PR number with neither repo nor merge directory is refused, like no number at all"
+
+
 def main() -> int:
     tests = [
+        ("confirm_merge_via_gh: number with no repo or dir -> None (#1143)", test_confirm_merge_refuses_a_number_with_no_repo_or_dir),
         ("load_hook_input: unreadable payload -> None", test_load_hook_input_unreadable_is_none),
         ("load_hook_input: object returned", test_load_hook_input_returns_dict),
         ("load_hook_input: tool filter", test_load_hook_input_tool_filter),

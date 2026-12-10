@@ -2837,3 +2837,32 @@ GraphQL rate limits). Falling back to REST on any `gh pr view` error would turn 
 failures, and a PR that doesn't exist, into extra calls that fail the same way. Wiring the fallback into
 each hook, as dev-env#999 first suggested, would repeat it six times.
 
+## Amendment 34 (2026-12-10) — confirm the PR the merge command names (dev-env#1143)
+
+**What happened.** gh's completed-merge line was missing from 0 of 519 recorded merge results
+(Amendment 32). The reason is in gh's own source: `infof` in `pkg/cmd/pr/merge/merge.go` returns without
+printing unless stdout is a terminal (cli/cli trunk 402901daf95f, lines 559-565, with `isTerminal` set
+from `IO.IsStdoutTTY()` at line 588), and the Bash tool never gives a command a terminal. So every merge
+reaches `confirm_merge_via_gh`, and five of the six hooks called it with no PR number, which makes
+`gh pr view` report the PR of the merge directory's current branch. From a checkout on another branch
+that is the wrong PR or none, and the post-merge chain stays silent (dev-env#1143; it happened again on
+this amendment's own session, where the merge of dev-env#1565 printed no usage snapshot).
+
+**The decision.** `post-pr-merge-project.py`'s two extractors move to `_repo_target.py` unchanged in
+behaviour, with `merge_target(command)` returning the number and repo the command names (`(None, "")`
+when it names none). All six hooks pass that to `confirm_merge_via_gh`. `confirm_merge_via_gh` now also
+returns `None` for a number with neither a repo nor a merge directory, since gh would resolve the number
+against the hook process's own directory. `usage-snapshot.py`'s trace entry records the command's number
+as `pr`, and `_log_merge_trace` appends its line instead of rewriting the file, trimming back to 500
+lines only past 1,000, so two sessions merging at once no longer overwrite each other's entries.
+
+**The missing 2026-10-09 03:05Z entry** can't be settled from what survives: the trace file has rolled
+over and the transcripts are pruned. The read-modify-write race is the one cause the code allowed, and
+the append removes it.
+
+**Alternatives considered.** A throwaway PR to observe the TTY behaviour: gh's source answers it, and a
+PR is outward-facing. Each hook parsing the number itself: six copies of a parser whose decoy fixes fill
+Amendments 15-21. Putting `merge_target` in `_hookio.py`, as the issue suggested: `_repo_target.py`
+already imports `_hookio`, so the reverse import would be a cycle, and the primitives it composes live
+in `_repo_target.py`.
+

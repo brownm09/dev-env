@@ -80,7 +80,7 @@ from __future__ import annotations
 
 import re
 
-from _hookio import GH_PR_MERGE, mask_quoted_spans, strip_line_continuations
+from _hookio import GH_PR_MERGE, mask_prose_flag_values, mask_quoted_spans, strip_line_continuations
 
 # ---------------------------------------------------------------------------
 # --repo / -R flag  (canonical, ends the three-shape drift)
@@ -343,3 +343,50 @@ def pr_number_from_rest_merge_path(command: str) -> int | None:
     (dev-env#986)."""
     m = _REST_MERGE_PR_NUMBER_RE.search(command)
     return int(m.group(1)) if m else None
+
+
+# ---------------------------------------------------------------------------
+# The PR a `gh pr merge` command names (dev-env#1143). Moved here from
+# post-pr-merge-project.py so all six merge-consequence hooks confirm the
+# command's own PR instead of the current branch's. The decoy history behind
+# each masking step is ADR-050 Amendments 15-21.
+# ---------------------------------------------------------------------------
+
+
+def extract_pr_number_from_command(command: str) -> int | None:
+    """The PR number a `gh pr merge` invocation names, or ``None``.
+
+    A positional number wins over a PR URL argument (`gh pr merge 380`,
+    `gh pr merge --squash 380`, `gh pr merge <url>/pull/380`). Scoped to the
+    invocation's own arguments, with a decoy number in a quoted value masked
+    (dev-env#650) and a URL-shaped decoy in a --subject/--body value masked
+    (dev-env#664). A bare `gh pr merge --squash` names none (#380)."""
+    args = merge_args(command)
+    if args is None:
+        return None
+    num = positional_number(args)
+    if num is not None:
+        return num
+    return pr_number_from_pr_url(mask_prose_flag_values(args))
+
+
+def extract_repo_from_command(command: str) -> str | None:
+    """The owner/repo a `gh pr merge` invocation names, or ``None``.
+
+    An explicit `--repo`/`-R` flag wins over a PR URL argument, so a URL in a
+    --subject/--body value can't override it (dev-env#559). Only a flag or a
+    PR URL names a repo; a bare number or no argument returns ``None``."""
+    args = merge_args(command)
+    if args is None:
+        return None
+    flag_repo = repo_from_flag(args)
+    if flag_repo:
+        return flag_repo
+    return repo_from_pr_url(mask_prose_flag_values(args))
+
+
+def merge_target(command: str) -> tuple[int | None, str]:
+    """``(pr_number, repo)`` for `_hookio.confirm_merge_via_gh`: what the
+    `gh pr merge` command names, ``(None, "")`` when it names nothing, in
+    which case the confirmation falls back to the merge directory's branch."""
+    return extract_pr_number_from_command(command), extract_repo_from_command(command) or ""

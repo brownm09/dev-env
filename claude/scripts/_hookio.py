@@ -494,8 +494,10 @@ def confirm_merge_via_gh(pr_number: int | None, repo: str, cwd: str) -> int | No
 
     *cwd* None (`effective_merge_dir` couldn't tell where the merge ran) with no *pr_number*
     returns None: inferring the PR from some other directory's branch could confirm the wrong one.
+    The same holds for a *pr_number* with no *repo*: gh would resolve the number against the
+    hook process's own directory's repo (dev-env#1143).
     """
-    if cwd is None and pr_number is None:
+    if cwd is None and (pr_number is None or not repo):
         return None
     import _gh_rest  # lazy, like _winsubp below
 

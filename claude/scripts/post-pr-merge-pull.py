@@ -54,7 +54,7 @@ from _hookio import (
     SHELL_TOOLS,
 )
 import _hookutil
-from _repo_target import merge_args, repo_from_flag, repo_from_pr_url, repo_from_rest_merge_path
+from _repo_target import merge_args, merge_target, repo_from_flag, repo_from_pr_url, repo_from_rest_merge_path
 from _worktree_topology import canonical_on_main, merge_park_target, parse_worktree_porcelain
 
 
@@ -382,7 +382,7 @@ def main() -> None:
         # branch and can misattribute an unrelated already-merged PR (dev-env#557).
         if is_merge_help_only(command):
             sys.exit(0)
-        if confirm_merge_via_gh(None, "", effective_merge_dir(command, cwd)) is None:
+        if confirm_merge_via_gh(*merge_target(command), effective_merge_dir(command, cwd)) is None:
             sys.exit(0)
 
     repo = extract_repo(command, cwd)

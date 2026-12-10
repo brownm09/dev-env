@@ -955,7 +955,7 @@ def _run_main_with_confirm(confirm_result, command=None):
 
 def test_main_real_payload_merge_confirmed_live_fires_reminder() -> str:
     code, err, calls = _run_main_with_confirm(2034)
-    assert calls == [(None, "", REAL_MERGE_PAYLOAD["cwd"])], f"live confirmation must run once, from cwd, got {calls!r}"
+    assert calls == [(2034, "", REAL_MERGE_PAYLOAD["cwd"])], f"live confirmation must run once, for the command's PR (dev-env#1143), got {calls!r}"
     assert code == 2, f"expected exit 2 with the merge reminder, got {code}: {err!r}"
     assert "gh pr merge detected" in err, err
     return "real payload (no exitCode, no marker) -> live confirm runs, merge reminder fires (dev-env#1251)"
@@ -963,7 +963,7 @@ def test_main_real_payload_merge_confirmed_live_fires_reminder() -> str:
 
 def test_main_real_payload_merge_unconfirmed_stays_silent() -> str:
     code, err, calls = _run_main_with_confirm(None)
-    assert calls == [(None, "", REAL_MERGE_PAYLOAD["cwd"])], f"live confirmation must run once, from cwd, got {calls!r}"
+    assert calls == [(2034, "", REAL_MERGE_PAYLOAD["cwd"])], f"live confirmation must run once, for the command's PR (dev-env#1143), got {calls!r}"
     assert code == 0 and err == "", f"unconfirmed merge must stay silent, got {code}: {err!r}"
     return "real payload, live confirm finds no merge (e.g. queued --auto) -> silent"
 
