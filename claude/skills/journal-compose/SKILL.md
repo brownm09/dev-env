@@ -1344,9 +1344,15 @@ you just wrote, so the folder README always points to the current thread.>
 | YYYY-MM-DD | [<slug title>](<filename>.md) | <comma-separated topic keywords> |
 ```
 
-**If it already exists**, read it and append a new row to the Entries table and
-update the Progress Summary and "Where to start next session" sections to reflect
-today's journal.
+**If it already exists**, read it and append a new row to the Entries table. In the
+Progress Summary, **replace** the latest-day paragraph with one for today's journal and
+**replace** the single `**Where to start next session:**` line with today's Next Session
+Context. Never append a second paragraph or a second "Where to start" line: the Entries
+table is the chronological record, and `sessions/<project>/progress-history.md` (where one
+exists) is a frozen archive nothing writes to. Keep the Progress Summary's line linking
+`progress-history.md` as it is. This is engineering-journal `CLAUDE.md`'s
+*README update rule: replace, never stack*
+([engineering-journal#370](https://github.com/brownm09/engineering-journal/issues/370)).
 
 ## Step 8 — Update the top-level README
 
@@ -1361,6 +1367,12 @@ For the project you just composed:
 - Find its `### <Project Name>` section in the top-level README
 - Update the bullets to reflect any changes from today's journal (Open Items, Next Session
   Context, PRs opened/merged)
+- **Replace, never stack:** the section keeps at most one `**Recent (YYYY-MM-DD):**`
+  bullet (today's replaces the previous day's), one `**Open:**` and one `**Next:**`, each
+  rewritten as a whole. Never prefix today's text to the old bullet, never wrap the old text
+  in a `(Previously: ...)` tail, never add a second bullet with the same label. An item that
+  is still open from an earlier day is carried forward by name in `**Open:**` (check its
+  state on GitHub), not by keeping the old sentence
 - **Hyperlink every PR and issue reference** — `[#N](https://github.com/owner/repo/pull/N)`
   for PRs, `[#N](https://github.com/owner/repo/issues/N)` for issues
 - Omit any bullet whose value is empty — never write placeholder dashes
@@ -1373,7 +1385,7 @@ Top-level entry format (labeled bullets, no prose block):
 <One-line lead sentence — what the project is; no dates or status.>
 
 **Status:** Archived / Superseded / Complete   ← only for finished projects; omit for active ones
-**Recent:** [#N](url) — description, [#M](url) — description   ← omit if no work in last 1–2 sessions
+**Recent (YYYY-MM-DD):** [#N](url) — description, [#M](url) — description   ← the latest composed day; replaces the previous Recent bullet
 **Open:** [#N](url) — topic; [#M](url) — topic   ← use `None` if explicitly closed out; omit if not applicable
 **Next:** One concrete sentence.   ← omit if no clear next step; no dates
 **Repo:** [owner/repo](https://github.com/owner/repo)   ← always include
@@ -1653,7 +1665,7 @@ README get the same scan.
     and common) → wrap it in a code fence or an inline code span. Both are exempt from the
     check, and both are how it should have been written anyway.
 
-  Re-run until exit 0, then proceed to Step 9.
+  Re-run until exit 0, then run the README format check at the end of this step.
 
 **Why this is advisory and never auto-corrects.** The 2026-07-11 compose spliced a `git rebase`
 usage message mid-paragraph into `sessions/dev-env/README.md`'s Progress Summary and it survived
@@ -1669,6 +1681,32 @@ This does **not** overlap Step 6.5's structural assertion (dev-env#467): that on
 *headings*, and only on journal *entries*, so mid-paragraph body text in a README passes it
 cleanly. See [ADR-121](https://github.com/brownm09/dev-env/blob/main/docs/adr/121-composed-output-stray-terminal-scan.md)
 (dev-env #894).
+
+**README format check.** Once the stray-output scan exits 0, check the README update rule
+(engineering-journal#370) over the root `README.md` and every folder README:
+
+```bash
+if [ -f "$WT/scripts/check-readme-format.js" ]; then
+  node "$WT"/scripts/check-readme-format.js "$WT"
+else
+  echo "README format check skipped: $SOURCE_BRANCH predates scripts/check-readme-format.js (engineering-journal#370)"
+fi
+```
+
+- **Skipped:** the draft branch was cut before the checker landed on `main`, so its READMEs are
+  still the old stacked ones. Don't migrate them here; proceed to Step 9. Step 10.5 runs the
+  check on the compose branch, cut from `origin/main`, if the draft conflicts, and the next
+  compose's check catches anything left on `main` otherwise.
+- **Exit 0:** proceed to Step 9.
+- **Exit 1:** each line names a README and the rule it breaks (a second `**Recent**`/`**Open:**`/
+  `**Next:**` bullet, an undated `**Recent:**` label, a `(Previously:` chain, a line of only `)`,
+  more than one "Where to start next session" or dated day paragraph, or a dropped link to
+  `progress-history.md`). A `note:` line about a long Progress Summary is a prompt to check it,
+  not a failure. Rewrite that part of the README to one
+  current bullet or paragraph per Steps 7 and 8, keeping today's and deleting the older one
+  (older text is already in the journal entries; don't move it into `progress-history.md`),
+  and re-run until exit 0. A violation in a
+  project this compose didn't touch was already on `main`: fix it the same way in this compose.
 
 ## Step 9 — Delete stubs, manifests, and lock files
 
@@ -2027,13 +2065,21 @@ The script prints six `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO
   `origin/main`'s content on disk (never a half-merged file, never conflict markers).
   Reconcile each by hand — read `origin/main`'s version, re-apply the day's composed additions
   *on top of it* rather than replacing it, `git -C "$WT" add` the result — and only then run
-  step 3. This is the shape the 2026-07-21 compose hit: `origin/main` had advanced by the
-  2026-07-20 compose (engineering-journal [PR #181](https://github.com/brownm09/engineering-journal/pull/181)),
+  step 3. In a README, "on top of it" means the day's Entries row is added to `origin/main`'s
+  table, while the Progress Summary's day paragraph and "Where to start" line, and the
+  top-level `**Recent (YYYY-MM-DD):**`/`**Open:**`/`**Next:**` bullets, are **replaced** with
+  the day's, per Steps 7 and 8: never both versions side by side. This is the shape the
+  2026-07-21 compose hit: `origin/main` had advanced by the 2026-07-20 compose (engineering-journal [PR #181](https://github.com/brownm09/engineering-journal/pull/181)),
   which had edited the same 6 README sections, and a blind replay would have silently reverted
   the previous day's entry rows and Progress Summary updates
   ([PR #182](https://github.com/brownm09/engineering-journal/pull/182) is the hand-reconciled result).
 - **`1`** — usage or precondition error (bad worktree, `origin/main` not fetched, `$PREV` not a
   commit). Fix and re-run; nothing has been changed.
+
+**Before step 3's commit, run the README format check** from Step 8b on the compose branch:
+`node "$WT"/scripts/check-readme-format.js "$WT"`. The branch is cut from `origin/main`, so the
+checker is there even when Step 8b skipped it. On exit 1, fix each README it names the way
+Step 8b says, `git -C "$WT" add` it, and re-run until exit 0.
 
 A non-empty `SHARD_RESTORE_SKIPPED` is not an error: those are open-PR shards `origin/main`
 deleted since the merge base — a concurrent session verified those PRs merged, so restoring
@@ -2074,6 +2120,8 @@ REPLAY_RC=$?
   echo "STOP: reconcile the MANUAL_RECONCILE paths listed above before committing"
 
 # Run the commit ONLY when REPLAY_RC is 0; on 2, reconcile MANUAL_RECONCILE by hand first.
+# Then run the README format check, as in the single-project block, until it exits 0.
+node "$WT"/scripts/check-readme-format.js "$WT"
 git -C "$WT" commit -m \
   "[docs] Add YYYY-MM-DD journals: <slug-a>, <slug-b> (compose branch — draft had conflicts)"
 git -C "$WT" push -u origin compose/YYYY-MM-DD
