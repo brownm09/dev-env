@@ -28,10 +28,12 @@ there, but three things stopped it:
 1. **The sync moves owned keys to the machine it runs on** (ADR-139 Amendment 1).
    `relocate_owned` rewrites the author home `C:/Users/brown` to this machine's home at every
    occurrence in `hooks` and `permissions`, quoting a hook argument that then holds a space, and
-   on Linux and macOS rewrites the hook commands' `pyw -3` to `python3`. On the author's Windows
-   home it changes nothing. A home that is empty, a root, or holds a glob, bracket or quote
-   character is refused, because substituting it into a permission rule could widen the rule.
-   `claude/settings.shared.json` is unchanged.
+   on Linux and macOS rewrites the hook commands' `pyw -3` to `python3`. File-tool rules there
+   take the `//` form [Claude Code reads as an absolute path](https://code.claude.com/docs/en/permissions#read-and-edit),
+   and a `Bash` rule is left unchanged for a home with a space, which would split its command.
+   On the author's Windows home it changes nothing. A home that is empty, a root, or holds a
+   glob, bracket, quote or shell metacharacter is refused, because substituting it into a
+   permission rule could widen the rule. `claude/settings.shared.json` is unchanged.
 2. **One journal-path resolver.** Every script takes the journal path from
    `_journal_canon.resolve_journal_path`. One shared variable, `DEV_ENV_JOURNAL_PATH`, overrides
    the default everywhere. A per-hook variable, when the caller has one, still wins, so every
@@ -41,8 +43,10 @@ there, but three things stopped it:
    field. It finds the attached dev-env and journal clones (under `$HOME`, `/home/user`,
    `/workspace`, `/workspaces` and `/code`, or `DEV_ENV_CLONE_ROOTS`), runs `setup.sh`, and
    persists `DEV_ENV_JOURNAL_PATH` in the `env` block of `~/.claude/settings.json`, which Claude
-   Code passes to the session and every hook. No dev-env clone is a loud failure; no journal
-   clone is a warning, and the hooks fall back to the home default.
+   Code passes to the session and every hook. A directory counts as the journal only when its
+   `origin` is `brownm09/engineering-journal`, because the hooks commit and push there. No
+   dev-env clone is a loud failure; no journal clone is a warning, and the journal hooks then
+   have no journal to work on.
 
 ## Consequences
 
@@ -51,5 +55,5 @@ there, but three things stopped it:
 - `env` stays a seed key: the setup script adds one variable to the block the sync seeded,
   and later syncs never touch it.
 - `test_cloud_setup.py` runs the script end to end against a temporary home, on Linux and macOS
-  only; CI runs on Windows, where it skips, so it is a local check.
+  only. CI runs it, with `test_settings_sync.py`, in a Linux job beside the Windows suite.
 - dev-env#1113's other bullets (script literals and the shell lint) are not part of this.

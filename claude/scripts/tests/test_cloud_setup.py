@@ -7,7 +7,8 @@ Run: py -3 claude/scripts/tests/test_cloud_setup.py
 
 Runs the script against a temporary HOME holding fake attached clones (a copy of this
 repo's setup.sh, bin/ and claude/, plus an empty journal repo) and checks the ~/.claude
-links, the relocated hook commands, and the persisted journal variable. Linux/macOS only:
+links, the relocated hook commands, the persisted journal variable, the one settings backup,
+and that a same-named directory which isn't a journal clone is passed over. Linux/macOS only:
 the script targets Linux cloud sessions, and setup.sh takes its Windows path on Git Bash.
 """
 from __future__ import annotations
@@ -52,8 +53,15 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2(REPO / "setup.sh", clone / "setup.sh")
     shutil.copytree(REPO / "bin", clone / "bin", ignore=ignore)
     shutil.copytree(REPO / "claude", clone / "claude", ignore=ignore)
-    journal = home / "clones" / JOURNAL
-    (journal / ".git").mkdir(parents=True)
+    def clone_of(path: Path, origin: str) -> Path:
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+        subprocess.run(["git", "-C", str(path), "remote", "add", "origin", origin], check=True)
+        return path
+
+    # Both sort ahead of the real clone, so name order alone would pick one of them.
+    (home / "a-notes" / JOURNAL / ".git").mkdir(parents=True)
+    clone_of(home / "a-other" / JOURNAL, f"https://github.com/someone/{JOURNAL}.git")
+    journal = clone_of(home / "clones" / JOURNAL, f"https://github.com/brownm09/{JOURNAL}.git")
 
     result = run(home)
     print(result.stdout[-3000:], result.stderr[-3000:], sep="\n")
@@ -81,6 +89,9 @@ with tempfile.TemporaryDirectory() as tmp:
     again = run(home)
     settings2 = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
     check(again.returncode == 0 and settings2 == settings, "a re-run leaves settings.json unchanged")
+    backup = claude / "backups" / "settings.json.cloud-setup.bak"
+    check("DEV_ENV_JOURNAL_PATH" not in backup.read_text(encoding="utf-8"),
+          "a re-run keeps the backup taken before the first edit")
 
     missing = run(Path(tmp) / "empty")
     check(missing.returncode != 0 and "no dev-env clone found" in missing.stderr,

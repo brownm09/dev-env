@@ -113,7 +113,7 @@ from urllib.parse import urlparse
 from _journal_shards import iter_pr_shards, project_dirs, read_legacy_entries, shard_pr_number
 
 import _journal_canon  # dev-env#1409: one journal-path resolver
-JOURNAL_REPO = Path(_journal_canon.resolve_journal_path(default=_journal_canon.home_journal_path()))
+JOURNAL_REPO = _journal_canon.home_journal_repo()
 SENTINEL_PREFIX = "open-prs-reconciled-"
 
 # Probing is bounded by BOTH a wall clock and a count, because the count alone cannot bound

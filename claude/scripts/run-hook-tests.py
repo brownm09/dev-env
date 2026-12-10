@@ -60,6 +60,7 @@ import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import _test_slot
 import argparse
 import functools
+import os
 import re
 import shutil
 import subprocess
@@ -332,6 +333,9 @@ def _make_stdout_crash_proof():
 
 def main(argv=None) -> int:
     _make_stdout_crash_proof()
+    # A cloud session exports this for every command (dev-env#1409); inherited by a test, it
+    # outranks the home or per-hook override the test sets.
+    os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
     args = _parse_args(argv)
     bash_bin = shutil.which("bash")
 

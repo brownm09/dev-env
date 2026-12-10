@@ -353,7 +353,7 @@ The orphaned-worktree recovery recipe is `claude/scripts/_worktree_recovery.py` 
 
 #### Machine-local permissions
 
-The `permissions.allow` block **and every hook command** in `claude/settings.shared.json` contain paths with a hardcoded Windows username (`C:/Users/brown/...`). They are correct on a machine whose profile is `C:\Users\brown`. On any other, the hook commands name missing scripts and block every prompt — `dev-env-doctor.py` reports it, and since dev-env#1409 the settings sync rewrites the prefix (and, on Linux and macOS, `pyw -3`) to this machine's home ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)); see [Adding a Second Machine](#adding-a-second-machine). If scratch-dir writes or edits start prompting for permission after a re-bootstrap, update the username in every `allow` entry.
+The `permissions.allow` block **and every hook command** in `claude/settings.shared.json` contain paths with a hardcoded Windows username (`C:/Users/brown/...`). They are correct on a machine whose profile is `C:\Users\brown`. On any other, the hook commands name missing scripts and block every prompt — `dev-env-doctor.py` reports it, and since dev-env#1409 the settings sync rewrites the prefix (and, on Linux and macOS, `pyw -3`) to this machine's home ([ADR-139 Amendment 1](adr/139-machine-local-settings-with-shared-source-sync.md)); see [Adding a Second Machine](#adding-a-second-machine). If scratch-dir writes or edits start prompting for permission after a re-bootstrap, re-run the sync; don't edit the `allow` entries by hand.
 
 **Known scope decisions:**
 
@@ -1301,10 +1301,14 @@ dev-env#1409). Once per cloud environment:
    environment's **setup script** field. It finds both clones under `$HOME`, `/home/user`,
    `/workspace`, `/workspaces` or `/code` (or under `DEV_ENV_CLONE_ROOTS`; `DEV_ENV_REPO` and
    `DEV_ENV_JOURNAL_PATH` name a clone directly), runs `setup.sh`, and adds
-   `DEV_ENV_JOURNAL_PATH` to the `env` block of `~/.claude/settings.json`.
+   `DEV_ENV_JOURNAL_PATH` to the `env` block of `~/.claude/settings.json`. A directory counts
+   as the journal only when its `origin` is `brownm09/engineering-journal`. Before its first
+   edit of `settings.json`, the script copies it once to
+   `~/.claude/backups/settings.json.cloud-setup.bak`.
 3. Start a session and check the setup log: it ends with `DEV_ENV_JOURNAL_PATH=<path>`. A
    missing dev-env clone stops the script with an error; a missing journal clone only warns,
-   and the journal hooks then look in `~/Git/engineering-journal`.
+   and the journal hooks then have nothing to work on until you attach the clone or set
+   `DEV_ENV_JOURNAL_PATH` and run the script again.
 
 The settings sync writes every hook as `python3 <home>/.claude/hook-launch.py
 <home>/.claude/scripts/<name>.py`, and every permission rule with `<home>` in place of

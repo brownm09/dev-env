@@ -29,7 +29,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import _journal_canon  # dev-env#1409: one journal-path resolver
-JOURNAL_REPO = Path(_journal_canon.resolve_journal_path(default=_journal_canon.home_journal_path()))
+JOURNAL_REPO = _journal_canon.home_journal_repo()
 # Two weeks covers a long host outage (a holiday away from the desktop) while keeping a
 # first catch-up run bounded. The months-old backlog found on 2026-11-16 was composed by hand.
 LOOKBACK_DAYS = 14

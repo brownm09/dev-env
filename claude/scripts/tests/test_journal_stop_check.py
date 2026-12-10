@@ -120,6 +120,7 @@ import _hookutil  # noqa: E402  -- needs the sys.path.insert above
 from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
 
 isolate_heartbeat()  # keep this file's hook fires out of the real heartbeat ledger (dev-env#1163)
+os.environ.pop("DEV_ENV_JOURNAL_PATH", None)  # a cloud session exports it (dev-env#1409)
 
 _spec = importlib.util.spec_from_file_location("journal_stop_check", SCRIPT)
 assert _spec and _spec.loader, f"cannot load module spec from {SCRIPT}"

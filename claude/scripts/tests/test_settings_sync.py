@@ -725,9 +725,9 @@ linux = _settings_sync.relocate_owned(RELOC_SHARED, "/home/user", posix=True)
 check(first_command(linux) == "python3 /home/user/.claude/hook-launch.py /home/user/.claude/scripts/x.py",
       "a fake Linux home: pyw -3 + author paths -> python3 + <home> paths")
 check(linux["permissions"]["allow"] == [
-    "Write(/home/user/.claude/scratch/**)", "Bash(rm -f /home/user/.claude/scratch/*)",
+    "Write(//home/user/.claude/scratch/**)", "Bash(rm -f /home/user/.claude/scratch/*)",
     "Bash(node -e *)", f"Edit({AUTHOR}ing/x)",
-], "permission rules get the prefix rewritten, at a path boundary only")
+], "permission rules get the prefix rewritten at a path boundary only; a file-tool rule takes //")
 check(linux["permissions"]["deny"] == ["PowerShell"] and linux["permissions"]["defaultMode"] == "plan",
       "deny rules and defaultMode are unchanged")
 check(linux["env"] == RELOC_SHARED["env"], "seed keys are never rewritten")
@@ -737,6 +737,9 @@ spaced = _settings_sync.relocate_owned(RELOC_SHARED, "/home/Jane Doe", posix=Tru
 check(_settings_sync.py_tokens(first_command(spaced)) == [
     "/home/Jane Doe/.claude/hook-launch.py", "/home/Jane Doe/.claude/scripts/x.py"],
       "a home with a space is quoted per argument, so the guard reads each path whole")
+check(spaced["permissions"]["allow"][:2] == [
+    "Write(//home/Jane Doe/.claude/scratch/**)", f"Bash(rm -f {AUTHOR}/.claude/scratch/*)"],
+      "a home with a space: the Bash rule is left alone, since unquoted it would reach /home/Jane")
 
 windows_other = _settings_sync.relocate_owned(RELOC_SHARED, "C:/Users/someone", posix=False)
 check(first_command(windows_other).startswith("pyw -3 C:/Users/someone/.claude/hook-launch.py"),
@@ -745,20 +748,23 @@ check(first_command(windows_other).startswith("pyw -3 C:/Users/someone/.claude/h
 check(_settings_sync.relocate_owned(RELOC_SHARED, AUTHOR, posix=False) is RELOC_SHARED,
       "the author home on Windows is a no-op")
 
-for unsafe in ("", "/", "C:", "C:/", "/home/*", "/home/u?", "/home/[ab]", "/home/a)b", '/home/"q'):
+for unsafe in ("", "/", "C:", "C:/", "/home/*", "/home/u?", "/home/[ab]", "/home/a)b", '/home/"q',
+               "/home/a$b", "/home/a`b", "/home/a&b", "/home/a;b", "/home/a|b", "/home/a>b",
+               "/home/a\\b", "/home/a\tb"):
     check(_settings_sync.relocate_owned(RELOC_SHARED, unsafe, posix=True) is RELOC_SHARED,
           f"unsafe home {unsafe!r}: refused, so no rule is widened")
 
 
 def never_widened(before: dict, after: dict, home: str) -> bool:
     """Same rules, same order, each equal to its source with only the author prefix
-    replaced -- and no glob character introduced."""
+    replaced (by `//<home>` in a file-tool rule) -- and no glob character introduced."""
     for kind in ("allow", "deny", "ask"):
         old, new = before.get(kind, []), after.get(kind, [])
         if len(old) != len(new):
             return False
         for o, n in zip(old, new):
-            if n != o.replace(AUTHOR + "/", home + "/") or n.count("*") != o.count("*"):
+            moved = home if o.startswith("Bash(") else "/" + home
+            if n != o.replace(AUTHOR + "/", moved + "/") or n.count("*") != o.count("*"):
                 return False
     return True
 
@@ -785,7 +791,8 @@ with Env() as env:
           "a fake Linux home: the relocated hooks pass the guard")
     check(first_command(data) == f"python3 {home}/.claude/hook-launch.py {home}/.claude/scripts/x.py",
           "settings.json hook commands name the fake home")
-    check(data["permissions"]["allow"][0] == f"Write({home}/.claude/scratch/**)",
+    rule_home = "/" + home if home.startswith("/") else home
+    check(data["permissions"]["allow"][0] == f"Write({rule_home}/.claude/scratch/**)",
           "settings.json permission rules name the fake home")
     check(not env.sync(home=home, posix=True).changed, "a second relocated sync is a no-op")
 

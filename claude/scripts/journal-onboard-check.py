@@ -17,7 +17,7 @@ from pathlib import Path
 import _hookutil
 
 import _journal_canon  # dev-env#1409: one journal-path resolver
-JOURNAL_SESSIONS = Path(_journal_canon.resolve_journal_path(default=_journal_canon.home_journal_path())) / "sessions"
+JOURNAL_SESSIONS = _journal_canon.home_journal_repo() / "sessions"
 SENTINEL_PREFIX = "journal_onboard_"
 
 

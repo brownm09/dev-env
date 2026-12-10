@@ -79,10 +79,10 @@ from pathlib import Path
 from _hookutil import _content_items, _result_text, _user_message_texts, iter_tool_uses
 
 import _journal_canon  # dev-env#1409: one journal-path resolver
-JOURNAL_REPO = Path(_journal_canon.resolve_journal_path(default=_journal_canon.home_journal_path()))
+JOURNAL_REPO = _journal_canon.home_journal_repo()
 # Must match stub-push-archive-reminder.py's SENTINEL_PREFIX -- per-session
 # sentinel (dev-env#980, ADR-091 Amendment 2), duplicated as a literal in
-# both files like JOURNAL_REPO already is rather than shared via import.
+# both files rather than shared via import.
 SENTINEL_PREFIX = "stub-pushed-"
 # session_id is trusted harness-generated input (a UUID -- see token-tracker.py's
 # comment on the same field) on every other _hookutil.sentinel_path caller, but

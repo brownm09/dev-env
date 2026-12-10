@@ -96,7 +96,7 @@ MAX_CANDIDATES = 20
 MAX_SHARD_BYTES = 1_048_576
 MAX_FILES_SHOWN = 10
 MAX_COMMAND_CHARS = 2_000
-JOURNAL_FALLBACK = Path(_journal_canon.resolve_journal_path(default=_journal_canon.home_journal_path()))
+JOURNAL_FALLBACK = _journal_canon.home_journal_repo()
 
 # Raw scans over the whole command text — see module docstring for why this is
 # deliberately not `scan_top_level`-anchored. `re.ASCII` restricts `\w` to plain

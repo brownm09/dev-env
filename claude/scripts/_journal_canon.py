@@ -122,6 +122,12 @@ def home_journal_path() -> str:
     return str(Path.home().joinpath("Git", "engineering-journal"))
 
 
+def home_journal_repo() -> Path:
+    """The journal clone the session-lifecycle hooks and reconcilers work on:
+    `DEV_ENV_JOURNAL_PATH` if set, else `home_journal_path()`."""
+    return Path(resolve_journal_path(default=home_journal_path()))
+
+
 def resolve_journal_path(env_var: str | None = None, default: str = DEFAULT_JOURNAL_PATH) -> str:
     """Env-override-or-default engineering-journal path, UNNORMALIZED -- raw,
     human-readable casing/separators preserved exactly as the environment or `default`

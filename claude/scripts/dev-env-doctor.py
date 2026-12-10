@@ -79,6 +79,7 @@ import _machine_installs
 import _repo_scan
 # The files a hook command names, extracted exactly as the settings sync's hooks_guard does
 # (ADR-148), so the doctor and the sync can never disagree about which files a hook needs.
+import _journal_canon
 from _settings_sync import py_tokens
 
 # The settings.json hook walker the three settings gates share (Testing items 61-63; the
@@ -93,7 +94,7 @@ HOME = Path.home()
 CLAUDE_HOME = HOME / ".claude"
 GIT_ROOT = HOME / "Git"
 EXPECTED_DEV_ENV = GIT_ROOT / "dev-env"
-JOURNAL = GIT_ROOT / "engineering-journal"
+JOURNAL = _journal_canon.home_journal_repo()  # DEV_ENV_JOURNAL_PATH honored (dev-env#1409)
 
 # What setup.sh links: CLAUDE_FILE_LINKS + CLAUDE_DIR_LINKS + CLAUDE_JUNCTION_LINKS into
 # ~/.claude, and HOME_LINKS into the home directory. test_dev_env_doctor.py pins both against

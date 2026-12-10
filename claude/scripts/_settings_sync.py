@@ -152,10 +152,16 @@ AUTHOR_HOME = "C:/Users/brown"
 _AUTHOR_HOME_RE = re.compile(re.escape(AUTHOR_HOME) + r"(?![\w.-])")
 WINDOWS_INTERPRETER = "pyw -3 "
 POSIX_INTERPRETER = "python3 "
-# A home holding any of these could widen a permission rule's glob or break its syntax, so
-# the rewrite is refused and the author-home values stay as they are (hooks_guard then
-# withholds the hooks, which is safe).
-_UNSAFE_HOME_CHARS = set("*?[]{}()\"'")
+# A home holding any of these could widen a permission rule's glob, break its syntax, or be
+# expanded or split by the shell that runs a hook command, so the rewrite is refused and the
+# author-home values stay as they are (hooks_guard then withholds the hooks, which is safe).
+_UNSAFE_HOME_CHARS = set("*?[]{}()\"'$`&;|<>\\\t\r\n")
+# A file-tool permission rule that names the author home. On Linux/macOS Claude Code reads a
+# rule path with one leading slash as relative to the settings file's folder, so an absolute
+# one takes two: https://code.claude.com/docs/en/permissions#read-and-edit
+_PATH_RULE_RE = re.compile(
+    r"^(Read|Edit|Write|MultiEdit|NotebookEdit|Glob)\(" + re.escape(AUTHOR_HOME) + r"(?![\w.-])"
+)
 
 
 def _relocate_text(text: str, home: str) -> str:
@@ -175,13 +181,30 @@ def _relocate_command(command: str, home: str, posix: bool) -> str:
     return " ".join(parts)
 
 
-def _relocate_value(value: Any, home: str) -> Any:
+def _relocate_string(text: str, home: str, posix: bool) -> str:
+    """One owned-key string other than a hook command, which may be a permission rule."""
+    # A `Bash(...)` rule can't carry a path with a space: unquoted, `rm -f /home/Jane Doe/x/*`
+    # also allows removing /home/Jane. Left naming the author home, it matches nothing.
+    if text.startswith("Bash(") and any(c.isspace() for c in home):
+        return text
+    if posix and home.startswith("/"):
+        text = _PATH_RULE_RE.sub(lambda m: f"{m.group(1)}(/{home}", text)
+    return _relocate_text(text, home)
+
+
+def _relocate_value(value: Any, home: str, posix: bool) -> Any:
+    """`value` moved to `home`; a `command` string is a hook command and is quoted as one."""
     if isinstance(value, str):
-        return _relocate_text(value, home)
+        return _relocate_string(value, home, posix)
     if isinstance(value, list):
-        return [_relocate_value(v, home) for v in value]
+        return [_relocate_value(v, home, posix) for v in value]
     if isinstance(value, dict):
-        return {k: _relocate_value(v, home) for k, v in value.items()}
+        return {
+            k: _relocate_command(v, home, posix)
+            if k == "command" and isinstance(v, str)
+            else _relocate_value(v, home, posix)
+            for k, v in value.items()
+        }
     return value
 
 
@@ -189,11 +212,12 @@ def relocate_owned(shared: dict, home: "str | None" = None, posix: "bool | None"
     """The shared settings with every owned-key value moved to this machine (dev-env#1409).
 
     Rewrites the author home `C:/Users/brown` to `home` (default: this machine's home, in
-    forward slashes) at every occurrence, and on Linux/macOS (`posix`) the hook commands'
-    `pyw -3` to `python3`. On the author's own Windows home this returns `shared`
-    unchanged. A home that is empty, a filesystem or drive root, or holds a glob or quote
-    character is refused (no rewrite): substituting it into a permission rule could widen
-    the rule. Seed and unclassified keys are never touched. Pure.
+    forward slashes), and on Linux/macOS (`posix`) the hook commands' `pyw -3` to
+    `python3` and file-tool permission rules to the `//absolute` form. On the author's own
+    Windows home this returns `shared` unchanged. A home that is empty, a filesystem or
+    drive root, or holds a glob, quote or shell metacharacter is refused (no rewrite). A
+    home holding a space is rewritten everywhere except in `Bash(...)` rules. Seed and
+    unclassified keys are never touched. Pure.
     """
     home = (home if home is not None else Path.home().as_posix()).rstrip("/")
     posix = (os.name != "nt") if posix is None else posix
@@ -203,19 +227,8 @@ def relocate_owned(shared: dict, home: "str | None" = None, posix: "bool | None"
         return shared
     out = dict(shared)
     for key in OWNED_KEYS:
-        if key not in out:
-            continue
-        if key == "hooks" and isinstance(out[key], dict):
-            hooks = _relocate_value(out[key], home)
-            # Commands are rewritten again from the original so quoting applies per argument.
-            for (_e, _g, entry), (_e0, _g0, orig) in zip(
-                iter_hook_entries(hooks), iter_hook_entries(out[key])
-            ):
-                if isinstance(orig.get("command"), str):
-                    entry["command"] = _relocate_command(orig["command"], home, posix)
-            out[key] = hooks
-        else:
-            out[key] = _relocate_value(out[key], home)
+        if key in out:
+            out[key] = _relocate_value(out[key], home, posix)
     return out
 
 

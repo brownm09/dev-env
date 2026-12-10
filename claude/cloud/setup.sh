@@ -13,24 +13,35 @@ set -euo pipefail
 
 roots="${DEV_ENV_CLONE_ROOTS:-$HOME /home/user /workspace /workspaces /code}"
 
-# find_clone <name> <marker> -- the first <name> directory under a clone root that holds <marker>.
+is_dev_env() { [ -e "$1/claude/settings.shared.json" ]; }
+
+# The hooks commit and push inside the journal, so a directory counts only when it is a clone
+# of that repo. Reads the config file itself, which git's ownership check doesn't refuse.
+is_journal() {
+  [ -f "$1/.git/config" ] &&
+    git config --file "$1/.git/config" --get remote.origin.url |
+    grep -qiE '[:/]brownm09/engineering-journal(\.git)?/?$'
+}
+
+# find_clone <name> <test> -- the first <name> directory that passes <test>, taking the clone
+# roots in order and the matches within a root in name order.
 find_clone() {
-  local name="$1" marker="$2" root dir
+  local name="$1" matches="$2" root dir
   for root in $roots; do
     [ -d "$root" ] || continue
     while IFS= read -r dir; do
-      if [ -e "$dir/$marker" ]; then
+      if "$matches" "$dir"; then
         echo "$dir"
         return 0
       fi
-    done < <(find "$root" -maxdepth 3 -type d -name "$name" 2>/dev/null)
+    done < <(find "$root" -maxdepth 3 -type d -name "$name" 2>/dev/null | LC_ALL=C sort)
   done
   return 1
 }
 
 dev_env="${DEV_ENV_REPO:-}"
 if [ -z "$dev_env" ]; then
-  dev_env="$(find_clone dev-env claude/settings.shared.json)" || {
+  dev_env="$(find_clone dev-env is_dev_env)" || {
     echo "[cloud-setup] ERROR: no dev-env clone found under: $roots" >&2
     echo "  Attach brownm09/dev-env to this environment, or set DEV_ENV_REPO." >&2
     exit 1
@@ -38,7 +49,7 @@ if [ -z "$dev_env" ]; then
 fi
 journal="${DEV_ENV_JOURNAL_PATH:-}"
 if [ -z "$journal" ]; then
-  journal="$(find_clone engineering-journal .git)" || journal=""
+  journal="$(find_clone engineering-journal is_journal)" || journal=""
 fi
 echo "[cloud-setup] dev-env: $dev_env"
 
@@ -46,13 +57,16 @@ bash "$dev_env/setup.sh"
 
 if [ -z "$journal" ]; then
   echo "[cloud-setup] WARNING: no engineering-journal clone found under: $roots."
-  echo "  The journal hooks fall back to ~/Git/engineering-journal."
+  echo "  The journal hooks have no journal to work on. Attach brownm09/engineering-journal,"
+  echo "  or set DEV_ENV_JOURNAL_PATH, and run this script again."
   exit 0
 fi
 
 settings="$HOME/.claude/settings.json"
 mkdir -p "$HOME/.claude/backups"
-[ ! -f "$settings" ] || cp -p "$settings" "$HOME/.claude/backups/settings.json.cloud-setup.bak"
+backup="$HOME/.claude/backups/settings.json.cloud-setup.bak"
+# Written only if absent, so a rerun keeps the file as it was before the first edit (ADR-079).
+[ ! -f "$settings" ] || [ -e "$backup" ] || cp -p "$settings" "$backup"
 python3 - "$settings" "$journal" <<'PY'
 import json, os, sys
 path, journal = sys.argv[1], sys.argv[2]
