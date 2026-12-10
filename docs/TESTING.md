@@ -4784,10 +4784,7 @@ For a one-line navigational map of the older tests, see
     their first heading (five lifting-logbook `### Opening brief` stubs, one meta `## Opening Brief`, one
     `Opening brief:` under a heading); each holds that session's own opening request, not carried-forward
     context, and the rule leaves them citable.
-    The `FIDELITY` ratio is reported, never gated. The ADR-129 shell-write guard's
-    tokenizer misses a redirect to `"$WT"/sessions/meta/….stub.md` (a quoted variable glued to a literal
-    tail); that is pre-existing, outside this item, and tracked in
-    [dev-env#1127](https://github.com/brownm09/dev-env/issues/1127).
+    The `FIDELITY` ratio is reported, never gated.
 
     ```bash
     py -3 claude/scripts/tests/test_journal_compose_meta.py

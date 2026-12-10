@@ -371,9 +371,8 @@ unaffected:
 
 - **The Write tool cannot reach the target.** The harness refuses the coordinator's Write/Edit into the isolated
   compose worktree ([dev-env#1119](https://github.com/brownm09/dev-env/issues/1119)), and this guard blocks the
-  common Bash alternatives. One quoting form slips through today: a quoted variable glued to a literal tail,
-  `echo x > "$WT"/sessions/meta/….stub.md`, which the tokenizer reads as the target `$WT` (verified against this
-  guard on 2026-10-03; pre-existing, tracked in [dev-env#1127](https://github.com/brownm09/dev-env/issues/1127)).
+  common Bash alternatives. (One quoting form slipped through until Amendment 3: a quoted variable glued to a
+  literal tail, `echo x > "$WT"/sessions/meta/….stub.md`.)
   The helper's reason to exist does not depend on the guard's completeness. #1119 records that Bash writes
   (`cp`, `echo >`) are not restricted the way Write/Edit are, so a Bash write is possible; but it would have the
   coordinator author stub and manifest content by hand, whereas the point of a derived stub is that a script
@@ -389,3 +388,26 @@ unaffected:
 
 No other script-written journal content file is sanctioned by this amendment; a new one needs its own
 justification against the three points above.
+
+## Amendment 3 (2026-12-10): a redirect target is one shell word, quoted parts and all
+
+**Context.** `_shell_write_detect.next_token` read a redirect target that began with a quote only up to the
+closing quote, so `echo x > "$WT"/sessions/meta/….stub.md` was read as the target `$WT` and allowed, while the
+fully quoted and unquoted forms were blocked ([dev-env#1127](https://github.com/brownm09/dev-env/issues/1127)).
+`/journal-compose` writes every compose-worktree path in that glued form.
+
+**Decision.** `next_token` joins adjacent quoted and unquoted parts into one word, as the shell does, stripping
+the quotes and leaving variables unexpanded. The guard still keys on the literal path tail, so
+`"$WT"/sessions/meta/….stub.md` reduces to `$WT/sessions/meta/….stub.md` and matches. The same function feeds
+the ADR-138 guard, which decides on the written literal rather than the path, so its verdicts do not change.
+
+**Rejected alternative.** Expanding the variable from the hook's environment: the hook does not share the
+command's shell, so the value would often be wrong or empty, and the literal tail already carries the signal.
+
+**Calibration (ADR-144).** Known-bad: the three glued-quote rows in #1127, allowed before and blocked after.
+Known-good: `"$WT"/notes.txt`, still allowed, and every recorded Bash/PowerShell command under
+`~/.claude/projects` replayed through both guards with the old and new module: 110,147 distinct commands,
+journal-guard blocks 68 → 68 and content-guard blocks 2,552 → 2,552, no verdict changed. 22 of those commands
+use a glued-quote redirect shape (`>> "$TEMP/validate_full.log"`, quoted fragments inside `node -e`/`py -c`
+literals); all 22 stay allowed. No recorded command hit the gap, so the fix closes a latent hole rather than
+an observed one.

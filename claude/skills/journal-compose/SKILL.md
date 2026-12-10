@@ -1184,8 +1184,7 @@ below gates this step instead of a report.
 The helper is `C:/Users/brown/.claude/scripts/journal-compose-meta.py`; `$WT` is the compose
 worktree. It does every write into `$WT` itself: the harness refuses this session's Write/Edit into
 the compose worktree ([#1119](https://github.com/brownm09/dev-env/issues/1119)), and the shell-write
-hook blocks most Bash redirects to stub and manifest paths (one quoting form still slips through,
-[#1127](https://github.com/brownm09/dev-env/issues/1127) — do not rely on that gap)
+hook blocks Bash redirects to stub and manifest paths
 ([ADR-129 Amendment 2](https://github.com/brownm09/dev-env/blob/main/docs/adr/129-journal-shell-write-guard.md)).
 Use the Write tool only for the two scratch files below, never for anything under `$WT`.
 
