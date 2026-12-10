@@ -132,7 +132,7 @@ report_active() {
   local from="$pinned, a copy of $dev_env taken now"
   if [ -n "$head" ] && [ "$head" != "ref: refs/heads/main" ]; then
     echo "[cloud-setup] WARNING: $dev_env has $branch checked out, not main, so the copy holds"
-    echo "  that $branch's hooks and settings, and sessions here run them. To run main's:"
+    echo "  that branch's hooks and settings, and sessions here run them. To run main's:"
     echo "  git -C $dev_env checkout main && git -C $dev_env pull, then run this script again."
     from="$from (on $branch, see the warning above)"
   fi
