@@ -17,8 +17,8 @@ Supporting files:
   different repo). See Section 11 Pass 2 for the write path.
 - `~/.claude/scripts/journal-compose-meta.py` — the mechanical half of Step 6.7 (meta triggers →
   verified derived stubs → gated install of the composed meta journal) and of Step 10's tree-wide
-  clean check. It does the file I/O into the compose worktree that this session's Write/Edit cannot
-  ([#1119](https://github.com/brownm09/dev-env/issues/1119)). See Step 6.7.
+  clean check. It writes the derived stubs and manifest shards into the compose worktree, which
+  the shell-write hook keeps out of Bash redirects. See Step 6.7.
 
 ## Step 0 — Session isolation check
 
@@ -222,6 +222,25 @@ during the window before Step 1 writes the first per-project lock.
 The worktree is **detached** — deliberately, since `$SOURCE_BRANCH` may already be checked out
 as a named branch by a stub-writing session's own worktree. A detached checkout never contends
 for the branch ref.
+
+**Then enter it, when this session runs inside the engineering-journal repo**
+([dev-env#1119](https://github.com/brownm09/dev-env/issues/1119)). The app refuses a session's
+Write and Edit into any worktree of the session's own repo other than the one the session is in
+("belongs to a different worktree"), and applies the same rule to every subagent it spawns. The
+nightly routine starts inside an engineering-journal worktree, so `$WT`, a second worktree of the
+same repo, is refused unless the session moves into it. Check, as its own Bash call:
+
+```bash
+git rev-parse --path-format=absolute --git-common-dir
+```
+
+If it prints `C:/Users/brown/Git/engineering-journal/.git` (the session's directory is the
+canonical or any worktree of it), call the **`EnterWorktree` tool with `path` set to `$WT`'s
+literal path**. That makes `$WT` this session's own worktree, for the coordinator and every
+Phase 1 subagent, so Write and Edit reach it directly; Step 11 leaves it with `ExitWorktree`
+before removing it. Any other output (a dev-env session, or a folder that is not a repository)
+means skip this: the app does not restrict a worktree of a different repo. Every command in this
+skill uses absolute paths, so the move changes nothing else.
 
 **Push-failure rule (applies to every push from here through Step 10):** a push to
 `$SOURCE_BRANCH` rejected because the remote has moved means new stubs landed mid-compose. Do
@@ -1213,9 +1232,8 @@ below gates this step instead of a report.
 `sessions/meta/YYYY-MM-DD_*.stub.md` in the worktree.
 
 The helper is `C:/Users/brown/.claude/scripts/journal-compose-meta.py`; `$WT` is the compose
-worktree. It does every write into `$WT` itself: the harness refuses this session's Write/Edit into
-the compose worktree ([#1119](https://github.com/brownm09/dev-env/issues/1119)), and the shell-write
-hook blocks Bash redirects to stub and manifest paths
+worktree. It does every write into `$WT` itself: its `install` is the gate the composed meta
+journal must pass, and the shell-write hook blocks Bash redirects to stub and manifest paths
 ([ADR-129 Amendment 2](https://github.com/brownm09/dev-env/blob/main/docs/adr/129-journal-shell-write-guard.md)).
 Use the Write tool only for the two scratch files below, never for anything under `$WT`.
 
@@ -1332,14 +1350,14 @@ differently:
   project. (git failing inside `$WT` would stop Step 10 anyway.)
 
 Steps 7, 8, 8a, 8b, 9 and 9.5 then run for meta like any other project whenever `META_JOURNAL` is
-set — 8a and 8b included, so the stray-output scan covers meta's journal and folder README. Until
-[#1119](https://github.com/brownm09/dev-env/issues/1119) is fixed, its script-file recipe applies to
-meta's READMEs exactly as it does to every other project's. Step 9's existing `rm` globs consume the
+set — 8a and 8b included, so the stray-output scan covers meta's journal and folder README. Step 9's existing `rm` globs consume the
 derived stubs and manifest shards; they are untracked, so nothing about them reaches a commit.
 
 **The "Nth-plus consecutive tracked compose day" count for
 [dev-env#1119](https://github.com/brownm09/dev-env/issues/1119) is read, never derived from prose**
-([#1438](https://github.com/brownm09/dev-env/issues/1438)). When the day confirms an occurrence,
+([#1438](https://github.com/brownm09/dev-env/issues/1438)). An occurrence is a Write or Edit into
+`$WT` refused with "belongs to a different worktree"; since Step 0.6 enters `$WT`, a refusal means
+that step was skipped or failed, so say which. When the day confirms an occurrence,
 run `py -3 C:/Users/brown/.claude/scripts/journal-1119-count.py record "$WT/dev-env-1119-count.txt" YYYY-MM-DD`
 (first ever run: add `--base <N>`, the count the latest README prose states) and use its
 `ORDINAL=` in every README bullet and the meta journal, then `git add` the file with the commit's
@@ -2149,7 +2167,9 @@ Confirm `MERGED` before deleting the ref — if the merge call itself failed, st
 rather than deleting anything.
 
 **Clean up, in this order — the worktree must go first, since a branch checked out in a
-worktree cannot be deleted:**
+worktree cannot be deleted.** If Step 0.6 entered `$WT`, first call the **`ExitWorktree` tool
+with `action: "keep"`**: it returns the session to its starting directory and never removes a
+worktree entered by path, so the removal below stays the one that does.
 
 ```bash
 # 1. Remove the compose worktree

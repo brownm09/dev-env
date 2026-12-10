@@ -4620,6 +4620,15 @@ For a one-line navigational map of the older tests, see
     for another project, `../` traversal, empty fields, a non-object record. A record is a claim; the
     report says which claim failed and why, and a rejected record writes nothing.
 
+    **The coordinator enters its compose worktree** (dev-env#1119) —
+    `test_compose_session_enters_its_worktree_and_exits_before_removing_it`: Step 0.6 must decide by the
+    session's repository (`--git-common-dir`) and call `EnterWorktree` on `$WT` after `worktree add`, and
+    Step 11 must call `ExitWorktree` with `keep` before `worktree remove "$WT"`. Its known-bad case is the
+    pre-#1119 shape (create and remove, never enter); `origin/main`'s pre-fix `SKILL.md` reported all
+    three gaps when the test was written. What the app refuses, and that the entry lifts it for
+    subagents too, was probed by hand (ADR-082's 2026-12-10 addendum); no offline test can call the
+    app's tools.
+
     **Evidence has to discriminate** (`test_evidence_too_short_to_discriminate_is_rejected_by_name`): a
     verbatim match proves little when the quote is a letter. The PR #1126 review showed `e` and `PR`
     are substrings of every stub, so a fabricated record carrying either verified; evidence under

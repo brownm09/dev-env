@@ -726,6 +726,49 @@ the token-provenance and table-of-contents checks the issue's 2026-10-02 comment
 
 ---
 
+## Addendum (2026-12-10): the coordinator enters the compose worktree
+
+**Context.** [dev-env#1119](https://github.com/brownm09/dev-env/issues/1119): from 2026-09-28 on, every
+nightly compose had its Write and Edit into `$WT` refused ("belongs to a different worktree"), and
+worked around it by drafting in a scratch directory and copying with Bash or a script. Decision §1
+assumed the coordinator could write into the worktree it creates.
+
+**What the refusal is.** It is Claude Code's own isolation check, not a dev-env hook
+(`pre-tool-use-worktree-path-check.py` already allows a sibling worktree). Probed on 2026-12-10 from a
+session running in a dev-env worktree: Write into a second dev-env worktree was refused; Write into an
+engineering-journal worktree succeeded. So the app refuses only a *different worktree of the session's own
+repo*. The documentation describes the check for the main checkout and says it covers every subagent
+([worktrees: How Claude Code enforces isolation](https://code.claude.com/docs/en/worktrees.md)). The
+nightly routine starts inside an engineering-journal worktree, so `$WT` is always that case. After
+`EnterWorktree` with `path` set to the probe worktree
+([tools reference: EnterWorktree](https://code.claude.com/docs/en/tools-reference.md)), the session's
+Write and a Haiku subagent's Write and Edit into it all succeeded, and `ExitWorktree` with `keep` returned
+the session to its own worktree, which stayed writable.
+
+**Decision.** Step 0.6, after creating `$WT`, checks the session's repository
+(`git rev-parse --path-format=absolute --git-common-dir`). When it is engineering-journal, the coordinator
+calls `EnterWorktree` with `path` set to `$WT`, which makes `$WT` the session's own worktree for itself and
+its Phase 1 subagents. Step 11 calls `ExitWorktree` with `keep` before removing `$WT`; a worktree entered by
+path is never removed by that tool, so the existing `git worktree remove` stays the one removal. A session
+in any other repository skips both: its Write and Edit already reach `$WT`.
+
+**Alternatives rejected.** (1) Make the staging-and-copy workaround the documented path (the issue's
+option a): it keeps every write indirect and every README edit a hand-written script, for a restriction the
+skill can step out of. (2) Ask the user to launch the nightly task from a folder outside
+engineering-journal: it works (the probe shows it), but it depends on a task setting only the user can
+change and that nothing checks, and an attended `/journal-compose` from an engineering-journal session would
+still hit it. (3) Compose in the session's own worktree instead of creating `$WT`: the lock, the stale-run
+recovery and the cleanup are all keyed to `compose-YYYY-MM-DD`, and removing the session's own worktree at
+the end is not possible.
+
+**Consequences.** The meta helper still writes the derived stubs and gates the meta journal: its reasons
+(verified records, the shell-write hook) never depended on #1119. The `dev-env-1119-count.txt` counter
+(ADR-175) now records only a refusal, which means Step 0.6's entry was skipped or failed.
+`biweekly-retro`, `weekly-memory-audit` and the late-meta recovery runbook keep their staging folders; their
+own disposable worktrees could use the same entry.
+
+---
+
 ## References
 
 - `claude/skills/journal-compose/SKILL.md` — Step 0.6, 9.5, 6.5/6.6, and the Phase 2 coordinator
