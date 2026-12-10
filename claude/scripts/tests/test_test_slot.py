@@ -143,6 +143,14 @@ def test_default_slots_without_memory_uses_cores():
     assert ts.default_slots(16, None) == 2
 
 
+def test_available_memory_reads_proc_meminfo():
+    # The non-Windows path; the test-slot-linux CI job runs it (dev-env#1454).
+    if os.name == "nt" or not Path("/proc/meminfo").exists():
+        raise unittest.SkipTest("no /proc/meminfo on this platform")
+    gb = ts.available_memory_gb()
+    assert isinstance(gb, float) and gb > 0, gb
+
+
 def test_resolve_limit_env_wins_over_config():
     with tempfile.TemporaryDirectory() as d:
         cfg = Path(d) / "config.json"
