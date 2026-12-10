@@ -25,7 +25,10 @@ why, in section 3's form: a disclosed gap, not a missing section.
 Collect it once the UI works and the tests pass, before `/signoff`. When a later commit changes what
 the user sees, re-run every task that passes through the changed screen or output, and the
 accessibility check if that screen changed; a change nobody sees (a rename, a refactor) needs no
-re-run. Record the commit each re-run used (section 3).
+re-run. A screen is the whole page or view the change is on, not the one control that changed, and
+an output is the whole message or command output. So on a UI that is one page, every task passes
+through it, and a change anyone sees there (a label, say) re-runs every task and the accessibility
+check. Record the commit each re-run used (section 3).
 
 1. **Open the UI where nothing real is written:** a fixture or demo mode, a local server, a staging
    host, a scratch copy. The session starts it (a server, a demo) and gives the tester the URL; for
@@ -36,7 +39,12 @@ re-run. Record the commit each re-run used (section 3).
 2. **Write 3-5 tasks as the user's goals, not as steps.** "Approve the first one", not "click
    Approve merge". Cover the main path, and at least one error or edge path the design claims to
    handle: the session takes those claims from the issue and the design it worked from, and gives
-   the tester only the goal. Name no control the tester has to find. Order the tasks so one's result
+   the tester only the goal. Name no control the tester has to find. To lead the tester into an edge
+   path without naming it, either stage it in the fixture and give a plain goal ("Approve the PR
+   titled "Fix login"", where that PR has already merged), or give the user's situation that leads
+   there ("You're in a hurry: ask the author of "Trim journal stubs" for changes now, and explain
+   what you want in a comment later", to meet an empty request being refused). Never say what
+   should happen ("check that it's refused"). Order the tasks so one's result
    doesn't change what a later one refers to (approving "the first" may move "the second" up), or
    name each item by something that stays put, such as its title. When the design claims more
    edge paths than the tasks can cover, pick the ones a user is likeliest to meet and the ones that
