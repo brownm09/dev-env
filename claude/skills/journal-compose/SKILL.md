@@ -1660,7 +1660,8 @@ fi
 - **Exit 1:** each line names a README and the rule it breaks (a second `**Recent**`/`**Open:**`/
   `**Next:**` bullet, an undated `**Recent:**` label, a `(Previously:` chain, a line of only `)`,
   more than one "Where to start next session" or dated day paragraph, a dropped link to
-  `progress-history.md`, or an Entries row dated before the row above it). A `note:` line about
+  `progress-history.md`, an Entries row dated before the row above it, or no dated Entries rows
+  at all, which means the table's format changed and the checker needs updating). A `note:` line about
   a long Progress Summary is a prompt to check it, not a failure. For an Entries row out of
   order, which a clean 3-way merge in Step 10.5 can produce (dev-env#1177), move the row to its
   place by date and delete nothing. Otherwise rewrite that part of the README to one
