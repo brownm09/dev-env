@@ -202,3 +202,20 @@ on this machine, 2026-11-07):
   gaps, but it widens the advisory and changes the once-per-session resolution in `main()`, so it
   needs its own calibration. The replay found 4 such actions (1 create, 3 merges):
   [dev-env#1349](https://github.com/brownm09/dev-env/issues/1349).
+
+## Amendment (2026-12-10): an errored call fires even when the session has attachments
+
+[dev-env#1349](https://github.com/brownm09/dev-env/issues/1349) took up the alternative the
+previous amendment rejected.
+
+**Decision.** A PostToolUse attachment now vouches only for calls that did not error. With an
+attachment present, a detected board action is kept only when its call is marked `is_error`, since
+PostToolUse never runs for one. `main()` no longer marks a session resolved on seeing an
+attachment, so a failed create later in the session is still caught; a session with nothing to
+advise is re-scanned at each Stop (a local file read).
+
+**Tradeoff.** More real gaps are caught (the replay found 1 create and 3 merges). An errored merge
+that did not merge can fire falsely, because the detector excludes only known hard-failure text;
+the advisory label says the call exited non-zero and claims nothing more. Revert by restoring the
+early `return None` on an attachment in `should_emit` and the resolve-on-attachment branch in
+`main()`.

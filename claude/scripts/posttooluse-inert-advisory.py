@@ -25,10 +25,10 @@ guard plus a per-session sentinel), then exits 0.
 Detection (no `gh` calls, no `project` scope — purely the transcript the Stop
 payload points at):
 
-  fire  ==  zero transcript `attachment` records carry
-            `attachment.hookEvent == "PostToolUse"`
-            AND a dev-env (project #3) board action is present whose call either
-            is marked `is_error`, or started after the session's
+  fire  ==  a dev-env (project #3) board action is present whose call either
+            is marked `is_error` (whatever the rest of the session shows), or,
+            when zero transcript `attachment` records carry
+            `attachment.hookEvent == "PostToolUse"`, started after the session's
             `bash_state_<session-id>.json` was last written (or there is no file).
 
 The harness writes an `attachment` record whenever a hook produces output; a
@@ -46,17 +46,19 @@ False-positive guards:
     whose output carries a `github.com/brownm09/dev-env/(issues|pull)/N` URL (a
     guaranteed post-tool-use.py exit-2 in a healthy session), or a `gh pr merge`
     for a dev-env PR with no hard-merge-failure in its output.
-  * Because **any** PostToolUse attachment all session ⇒ stay silent, the
-    legitimate different-repo / no-config silent-skip paths (ADR-049) can never
-    trip it: in a healthy session at least one PostToolUse hook leaves a record.
+  * Because **any** PostToolUse attachment all session ⇒ stay silent for calls
+    that did not error (dev-env#1349), the legitimate different-repo / no-config
+    silent-skip paths (ADR-049) can never trip it: in a healthy session at least
+    one PostToolUse hook leaves a record. Only an `is_error` call is judged
+    despite an attachment, because PostToolUse never runs for one.
   * gh's "Squashed and merged" success marker is *not* preserved in the
     transcript (it goes to stderr), so merge detection keys off the command +
     dev-env PR scope + absence of a hard-merge-failure, treating the issue-#275
     worktree cleanup-failure tail as a successful merge.
 
-Fires at most once per session; once it has advised or confirmed the session is
-healthy (any PostToolUse attachment present), a scratch sentinel short-circuits the
-transcript re-scan on later Stops. The advisory blocks once (exit 2 + stderr); the
+Fires at most once per session; once it has advised, a scratch sentinel
+short-circuits the transcript re-scan on later Stops. A session with nothing to
+advise is re-scanned at every Stop, attachment or not (dev-env#1349). The advisory blocks once (exit 2 + stderr); the
 `stop_hook_active` loop guard prevents a re-block on the immediate continuation, and
 `mark_resolved` runs *after* the stderr emission so a failed delivery leaves the
 session unresolved to retry on the next Stop (dev-env#629). Every other path exits 0.
@@ -345,8 +347,8 @@ def format_advisory(actions: list[dict]) -> str:
     # ASCII (`->`, `-`, no emoji) keeps the sanitizer a no-op here.
     labels = "\n".join(f"    - {a['action']}: {a['label']}" for a in actions)
     return (
-        "[posttooluse-inert] No PostToolUse hook output was recorded this session, so "
-        "GitHub Project #3 automation may have been skipped (ADR-053).\n"
+        "[posttooluse-inert] No PostToolUse hook output was recorded after the call(s) "
+        "below, so GitHub Project #3 automation may have been skipped (ADR-053).\n"
         "  Board-relevant gh command(s) ran with no PostToolUse output:\n"
         f"{labels}\n"
         "  Possibly missing: board add (create) / Done-move + usage snapshot (merge).\n"
