@@ -432,6 +432,8 @@ file_hasnt "$WT" "sessions/proj/README.md" "2026-12-02 day" "F1. the earlier day
 file_has "$WT" README.md "**Recent (2026-12-03):** did 2026-12-03 (main)." "F1. root keeps the later Recent bullet"
 file_hasnt "$WT" README.md "open 2026-12-02" "F1. root drops the earlier Open bullet"
 contains "F1. each choice is named" "$OUT" "kept origin/main 2026-12-03 over draft 2026-12-02"
+contains "F1. the note shows what was dropped" "$OUT" "dropped: The 2026-12-02 day did work 2026-12-02 (draft)."
+missing "F1. no carriage return inside a README_NOTE line" "$OUT" $'\r'
 UNSTAGED=$(git -C "$WT" diff --name-only)
 eq "F1. resolved READMEs are staged" "${UNSTAGED:-none}" "none"
 no_markers "$WT" "F1. no conflict markers"

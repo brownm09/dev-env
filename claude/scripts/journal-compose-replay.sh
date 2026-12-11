@@ -182,17 +182,26 @@ resolve_readme() {
   local out rc
   show_blob "$MERGE_BASE" "$1" "$BASE_TMP" && show_blob "$PREV" "$1" "$PREV_TMP" \
     && show_blob "origin/main" "$1" "$MAIN_TMP" || return 1
+  # stderr too, so a resolver crash reaches the note rather than vanishing; CRs stripped,
+  # since a Windows pipe can carry them into the one-line note.
   out=$("${PYTHON[@]}" "$README_MERGE" "$(readme_kind "$1")" \
-          "$BASE_TMP" "$PREV_TMP" "$MAIN_TMP" "$MERGED_TMP")
+          "$BASE_TMP" "$PREV_TMP" "$MAIN_TMP" "$MERGED_TMP" 2>&1)
   rc=$?
+  out=${out//$'\r'/}
+  out=${out//$'\n'/; }
   if [ "$rc" -eq 0 ]; then
     cp "$MERGED_TMP" "$WT/$1" || return 1
     git -C "$WT" add -- "$1" || return 1
     add README_RESOLVED "$1"
-    README_NOTES+=("$1: ${out//$'\n'/; }")
-  else
+    README_NOTES+=("$1: $out")
+  elif [ "$rc" -eq 3 ]; then
     add MANUAL "$1"
-    README_NOTES+=("$1: not resolved (exit $rc): ${out//$'\n'/; }")
+    README_NOTES+=("$1: not resolved (exit 3): $out")
+  else
+    # Not a refusal: the resolver itself failed (crash, no python, git error). Still manual,
+    # but say so, or a broken resolver would pass for an ordinary refusal compose after compose.
+    add MANUAL "$1"
+    README_NOTES+=("$1: RESOLVER ERROR (exit $rc), fix _journal_readme_merge.py: $out")
   fi
 }
 
@@ -320,6 +329,7 @@ if [ -n "$MANUAL" ]; then
   {
     echo "STOP: origin/main also changed the path(s) below since the merge base, and the"
     echo "      3-way merge could not resolve them. They still hold origin/main's content."
+    echo "      For a README, its README_NOTE line above says why the date resolver refused it."
     echo "      Reconcile each by hand (re-apply the day's composed additions on top of"
     echo "      origin/main's version), 'git -C \"\$WT\" add' them, and only then commit:"
     for P in $MANUAL; do echo "        $P"; done

@@ -2037,12 +2037,15 @@ produces (dev-env#1598, ADR-104 Amendment 5): both sides' Entries rows are merge
 draft added placed by date after `origin/main`'s; and where both sides replaced the same one-day
 block (a folder README's day paragraph with its "Where to start" line, a top-level project's
 `**Recent**`/`**Open:**`/`**Next:**` bullets, or the start-here block), the side with the later
-date is kept whole. Its `README_NOTE` names each choice. Check it is the right call: the
+date is kept whole. Its `README_NOTE` names each choice and quotes, after `dropped:`, the text it
+left out. Check it is the right call: the
 later-dated side is the more current one only if each compose wrote that block from the state
 it saw, so if the earlier day's compose added something the later one lacks (an Open item, a
 "Where to start" pointer), carry it into the kept block by hand before committing. Any other
 conflict in the file, equal dates, an edited or removed Entries row, or an `origin/main` table not
 oldest first, is refused: the README stays on `MANUAL_RECONCILE` with a `README_NOTE` saying why.
+A note reading `RESOLVER ERROR` means the resolver itself failed, not a refusal: reconcile that
+README by hand and file a dev-env issue against `_journal_readme_merge.py` with the note.
 
 **Exit-code rule — do not commit until this is 0.**
 

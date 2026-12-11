@@ -137,6 +137,83 @@ class DayBlock(unittest.TestCase):
         self.assertIn("Proj is a draft project.", text)
 
 
+class ReviewShapes(unittest.TestCase):
+    """The shapes PR #1627's review found resolving wrongly instead of refusing."""
+
+    TAB = "## Entries\n\n| Date | S |\n|---|---|\n| 2026-12-01 | a |\n"
+
+    def test_region_added_by_both_sides_at_different_lines_refuses(self):
+        head = "# P\n\n## Progress Summary\n\nDesc.\n\n"
+        mid = "Earlier: [h](progress-history.md).\n\n"
+        base = head + mid + self.TAB
+        draft = head + "The 2026-12-09 day D.\n\n" + mid + self.TAB
+        main = head + mid + "The 2026-12-05 day M.\n\n" + self.TAB
+        with self.assertRaises(m.Refuse) as cm:
+            m.merge("folder", base, draft, main)
+        self.assertIn("written 2 times", str(cm.exception))
+
+    def test_root_section_bullets_added_twice_refuses(self):
+        def r(sec):
+            return "# J\n\n## Projects\n\n### a\n\n**Recent (2026-12-01):** r\n\n### b\n\n" + sec + "\n"
+        base = r("b desc.\n\n**Repo:** x")
+        draft = r("**Recent (2026-12-09):** rd\n**Open:** od\n\nb desc.\n\n**Repo:** x")
+        main = r("b desc.\n\n**Recent (2026-12-05):** rm\n**Open:** om\n\n**Repo:** x")
+        with self.assertRaises(m.Refuse):
+            m.merge("root", base, draft, main)
+
+    def test_winner_keeps_its_where_to_start_when_loser_dropped_it(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS + [("2026-12-09", "d")], day="The 2026-12-09 day did D.",
+                       wts="**Where to start next session:** WD.")
+        main = folder(BASE_ROWS + [("2026-12-05", "m")], day="The 2026-12-05 day did M.", wts=None)
+        text, _ = m.merge("folder", base, draft, main)
+        self.assertIn("The 2026-12-09 day did D.", text)
+        self.assertIn("**Where to start next session:** WD.", text)
+        self.assertNotIn("did M.", text)
+
+    def test_heading_form_where_to_start_moves_with_its_day(self):
+        def f(day, ptr):
+            return (f"# P\n\n## Progress Summary\n\nThe {day} day did {day}.\n\n"
+                    f"## Where to Start Next Session\n\nSee {ptr}.\n\n" + self.TAB)
+        base, draft, main = f("2026-12-01", "W1"), f("2026-12-03", "WD"), f("2026-12-05", "WM")
+        text, _ = m.merge("folder", base, draft, main)
+        self.assertIn("did 2026-12-05", text)
+        self.assertIn("See WM.", text)
+        self.assertNotIn("See WD.", text)
+        # Only the older side changed the pointer: the newer side's whole block still wins.
+        main_old_ptr = f("2026-12-05", "W1")
+        text, _ = m.merge("folder", base, draft, main_old_ptr)
+        self.assertIn("See W1.", text)
+        self.assertNotIn("See WD.", text)
+
+    def test_bullet_continuation_line_refuses(self):
+        def r(day, sub):
+            return (f"# J\n\n## Projects\n\n### a\n\n**Recent ({day}):** r{day}\n**Open:** o\n"
+                    f"**Next:** n{day}\n  - sub {sub}\n**Repo:** x\n")
+        with self.assertRaises(m.Refuse) as cm:
+            m.merge("root", r("2026-12-01", "S"), r("2026-12-09", "SD"), r("2026-12-05", "SM"))
+        self.assertIn("continue onto another line", str(cm.exception))
+
+    def test_note_names_the_dropped_block(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS, day="The 2026-12-02 day did D.", wts="**Where to start next session:** D.")
+        main = folder(BASE_ROWS, day="The 2026-12-03 day did M.", wts="**Where to start next session:** M.")
+        _, notes = m.merge("folder", base, draft, main)
+        self.assertIn("dropped: The 2026-12-02 day did D. / **Where to start next session:** D.", notes[0])
+
+    def test_merge_file_error_is_not_a_conflict(self):
+        real = m.subprocess.run
+
+        def fake(*a, **k):
+            return m.subprocess.CompletedProcess(a, 255, b"", b"boom")
+        m.subprocess.run = fake
+        try:
+            with self.assertRaises(RuntimeError):
+                m._merge_skeleton(["a"], ["b"], ["c"])
+        finally:
+            m.subprocess.run = real
+
+
 class Root(unittest.TestCase):
     def test_later_project_block_and_start_here_win(self):
         base = root({"a": ("2026-12-01", "a1", "a1"), "b": ("2026-12-01", "b1", "b1")})

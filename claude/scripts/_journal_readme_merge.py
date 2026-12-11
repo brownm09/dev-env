@@ -46,6 +46,8 @@ WTS = re.compile(
     re.IGNORECASE,
 )
 BULLET = re.compile(r"^(?:[-*]\s+)?\*\*(Recent \((\d{4}-\d{2}-\d{2})\)|Recent|Open|Next):\*\*")
+# Any other bold-labelled field line in a project section (`**Repo:**`, `**Journal:**`).
+FIELD = re.compile(r"^(?:[-*]\s+)?\*\*[^*\n]+:\*\*")
 START_BEGIN = "<!-- start-here:begin -->"
 START_END = "<!-- start-here:end -->"
 LAST_COMPOSED = re.compile(r"\*\*Last composed:\*\*\s*(\d{4}-\d{2}-\d{2})")
@@ -96,31 +98,40 @@ def decompose_folder(text):
     if rows:
         if rows != list(range(rows[0], rows[-1] + 1)):
             raise Refuse("Entries rows are not one contiguous block")
-        regions["entries"] = ("entries", [lines[i] for i in rows], None)
+        regions["entries"] = (tuple(lines[i] for i in rows), None)
         spans.append((rows[0], rows[-1] + 1, "entries"))
-    day = []
-    wts = []
-    for start, end in _paragraphs(lines):
-        first = lines[start]
-        if first.startswith("|"):
-            continue
-        if DATED.match(first):
-            day.append((start, end))
-        elif WTS.match(first):
-            wts.append((start, end))
-    if len(day) > 1 or len(wts) > 1:
+    paragraphs = [(s, e) for s, e in _paragraphs(lines) if not lines[s].startswith("|")]
+    day = [(s, e) for s, e in paragraphs if DATED.match(lines[s])]
+    wts_at = [i for i, line in enumerate(lines) if WTS.match(line)]
+    if len(day) > 1 or len(wts_at) > 1:
         raise Refuse("more than one dated day paragraph or 'Where to start' line")
-    if day or wts:
+    wts = None
+    if wts_at:
+        w = wts_at[0]
+        if lines[w].startswith("#"):
+            # Heading form (`## Where to Start Next Session`): its text runs to the next heading.
+            end = w + 1
+            while end < len(lines) and not lines[end].startswith("#"):
+                end += 1
+            while end > w + 1 and lines[end - 1].strip() == "":
+                end -= 1
+            wts = (w, end)
+        else:
+            wts = next(((s, e) for s, e in paragraphs if s == w), None)
+            if wts is None:
+                raise Refuse("'Where to start' is not the start of a paragraph")
+    # The day paragraph and its "Where to start" are ONE region, so the side whose date wins
+    # always brings both and the skeleton can't keep one side's half (dev-env#1598 review).
+    if day and wts:
+        if wts[0] < day[0][1] or any(lines[i].strip() for i in range(day[0][1], wts[0])):
+            raise Refuse("'Where to start' does not directly follow the dated day paragraph")
+        span = (day[0][0], wts[1])
+    else:
+        span = day[0] if day else wts
+    if span:
         date = DATED.match(lines[day[0][0]]).group(1) if day else None
-        value = (
-            "\n".join(lines[day[0][0]:day[0][1]]) if day else None,
-            "\n".join(lines[wts[0][0]:wts[0][1]]) if wts else None,
-        )
-        regions["day"] = ("block", value, date)
-        if day:
-            spans.append((day[0][0], day[0][1], "day"))
-        if wts:
-            spans.append((wts[0][0], wts[0][1], "day.wts"))
+        regions["day"] = (tuple(lines[span[0]:span[1]]), date)
+        spans.append((span[0], span[1], "day"))
     return _cut(lines, spans), regions
 
 
@@ -137,7 +148,7 @@ def decompose_root(text):
             raise Refuse("start-here markers are out of order")
         block = lines[b:e + 1]
         dates = [m.group(1) for m in map(LAST_COMPOSED.search, block) if m]
-        regions["start-here"] = ("block", ("\n".join(block),), dates[0] if len(dates) == 1 else None)
+        regions["start-here"] = (tuple(block), dates[0] if len(dates) == 1 else None)
         spans.append((b, e + 1, "start-here"))
     in_projects = False
     section = None
@@ -162,13 +173,18 @@ def decompose_root(text):
             continue
         if idx != list(range(idx[0], idx[-1] + 1)):
             raise Refuse(f"'{section}' Recent/Open/Next bullets are not consecutive lines")
+        after = lines[idx[-1] + 1] if idx[-1] + 1 < len(lines) else ""
+        if after.strip() and not FIELD.match(after):
+            # A continuation line or sub-item would stay in the skeleton and could be kept
+            # from the other side than the bullets it belongs to.
+            raise Refuse(f"'{section}' Recent/Open/Next bullets continue onto another line")
         bullets = [lines[i] for i in idx]
         labels = [BULLET.match(b).group(1).split(" ")[0] for b in bullets]
         if len(set(labels)) != len(labels):
             raise Refuse(f"'{section}' has a repeated Recent/Open/Next bullet")
         dated = [BULLET.match(b).group(2) for b in bullets if BULLET.match(b).group(2)]
         key = "project:" + section
-        regions[key] = ("block", tuple(bullets), dated[0] if dated else None)
+        regions[key] = (tuple(bullets), dated[0] if dated else None)
         spans.append((idx[0], idx[-1] + 1, key))
     return _cut(lines, spans), regions
 
@@ -208,26 +224,31 @@ def merge_entries(base, draft, main):
     return result, f"Entries: {inserted} draft row(s) added to origin/main's {len(main)}"
 
 
-def resolve(kind, key, base, draft, main):
-    """Resolve one region from its three versions; returns (value, note or None)."""
-    b, d, m = (v[1] if v else None for v in (base, draft, main))
+def _dropped(lines):
+    """The discarded block as one line, so the compose PR body shows what was dropped."""
+    return " / ".join(line.strip() for line in lines if line.strip())
+
+
+def resolve(key, base, draft, main):
+    """Resolve one region from its three (lines, date) versions; returns (lines, note or None)."""
+    b, d, m = (v[0] if v else None for v in (base, draft, main))
     if d == b:
         return m, None
     if m == b or d == m:
         return d, None
-    if kind == "entries":
+    if key == "entries":
         if b is None or d is None or m is None:
             raise Refuse("Entries table added or removed on one side")
         return merge_entries(b, d, m)
-    d_date = draft[2] if draft else None
-    m_date = main[2] if main else None
+    d_date = draft[1] if draft else None
+    m_date = main[1] if main else None
     if not d_date or not m_date:
         raise Refuse(f"'{key}' changed on both sides and one side has no date")
     if d_date == m_date:
         raise Refuse(f"'{key}' changed on both sides with the same date {d_date}")
     if d_date > m_date:
-        return d, f"{key}: kept draft {d_date} over origin/main {m_date}"
-    return m, f"{key}: kept origin/main {m_date} over draft {d_date}"
+        return d, f"{key}: kept draft {d_date} over origin/main {m_date}; dropped: {_dropped(m)}"
+    return m, f"{key}: kept origin/main {m_date} over draft {d_date}; dropped: {_dropped(d)}"
 
 
 def _merge_skeleton(base, draft, main):
@@ -240,8 +261,13 @@ def _merge_skeleton(base, draft, main):
                 f.write("\n".join(lines).encode("utf-8"))
             paths.append(p)
         proc = subprocess.run(["git", "merge-file", "-p", *paths], capture_output=True)
-        if proc.returncode != 0:
+        # merge-file exits with the conflict count (capped at 127), or negative (255 here) on
+        # an error, which must not be reported as a conflict.
+        if 1 <= proc.returncode <= 127:
             return None
+        if proc.returncode != 0:
+            raise RuntimeError(f"git merge-file failed ({proc.returncode}): "
+                               f"{proc.stderr.decode('utf-8', 'replace').strip()}")
         return proc.stdout.decode("utf-8").split("\n")
 
 
@@ -257,36 +283,26 @@ def merge(kind, base_text, draft_text, main_text):
     resolved = {}
     notes = []
     for key in sorted(set(rb) | set(rd) | set(rm)):
-        kinds = {r[key][0] for r in (rb, rd, rm) if key in r}
-        value, note = resolve(kinds.pop(), key, rb.get(key), rd.get(key), rm.get(key))
+        value, note = resolve(key, rb.get(key), rd.get(key), rm.get(key))
         resolved[key] = value
         if note:
             notes.append(note)
+    # Each region must land in exactly one placeholder. When base lacks a region and both
+    # sides add it at different lines, merge-file keeps both placeholders (the region would
+    # be written twice); when the side that wins a region's date had it and the skeleton
+    # dropped its placeholder, it would be lost. Either is a shape this module doesn't know.
+    keys = [line[len(MARK):-len(MARK)] for line in skeleton
+            if line.startswith(MARK) and line.endswith(MARK)]
+    for key in set(keys) | {k for k, v in resolved.items() if v is not None}:
+        if keys.count(key) != (resolved.get(key) is not None):
+            raise Refuse(f"'{key}' would be written {keys.count(key)} times, not once")
     out = []
     for line in skeleton:
-        if line.startswith(MARK) and line.endswith(MARK) and len(line) > 2 * len(MARK):
-            key = line[len(MARK):-len(MARK)]
-            if key == "entries":
-                out.extend(resolved["entries"] or [])
-            elif key == "day.wts":
-                wts = (resolved.get("day") or (None, None))[1]
-                if wts is not None:
-                    out.append(wts)
-            elif key == "day":
-                para = (resolved.get("day") or (None, None))[0]
-                if para is not None:
-                    out.append(para)
-            elif key in resolved:
-                if resolved[key] is not None:
-                    out.extend(resolved[key])
-            else:
-                raise Refuse(f"placeholder {key} has no region")
+        if line.startswith(MARK) and line.endswith(MARK):
+            out.extend(resolved[line[len(MARK):-len(MARK)]])
         else:
             out.append(line)
-    text = "\n".join(out)
-    if MARK in text:
-        raise Refuse("a placeholder survived the merge")
-    return text, notes
+    return "\n".join(out), notes
 
 
 def _read(path):
@@ -295,6 +311,10 @@ def _read(path):
 
 
 def main(argv):
+    # The replay reads these lines through a pipe: UTF-8 and LF on every platform, never the
+    # cp1252 console default or a CRLF that would land inside a README_NOTE line.
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(encoding="utf-8", newline="\n")
     if len(argv) != 6 or argv[1] not in ("root", "folder"):
         print("usage: _journal_readme_merge.py <root|folder> <base> <draft> <main> <out>", file=sys.stderr)
         return 1
@@ -309,6 +329,9 @@ def main(argv):
     except Refuse as exc:
         print(f"REFUSED: {exc}")
         return 3
+    except (OSError, RuntimeError) as exc:  # git missing or merge-file failing: not a refusal
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     with open(out, "wb") as f:
         f.write(text.encode("utf-8"))
     for note in notes:

@@ -448,14 +448,20 @@ consecutive Recent/Open/Next bullets; the start-here block), leaving a placehold
 3-way-merges what is left with `git merge-file`. Then each region resolves on its own: one side
 changed it, take that side; both added Entries rows, take `origin/main`'s rows plus each row the
 draft added, placed after the last row dated on or before it; both replaced a one-day block, keep
-the side with the later date, whole. The replay reports such a path on `README_RESOLVED`, with a
-`README_NOTE:` line naming each choice for the compose PR body.
+the side with the later date, whole. A folder's day paragraph and its "Where to start" line, in
+either its paragraph or its heading form, are one region, so the two always move together. Before
+writing, the resolver checks that each region's placeholder survived the skeleton merge exactly
+once, so a region both sides moved or added is refused rather than written twice. The replay
+reports such a path on `README_RESOLVED`, with a `README_NOTE:` line naming each choice and quoting
+the text it dropped, for the compose PR body.
 
 It refuses, and the path stays on `MANUAL_RECONCILE` with a `README_NOTE` saying why, when:
 anything outside the regions changed on both sides in a way `merge-file` can't merge; the two
 dates are equal or one is missing; a side edited or removed an Entries row rather than only
 adding; `origin/main`'s rows are not oldest first; or a region appears twice (two dated day
-paragraphs, a repeated bullet). So a format change in engineering-journal that this module
+paragraphs, a repeated bullet, a bullet that continues onto another line, a "Where to start"
+line that doesn't follow its day paragraph). A resolver crash is reported differently, as
+`RESOLVER ERROR`, so a bug isn't mistaken for a refusal. So a format change in engineering-journal that this module
 doesn't know shows up as a refusal, never as a wrong file, and `check-readme-format.js` still
 runs on the result before the commit.
 
@@ -477,6 +483,10 @@ day's. One difference was not the resolver's: the 2026-12-09 compose never wrote
 top-level bullets for three projects, and the person reconciling added them by hand, so the
 resolver, given only what the two sides held, kept `origin/main`'s newer 2026-12-08 bullets.
 SKILL.md Step 10.5 asks the composing session to check each `README_NOTE` for that kind of gap.
+The re-cast inputs were built in a scratch harness and not kept; the method and per-file results
+are in the engineering-journal report `sessions/dev-env/reports/2026-12-11-readme-replay-calibration.md`.
+It was run again after the review fixes (one day region, placeholder-once check, more refusals)
+and gave the same eight results.
 
 **Alternatives rejected.**
 
