@@ -36,7 +36,7 @@ Never call AskUserQuestion. Run fully autonomously.
 py -3 ~/.claude/scripts/routine-host-check.py
 ```
 
-If it exits non-zero, stop: make its message this run's result and do nothing else. On exit 0, continue.
+If it exits non-zero, stop: make its message this run's result and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
 
 ## Step 0 — Sync the working tree
 

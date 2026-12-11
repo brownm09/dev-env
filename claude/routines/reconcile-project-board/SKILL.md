@@ -34,7 +34,7 @@ required field)**.
 py -3 ~/.claude/scripts/routine-host-check.py
 ```
 
-If it exits non-zero, stop: make its message this run's result and do nothing else. On exit 0, continue.
+If it exits non-zero, stop: make its message this run's result and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
 
 **Why:** `post-tool-use.py` auto-adds each newly-created issue to its repo's board, but
 it only runs when PostToolUse runs for the create call: a chain that exits non-zero runs none, and

@@ -30,7 +30,7 @@ Delete the tile shards whose paired issue is closed. Run **fully autonomously**:
 py -3 ~/.claude/scripts/routine-host-check.py
 ```
 
-If it exits non-zero, stop: make its message this run's result and do nothing else. On exit 0, continue.
+If it exits non-zero, stop: make its message this run's result and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
 
 **Why:** the session-start hook `reconcile-pending-tiles.py` prunes closed tiles, but its batched
 read reaches only each repo's newest ~200 issue/PR numbers, so a shard for an older issue that

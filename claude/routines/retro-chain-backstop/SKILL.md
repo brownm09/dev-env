@@ -41,7 +41,7 @@ approval.
 py -3 ~/.claude/scripts/routine-host-check.py
 ```
 
-If it exits non-zero, stop: make its message this run's result and do nothing else. On exit 0, continue.
+If it exits non-zero, stop: make its message this run's result and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
 
 **Why:** the CHAIN mechanism [dev-env#967](https://github.com/brownm09/dev-env/issues/967) built is
 entirely prompt-carried -- it breaks silently and permanently on a dismissed chip, a compacted

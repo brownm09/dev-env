@@ -36,7 +36,7 @@ autonomously** — never call `AskUserQuestion`, never wait for input, never pro
 py -3 ~/.claude/scripts/routine-host-check.py
 ```
 
-If it exits non-zero, stop: make its message this run's result and do nothing else. On exit 0, continue.
+If it exits non-zero, stop: make its message this run's result and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
 
 **Objective:** Every other Sunday, read the trailing 4 weeks of composed daily journal entries
 across all projects, synthesize a retrospective (what went well, where to push back, recommended
