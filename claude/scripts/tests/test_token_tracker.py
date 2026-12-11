@@ -315,6 +315,32 @@ def test_aggregate_session_reads_normal_file() -> str:
     return "aggregate_session extracts all fields from a normal transcript"
 
 
+def test_aggregate_session_compaction_copies() -> str:
+    # dev-env#1566: /compact re-appends earlier records, same uuids and message
+    # ids, with their original timestamps, before its compact_boundary. The last
+    # assistant timestamp by file position is then an old one.
+    def turn(uid: str, mid: str, ts: str, out: int) -> str:
+        return json.dumps({
+            "type": "assistant", "uuid": uid, "timestamp": ts,
+            "message": {"id": mid, "model": "claude-opus-4-6", "usage": {
+                "input_tokens": 100, "output_tokens": out,
+                "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}},
+        })
+    first = turn("a1", "m1", "2026-12-01T10:00:00.000Z", 10)
+    last = turn("a2", "m2", "2026-12-01T12:00:00.000Z", 20)
+    boundary = json.dumps({"type": "system", "subtype": "compact_boundary",
+                           "uuid": "b1", "timestamp": "2026-12-01T13:00:00.000Z"})
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "session-abc.jsonl"
+        path.write_text("\n".join([first, last, first, boundary]) + "\n", encoding="utf-8")
+        data = tt.aggregate_session(path)
+    assert data["last_turn_ts"] == "2026-12-01T12:00:00.000Z", data["last_turn_ts"]
+    assert data["first_turn_ts"] == "2026-12-01T10:00:00.000Z", data["first_turn_ts"]
+    assert data["turn_count"] == 2, data["turn_count"]
+    assert data["tokens"]["output_tokens"] == 30, data["tokens"]
+    return "a re-appended copy neither moves last_turn_ts back nor counts twice"
+
+
 def test_aggregate_session_non_utf8_returns_safe_defaults() -> str:
     # dev-env#804: a non-UTF-8 main transcript made the pre-fix unguarded
     # open(...) + iteration raise UnicodeDecodeError, propagating out of main() and
@@ -548,6 +574,7 @@ def main() -> int:
         ("_count_turns: reads normal file", test_count_turns_reads_normal_file),
         ("_count_turns: non-UTF-8 -> zeroed defaults", test_count_turns_non_utf8_returns_zeroed_defaults),
         ("aggregate_session: reads normal file", test_aggregate_session_reads_normal_file),
+        ("aggregate_session: /compact copies", test_aggregate_session_compaction_copies),
         ("aggregate_session: non-UTF-8 -> safe defaults", test_aggregate_session_non_utf8_returns_safe_defaults),
         ("aggregate_session: nested hourly writes priced", test_aggregate_session_prices_nested_hourly_writes),
         ("synthetic last record keeps the real model", test_synthetic_last_record_keeps_the_real_model),

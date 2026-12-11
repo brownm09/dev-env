@@ -68,7 +68,10 @@ def process_transcript(transcript_path: Path) -> dict | None:
                 if ts:
                     if first_ts is None:
                         first_ts = ts
-                    last_ts = ts
+                    # The newest, as in token-tracker.py: /compact re-appends
+                    # earlier records with their original timestamps (dev-env#1566).
+                    if last_ts is None or ts > last_ts:
+                        last_ts = ts
 
     if turn_count == 0:
         return None  # no useful data
