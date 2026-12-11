@@ -16,10 +16,14 @@ clean and eligible. run_script() always passes --repo-path, but that flag is par
 code under test, so a test must call assert_targets_repo() on a --dry-run's output before
 any live run: a script that ignored --repo-path would otherwise act on the real dev-env repo.
 """
+import atexit
 import contextlib
 import io
 import os
+import shutil
+import stat
 import subprocess
+import tempfile
 import unittest.mock
 import sys
 import time
@@ -42,8 +46,29 @@ def _env() -> dict:
     return env
 
 
+_TEMPLATES: "dict[str, Path]" = {}
+
+
+def _rmtree(path: Path) -> None:
+    def clear_readonly(func, p, _exc):  # git writes its object files read-only
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    hook = "onexc" if sys.version_info >= (3, 12) else "onerror"
+    shutil.rmtree(path, **{hook: clear_readonly})
+
+
+def _template(default_branch: str) -> Path:
+    """One built fixture per default branch per process, removed at exit."""
+    if default_branch not in _TEMPLATES:
+        root = Path(tempfile.mkdtemp(prefix="throwaway-template-")).resolve()
+        atexit.register(_rmtree, root)
+        ThrowawayRepo(root, default_branch, _build_template=True)
+        _TEMPLATES[default_branch] = root
+    return _TEMPLATES[default_branch]
+
+
 class ThrowawayRepo:
-    def __init__(self, root: Path, default_branch: str = "main") -> None:
+    def __init__(self, root: Path, default_branch: str = "main", _build_template: bool = False) -> None:
         self.root = root.resolve()
         self.default_branch = default_branch
         self.origin = self.root / "github.com" / "owner" / "repo.git"
@@ -62,6 +87,41 @@ class ThrowawayRepo:
             "CLAUDE_CONFIG_DIR": str(self.root / "claude-config"),
         }
 
+        if _build_template:
+            self._build()
+        else:
+            self._copy_from(_template(default_branch))
+
+    def _copy_from(self, template: Path) -> None:
+        """Copy a built fixture and point its recorded paths here: about 12 git launches
+        saved per test, which were most of test_prune_merged_worktrees.py's run (dev-env#1415).
+
+        Every file naming the template's unique folder is rewritten (today the primary's
+        config, the worktree's .git and its gitdir), so a copy can never act on the template.
+        """
+        shutil.copytree(template, self.root, dirs_exist_ok=True)
+        old_new = [(template.as_posix(), self.root.as_posix()),
+                   (str(template).replace("\\", "\\\\"), str(self.root).replace("\\", "\\\\")),
+                   (str(template), str(self.root))]
+        rewritten = []
+        for path in self.root.rglob("*"):
+            if not path.is_file() or template.name.encode() not in path.read_bytes():
+                continue
+            text = path.read_text(encoding="utf-8")
+            for old, new in old_new:
+                text = text.replace(old, new)
+            if template.name in text:
+                raise AssertionError(f"{path} still names the template after the copy:\n{text}")
+            # In place: Windows refuses to recreate the hidden file git makes of a worktree's .git.
+            with open(path, "r+", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+                fh.truncate()
+            rewritten.append(path)
+        if self.primary / ".git" / "config" not in rewritten:
+            raise AssertionError(f"the copy rewrote no origin path; rewrote only {rewritten}")
+
+    def _build(self) -> None:
+        default_branch = self.default_branch
         self.origin.parent.mkdir(parents=True)
         self.primary.mkdir()
         (self.root / "claude-config").mkdir()
