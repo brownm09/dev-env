@@ -24,7 +24,9 @@ and the best-effort scratch-state I/O (`read/write/clear_failure_state`) against
 `tempfile.TemporaryDirectory()` (its only impure surface is the filesystem, matching
 `test_hookutil.py`'s convention — no real `~/.claude/scratch`). The fast-forward step
 (`_fast_forward`) runs against a stubbed `run`, pinning `git merge --ff-only origin/main` in
-place of a `git pull` through the shared FETCH_HEAD (dev-env#1174). The rest of `main()`'s
+place of a `git pull` through the shared FETCH_HEAD (dev-env#1174), and re-syncing settings with
+a reloaded `_settings_sync` only after a successful merge (dev-env#1148; `_resync_settings` takes
+the reload as a parameter, so no test touches the real settings file). The rest of `main()`'s
 orchestration is not covered here, consistent with the same pure-helper convention above.
 
 Usage:
@@ -864,6 +866,7 @@ def _run_fast_forward(merge_result):
     """Run des._fast_forward against a recording git stub and a temp SCRATCH."""
     calls = []
     original_run, original_scratch = des.run, des.SCRATCH
+    original_resync = des._resync_settings
 
     def recording(args, **kwargs):
         calls.append(list(args))
@@ -873,16 +876,20 @@ def _run_fast_forward(merge_result):
             return _proc(0, "abc1234 fix: x\n")
         return _proc(0, "")
 
+    def recording_resync(out):
+        # Never the real one here: it would rewrite this machine's ~/.claude/settings.json.
+        calls.append(["resync"])
+
     with tempfile.TemporaryDirectory() as td:
         # Seed a failure run so a success that skips clear_failure_state() is caught.
         write_failure_state({"first_failure_at": time.time() - 60, "consecutive_count": 2}, Path(td))
-        des.run, des.SCRATCH = recording, Path(td)
+        des.run, des.SCRATCH, des._resync_settings = recording, Path(td), recording_resync
         try:
             out = Output()
             des._fast_forward(out, LOCAL, REMOTE, 1)
             state = read_failure_state(Path(td))
         finally:
-            des.run, des.SCRATCH = original_run, original_scratch
+            des.run, des.SCRATCH, des._resync_settings = original_run, original_scratch, original_resync
     return calls, out, state
 
 
@@ -891,7 +898,7 @@ def test_fast_forward_merges_remote_tracking_ref() -> str:
     # which another session's fetch can rewrite mid-pull. The ref must be origin/main.
     calls, out, state = _run_fast_forward(_proc(0, ""))
     assert calls[0] == ["git", "merge", "--ff-only", "origin/main"], f"ran: {calls}"
-    verbs = [c[1] for c in calls]
+    verbs = [c[1] for c in calls if c[0] == "git"]
     assert "pull" not in verbs and "fetch" not in verbs, f"no pull, no network: {verbs}"
     assert "Pulled 1 commit" in out.lines[0], out.lines
     assert state is None, "a successful fast-forward clears the failure state"
@@ -905,6 +912,59 @@ def test_fast_forward_failure_records_merge_stderr() -> str:
     assert state is not None and state.get("consecutive_count") == 3, "the seeded run of 2 continues"
     assert "claude/skills/sources.md" in out.lines[0], "git's blocking path must reach the warning"
     return "failed merge -> failure state recorded, blocking path surfaced"
+
+
+def test_fast_forward_success_resyncs_settings() -> str:
+    # dev-env#1148: the settings sync ran before the pull, with the old tree's module, so a
+    # successful fast-forward must re-apply it, once, after the merge.
+    calls, _out, _state = _run_fast_forward(_proc(0, ""))
+    assert calls.count(["resync"]) == 1, f"one re-sync after a successful merge: {calls}"
+    assert calls.index(["resync"]) > calls.index(["git", "merge", "--ff-only", "origin/main"]), calls
+    failed = subprocess.CompletedProcess(args=["git"], returncode=1, stdout="", stderr=_LOCAL_CHANGES_STDERR)
+    calls, _out, _state = _run_fast_forward(failed)
+    assert ["resync"] not in calls, f"a failed merge changed nothing, so no re-sync: {calls}"
+    return "success -> one re-sync after the merge; failure -> none"
+
+
+class _FakeSettings:
+    def __init__(self, error=None, note=None):
+        self.error, self.note = error, note
+
+
+def test_resync_settings_runs_the_reloaded_module() -> str:
+    # The reload, not the in-memory module, must supply sync(): that is the whole fix.
+    seen = []
+
+    class Fresh:
+        @staticmethod
+        def sync():
+            seen.append("fresh.sync")
+            return _FakeSettings(note="[settings-sync] applied 2 hook changes")
+
+    def fake_reload(module):
+        seen.append(("reload", module.__name__))
+        return Fresh
+
+    out = Output()
+    des._resync_settings(out, reload=fake_reload)
+    assert seen == [("reload", "_settings_sync"), "fresh.sync"], seen
+    assert out.lines == ["[settings-sync] applied 2 hook changes"], out.lines
+
+    out = Output()
+    des._resync_settings(out, reload=lambda m: type("E", (), {"sync": staticmethod(lambda: _FakeSettings(error="a wired script is missing"))}))
+    assert out.lines == ["[dev-env-sync] WARNING: settings re-sync skipped - a wired script is missing"], out.lines
+    return "reloads _settings_sync, runs the fresh sync(), reports its note or error"
+
+
+def test_resync_settings_fails_open() -> str:
+    def boom(module):
+        raise AttributeError("new module needs a helper symbol the old _hookutil lacks")
+
+    out = Output()
+    des._resync_settings(out, reload=boom)  # must not raise
+    assert len(out.lines) == 1 and out.lines[0].startswith("[dev-env-sync] WARNING"), out.lines
+    assert "next prompt" in out.lines[0], out.lines
+    return "a raising reload -> one warning line, no exception"
 
 
 def main() -> int:
@@ -970,6 +1030,9 @@ def main() -> int:
         ("_report_off_main: 0 behind does not alarm (#1145)", test_report_off_main_current_branch_does_not_alarm),
         ("_fast_forward: merges origin/main, never pulls (#1174)", test_fast_forward_merges_remote_tracking_ref),
         ("_fast_forward: failed merge feeds failure state (#1174)", test_fast_forward_failure_records_merge_stderr),
+        ("_fast_forward: success re-syncs settings, failure does not (#1148)", test_fast_forward_success_resyncs_settings),
+        ("_resync_settings: runs the reloaded module (#1148)", test_resync_settings_runs_the_reloaded_module),
+        ("_resync_settings: fails open (#1148)", test_resync_settings_fails_open),
     ]
     failed = 0
     for name, fn in tests:

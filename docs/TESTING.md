@@ -2783,7 +2783,12 @@ For a one-line navigational map of the older tests, see
     git's blocking path in the warning.
     ([ADR-098](adr/098-dev-env-sync-advisories-to-stdout.md),
     [ADR-110](adr/110-escalate-persistent-dev-env-sync-ff-failures.md);
-    dev-env#694, dev-env#797, dev-env#1140)
+    dev-env#694, dev-env#797, dev-env#1140). The dev-env#1148 cases pin the settings re-sync: a
+    successful fast-forward re-syncs once, after the merge, and a failed one never does;
+    `_resync_settings` runs the *reloaded* module's `sync()` and reports its note or error; and a
+    reload that raises leaves one warning line and no exception. The reload is a parameter and the
+    fast-forward tests stub the re-sync, so no test writes the real `~/.claude/settings.json`. The
+    return-to-main call site is not exercised (`main()` is uncovered, as above).
 
     ```bash
     py -3 claude/scripts/tests/test_dev_env_sync.py
