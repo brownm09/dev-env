@@ -15,19 +15,22 @@ tests, never WSL's launcher, pinned with stub ``which``/``exists`` callables).
 The one exception to the pure-helper rule is the dev-env#1212 regression test,
 which runs test_worktree_npm_install.py's own cases in-process.
 
-``main`` / ``_run_one`` (which shell out) are not covered here -- the end-to-end
-acceptance test for the runner is the first green CI run on the PR that adds it,
-per ADR-103's Enforcement & migration section (the same pure-helper convention as
-the rest of this suite).
+The ``--jobs`` / ``--serial`` cases (dev-env#843) do run ``main`` for real, over
+tiny fake test files in a temp dir: retries, self-skips, timeouts, matching counts
+in both modes, discovery-order summaries and unbroken output blocks. Beyond those,
+the end-to-end acceptance test for the runner is a green CI run, per ADR-103's
+Enforcement & migration section.
 
 Run: py -3 claude/scripts/tests/test_run_hook_tests.py
 """
+import _thread
 import contextlib
 import importlib.util
 import io
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run-hook-tests.py"
@@ -400,6 +403,162 @@ def test_runner_drops_the_session_journal_override():
         os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
         if before is not None:
             os.environ["DEV_ENV_JOURNAL_PATH"] = before
+
+
+# ---------------------------------------------------------------------------
+# --jobs / --serial (dev-env#843): main() run for real against tiny fake test files
+# ---------------------------------------------------------------------------
+
+# Each fake prints its name. "fail" exits 1; "skip" self-skips; "sleep:S" sleeps S
+# seconds then passes; "slowfail:S" sleeps then fails; "flaky" fails once, then passes.
+_FAKE = """\
+import os, sys, time
+kind = {kind!r}
+print("ran", os.path.basename(__file__))
+if kind.startswith(("sleep:", "slowfail:")):
+    time.sleep(float(kind.split(":")[1]))
+if kind == "skip":
+    print("SKIP: no optional tool")
+elif kind == "flaky":
+    marker = __file__ + ".seen"
+    if not os.path.exists(marker):
+        open(marker, "w").close()
+        sys.exit(1)
+elif kind in ("fail",) or kind.startswith("slowfail:"):
+    sys.exit(1)
+"""
+
+
+def _run_main(files: dict, *args: str):
+    """Run mod.main() over fake test files {name: kind}. Returns (exit code, output)."""
+    with tempfile.TemporaryDirectory() as d:
+        for name, kind in files.items():
+            (Path(d) / name).write_text(_FAKE.format(kind=kind), encoding="utf-8")
+        out = io.StringIO()
+        saved_dirs, saved_slots = mod.TESTS_DIRS, os.environ.get("CLAUDE_TEST_SLOTS")
+        mod.TESTS_DIRS = (Path(d),)
+        os.environ["CLAUDE_TEST_SLOTS"] = "0"
+        try:
+            with contextlib.redirect_stdout(out):
+                code = mod.main(list(args))
+        finally:
+            mod.TESTS_DIRS = saved_dirs
+            if saved_slots is None:
+                os.environ.pop("CLAUDE_TEST_SLOTS", None)
+            else:
+                os.environ["CLAUDE_TEST_SLOTS"] = saved_slots
+        return code, out.getvalue()
+
+
+def _line(out: str, prefix: str) -> str:
+    return next((ln for ln in out.splitlines() if ln.startswith(prefix)), "")
+
+
+def test_parallel_failing_file_gets_its_retries_and_ends_fail():
+    code, out = _run_main({"test_bad.py": "fail", "test_ok.py": "pass"}, "--jobs", "3")
+    assert code == 1, out
+    assert out.count("RETRY test_bad.py") == 2, out
+    assert "FAIL  test_bad.py" in out and "[retried 2x]" in out, out
+    assert _line(out, "Tests:").startswith("Tests: 1 passed, 0 skipped, 1 failed"), out
+
+
+def test_parallel_self_skip_is_not_retried():
+    code, out = _run_main({"test_skip.py": "skip", "test_ok.py": "pass"}, "--jobs", "3")
+    assert code == 0, out
+    assert "RETRY" not in out and "SKIP  test_skip.py" in out, out
+    assert _line(out, "Tests:").startswith("Tests: 1 passed, 1 skipped, 0 failed"), out
+
+
+def test_serial_and_parallel_agree_on_counts_and_exit_code():
+    files = {"test_a.py": "pass", "test_b.py": "fail", "test_c.py": "skip",
+             "test_d.py": "flaky", "test_e.py": "pass"}
+    results = {}
+    for args in (["--jobs", "1"], ["--jobs", "3"], ["--serial"]):
+        code, out = _run_main(files, *args, "--max-retries", "1")
+        results[" ".join(args)] = (code, _line(out, "Tests:").split(" (")[0], _line(out, "Failed:"))
+    assert len(set(results.values())) == 1, results
+    code, tests_line, failed_line = results["--serial"]
+    assert code == 1 and tests_line == "Tests: 3 passed, 1 skipped, 1 failed", results
+    assert failed_line == "Failed: test_b.py", results
+
+
+def test_parallel_timeout_in_one_file_does_not_stop_the_others():
+    files = {"test_hang.py": "sleep:30", "test_x.py": "pass", "test_y.py": "pass"}
+    code, out = _run_main(files, "--jobs", "3", "--timeout", "3", "--max-retries", "0")
+    assert code == 1, out
+    assert "TIMEOUT after 3s" in out, out
+    assert "PASS  test_x.py" in out and "PASS  test_y.py" in out, out
+    assert _line(out, "Tests:").startswith("Tests: 2 passed, 0 skipped, 1 failed"), out
+
+
+def test_parallel_summary_follows_discovery_order_not_finish_order():
+    # test_a finishes last but is discovered first: the summary lists it first anyway.
+    files = {"test_a.py": "slowfail:3", "test_b.py": "fail", "test_c.py": "flaky", "test_d.py": "flaky"}
+    code, out = _run_main(files, "--jobs", "4", "--max-retries", "1")
+    assert code == 1, out
+    body = [ln for ln in out.splitlines() if ln.startswith(("FAIL ", "PASS "))]
+    assert body and body[-1].startswith("FAIL  test_a.py"), f"test_a should finish last:\n{out}"
+    assert _line(out, "Failed:") == "Failed: test_a.py, test_b.py", out
+    retried = _line(out, "Retried:")
+    assert "flaky-passed=[test_c.py (x1), test_d.py (x1)]" in retried, out
+    assert "hard-failed=[test_a.py (x1), test_b.py (x1)]" in retried, out
+
+
+def test_parallel_output_blocks_never_interleave():
+    files = {f"test_{i}.py": "fail" for i in "abcdef"}
+    _code, out = _run_main(files, "--jobs", "4", "--max-retries", "0")
+    # Every FAIL block is its header, a rule, its own "ran" line, a rule -- nothing between.
+    lines = out.splitlines()
+    for i, ln in enumerate(lines):
+        if ln.startswith("FAIL  "):
+            name = ln.split()[1]
+            assert lines[i + 2] == f"      | ran {name}", "\n".join(lines[i:i + 4])
+            assert lines[i + 1] == lines[i + 3] == "      " + "-" * 66, "\n".join(lines[i:i + 4])
+
+
+def test_parallel_interrupt_sets_stop():
+    # Ctrl-C reaches only the main thread; run_files must tell the workers.
+    def run_file(path):
+        if path == 0:
+            _thread.interrupt_main()  # what a real Ctrl-C does: the main thread gets it
+        time.sleep(0.2)
+        return ("pass", 0.2, "", 0)
+
+    try:
+        mod.run_files(list(range(6)), run_file, 2, lambda _block: None)
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("the interrupt was swallowed")
+    finally:
+        was_set = mod.STOP.is_set()
+        mod.STOP.clear()
+    assert was_set, "STOP was not set, so running workers would retry interrupted files"
+
+
+def test_stop_makes_a_failure_final():
+    # An interrupted child fails; once STOP is set it must not be run again.
+    calls = []
+    mod.STOP.set()
+    try:
+        result = mod.run_with_retries(lambda: calls.append(1) or ("fail", 0.1, "x"), 2)
+    finally:
+        mod.STOP.clear()
+    assert len(calls) == 1 and result == ("fail", 0.1, "x", 0), (calls, result)
+
+
+def test_jobs_flag_parsing_and_default():
+    assert mod._parse_args(["--serial"]).jobs == 1
+    assert mod._parse_args(["--jobs", "3"]).jobs == 3
+    assert mod.default_jobs(16) == 4 and mod.default_jobs(2) == 2
+    assert mod.default_jobs(None) == 1
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            mod._parse_args(["--jobs", "0"])
+        except SystemExit as exc:
+            assert exc.code == 2
+        else:
+            raise AssertionError("--jobs 0 was accepted")
 
 
 # ---------------------------------------------------------------------------

@@ -3060,6 +3060,18 @@ For a one-line navigational map of the older tests, see
     line) is, like `main` itself, exercised end-to-end only by the first green CI run on the PR that
     adds it — not by this offline suite.
 
+    `--jobs N` / `--serial` (dev-env#843) are the exception: those cases run `main()` for real over
+    tiny fake test files in a temp dir (`TESTS_DIRS` patched, `CLAUDE_TEST_SLOTS=0`). They pin that
+    under `--jobs 3` a failing file still gets both retries and ends `FAIL`, a self-skip is never
+    retried, a timeout in one file leaves the others to pass, and `--jobs 1`, `--jobs 3` and
+    `--serial` give the same exit code, `Tests:` counts and `Failed:` line. A slow failing file
+    discovered first still heads the `Failed:` and `Retried:` lists though it finishes last (a
+    mutation returning finish order turns this red), and six failing files run four at a time
+    print six unbroken blocks. `default_jobs` caps the default at 4 and `--jobs 0` is refused.
+    A Ctrl-C (`_thread.interrupt_main()`, which reaches the main thread as a real one does) sets
+    `STOP`, and with `STOP` set `run_with_retries` makes no further attempt, so files the interrupt
+    killed aren't run again while the pool winds down; removing either half turns its case red.
+
     Also pins `resolve_bash` and `is_wsl_launcher` (dev-env#887, ADR-103 Amendment 1), which
     choose the bash that runs the `.sh` gates, with stub `which`/`exists` callables rather than the
     host's PATH. Covered: WSL's launcher (`System32`, any case, and the `WindowsApps` alias) is
