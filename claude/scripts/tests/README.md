@@ -92,7 +92,7 @@ exit-code safety, heartbeat compliance — rather than one script's behavior.
 | `check-remote-read-hygiene.sh` | all `claude/**` | Lints for a `git show <ref>:<path>` paired with `2>/dev/null` — the MSYS path-mangling false-absent class where git's swallowed `fatal:` reads as "file absent" (dev-env#602/#877, ADR-120). |
 | `check-script-path-hygiene.sh` | all `claude/scripts/*.sh`, `claude/hooks/*` | Lints for a `$HOME`-rooted scratch path piped to `node` (Git Bash vs. Node-on-Windows path-resolution mismatch, dev-env#334). |
 | `run-pylint-unreachable.sh` | all `claude/scripts/*.py` and `claude/scripts/tests/*.py` | Runs pylint's `unreachable` (W0101) check alone — dead-code-after-return/raise, independent of type annotations. |
-| `run-shellcheck.sh` | all repo shell scripts | Shellcheck at `--severity=error`, blocking; self-skips if shellcheck isn't installed locally. |
+| `run-shellcheck.sh` | all repo shell scripts | Shellcheck at `--severity=warning` plus SC2086, blocking; self-skips if shellcheck isn't installed locally. |
 
 ## Tests for individual hooks & scripts
 

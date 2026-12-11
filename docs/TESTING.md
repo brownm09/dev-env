@@ -86,9 +86,11 @@ For a one-line navigational map of the older tests, see
    bash claude/scripts/tests/test-get-project-item.sh
    ```
 
-7. **shellcheck gate** — recommended when changing any shell script. Blocking at `--severity=error`
-   (the tree is error-clean as of 2026-06-07); pre-existing warnings/info are printed advisorily and
-   not gated. SKIPs (exit 0) with an install hint when `shellcheck` is absent — it is not installed by
+7. **shellcheck gate** — recommended when changing any shell script. Blocking at `--severity=warning`,
+   plus the info-level SC2086 (unquoted expansion), on which the tree is clean as of 2026-12-11,
+   shellcheck 0.11.0 (dev-env#1606). A finding that is wrong for its line is disabled there with a
+   `# shellcheck disable=SCnnnn  # <reason>` comment. The rest of info, mostly SC2015 `A && B || C`
+   idioms in tests, is printed advisorily and not gated. SKIPs (exit 0) with an install hint when `shellcheck` is absent — it is not installed by
    default here and `choco install shellcheck` needs an elevated shell, so set `SHELLCHECK_BIN` to a
    [portable binary](https://github.com/koalaman/shellcheck/releases) to run it locally. It skips on
    the Windows CI job too, but runs on every PR in the Linux job (`Cloud bootstrap tests (linux)`,

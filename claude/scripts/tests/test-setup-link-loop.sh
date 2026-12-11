@@ -23,6 +23,9 @@
 # Portable to Git Bash on Windows and Linux CI. Run from anywhere:
 #   bash claude/scripts/tests/test-setup-link-loop.sh
 
+# Every scenario sources setup.sh through $SETUP_SCRIPT, a path built at run time,
+# which the linter can't follow (SC1090). setup.sh is the thing under test, not this file.
+# shellcheck disable=SC1090
 set -u
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -107,7 +110,9 @@ else
   echo "    --- actual ---";   echo "$ACTUAL_WIN"   | sed 's/^/    /'
 fi
 
+# shellcheck disable=SC2088  # the ~ is message text, not a path to expand
 [ -d "$TMPHOME/.claude" ] && ok "~/.claude created for real" || bad "~/.claude was not created"
+# shellcheck disable=SC2088  # the ~ is message text, not a path to expand
 [ -d "$TMPHOME/.claude/scratch" ] && ok "~/.claude/scratch created for real" || bad "~/.claude/scratch was not created"
 rm -rf "$TMPHOME" "$LOGFILE"
 
@@ -118,6 +123,7 @@ LOGFILE=$(mktemp)
 (
   export HOME="$TMPHOME"
   source "$SETUP_SCRIPT"
+  # shellcheck disable=SC2034  # read by setup.sh's link_claude_unix, sourced above
   REPO_DIR="$FAKE_REPO"
   ln() { echo "$*" >> "$LOGFILE"; }
   # Stubbed for the same reason as the Windows scenario above (ADR-139).
@@ -147,7 +153,9 @@ else
   echo "    --- actual ---";   echo "$ACTUAL_UNIX"   | sed 's/^/    /'
 fi
 
+# shellcheck disable=SC2088  # the ~ is message text, not a path to expand
 [ -d "$TMPHOME/.claude" ] && ok "~/.claude created for real" || bad "~/.claude was not created"
+# shellcheck disable=SC2088  # the ~ is message text, not a path to expand
 [ -d "$TMPHOME/.claude/scratch" ] && ok "~/.claude/scratch created for real" || bad "~/.claude/scratch was not created"
 rm -rf "$TMPHOME" "$LOGFILE"
 
@@ -252,6 +260,7 @@ OUT=$(
   make_dir_link "$HOME/repo/claude/skills" "$HOME/.claude/skills" && make_dir_link "$HOME/repo/claude/templates" "$HOME/.claude/templates" && echo "linked_before=yes"
 
   restore_setup_backup "$SETUP_BACKUP_DIR" >/dev/null
+  # shellcheck disable=SC2010  # counts names this test chose; none needs glob-safe handling
   echo "rc1=$? skills_real=$([ -L "$HOME/.claude/skills" ] && echo no || echo yes) mine=$(cat "$HOME/.claude/skills/mine.txt" 2>/dev/null) notes=$(cat "$HOME/.claude/CLAUDE.md" 2>/dev/null) repo_intact=$(cat "$HOME/repo/claude/skills/from-repo.txt" 2>/dev/null) backup_kept=$([ -f "$SETUP_BACKUP_DIR/skills/mine.txt" ] && echo yes || echo no) link_back=$([ -L "$HOME/.claude/templates" ] && [ "$HOME/.claude/templates" -ef "$HOME/elsewhere" ] && echo yes || echo no) staging_left=$(ls -A "$HOME/.claude" | grep -c setup-restore)"
 
   SECOND=$(restore_setup_backup "$SETUP_BACKUP_DIR" 2>&1)
@@ -284,7 +293,8 @@ OUT=$(
   export HOME="$TMPHOME"
   # C:/ form on Windows: with MSYS_NO_PATHCONV exported (the last case below) Git Bash stops
   # translating environment variables too, and native git can't open a /tmp/... path.
-  if is_windows; then export GIT_CONFIG_GLOBAL="$(cygpath -m "$TMPHOME/gitconfig")"; else export GIT_CONFIG_GLOBAL="$TMPHOME/gitconfig"; fi
+  if is_windows; then GIT_CONFIG_GLOBAL="$(cygpath -m "$TMPHOME/gitconfig")"; else GIT_CONFIG_GLOBAL="$TMPHOME/gitconfig"; fi
+  export GIT_CONFIG_GLOBAL
   export GIT_CONFIG_NOSYSTEM=1   # a managed machine's system-level value must not change the outcome
   export SETUP_BACKUP_DIR="$TMPHOME/.claude/backups/setup-test"
   source "$SETUP_SCRIPT"
@@ -391,6 +401,7 @@ if is_windows; then
     source "$SETUP_SCRIPT"
     set +e
     symlink_probe 2>&1
+    # shellcheck disable=SC2010  # counts names this test chose; none needs glob-safe handling
     echo "probe_rc=$? residue=$(ls -A "$HOME/.claude" | grep -c setup-symlink-probe)"
     win_cmd() { echo "You do not have sufficient privilege to perform this operation."; return 1; }
     symlink_probe 2>&1
@@ -450,13 +461,15 @@ TMPHOME=$(mktemp -d)
 if is_windows; then
   OUT=$(
     mkdir -p "$TMPHOME/a" "$TMPHOME/b"
-    export HOME="$TMPHOME/a" USERPROFILE="$(cygpath -w "$TMPHOME/b")"
+    USERPROFILE="$(cygpath -w "$TMPHOME/b")"
+    export HOME="$TMPHOME/a" USERPROFILE
     source "$SETUP_SCRIPT"
     set +e
     preflight_windows 2>&1
     echo "split_rc=$?"
     symlink_probe() { return 0; }   # past the HOME check, the probe is scenario 9's job
-    export USERPROFILE="$(cygpath -w "$TMPHOME/a")"
+    USERPROFILE="$(cygpath -w "$TMPHOME/a")"
+    export USERPROFILE
     preflight_windows 2>&1
     echo "same_rc=$?"
   )
@@ -505,6 +518,7 @@ OUT=$(
   SETUP_BACKUP_DIR="$TMPHOME/.claude/backups/setup-rerun"
   py() { :; }   # a sync with nothing to change
   seed_claude_settings >/dev/null
+  # shellcheck disable=SC2010  # counts names this test chose; none needs glob-safe handling
   echo "rerun_backup=$([ -e "$SETUP_BACKUP_DIR" ] && echo yes || echo no) leftovers=$(ls -A "$HOME/.claude" | grep -c settings-before)"
 
   restore_setup_backup "$TMPHOME/.claude/backups/setup-test" >/dev/null

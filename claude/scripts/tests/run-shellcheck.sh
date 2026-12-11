@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # run-shellcheck.sh — run shellcheck over the repo's shell scripts and hooks.
 #
-# Blocking gate at --severity=error: the current tree is error-clean (verified
-# 2026-06-07, shellcheck 0.10.0), so any newly introduced hard shell bug
-# (undefined-behaviour quoting, unreachable code, bad redirections) fails the
-# check. Warnings/info are pre-existing style/hygiene and are printed advisorily
-# (non-blocking) — they are tracked separately, not gated here.
+# Blocking gate at --severity=warning, plus the info-level SC2086 (unquoted
+# expansion): the tree is clean at both (verified 2026-12-11, shellcheck 0.11.0,
+# dev-env#1606), so a new warning or unquoted expansion fails the check. A finding
+# that is wrong for its line gets `# shellcheck disable=SCnnnn  # <reason>` above
+# that line. The rest of info (mostly SC2015 `A && B || C` idioms in tests) is
+# printed advisorily and never blocks.
 #
 # Skip-if-absent: shellcheck is not installed by default on this machine and
 # cannot be installed without elevation (choco needs admin). When it is missing
@@ -52,12 +53,15 @@ echo "run-shellcheck: scanning ${#FILES[@]} shell files with $("$SC" --version |
 echo "--- advisory (warning/info, non-blocking) ---"
 "$SC" --severity=info "${FILES[@]}" || true
 
-# Blocking pass (errors only).
-echo "--- blocking (error severity) ---"
-if "$SC" --severity=error "${FILES[@]}"; then
-  echo "run-shellcheck: PASS (0 error-severity findings)."
+# Blocking passes: warning severity and up, then SC2086 alone (shellcheck rates it info).
+echo "--- blocking (warning severity, and SC2086) ---"
+RC=0
+"$SC" --severity=warning "${FILES[@]}" || RC=1
+"$SC" --severity=info --include=SC2086 "${FILES[@]}" || RC=1
+if [ "$RC" -eq 0 ]; then
+  echo "run-shellcheck: PASS (0 warning-or-worse findings, 0 SC2086)."
   exit 0
 else
-  echo "run-shellcheck: FAIL — error-severity shellcheck findings above must be fixed." >&2
+  echo "run-shellcheck: FAIL — the blocking findings above must be fixed, or disabled on their line with a reason." >&2
   exit 1
 fi
