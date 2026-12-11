@@ -1169,13 +1169,16 @@ For a one-line navigational map of the older tests, see
     never asks for the 101-point `fieldValues` connection, dev-env#1246), `normalize_board_node` (a raw GraphQL
     node reads through every helper the same as a `gh project item-list` item, including unset fields, draft and
     unreadable content, and PRs), `required_field_problems` (a field type the query doesn't read is reported by
-    name and type, in words that don't trip the scope-error abort; so is GitHub's own error for a name it doesn't know), `board_issue_numbers` (ignores PRs / cross-repo / number-less items),
+    name and type, in words that don't trip the scope-error abort; so is GitHub's own error for a name it doesn't know), `board_issue_numbers` (counts issues and PRs, ignores cross-repo / number-less items),
+    `open_list_commands` (the open-item fetch lists PRs as well as issues, so a PR the add-hook missed is an
+    orphan, [dev-env#883](https://github.com/brownm09/dev-env/issues/883); a `--scan-dir` run adds an orphan
+    PR by its URL and leaves a boarded one alone),
     the `compute_orphans` set difference (open issues minus board issues — the #434/#435/#436 case),
     `item_missing_fields` / `board_items_missing_fields` (a field is missing unless it holds a non-empty
-    value; only OPEN same-repo issues are surfaced), `looks_like_scope_error`, and `render_report` —
+    value; only OPEN same-repo issues and PRs are surfaced), `looks_like_scope_error`, and `render_report` —
     including the **no-guessing contract** (it emits `gh project item-edit` commands but never assigns a
     field value), the dry-run wording, and the machine-readable `RESULT:` line the routine reads. The `gh`
-    boundary (`fetch_open_issues` / `fetch_board_items` / `add_to_project`) is not mocked (repo convention) —
+    boundary (`fetch_open_issues_and_prs` / `fetch_board_items` / `add_to_project`) is not mocked (repo convention) —
     it is exercised by the `--dry-run` integration run in the PR
     ([ADR-068](adr/068-reconcile-project-board-orphan-issues.md)).
 

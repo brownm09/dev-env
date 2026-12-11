@@ -731,14 +731,15 @@ separate, outstanding post-merge step. See [ADR-131](adr/131-retro-chain-idempot
 Reconciles **every git repo under `C:/Users/brown/Git` that has a `.claude/hook-config.json`**
 against its own project board (today: dev-env's board #3 and lifting-logbook's board #2) via
 `--scan-dir` ([ADR-070](adr/070-reconcile-project-board-scan-dir.md)): for each configured repo,
-lists open issues and board items, computes the set difference (orphans = open issues not on the
-board), adds each orphan via `gh project item-add`, then surfaces the orphans — and any
+lists open issues, open PRs and board items, computes the set difference (orphans = open issues or
+PRs not on the board; PRs since [dev-env#883](https://github.com/brownm09/dev-env/issues/883)), adds each orphan via `gh project item-add`, then surfaces the orphans — and any
 pre-existing **open** board items — still missing a required field (where the repo's config
 declares `required_fields`, e.g. Impact / Why), printing the exact `gh project item-edit`
 commands. **Add-only + report-only:** it never sets a field value (no guessing) and never mutates
 single-select options, so it is safe unattended. Backstop for the gap
 [ADR-053](adr/053-posttooluse-hooks-inert-in-background-sessions.md) documents — `post-tool-use.py`
-can't board an issue when PostToolUse doesn't run for its call. A repo with no
+can't board an issue or PR when PostToolUse doesn't run for its call or doesn't recognise it (a
+REST `gh api` create). An item closed or merged before the run is not covered. A repo with no
 `.claude/hook-config.json` is silently skipped; a `gh` `project`-scope failure stops the whole scan
 immediately (token-level, would repeat identically per repo), while any other single repo's `gh`
 failure is isolated and the scan continues. Runs `sync-routine-worktree` as Step 0. Lists only the
@@ -3129,6 +3130,8 @@ The suite items that stand in for boundary observability are the hook-script syn
 ### Project detail: GitHub Project board
 
 **Hook config.** `dev-env-sync.py` copies `claude/hook-config.shared.json` into the canonical's `.claude/hook-config.json` on any prompt where that file is missing, and never overwrites an existing one. If it's missing anyway, `post-tool-use.py` prints `[project-hook] WARNING: ... NOT added to project #3` with the seed command and the manual `gh project item-add`, instead of exiting silently ([ADR-052 Amendment 2](adr/052-worktree-config-canonical-fallback.md), dev-env#669).
+
+**Creating an issue or PR over REST.** `post-tool-use.py` matches only `gh issue create` and `gh pr create`, so an issue or PR created with `gh api -X POST repos/<owner>/<repo>/issues` or `.../pulls` is never added to the board by the hook. The session that created it still owes the add and its Impact and Why: add it with the REST `POST .../projectsV2/3/items` call below (`type=PullRequest` for a PR), which works while GraphQL is exhausted, then set both fields. If it doesn't, the nightly `reconcile-project-board` adds it only if it is still open at 6am, and never sets its fields; a PR merged or an issue closed before then never reaches the board ([dev-env#883](https://github.com/brownm09/dev-env/issues/883)).
 
 **Fallback commands.** Run these four steps when the hook didn't fire or its add failed, substituting the PR URL for an issue URL. A chain whose last command exits non-zero runs no PostToolUse hook at all, even when its `gh` command succeeded. To check for the rare inert state where every PostToolUse hook is silent, look at `~/.claude/scratch/bash_state_<session-id>.json`: a file updated at the last successful shell call means hooks ran ([ADR-053's 2026-11-07 amendment](adr/053-posttooluse-hooks-inert-in-background-sessions.md)). Either way, these steps are the recovery. The node IDs and option IDs are in the Field IDs table in the repo-root `CLAUDE.md` → GitHub Project.
 

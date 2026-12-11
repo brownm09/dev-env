@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile a GitHub Project board against its repo's open issues.
+"""Reconcile a GitHub Project board against its repo's open issues and pull requests.
 
 Backstop for the gap ADR-053 documents: the `post-tool-use.py` PostToolUse hook
 auto-adds each newly-created issue to the configured project board and prompts for
@@ -8,11 +8,14 @@ PostToolUse runs for the create call (a chain that exits non-zero runs none, and
 in the rare inert session none run at all; ADR-053's 2026-11-07 amendment), so
 issues filed that way are silently never added to the board, missing their Impact, Why, and the
 Status workflow entirely (motivating instance: dev-env #434/#435/#436, filed by the
-background memory-audit session #363).
+background memory-audit session #363). PRs are listed too (dev-env#883): `gh issue list`
+leaves them out, so a PR opened with the REST `gh api` create call, which the hook
+doesn't recognise, never reached the board. An issue and a PR can't share a number in
+one repo, so both go through the same number-keyed set difference.
 
-This script lists a repo's open issues and the project's items, computes the set
-difference (orphans = open issues not on the board), adds each orphan, then reports
-the orphans — and any *pre-existing* open board items — still missing a required
+This script lists a repo's open issues and open PRs and the project's items, computes
+the set difference (orphans = open issues or PRs not on the board), adds each orphan, then
+reports the orphans — and any *pre-existing* open board items — still missing a required
 field, emitting the exact `gh project item-edit` commands. It **never guesses** a
 field value and **never** mutates single-select *options* (so it cannot trip the
 option-mutation hazard documented in the global CLAUDE.md), which is what makes it
@@ -71,7 +74,7 @@ Exit 1  — single-repo mode: operational failure (no config, gh list failed, mi
 The pure helpers (open_issue_numbers / board_issue_numbers /
 compute_orphans / field_key / board_items_query / required_field_problems /
 normalize_board_node /
-colliding_required_fields / is_truncated /
+colliding_required_fields / is_truncated / open_list_commands /
 item_missing_fields / board_items_missing_fields / looks_like_scope_error /
 render_report / render_scan_summary / _added_and_failed / _validated_config) are
 unit-tested offline in tests/test_reconcile_project_board.py — _validated_config needs
@@ -220,20 +223,24 @@ def colliding_required_fields(required_names: list[str]) -> list[str]:
     return [name for name in required_names if field_key(name) in _RESERVED_ITEM_KEYS]
 
 
+# Board item types the reconcile tracks. Issues and PRs share one number space per repo.
+_TRACKED_TYPES = frozenset({"Issue", "PullRequest"})
+
+
 def open_issue_numbers(issues: list[dict]) -> set[int]:
-    """Set of issue numbers from `gh issue list --json number,...` output."""
+    """Set of issue and PR numbers from `gh issue list` / `gh pr list --json number,...`."""
     return {it["number"] for it in issues if isinstance(it.get("number"), int)}
 
 
 def board_issue_numbers(items: list[dict], repo: str) -> set[int]:
-    """Set of issue numbers already on the board for `repo`, from
-    fetch_board_items. Only Issue-type items whose
-    `content.repository` matches `repo` are counted — PRs, draft items, and
+    """Set of issue and PR numbers already on the board for `repo`, from
+    fetch_board_items. Only Issue and PullRequest items whose
+    `content.repository` matches `repo` are counted — draft items and
     cross-repo items are ignored so the set difference can't misfire."""
     out: set[int] = set()
     for item in items:
         content = item.get("content") or {}
-        if content.get("type") != "Issue":
+        if content.get("type") not in _TRACKED_TYPES:
             continue
         if repo and content.get("repository") != repo:
             continue
@@ -269,14 +276,14 @@ def item_missing_fields(item: dict, required_names: list[str]) -> list[str]:
 def board_items_missing_fields(
     items: list[dict], required_names: list[str], open_numbers: set[int], repo: str
 ) -> list[dict]:
-    """For board items that are OPEN issues in `repo`, which required fields each lacks,
+    """For board items that are OPEN issues or PRs in `repo`, which required fields each lacks,
     as [{number, url, item_id, missing:[...]}] sorted by number. Restricting to *open*
     issues avoids nagging about long-closed Done items that legitimately never carried a
     Why."""
     out = []
     for item in items:
         content = item.get("content") or {}
-        if content.get("type") != "Issue":
+        if content.get("type") not in _TRACKED_TYPES:
             continue
         if repo and content.get("repository") != repo:
             continue
@@ -403,21 +410,21 @@ def render_report(
     # --- orphans ------------------------------------------------------------
     if orphans:
         if dry_run:
-            lines.append(f"Would add {len(orphans)} orphan issue(s) to project {proj_num}:")
+            lines.append(f"Would add {len(orphans)} orphan item(s) to project {proj_num}:")
         elif add_failed:
             lines.append(
-                f"Added {added_count}/{len(orphans)} orphan issue(s) to project "
+                f"Added {added_count}/{len(orphans)} orphan item(s) to project "
                 f"{proj_num} ({add_failed} failed):"
             )
         else:
-            lines.append(f"Added {added_count} orphan issue(s) to project {proj_num}:")
+            lines.append(f"Added {added_count} orphan item(s) to project {proj_num}:")
         for o in orphans:
             flag = "" if (dry_run or o.get("item_id")) else "  [ADD FAILED - re-run]"
             lines.append(f"  #{o['number']}  {o.get('title', '')}{flag}")
             lines.append(f"      {o['url']}")
     else:
         lines.append(
-            f"No orphan issues - every open issue is already on project {proj_num}."
+            f"No orphan items - every open issue and PR is already on project {proj_num}."
         )
 
     # --- needs-attention = orphans (all required fields) + pre-existing gaps -
@@ -535,24 +542,37 @@ def is_truncated(count: int, limit: int) -> bool:
 # --- network boundary (not unit-tested; repo avoids subprocess mocks) --------
 
 
-def fetch_open_issues(repo: str, limit: int = 1000) -> list[dict]:
-    result = subprocess.run(
+def open_list_commands(repo: str, limit: int) -> list[list[str]]:
+    """The `gh` list calls whose results are the repo's open items: issues, then PRs.
+    `gh issue list` leaves PRs out, so without the second call a PR created where the
+    add-hook didn't fire never reached the board (dev-env#883)."""
+    return [
         [
-            "gh", "issue", "list", "--repo", repo, "--state", "open",
+            "gh", kind, "list", "--repo", repo, "--state", "open",
             "--json", "number,url,title", "--limit", str(limit),
-        ],
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
-    )
-    if result.returncode != 0:
-        raise GhError(result.stderr.strip() or "gh issue list failed")
-    issues = json.loads(result.stdout or "[]")
-    if is_truncated(len(issues), limit):
-        print(
-            f"[reconcile-board] WARNING: gh issue list hit the --limit {limit} cap - "
-            f"results may be truncated and some open issues skipped this run.",
-            file=sys.stderr,
+        ]
+        for kind in ("issue", "pr")
+    ]
+
+
+def fetch_open_issues_and_prs(repo: str, limit: int = 1000) -> list[dict]:
+    out: list[dict] = []
+    for args in open_list_commands(repo, limit):
+        label = " ".join(args[:3])
+        result = subprocess.run(
+            args, capture_output=True, text=True, encoding="utf-8", timeout=60,
         )
-    return issues
+        if result.returncode != 0:
+            raise GhError(result.stderr.strip() or f"{label} failed")
+        listed = json.loads(result.stdout or "[]")
+        if is_truncated(len(listed), limit):
+            print(
+                f"[reconcile-board] WARNING: {label} hit the --limit {limit} cap - "
+                f"results may be truncated and some open items skipped this run.",
+                file=sys.stderr,
+            )
+        out.extend(listed)
+    return out
 
 
 def fetch_board_items(project_number: str, owner: str, required_names: list[str]) -> list[dict]:
@@ -646,7 +666,7 @@ def _reconcile_repo(config: dict, dry_run: bool, last_run: LastRun | None = None
     required_names = [f.get("name", "Field") for f in config.get("required_fields", [])]
 
     try:
-        issues = fetch_open_issues(repo)
+        issues = fetch_open_issues_and_prs(repo)
         items = fetch_board_items(project_number, owner, required_names)
     except GhError as e:
         msg = str(e)

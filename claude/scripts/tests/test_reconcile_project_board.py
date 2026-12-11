@@ -20,7 +20,7 @@ difference (orphans), adds them, and reports the issues still missing a required
     sweep on one malformed file — and that _added_and_failed's added/failed split
     matches what render_report and _reconcile_repo each derive from it.
 
-The gh boundary (fetch_open_issues / fetch_board_items / add_to_project) is not mocked,
+The gh boundary (fetch_open_issues_and_prs / fetch_board_items / add_to_project) is not mocked,
 matching the repo's fixture-only / no-subprocess-mock convention. _validated_config only
 touches the filesystem (a real tmp-dir hook-config.json), so it is tested directly rather
 than via --dry-run integration runs.
@@ -69,6 +69,7 @@ item_missing_fields = mod.item_missing_fields
 board_items_missing_fields = mod.board_items_missing_fields
 looks_like_scope_error = mod.looks_like_scope_error
 is_truncated = mod.is_truncated
+open_list_commands = mod.open_list_commands
 render_report = mod.render_report
 render_scan_summary = mod.render_scan_summary
 _added_and_failed = mod._added_and_failed
@@ -174,12 +175,56 @@ def test_open_issue_numbers() -> str:
 def test_board_issue_numbers_filters() -> str:
     items = [
         _item(30),                                # ours, Issue
-        _item(99, type="PullRequest"),            # a PR -> ignored
+        _item(99, type="PullRequest"),            # ours, PR -> counted (dev-env#883)
         _item(7, repo="brownm09/other"),          # cross-repo -> ignored
         {"content": {"type": "Issue"}, "id": "x"},  # no number -> ignored
     ]
-    assert board_issue_numbers(items, REPO) == {30}, "only same-repo Issue items counted"
-    return "board_issue_numbers ignores PRs, cross-repo items, and number-less items"
+    assert board_issue_numbers(items, REPO) == {30, 99}, "same-repo Issue and PR items counted"
+    return "board_issue_numbers counts issues and PRs, ignores cross-repo and number-less items"
+
+
+def test_open_list_commands_lists_prs_too() -> str:
+    """`gh issue list` leaves PRs out, so a PR the add-hook missed was never an orphan
+    (dev-env#883). The PR list must be one of the calls."""
+    cmds = open_list_commands(REPO, 1000)
+    assert [c[:3] for c in cmds] == [["gh", "issue", "list"], ["gh", "pr", "list"]], cmds
+    for c in cmds:
+        assert c[c.index("--repo") + 1] == REPO and c[c.index("--state") + 1] == "open", c
+        assert c[c.index("--json") + 1] == "number,url,title", c
+    return "the open-item fetch lists open issues and open PRs"
+
+
+def test_scan_dir_adds_an_orphan_pr_and_skips_one_on_the_board() -> str:
+    """An open PR not on the board is added by its URL and reported for every required
+    field, without a value; an open PR already on the board is not re-added."""
+    pr_url = f"https://github.com/{REPO}/pull/41"
+    open_items = [_issue(30), {"number": 41, "url": pr_url, "title": "pr"},
+                  {"number": 42, "url": f"https://github.com/{REPO}/pull/42", "title": "pr"}]
+    board = [_item(30, impact="High", why="w"), _item(42, type="PullRequest", impact="Low", why="w")]
+    with tempfile.TemporaryDirectory() as tmp:
+        _write_config(tmp, CONFIG)
+        added: list[str] = []
+
+        def fake_add(url, *_a, **_k):
+            added.append(url)
+            return "PVTI_added", ""
+
+        argv = ["reconcile-project-board.py", "--scan-dir", tmp, "--full"]
+        out = io.StringIO()
+        with mock.patch.object(mod, "find_git_repos", return_value=[tmp]), \
+                mock.patch.object(mod, "fetch_open_issues_and_prs", return_value=open_items), \
+                mock.patch.object(mod, "fetch_board_items", return_value=board), \
+                mock.patch.object(mod, "add_to_project", side_effect=fake_add), \
+                mock.patch.object(mod, "_backfill_item_cache"), \
+                mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(out):
+            rc = mod.main()
+    text = out.getvalue()
+    assert rc == 0, text
+    assert added == [pr_url], f"only the orphan PR is added: {added}"
+    assert "--single-select-option-id <option-id>" in text and '--text "<why>"' in text, text
+    assert "orphans_added=1 add_failed=0 needs_attention=1" in text, text
+    return "an orphan PR is added and its fields reported unguessed; a boarded PR is left alone"
 
 
 def test_compute_orphans_set_difference() -> str:
@@ -278,15 +323,18 @@ def test_board_items_missing_fields_scope() -> str:
     items = [
         _item(434, impact="High"),                       # open, missing Why -> reported
         _item(30, impact="High", why="x"),               # open, complete -> not reported
-        _item(20, type="PullRequest"),                   # PR -> ignored
+        _item(20, type="PullRequest"),                   # open PR, missing both -> reported
+        _item(21, type="PullRequest", impact="Low", why="x"),  # open PR, complete -> not reported
         _item(11, repo="brownm09/other"),                # cross-repo -> ignored
         _item(999),                                      # CLOSED (not in open set) -> ignored
+        _item(998, type="PullRequest"),                  # merged/closed PR -> ignored
     ]
-    open_nums = {434, 30, 20, 11}  # 999 deliberately omitted (closed)
+    open_nums = {434, 30, 20, 21, 11}  # 999 and 998 deliberately omitted (closed)
     got = board_items_missing_fields(items, ["Impact", "Why"], open_nums, REPO)
-    assert [g["number"] for g in got] == [434], "only the open, same-repo, incomplete Issue is reported"
-    assert got[0]["missing"] == ["Why"] and got[0]["item_id"] == "PVTI_434"
-    return "board_items_missing_fields surfaces only OPEN same-repo Issues that lack a field (no Done-item nagging)"
+    assert [g["number"] for g in got] == [20, 434], "only open, same-repo, incomplete issues and PRs are reported"
+    assert got[0]["missing"] == ["Impact", "Why"] and got[0]["item_id"] == "PVTI_20"
+    assert got[1]["missing"] == ["Why"] and got[1]["item_id"] == "PVTI_434"
+    return "board_items_missing_fields surfaces only OPEN same-repo issues and PRs that lack a field (no Done-item nagging)"
 
 
 # --- scope-error detection ---------------------------------------------------
@@ -421,8 +469,8 @@ def test_normalize_board_node_keeps_pull_requests_for_the_cache() -> str:
     }
     item = normalize_board_node(node, [])
     assert item["content"]["type"] == "PullRequest"
-    assert board_issue_numbers([item], REPO) == set(), "a PR is not an issue on the board"
-    return "a PR keeps its number and repo for the cache but isn't counted as an issue"
+    assert board_issue_numbers([item], REPO) == {20}, "a boarded PR is not an orphan"
+    return "a PR keeps its number and repo, so it counts as on the board"
 
 
 # --- gh --limit truncation detection ------------------------------------------
@@ -440,7 +488,7 @@ def test_is_truncated() -> str:
 def test_render_report_adds_and_lists_commands() -> str:
     orphans = [{"number": 434, "url": f"https://github.com/{REPO}/issues/434", "title": "audit issue", "item_id": "PVTI_434"}]
     report = render_report(orphans, [], CONFIG, dry_run=False)
-    assert "Added 1 orphan issue(s) to project 3:" in report
+    assert "Added 1 orphan item(s) to project 3:" in report
     assert "#434 missing: Impact, Why" in report, "a just-added orphan needs both fields"
     # Emits the edit COMMANDS targeting the real item id...
     assert "--id PVTI_434" in report
@@ -457,7 +505,7 @@ def test_render_report_adds_and_lists_commands() -> str:
 def test_render_report_dry_run() -> str:
     orphans = [{"number": 447, "url": f"https://github.com/{REPO}/issues/447", "title": "t"}]  # no item_id
     report = render_report(orphans, [], CONFIG, dry_run=True)
-    assert "Would add 1 orphan issue(s)" in report
+    assert "Would add 1 orphan item(s)" in report
     assert "(add to the board first, then set fields)" in report, "no item id yet in dry-run"
     assert "RESULT: orphans_added=0 add_failed=0 needs_attention=1 dry_run=true" in report
     return "dry-run reports would-add orphans, sets nothing, RESULT shows orphans_added=0 dry_run=true"
@@ -465,7 +513,7 @@ def test_render_report_dry_run() -> str:
 
 def test_render_report_all_clean() -> str:
     report = render_report([], [], CONFIG, dry_run=False)
-    assert "No orphan issues" in report
+    assert "No orphan items" in report
     assert "All open board issues have their required fields set." in report
     assert "RESULT: orphans_added=0 add_failed=0 needs_attention=0 dry_run=false" in report
     return "no orphans + no gaps -> clean report, needs_attention=0"
@@ -490,7 +538,7 @@ def test_render_report_partial_add_failure() -> str:
         {"number": 435, "url": f"https://github.com/{REPO}/issues/435", "title": "b", "item_id": None},
     ]
     report = render_report(orphans, [], CONFIG, dry_run=False)
-    assert "Added 1/2 orphan issue(s) to project 3 (1 failed):" in report
+    assert "Added 1/2 orphan item(s) to project 3 (1 failed):" in report
     assert "#435  b  [ADD FAILED - re-run]" in report
     assert "RESULT: orphans_added=1 add_failed=1 needs_attention=2 dry_run=false" in report
     return "a partial add failure shows in both the header and RESULT.add_failed, not just the per-item flag"
@@ -610,7 +658,7 @@ def _scan_board(repo_root, state, issues, items, *flags, fetch_error=None,
     argv = ["reconcile-project-board.py", "--scan-dir", repo_root, "--state-file", str(state), *flags]
     out = io.StringIO()
     with mock.patch.object(mod, "find_git_repos", return_value=repos or [repo_root]), \
-            mock.patch.object(mod, "fetch_open_issues", return_value=issues, side_effect=fetch_error), \
+            mock.patch.object(mod, "fetch_open_issues_and_prs", return_value=issues, side_effect=fetch_error), \
             mock.patch.object(mod, "fetch_board_items", return_value=items), \
             mock.patch.object(mod, "add_to_project", return_value=add_result), \
             mock.patch.object(mod, "_backfill_item_cache"), \
@@ -845,6 +893,8 @@ def main() -> int:
         ("colliding_required_fields reserved-key guard", test_colliding_required_fields),
         ("open_issue_numbers", test_open_issue_numbers),
         ("board_issue_numbers filtering", test_board_issue_numbers_filters),
+        ("open_list_commands lists PRs too (dev-env#883)", test_open_list_commands_lists_prs_too),
+        ("--scan-dir adds an orphan PR, skips a boarded one (dev-env#883)", test_scan_dir_adds_an_orphan_pr_and_skips_one_on_the_board),
         ("compute_orphans set difference", test_compute_orphans_set_difference),
         ("_backfill_item_cache populates every item (dev-env#1057)", test_backfill_item_cache_populates_every_item),
         ("_backfill_item_cache batch write, no tmp leftovers", test_backfill_item_cache_batch_write_leaves_no_tmp_leftovers),
