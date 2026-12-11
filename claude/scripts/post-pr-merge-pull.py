@@ -70,6 +70,9 @@ def repo_local_paths() -> dict[str, str | None]:
         "brownm09/dev-env":                str(git / "dev-env"),
         "brownm09/engineering-journal":    str(_journal_canon.home_journal_repo()),
         "brownm09/engineering-playbooks":  str(git / "engineering-playbooks"),
+        # The repo moved to merickvaughn (its clone's remote names that owner); the old slug
+        # still reaches it through GitHub's redirect, so both map to the one clone (dev-env#1014).
+        "merickvaughn/lifting-logbook":    str(git / "lifting-logbook"),
         "brownm09/lifting-logbook":        str(git / "lifting-logbook"),
         "brownm09/brownm09":               None,
         "brownm09/leadership-playbooks":   None,
