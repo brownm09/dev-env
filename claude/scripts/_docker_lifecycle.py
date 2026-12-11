@@ -515,8 +515,7 @@ def _capture_facts(runner: Runner) -> "tuple[str, list]":
     return "\n".join(lines) + "\n", failed
 
 
-def capture_evidence(runner: Runner = run, log_dir: Optional[str] = None,
-                     now: Optional[float] = None) -> "tuple[Optional[str], list]":
+def capture_evidence(runner: Runner = run, now: Optional[float] = None) -> "tuple[Optional[str], list]":
     """Copy Docker's current host and VM logs and a note of memory and WSL state into
     captures/<timestamp>/, then keep only the newest CAPTURE_KEEP captures. Returns
     (folder, problems); folder is None when nothing could be written. Never raises:
@@ -528,7 +527,7 @@ def capture_evidence(runner: Runner = run, log_dir: Optional[str] = None,
         os.makedirs(folder, exist_ok=True)
     except OSError as exc:
         return None, [f"capture folder: {exc}"]
-    source = docker_log_dir() if log_dir is None else log_dir
+    source = docker_log_dir()
     for sub, name in DOCKER_LOGS:
         try:
             shutil.copyfile(os.path.join(source, sub, name), os.path.join(folder, name))
@@ -545,16 +544,16 @@ def capture_evidence(runner: Runner = run, log_dir: Optional[str] = None,
     return folder, problems
 
 
-def prune_captures(keep: int = CAPTURE_KEEP) -> list:
-    """Delete all but the newest `keep` capture folders. Only names a capture writes
-    are touched. Returns what couldn't be deleted."""
+def prune_captures() -> list:
+    """Delete all but the newest CAPTURE_KEEP capture folders. Only names a capture
+    writes are touched. Returns what couldn't be deleted."""
     root = _path("captures")
     try:
         names = sorted(name for name in os.listdir(root) if _CAPTURE_NAME.match(name))
     except OSError:
         return []
     failed = []
-    for name in names[:-keep] if keep > 0 else names:
+    for name in names[:-CAPTURE_KEEP]:
         try:
             shutil.rmtree(os.path.join(root, name))
         except OSError as exc:
