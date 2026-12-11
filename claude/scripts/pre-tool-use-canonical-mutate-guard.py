@@ -1101,19 +1101,23 @@ def _emit_block(matched: str, root: str, redirected: bool = False) -> None:
     leave_out = (" Leave out the -b/-c that created the branch: the worktree add already did."
                  if branch != "<new-branch>" else "")
     _dirs, tokens = _parse_git_prefix(_git_rest_tokens(matched) or [])
+    # git writes the patch itself (--output) to an absolute path: a shell `>` re-encodes it in
+    # Windows PowerShell 5.1, which also leaves `~` unexpanded.
+    patch = os.path.expanduser("~/.claude/scratch/<name>.patch").replace("\\", "/")
     carry_over = (
         f"     The edits you meant to commit are uncommitted in this checkout, so the new worktree "
-        f"doesn't have them. Before committing there, move only the files you edited (this guard "
-        f"allows each of these commands):\n"
-        f"     git -C {root} diff --binary -- <your-paths> > ~/.claude/scratch/<name>.patch\n"
-        f"     git -C {path} apply ~/.claude/scratch/<name>.patch\n"
-        f"     git -C {root} checkout -- <your-paths>\n"
+        f"doesn't have them. Before committing there, move only the files you edited, staged or "
+        f"not (this guard allows each of these commands):\n"
+        f"     git -C {root} diff --binary HEAD --output={patch} -- <your-paths>\n"
+        f"     git -C {path} apply {patch}\n"
+        f"     git -C {root} checkout HEAD -- <your-paths>\n"
         f"     Run the last command only after the apply succeeds. If the apply fails, your edits "
-        f"are still here: retry it with `apply --3way`. A new file git doesn't track yet isn't in "
-        f"the diff: copy it into the worktree, then delete it here (the guard checks only git "
-        f"commands, so a copy and a delete aren't blocked). Leave alone any "
-        f"changed file you didn't edit (git -C {root} status --short lists them all): another "
-        f"session may be working on it.\n"
+        f"are still here: retry it with `apply --3way`. Leave new files out of <your-paths>: copy "
+        f"each into the worktree, then delete it here, first unstaging it with "
+        f"`git -C {root} rm --cached -- <file>` if you staged it (the guard checks only git "
+        f"commands, so a copy and a delete aren't blocked). Leave alone any changed file you "
+        f"didn't edit (git -C {root} status --short lists them all): another session may be "
+        f"working on it.\n"
         if tokens and tokens[0].lower() == "commit" else "")
     reason = (
         f"[canonical-mutate-guard] BLOCKED: this command did not run, and nothing in the "

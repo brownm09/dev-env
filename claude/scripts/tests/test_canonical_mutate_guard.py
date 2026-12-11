@@ -91,6 +91,8 @@ Exit 0 = all pass.
 import importlib.util
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1441,19 +1443,52 @@ def test_blocked_commit_says_how_to_carry_edits_over() -> str:
         lines = [ln.strip() for ln in commits[0].splitlines()]
         start = next(i for i, ln in enumerate(lines) if ln.startswith(carry))
         cmds = [ln for ln in lines[start + 1:start + 4] if ln.startswith("git ")]
-        status = [ln for ln in lines if "status --short" in ln]
-        if len(cmds) != 3 or not status:
-            raise AssertionError(f"expected 3 carry-over commands and a status hint: {lines!r}")
-        cmds.append(f"git -C {repo.as_posix()} status --short")
-        for cmd in cmds:
-            filled = cmd.replace("<your-paths>", "a.txt b.txt").replace("<name>", "tidy")
+        root = commits[0].split("Root    : ", 1)[1].split("\n", 1)[0]
+        hints = [f"git -C {root} status --short", f"git -C {root} rm --cached -- <file>"]
+        missing = [h for h in hints if h not in commits[0]]
+        if len(cmds) != 3 or missing:
+            raise AssertionError(f"expected 3 carry-over commands and hints {missing!r}: {lines!r}")
+        patch = (Path(tmp) / "tidy.patch").as_posix()
+
+        def fill(cmd: str) -> str:
+            cmd = re.sub(r"[^\s=]*<name>\.patch", patch, cmd)
+            return (cmd.replace("<your-paths>", "a.txt b.txt").replace("<file>", "new.txt")
+                    .replace("<name>", "tidy"))
+
+        for cmd in cmds + hints:
             proc = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                              "tool_input": {"command": filled}, "cwd": str(repo)})
+                              "tool_input": {"command": fill(cmd)}, "cwd": str(repo)})
             if proc.returncode != 0:
-                raise AssertionError(f"carry-over command {filled!r} is blocked by the guard: "
+                raise AssertionError(f"carry-over command {fill(cmd)!r} is blocked by the guard: "
                                      f"exit {proc.returncode}, stderr={proc.stderr!r}")
+
+        # Run the carry-over for real: a.txt staged and b.txt unstaged must both land in the
+        # worktree, and both must be restored to HEAD in the index and on disk here, while
+        # c.txt (another session's edit) stays as it was (dev-env#1538 review finding 1).
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-C", str(repo), *args], check=True,
+                                  capture_output=True, text=True).stdout
+        for name in ("a.txt", "b.txt", "c.txt"):
+            (repo / name).write_text("base\n")
+        git("add", ".")
+        git("commit", "-q", "-m", "base")
+        wt = f"{root}/.claude/worktrees/tidy"
+        git("worktree", "add", "-q", wt, "-b", "tidy")
+        for name in ("a.txt", "b.txt", "c.txt"):
+            (repo / name).write_text(f"edited {name}\n")
+        git("add", "a.txt")
+        for cmd in cmds:
+            subprocess.run(shlex.split(fill(cmd)), check=True, capture_output=True)
+        for name in ("a.txt", "b.txt"):
+            if (Path(wt) / name).read_text() != f"edited {name}\n":
+                raise AssertionError(f"{name} did not reach the worktree")
+        # --untracked-files=no: the worktree sits under .claude/, untracked in this bare repo.
+        status = git("status", "--short", "--untracked-files=no")
+        if status.split() != ["M", "c.txt"]:
+            raise AssertionError(f"canonical status after restore: {status!r}")
     return ("a blocked commit (ambient and through -C) names a carry-over the guard allows and "
-            "says to leave others' edits alone; a blocked checkout -b doesn't")
+            "says to leave others' edits alone, and running it moves staged and unstaged edits "
+            "and leaves another session's alone; a blocked checkout -b says none of it")
 
 
 def test_main_allows_commit_in_cloud_session() -> str:

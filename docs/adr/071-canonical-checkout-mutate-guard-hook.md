@@ -1434,13 +1434,17 @@ A session whose `commit` is blocked has the edits it meant to commit sitting unc
 canonical checkout. The Amendment 7 remedy, a worktree cut from `origin/main`, doesn't contain them,
 and both usability testers for dev-env#1505 stopped there. For a blocked `commit` only (ambient or
 through `-C`), `_emit_block()` now adds three commands under remedy 1, each one the guard allows:
-`git -C <root> diff --binary -- <your-paths>` into a patch in `~/.claude/scratch/`, `git -C <worktree>
-apply` of that patch, and `git -C <root> checkout -- <your-paths>`, which the classifier treats as a
-file restore. The restore runs only after the apply succeeds, and a failed apply is retried with
-`--3way` (the worktree shares the checkout's object store, so the patch's base blobs are there). The
-message adds that a new untracked file is not in the diff (copy it, then delete it; the guard checks
-only git commands), and that any changed file the session didn't edit
-is left alone, with `status --short` to list them. The hook can't tell whose edits are whose, so the
+`git -C <root> diff --binary HEAD --output=<patch> -- <your-paths>`, `git -C <worktree> apply
+<patch>`, and `git -C <root> checkout HEAD -- <your-paths>`, which the classifier treats as a file
+restore. Both ends use `HEAD`, not the index, so edits the session already staged are carried and
+leave nothing staged behind in the shared index. git writes the patch itself, to an absolute path
+under `~/.claude/scratch/` expanded when the message is built: a shell `>` re-encodes the patch in
+Windows PowerShell 5.1, which also passes `~` to git unexpanded. The restore runs only after the
+apply succeeds, and a failed apply is retried with `--3way` (the worktree shares the checkout's
+object store, so the patch's base blobs are there). New files stay out of `<your-paths>`: the
+session copies each one over and deletes it here, unstaging it first with `rm --cached` if it was
+staged (the guard checks only git commands). Any changed file the session didn't edit is left
+alone, with `status --short` to list them. The hook can't tell whose edits are whose, so the
 message names both cases rather than guessing. Other blocked verbs leave nothing uncommitted to
 carry, so their message is unchanged.
 
@@ -1457,5 +1461,6 @@ Alternatives rejected:
 
 Test: `test_blocked_commit_says_how_to_carry_edits_over` asserts the new sentences for a blocked
 commit (ambient and through `-C`), their absence for a blocked `checkout -b`, and runs each command
-the message gives through the real hook from the canonical checkout, expecting exit 0
-(`docs/TESTING.md` item 33).
+the message gives through the real hook from the canonical checkout, expecting exit 0. It then runs
+the carry-over for real with a staged edit, an unstaged edit and another session's edit, and checks
+that only the last is left changed in the canonical checkout (`docs/TESTING.md` item 33).

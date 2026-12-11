@@ -1305,11 +1305,14 @@ For a one-line navigational map of the older tests, see
     pins `_branch_hint` on nine commands, so a `git -C <path>` redirect is never read as
     `switch -C <branch>`. `test_blocked_commit_says_how_to_carry_edits_over` (dev-env#1538) asserts that a
     blocked `commit`, ambient and through `-C`, says how to carry the session's own uncommitted edits into
-    the new worktree (`diff --binary` to a patch, `apply` in the worktree, then `checkout --` on those paths)
-    and to leave alone edits it didn't make, and that a blocked `checkout -b` says neither. It then runs
-    each carry-over command from the message, plus its `status --short` hint, through the real hook from
-    the canonical checkout and expects exit 0, so the remedy can't name a command the guard blocks; it goes
-    red if the restore loses its `--`.
+    the new worktree (`diff --binary HEAD --output=<patch>`, `apply` in the worktree, then
+    `checkout HEAD --` on those paths) and to leave alone edits it didn't make, and that a blocked
+    `checkout -b` says neither. It runs each carry-over command from the message, plus its
+    `status --short` and `rm --cached` hints, through the real hook from the canonical checkout and
+    expects exit 0, so the remedy can't name a command the guard blocks; it goes red if the restore loses
+    its `--`. It then runs the three commands for real on a throwaway repo with one staged edit, one
+    unstaged edit and a third file standing for another session's: both edits must reach the worktree,
+    and afterwards only the third file may still show as changed in the canonical checkout.
 
     ```bash
     py -3 claude/scripts/tests/test_canonical_mutate_guard.py
