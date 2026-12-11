@@ -34,6 +34,14 @@ If any user turns or assistant responses exist in the conversation before the
 
 Do not proceed to Step 1.
 
+## Step 0.4 — Routine host check (warning only)
+
+Run `py -3 ~/.claude/scripts/routine-host-check.py`. If it exits non-zero, this machine isn't the
+routine host, where the `daily-journal-compose` routine composes each day
+([ADR-178](../../../docs/adr/178-two-machine-operation.md)). Print its message as a warning, say a
+compose here can race the host's for the same day, and continue: a run by hand is the user's call.
+The routine itself stops on a non-host before it gets here.
+
 ## Step 0.5 — Plan-then-optimize (required)
 
 Before reading any file or spawning any agent, write out:

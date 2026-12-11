@@ -30,6 +30,14 @@ Never call AskUserQuestion. Run fully autonomously.
 > pin is **inert** — the scheduler ignores it — making this imperative the sole effective, model-agnostic
 > mitigation). See the **Restorable live-copy imperative** at the bottom of this file.
 
+**Routine host check: run this before any step below ([dev-env#1110](https://github.com/brownm09/dev-env/issues/1110), [ADR-178](../../../docs/adr/178-two-machine-operation.md)).** This routine changes state other machines share, so it runs only on the routine host:
+
+```bash
+py -3 ~/.claude/scripts/routine-host-check.py
+```
+
+If it exits non-zero, stop: make its message this run's result and do nothing else. On exit 0, continue.
+
 ## Step 0 — Sync the working tree
 
 Read `~/.claude/skills/sync-routine-worktree/SKILL.md` and execute its **Behavior** section
