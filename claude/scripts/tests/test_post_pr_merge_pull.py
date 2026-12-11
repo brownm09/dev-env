@@ -562,9 +562,23 @@ def test_main_pulls_journal_under_fake_home() -> str:
     return "a journal merge fast-forwards <home>/Git/engineering-journal, and nothing else"
 
 
+def test_lifting_logbook_both_owners_map_to_one_clone() -> str:
+    """dev-env#1014: lifting-logbook moved from brownm09 to merickvaughn. Its clone's remote now
+    names merickvaughn, so a merge resolved through `git remote` (the bare-cwd and cd-chain cases)
+    yields that owner; a command typed with the old owner still works through GitHub's redirect.
+    Both must reach the same clone, or the post-merge pull silently never runs."""
+    paths = ppmp.repo_local_paths()
+    new, old = paths.get("merickvaughn/lifting-logbook"), paths.get("brownm09/lifting-logbook")
+    want = str(Path.home() / "Git" / "lifting-logbook")
+    assert new == want, f"merickvaughn/lifting-logbook -> {new!r}, expected {want!r}"
+    assert old == want, f"brownm09/lifting-logbook -> {old!r}, expected {want!r}"
+    return "merickvaughn/ and brownm09/lifting-logbook both map to <home>/Git/lifting-logbook"
+
+
 def main() -> int:
     tests = [
         ("main: a journal merge pulls the journal under this home (dev-env#1543)", test_main_pulls_journal_under_fake_home),
+        ("repo_local_paths: both lifting-logbook owners -> one clone (dev-env#1014)", test_lifting_logbook_both_owners_map_to_one_clone),
         ("merge marker present -> pulls", test_clean_merge_with_marker_pulls),
         ("non-merge command ignored", test_non_merge_command_ignored),
         ("failed merge with no marker ignored", test_failed_merge_no_marker_ignored),

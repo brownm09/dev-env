@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # merge-ready.sh — list open PRs that are green + mergeable + waiting to merge.
-# Usage: bash merge-ready.sh [owner/repo ...]   (defaults to brownm09/lifting-logbook)
+# Usage: bash merge-ready.sh [owner/repo ...]   (defaults to merickvaughn/lifting-logbook)
 # Requires: gh (authenticated), node. jq is intentionally NOT used (unavailable in this env).
 set -euo pipefail
 
@@ -11,7 +11,7 @@ fi
 
 REPOS=("$@")
 if [ ${#REPOS[@]} -eq 0 ]; then
-  REPOS=("brownm09/lifting-logbook")
+  REPOS=("merickvaughn/lifting-logbook")
 fi
 
 # Scratch temp file — use the literal scratch dir, not $TMPDIR (Git Bash sets $TMPDIR to a
