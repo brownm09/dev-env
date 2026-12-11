@@ -2024,17 +2024,32 @@ git -C "$WT" push -u origin compose/YYYY-MM-DD
 git -C "$WT" push origin --delete "$SOURCE_BRANCH" || true
 ```
 
-The script prints seven `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
-`TILE_SHARD_KEPT`, `MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`, `SHARD_RESTORE_SKIPPED`. Carry
-`BOTH_CHANGED` and `TILE_SHARD_KEPT` forward the way `RECONCILED_SHARDS` already is; both go in
-the Step 11 PR body. `TILE_SHARD_KEPT` names each tile shard two sessions wrote for the same
-issue, where the later spawn was kept (ADR-118 Amendment 7).
+The script prints eight `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
+`TILE_SHARD_KEPT`, `README_RESOLVED`, `MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`,
+`SHARD_RESTORE_SKIPPED` — plus a `README_NOTE:` line per conflicting README. Carry
+`BOTH_CHANGED`, `TILE_SHARD_KEPT` and the `README_NOTE` lines of the `README_RESOLVED` paths
+forward the way `RECONCILED_SHARDS` already is; all go in the Step 11 PR body. `TILE_SHARD_KEPT`
+names each tile shard two sessions wrote for the same issue, where the later spawn was kept
+(ADR-118 Amendment 7).
+
+`README_RESOLVED` lists the READMEs whose conflict had the bounded shape every compose now
+produces (dev-env#1598, ADR-104 Amendment 5): both sides' Entries rows are merged, each row the
+draft added placed by date after `origin/main`'s; and where both sides replaced the same one-day
+block (a folder README's day paragraph with its "Where to start" line, a top-level project's
+`**Recent**`/`**Open:**`/`**Next:**` bullets, or the start-here block), the side with the later
+date is kept whole. Its `README_NOTE` names each choice. Check it is the right call: the
+later-dated side is the more current one only if each compose wrote that block from the state
+it saw, so if the earlier day's compose added something the later one lacks (an Open item, a
+"Where to start" pointer), carry it into the kept block by hand before committing. Any other
+conflict in the file, equal dates, an edited or removed Entries row, or an `origin/main` table not
+oldest first, is refused: the README stays on `MANUAL_RECONCILE` with a `README_NOTE` saying why.
 
 **Exit-code rule — do not commit until this is 0.**
 
 - **`0`** — every path resolved mechanically. Proceed to step 3 above.
 - **`2`** — one or more paths in `MANUAL_RECONCILE` are ones `origin/main` *also* changed since
-  the merge base, and the 3-way merge could not resolve them. **Stop.** Those paths still hold
+  the merge base, and neither the 3-way merge nor, for a README, the date resolver could resolve
+  them (its `README_NOTE` says why). **Stop.** Those paths still hold
   `origin/main`'s content on disk (never a half-merged file, never conflict markers).
   Reconcile each by hand — read `origin/main`'s version, re-apply the day's composed additions
   *on top of it* rather than replacing it, `git -C "$WT" add` the result — and only then run
@@ -2135,6 +2150,8 @@ Open-PR shards reconciled (verified merged/closed via gh before removal): <RECON
 Paths both branches changed (3-way merged or hand-reconciled, never overwritten): <BOTH_CHANGED or "none">.
 
 Tile shards written twice for one issue (later spawn kept): <TILE_SHARD_KEPT or "none">.
+
+READMEs resolved by date (each choice): <the README_NOTE lines for README_RESOLVED paths, or "none">.
 
 Meta journal: <composed: sessions/meta/YYYY-MM-DD-<slug>.md (N triggers accepted, M rejected) | none: no meta triggers (real meta stubs composed: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">) | FAILED — <reason>; triggers not captured: <list>; meta journal from the real stubs alone: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">>.
 

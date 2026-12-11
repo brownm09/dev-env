@@ -424,3 +424,68 @@ rows by hand; nothing reorders them automatically. Calibration is in the checker
 paths only, as the issue first proposed. It would miss a misorder introduced by a hand
 reconciliation or by a compose with no conflict, and it would put a second copy of the README
 format in dev-env, apart from the engineering-journal checker that owns it.
+
+## Amendment 5 (2026-12-11) — resolve the bounded README collisions by date (dev-env#1598)
+
+### What went wrong
+
+Engineering-journal#370 made the READMEs' collisions predictable. A folder README's Entries table
+grows one row at the bottom, so two composes always append after the same last row, which
+`git merge-file` always reports as a conflict. Its day paragraph and "Where to start" line, and
+the top-level README's `**Recent (YYYY-MM-DD):**` / `**Open:**` / `**Next:**` bullets and
+start-here block, are replaced by every compose, so two composes that touched the same project
+conflict there too. Every compose that ran after another had landed stopped for hand
+reconciliation: of the 24 days composed from 2026-11-16 to 2026-12-09, 19 were pushed from a
+compose branch "(draft had conflicts)". The hand step is slow, and the misordered rows
+Amendment 4 now catches came from it.
+
+### Decision
+
+When a conflicting path is `README.md` or `sessions/<project>/README.md`, the replay hands its
+three blobs to `claude/scripts/_journal_readme_merge.py`. It cuts the known regions out of each
+version (the Entries rows; the dated day paragraph with its "Where to start" line; each project's
+consecutive Recent/Open/Next bullets; the start-here block), leaving a placeholder line, and
+3-way-merges what is left with `git merge-file`. Then each region resolves on its own: one side
+changed it, take that side; both added Entries rows, take `origin/main`'s rows plus each row the
+draft added, placed after the last row dated on or before it; both replaced a one-day block, keep
+the side with the later date, whole. The replay reports such a path on `README_RESOLVED`, with a
+`README_NOTE:` line naming each choice for the compose PR body.
+
+It refuses, and the path stays on `MANUAL_RECONCILE` with a `README_NOTE` saying why, when:
+anything outside the regions changed on both sides in a way `merge-file` can't merge; the two
+dates are equal or one is missing; a side edited or removed an Entries row rather than only
+adding; `origin/main`'s rows are not oldest first; or a region appears twice (two dated day
+paragraphs, a repeated bullet). So a format change in engineering-journal that this module
+doesn't know shows up as a refusal, never as a wrong file, and `check-readme-format.js` still
+runs on the result before the commit.
+
+This reverses part of Amendment 4's reasoning, which rejected a second copy of the README format
+in dev-env. The resolver does encode the format, but only to recognize it: it refuses what it
+doesn't recognize, and the checker that owns the format still decides whether the result passes.
+Amendment 4's check had to find a fault; this has to avoid making one, and failing closed does.
+
+**Calibration.** On the two real collisions whose composed draft tips were still in the
+engineering-journal object store, the 2026-12-08 and 2026-12-09 composes (engineering-journal PRs
+#378 and #379), the replay refused all four both-sides READMEs each time, because they still had
+the stacked pre-#370 format (newest-first tables, several dated paragraphs, undated `**Recent:**`
+bullets). Re-cast into the bounded format of engineering-journal `2e7f993e` (each side's own rows
+sorted oldest first, its newest day paragraph and "Where to start" line, each project's newest
+dated bullets), the resolver resolved all eight READMEs, and `check-readme-format.js` passed both
+results. Every Entries row matched the hand-reconciled result by date and journal link, in order;
+four rows differed only in wording the reconciler edited by hand. Each kept block was the later
+day's. One difference was not the resolver's: the 2026-12-09 compose never wrote that day's
+top-level bullets for three projects, and the person reconciling added them by hand, so the
+resolver, given only what the two sides held, kept `origin/main`'s newer 2026-12-08 bullets.
+SKILL.md Step 10.5 asks the composing session to check each `README_NOTE` for that kind of gap.
+
+**Alternatives rejected.**
+
+- **Union of rows, then a full date sort.** Simpler, but it would silently reorder a table that
+  was already out of order on `origin/main`; inserting into `origin/main`'s order and refusing a
+  misordered table leaves that to the checker and a person.
+- **Keep `origin/main`'s block on equal dates,** as Amendment 7 of ADR-118 does for tile shards.
+  A tile shard is a one-shot record; two blocks for the same day are two descriptions of it, and
+  choosing one drops the other's content, so equal dates go to a person.
+- **Teach `check-readme-format.js` to fix what it finds.** The checker runs on every compose and
+  owns the format, but it sees only the result, not the two sides, so it can't tell which day
+  block is newer or which rows were added.

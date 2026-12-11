@@ -36,6 +36,13 @@
 # the later `spawned` date is kept (origin/main's on a tie) and reported as
 # TILE_SHARD_KEPT for the compose PR body (ADR-118 Amendment 7).
 #
+# The README collisions every compose now produces are resolved by shape too
+# (dev-env#1598, ADR-104 Amendment 5): when README.md or sessions/<project>/README.md
+# conflicts, _journal_readme_merge.py merges both sides' Entries rows by date and keeps
+# the later-dated side of a one-day block both sides replaced, and refuses anything
+# else, which then goes to MANUAL_RECONCILE as before. Reported as README_RESOLVED,
+# with one README_NOTE line per README naming each choice.
+#
 # It also owns the open-PR shard-integrity restore (dev-env#787), which the two
 # SKILL.md copies previously duplicated verbatim as a `restore_missing_shards`
 # shell function, under the same guard: a shard origin/main DELETED since the
@@ -151,8 +158,48 @@ keep_later_tile() {
   fi
 }
 
+# readme_kind <path>: prints `root` or `folder` for the two README shapes
+# _journal_readme_merge.py knows, and fails for any other path.
+readme_kind() {
+  case "$1" in
+    README.md) echo root ;;
+    sessions/*/README.md)
+      case "${1#sessions/}" in */*/*) return 1 ;; esac
+      echo folder ;;
+    *) return 1 ;;
+  esac
+}
+
+# Python for the README resolver: `py -3` on Windows, `python3` elsewhere.
+if command -v py >/dev/null 2>&1; then PYTHON=(py -3); else PYTHON=(python3); fi
+README_MERGE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_journal_readme_merge.py"
+
+# resolve_readme <path>: exit 0 from the resolver means a result in $MERGED_TMP; exit 3
+# means a shape it doesn't resolve, which goes to MANUAL like any other conflict.
+# Returns non-zero only on a git/cp failure. The blobs are read again rather than
+# trusted from the merge attempt, whose `&&` chain may have stopped before filling them.
+resolve_readme() {
+  local out rc
+  show_blob "$MERGE_BASE" "$1" "$BASE_TMP" && show_blob "$PREV" "$1" "$PREV_TMP" \
+    && show_blob "origin/main" "$1" "$MAIN_TMP" || return 1
+  out=$("${PYTHON[@]}" "$README_MERGE" "$(readme_kind "$1")" \
+          "$BASE_TMP" "$PREV_TMP" "$MAIN_TMP" "$MERGED_TMP")
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    cp "$MERGED_TMP" "$WT/$1" || return 1
+    git -C "$WT" add -- "$1" || return 1
+    add README_RESOLVED "$1"
+    README_NOTES+=("$1: ${out//$'\n'/; }")
+  else
+    add MANUAL "$1"
+    README_NOTES+=("$1: not resolved (exit $rc): ${out//$'\n'/; }")
+  fi
+}
+
 SAFE=0
 BOTH=""
+README_RESOLVED=""
+README_NOTES=()
 AUTO=""
 TILE_KEPT=""
 MANUAL=""
@@ -208,6 +255,11 @@ for LINE in "${PLAN[@]}"; do
         cp "$MERGED_TMP" "$WT/$FILEPATH" || exit 1
         git -C "$WT" add -- "$FILEPATH" || exit 1
         add AUTO "$FILEPATH"
+      elif [ "$STATUS" = "M" ] && readme_kind "$FILEPATH" >/dev/null; then
+        # dev-env#1598: the README collisions every compose now produces (both sides
+        # append an Entries row, or replace the same one-day block) are resolved by
+        # shape; any other conflict in the file is refused and stays manual.
+        resolve_readme "$FILEPATH" || exit 1
       elif is_tile_shard "$FILEPATH"; then
         # dev-env#1093: two sessions tiled the same issue. Each shard is a complete
         # one-shot record, so the later spawn wins instead of stopping an unattended
@@ -254,7 +306,9 @@ echo "REPLAY_SAFE=$SAFE"
 echo "BOTH_CHANGED=${BOTH:-none}"
 echo "AUTO_MERGED=${AUTO:-none}"
 echo "TILE_SHARD_KEPT=${TILE_KEPT:-none}"
+echo "README_RESOLVED=${README_RESOLVED:-none}"
 echo "MANUAL_RECONCILE=${MANUAL:-none}"
+for N in ${README_NOTES+"${README_NOTES[@]}"}; do echo "README_NOTE: $N"; done
 if [ -n "$TILE_KEPT" ]; then
   echo "NOTE: two sessions wrote a tile shard for the same issue; the later spawn was kept"
   echo "      (TILE_SHARD_KEPT). Name each choice in the compose PR body."

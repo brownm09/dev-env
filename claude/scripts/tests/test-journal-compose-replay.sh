@@ -199,6 +199,9 @@ file_has "$WT" "sessions/proj/README.md" "| 2026-07-20 | main row |" \
   "4b. origin/main's row survives (the dev-env#890 regression)"
 file_hasnt "$WT" "sessions/proj/README.md" "draft row" \
   "4c. the draft's row is not force-applied over main's"
+# 4d. A newest-first table is not a shape the README resolver knows (dev-env#1598).
+eq "4d. an unrecognized README shape is not auto-resolved" "$(field "$OUT" README_RESOLVED)" "none"
+contains "4e. the refusal is named" "$OUT" "README_NOTE: sessions/proj/README.md: not resolved (exit 3)"
 # 5. A on both sides -> no merge attempted (no common ancestor), main's copy kept.
 contains "5a. add/add is listed for manual reconciliation" "$MAN" "sessions/proj/2026-07-21-slug.md"
 file_has "$WT" "sessions/proj/2026-07-21-slug.md" "main version" \
@@ -360,6 +363,94 @@ git -C "$WT" update-ref refs/remotes/origin/main HEAD
 git -C "$WT" checkout -q -b compose origin/main
 bash "$SCRIPT" "$WT" "$PREV" "sessions/" >/dev/null 2>&1
 eq "a non-tile add/add still exits 2" "$?" "2"
+
+# ---------------------------------------------------------------------------
+# Fixture F — the bounded README collisions every compose now produces
+# (dev-env#1598): both sides append an Entries row and replace the day paragraph,
+# "Where to start" line and the root README's bullets. The later date wins, rows are
+# the union by date, exit 0. The same edits with equal dates stop with exit 2.
+# ---------------------------------------------------------------------------
+echo
+echo "Fixture F: bounded README collisions resolve by date"
+
+# folder_readme <day> <row>... : a sessions/proj/README.md in the bounded format.
+folder_readme() {
+  local day=$1; shift
+  { echo "# Proj — Journal"; echo; echo "## Progress Summary"; echo
+    echo "Proj is a project."; echo
+    echo "The $day day did work $day ($SIDE)."; echo
+    echo "**Where to start next session:** pick up from $day ($SIDE)."; echo
+    echo "## Entries"; echo; echo "| Date | Session | Topics |"; echo "|---|---|---|"
+    for r in "$@"; do echo "| $r | [s-$r](s-$r.md) | t |"; done; }
+}
+# root_readme <day> : a top-level README with one project section.
+root_readme() {
+  { echo "# Engineering Journal"; echo; echo "<!-- start-here:begin -->"
+    echo "**Last composed:** $1"; echo; echo "1. item $1"; echo "<!-- start-here:end -->"; echo
+    echo "## Projects"; echo; echo "### proj"; echo
+    echo "**Recent ($1):** did $1 ($SIDE)."; echo "**Open:** open $1 ($SIDE)."; echo "**Next:** next $1 ($SIDE)."
+    echo "**Repo:** [proj](x)"; }
+}
+
+# fixture_f <draft-day> <main-day> : builds the repo and runs the replay into OUT/RC.
+fixture_f() {
+  new_repo
+  mkdir -p "$WT/sessions/proj"
+  SIDE=base
+  folder_readme 2026-12-01 2026-11-30 2026-12-01 > "$WT/sessions/proj/README.md"
+  root_readme 2026-12-01 > "$WT/README.md"
+  commit_all "$WT" base
+  BASE=$(git -C "$WT" rev-parse HEAD)
+  git -C "$WT" checkout -q -b draftside
+  SIDE=draft
+  folder_readme "$1" 2026-11-30 2026-12-01 "$1" > "$WT/sessions/proj/README.md"
+  root_readme "$1" > "$WT/README.md"
+  commit_all "$WT" draft
+  PREV=$(git -C "$WT" rev-parse HEAD)
+  git -C "$WT" checkout -q -b mainside "$BASE"
+  SIDE=main
+  folder_readme "$2" 2026-11-30 2026-12-01 "$2" > "$WT/sessions/proj/README.md"
+  root_readme "$2" > "$WT/README.md"
+  commit_all "$WT" main
+  git -C "$WT" update-ref refs/remotes/origin/main HEAD
+  git -C "$WT" checkout -q -b compose origin/main
+  OUT=$(bash "$SCRIPT" "$WT" "$PREV" sessions/ README.md 2>&1)
+  RC=$?
+}
+
+# The draft is the earlier day (a late compose landing after main's): main's block wins.
+fixture_f 2026-12-02 2026-12-03
+eq "F1. both-sides README collisions exit 0" "$RC" "0"
+eq "F1. both READMEs reported as resolved" "$(field "$OUT" README_RESOLVED)" "README.md sessions/proj/README.md"
+eq "F1. nothing left for manual reconciliation" "$(field "$OUT" MANUAL_RECONCILE)" "none"
+ROWS=$(grep -oE '^\| 20[0-9-]+' "$WT/sessions/proj/README.md" | tr -d '| ' | tr '\n' ' ')
+eq "F1. Entries are the date-sorted union, nothing dropped or doubled" "$ROWS" \
+  "2026-11-30 2026-12-01 2026-12-02 2026-12-03 "
+file_has "$WT" "sessions/proj/README.md" "The 2026-12-03 day did work" "F1. the later day paragraph is kept"
+file_has "$WT" "sessions/proj/README.md" "pick up from 2026-12-03" "F1. its 'Where to start' line comes with it"
+file_hasnt "$WT" "sessions/proj/README.md" "2026-12-02 day" "F1. the earlier day paragraph is not stacked"
+file_has "$WT" README.md "**Recent (2026-12-03):** did 2026-12-03 (main)." "F1. root keeps the later Recent bullet"
+file_hasnt "$WT" README.md "open 2026-12-02" "F1. root drops the earlier Open bullet"
+contains "F1. each choice is named" "$OUT" "kept origin/main 2026-12-03 over draft 2026-12-02"
+UNSTAGED=$(git -C "$WT" diff --name-only)
+eq "F1. resolved READMEs are staged" "${UNSTAGED:-none}" "none"
+no_markers "$WT" "F1. no conflict markers"
+
+# The draft is the later day: its block wins and its row goes last.
+fixture_f 2026-12-05 2026-12-04
+eq "F2. later draft day exits 0" "$RC" "0"
+file_has "$WT" "sessions/proj/README.md" "The 2026-12-05 day did work" "F2. the draft's later day paragraph is kept"
+file_has "$WT" README.md "**Last composed:** 2026-12-05" "F2. the later start-here block is kept"
+ROWS=$(grep -oE '^\| 20[0-9-]+' "$WT/sessions/proj/README.md" | tr -d '| ' | tr '\n' ' ')
+eq "F2. the draft's later row goes last" "$ROWS" "2026-11-30 2026-12-01 2026-12-04 2026-12-05 "
+
+# Equal dates: no way to choose, so a human must.
+fixture_f 2026-12-06 2026-12-06
+eq "F3. equal dates still exit 2" "$RC" "2"
+contains "F3. both READMEs go to manual reconciliation" "$(field "$OUT" MANUAL_RECONCILE)" "sessions/proj/README.md"
+contains "F3. the refusal says why" "$OUT" "same date 2026-12-06"
+file_has "$WT" "sessions/proj/README.md" "| 2026-12-06 | [s-2026-12-06]" "F3. origin/main's file is left on disk"
+no_markers "$WT" "F3. no conflict markers"
 
 # ---------------------------------------------------------------------------
 # Fixture C — precondition failures exit 1, never 0 or 2
