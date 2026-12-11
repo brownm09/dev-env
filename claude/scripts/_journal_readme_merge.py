@@ -8,8 +8,9 @@ Since engineering-journal#370 the READMEs have a bounded shape (engineering-jour
 in the same predictable places:
 
 - a folder README's Entries table, where both sides append a row after the same last row;
-- a folder README's one dated day paragraph and its "Where to start next session" line, which
-  both sides replace;
+- a folder README's day block, which both sides replace: the one dated day paragraph and the
+  rest of its section (the "Where to start next session" line with it), plus a heading-form
+  "Where to Start" section directly after it;
 - the root README's `**Recent (YYYY-MM-DD):**` / `**Open:**` / `**Next:**` bullets for one
   project, and the `<!-- start-here -->` block, which both sides replace.
 
@@ -101,38 +102,55 @@ def decompose_folder(text):
         regions["entries"] = (tuple(lines[i] for i in rows), None)
         spans.append((rows[0], rows[-1] + 1, "entries"))
     paragraphs = [(s, e) for s, e in _paragraphs(lines) if not lines[s].startswith("|")]
-    day = [(s, e) for s, e in paragraphs if DATED.match(lines[s])]
+    day = [s for s, _ in paragraphs if DATED.match(lines[s])]
     wts_at = [i for i, line in enumerate(lines) if WTS.match(line)]
     if len(day) > 1 or len(wts_at) > 1:
         raise Refuse("more than one dated day paragraph or 'Where to start' line")
-    wts = None
+    # The day block is ONE region running to the end of its section (the next heading or
+    # table), so every paragraph a compose writes there moves with the side whose date wins;
+    # text left in the skeleton would merge line by line beside the other side's block
+    # (dev-env#1598 review). A heading-form "Where to start" section directly after it joins it.
+    span = None
+    if day:
+        _require_section_start(lines, day[0])
+        span = (day[0], _section_end(lines, day[0]))
     if wts_at:
         w = wts_at[0]
-        if lines[w].startswith("#"):
-            # Heading form (`## Where to Start Next Session`): its text runs to the next heading.
-            end = w + 1
-            while end < len(lines) and not lines[end].startswith("#"):
-                end += 1
-            while end > w + 1 and lines[end - 1].strip() == "":
-                end -= 1
-            wts = (w, end)
+        if span and span[0] < w < span[1]:
+            pass  # paragraph form, inside the day's section
+        elif span and lines[w].startswith("#") and w >= span[1] \
+                and not any(lines[i].strip() for i in range(span[1], w)):
+            span = (span[0], _section_end(lines, w))
+        elif not span:
+            if not lines[w].startswith("#"):
+                _require_section_start(lines, w)
+            span = (w, _section_end(lines, w))
         else:
-            wts = next(((s, e) for s, e in paragraphs if s == w), None)
-            if wts is None:
-                raise Refuse("'Where to start' is not the start of a paragraph")
-    # The day paragraph and its "Where to start" are ONE region, so the side whose date wins
-    # always brings both and the skeleton can't keep one side's half (dev-env#1598 review).
-    if day and wts:
-        if wts[0] < day[0][1] or any(lines[i].strip() for i in range(day[0][1], wts[0])):
-            raise Refuse("'Where to start' does not directly follow the dated day paragraph")
-        span = (day[0][0], wts[1])
-    else:
-        span = day[0] if day else wts
+            raise Refuse("'Where to start' is not in or directly after the dated day's section")
     if span:
-        date = DATED.match(lines[day[0][0]]).group(1) if day else None
+        date = DATED.match(lines[day[0]]).group(1) if day else None
         regions["day"] = (tuple(lines[span[0]:span[1]]), date)
         spans.append((span[0], span[1], "day"))
     return _cut(lines, spans), regions
+
+
+def _section_end(lines, start):
+    """End of the block starting at `start`: the next heading or table line, less blank lines."""
+    end = start + 1
+    while end < len(lines) and not lines[end].startswith(("#", "|")):
+        end += 1
+    while end > start + 1 and lines[end - 1].strip() == "":
+        end -= 1
+    return end
+
+
+def _require_section_start(lines, start):
+    """Refuse when text sits between the block at `start` and its section's heading."""
+    i = start - 1
+    while i >= 0 and not lines[i].startswith("#"):
+        if lines[i].strip():
+            raise Refuse("text before the dated day block in its section")
+        i -= 1
 
 
 def decompose_root(text):
@@ -201,6 +219,12 @@ def _subsequence_rest(base, side):
     return added if j == len(base) else None
 
 
+def _row_key(row):
+    """(date, linked journal file or None) of an Entries row."""
+    link = re.search(r"\]\(([^)]+)\)", row)
+    return ENTRY_ROW.match(row).group(1), link.group(1) if link else None
+
+
 def merge_entries(base, draft, main):
     """Main's rows plus the rows the draft added, each placed by date."""
     added_draft = _subsequence_rest(base, draft)
@@ -210,6 +234,12 @@ def merge_entries(base, draft, main):
     dates = [ENTRY_ROW.match(r).group(1) for r in main]
     if dates != sorted(dates):
         raise Refuse("origin/main's Entries rows are not oldest first")
+    for row in added_draft:
+        for other in added_main:
+            if row != other and (_row_key(row)[0] == _row_key(other)[0]
+                                 or _row_key(row)[1] and _row_key(row)[1] == _row_key(other)[1]):
+                # Two composes of the same day: keeping both rows would list it twice.
+                raise Refuse(f"both sides added a different Entries row for {_row_key(row)[0]}")
     result = list(main)
     inserted = 0
     for row in added_draft:
@@ -224,9 +254,15 @@ def merge_entries(base, draft, main):
     return result, f"Entries: {inserted} draft row(s) added to origin/main's {len(main)}"
 
 
-def _dropped(lines):
+DROPPED_MAX = 300  # characters of dropped text a note quotes; a PR-body line stays readable
+
+
+def _dropped(lines, side):
     """The discarded block as one line, so the compose PR body shows what was dropped."""
-    return " / ".join(line.strip() for line in lines if line.strip())
+    text = " / ".join(line.strip() for line in lines if line.strip())
+    if len(text) > DROPPED_MAX:
+        text = text[:DROPPED_MAX] + f"... (the rest is in {side}'s README)"
+    return text
 
 
 def resolve(key, base, draft, main):
@@ -247,8 +283,9 @@ def resolve(key, base, draft, main):
     if d_date == m_date:
         raise Refuse(f"'{key}' changed on both sides with the same date {d_date}")
     if d_date > m_date:
-        return d, f"{key}: kept draft {d_date} over origin/main {m_date}; dropped: {_dropped(m)}"
-    return m, f"{key}: kept origin/main {m_date} over draft {d_date}; dropped: {_dropped(d)}"
+        return d, (f"{key}: kept draft {d_date} over origin/main {m_date}; "
+                   f"dropped: {_dropped(m, 'origin/main')}")
+    return m, f"{key}: kept origin/main {m_date} over draft {d_date}; dropped: {_dropped(d, 'the draft')}"
 
 
 def _merge_skeleton(base, draft, main):

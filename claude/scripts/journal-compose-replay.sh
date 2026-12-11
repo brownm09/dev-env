@@ -193,7 +193,8 @@ resolve_readme() {
     cp "$MERGED_TMP" "$WT/$1" || return 1
     git -C "$WT" add -- "$1" || return 1
     add README_RESOLVED "$1"
-    README_NOTES+=("$1: $out")
+    # No note means no region changed on both sides; say so rather than print an empty line.
+    README_NOTES+=("$1: ${out:-resolved; no region was changed on both sides}")
   elif [ "$rc" -eq 3 ]; then
     add MANUAL "$1"
     README_NOTES+=("$1: not resolved (exit 3): $out")

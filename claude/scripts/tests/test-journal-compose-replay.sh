@@ -376,8 +376,8 @@ echo "Fixture F: bounded README collisions resolve by date"
 # folder_readme <day> <row>... : a sessions/proj/README.md in the bounded format.
 folder_readme() {
   local day=$1; shift
-  { echo "# Proj — Journal"; echo; echo "## Progress Summary"; echo
-    echo "Proj is a project."; echo
+  { echo "# Proj — Journal"; echo; echo "Proj is a project."; echo
+    echo "## Progress Summary"; echo
     echo "The $day day did work $day ($SIDE)."; echo
     echo "**Where to start next session:** pick up from $day ($SIDE)."; echo
     echo "## Entries"; echo; echo "| Date | Session | Topics |"; echo "|---|---|---|"

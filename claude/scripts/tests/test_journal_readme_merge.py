@@ -9,8 +9,11 @@ side is every case that must refuse: an edited row, a misordered main table, equ
 both-sides change outside the known regions, and a second dated paragraph.
 """
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
@@ -19,7 +22,8 @@ import _journal_readme_merge as m  # noqa: E402
 
 def folder(rows, day="The 2026-12-01 day did A.", wts="**Where to start next session:** A next.",
            desc="Proj is a project."):
-    parts = ["# Proj — Journal", "", "## Progress Summary", "", desc, ""]
+    # As in the real READMEs, the description sits above the Progress Summary heading.
+    parts = ["# Proj — Journal", "", desc, "", "## Progress Summary", ""]
     if day is not None:
         parts += [day, ""]
     if wts is not None:
@@ -74,14 +78,38 @@ class Entries(unittest.TestCase):
         self.assertIn("The 2026-12-05 day did D.", text)
         self.assertIn("**Where to start next session:** D.", text)
 
-    def test_same_day_rows_keep_main_first_and_identical_rows_once(self):
+    def test_identical_row_added_by_both_sides_appears_once(self):
         base = folder(BASE_ROWS)
         same = ("2026-12-02", "shared")
-        draft = folder(BASE_ROWS + [same, ("2026-12-02", "draft")], day="The 2026-12-02 day did D.")
-        main = folder(BASE_ROWS + [same, ("2026-12-02", "main")], day="The 2026-12-03 day did M.")
+        draft = folder(BASE_ROWS + [same, ("2026-12-04", "draft")], day="The 2026-12-04 day did D.")
+        main = folder(BASE_ROWS + [same, ("2026-12-03", "main")], day="The 2026-12-03 day did M.")
         text, _ = m.merge("folder", base, draft, main)
         names = [r.split("[")[1].split("]")[0] for r in text.split("\n") if m.ENTRY_ROW.match(r)]
         self.assertEqual(names, ["a", "b", "shared", "main", "draft"])
+
+    def test_draft_row_on_a_date_main_already_had_goes_after_it(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS + [("2026-12-01", "late")], day="The 2026-12-04 day did D.")
+        main = folder(BASE_ROWS + [("2026-12-03", "main")], day="The 2026-12-03 day did M.")
+        text, _ = m.merge("folder", base, draft, main)
+        names = [r.split("[")[1].split("]")[0] for r in text.split("\n") if m.ENTRY_ROW.match(r)]
+        self.assertEqual(names, ["a", "b", "late", "main"])
+
+    def test_both_sides_adding_a_different_row_for_one_day_refuses(self):
+        # Composing the same day twice: keeping both rows would list the day twice.
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS + [("2026-12-10", "full-day")])
+        main = folder(BASE_ROWS + [("2026-12-10", "early-compose")])
+        with self.assertRaises(m.Refuse) as cm:
+            m.merge("folder", base, draft, main)
+        self.assertIn("different Entries row for 2026-12-10", str(cm.exception))
+
+    def test_both_sides_adding_rows_for_one_journal_file_refuses(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS + [("2026-12-10", "day")])
+        main = folder(BASE_ROWS + [("2026-12-11", "day")])
+        with self.assertRaises(m.Refuse):
+            m.merge("folder", base, draft, main)
 
     def test_edited_row_refuses(self):
         base = folder(BASE_ROWS)
@@ -143,11 +171,19 @@ class ReviewShapes(unittest.TestCase):
     TAB = "## Entries\n\n| Date | S |\n|---|---|\n| 2026-12-01 | a |\n"
 
     def test_region_added_by_both_sides_at_different_lines_refuses(self):
-        head = "# P\n\n## Progress Summary\n\nDesc.\n\n"
+        head = "# P\n\nDesc.\n\n## Progress Summary\n\n"
         mid = "Earlier: [h](progress-history.md).\n\n"
         base = head + mid + self.TAB
         draft = head + "The 2026-12-09 day D.\n\n" + mid + self.TAB
         main = head + mid + "The 2026-12-05 day M.\n\n" + self.TAB
+        with self.assertRaises(m.Refuse):
+            m.merge("folder", base, draft, main)
+        # Base has the day region nowhere; both sides add it after different unchanged lines,
+        # so merge-file keeps both placeholders.
+        head2 = "# P\n\n## One\n\n## Spacer\n\nFixed.\n\n## Two\n\n"
+        base = head2 + self.TAB
+        draft = head2.replace("## One\n\n", "## One\n\nThe 2026-12-09 day D.\n\n") + self.TAB
+        main = head2.replace("## Two\n\n", "## Two\n\nThe 2026-12-05 day M.\n\n") + self.TAB
         with self.assertRaises(m.Refuse) as cm:
             m.merge("folder", base, draft, main)
         self.assertIn("written 2 times", str(cm.exception))
@@ -202,16 +238,54 @@ class ReviewShapes(unittest.TestCase):
         self.assertIn("dropped: The 2026-12-02 day did D. / **Where to start next session:** D.", notes[0])
 
     def test_merge_file_error_is_not_a_conflict(self):
-        real = m.subprocess.run
-
-        def fake(*a, **k):
-            return m.subprocess.CompletedProcess(a, 255, b"", b"boom")
-        m.subprocess.run = fake
-        try:
+        failed = m.subprocess.CompletedProcess([], 255, b"", b"boom")
+        with mock.patch.object(m.subprocess, "run", return_value=failed):
             with self.assertRaises(RuntimeError):
                 m._merge_skeleton(["a"], ["b"], ["c"])
-        finally:
-            m.subprocess.run = real
+
+    # Second review: text in the day's section but outside the old region merged line by line.
+
+    def test_losing_side_extra_paragraph_goes_with_its_block(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS, day="The 2026-12-09 day did D.\n\nDraft second paragraph.")
+        main = folder(BASE_ROWS, day="The 2026-12-10 day did M.")
+        text, notes = m.merge("folder", base, draft, main)
+        self.assertIn("did M.", text)
+        self.assertNotIn("Draft second paragraph.", text)
+        self.assertIn("Draft second paragraph.", notes[0])
+
+    def test_losing_side_paragraph_after_where_to_start_goes_with_it(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS, day="The 2026-12-09 day did D.",
+                       wts="**Where to start next session:** D.\n\nDraft trailing note.")
+        main = folder(BASE_ROWS, day="The 2026-12-10 day did M.")
+        text, _ = m.merge("folder", base, draft, main)
+        self.assertNotIn("Draft trailing note.", text)
+
+    def test_winner_does_not_get_the_losers_where_to_start_list(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS, day="The 2026-12-10 day did D.", wts="**Where to start next session:** D.")
+        main = folder(BASE_ROWS, day="The 2026-12-09 day did M.",
+                      wts="**Where to start next session:**\n\n- main item")
+        text, _ = m.merge("folder", base, draft, main)
+        self.assertIn("**Where to start next session:** D.", text)
+        self.assertNotIn("main item", text)
+
+    def test_text_before_the_day_paragraph_in_its_section_refuses(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS, day="Intro.\n\nThe 2026-12-09 day did D.")
+        main = folder(BASE_ROWS, day="The 2026-12-10 day did M.")
+        with self.assertRaises(m.Refuse) as cm:
+            m.merge("folder", base, draft, main)
+        self.assertIn("text before the dated day block", str(cm.exception))
+
+    def test_long_dropped_text_is_cut_short(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS, day="The 2026-12-09 day did " + "x" * 500 + ".")
+        main = folder(BASE_ROWS, day="The 2026-12-10 day did M.")
+        _, notes = m.merge("folder", base, draft, main)
+        self.assertIn("... (the rest is in the draft's README)", notes[0])
+        self.assertLess(len(notes[0]), m.DROPPED_MAX + 150)
 
 
 class Root(unittest.TestCase):
@@ -246,7 +320,7 @@ class Root(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def test_refusal_exits_3_and_leaves_out_untouched(self):
-        import tempfile
+        # Through the real entry point, in its own process: main() reconfigures stdout.
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
             for name, text in (("b", folder(BASE_ROWS)),
@@ -257,7 +331,10 @@ class Cli(unittest.TestCase):
                     f.write(text)
                 paths.append(p)
             out = os.path.join(tmp, "out")
-            self.assertEqual(m.main(["x", "folder", *paths, out]), 3)
+            proc = subprocess.run([sys.executable, m.__file__, "folder", *paths, out],
+                                  capture_output=True)
+            self.assertEqual(proc.returncode, 3)
+            self.assertIn(b"REFUSED: 'day' changed on both sides with the same date", proc.stdout)
             self.assertFalse(os.path.exists(out))
 
 
