@@ -620,16 +620,28 @@ other shard: it sits on another day's draft branch, which the shared journal che
 hasn't fetched.
 
 **Decision.** `journal-shard-write-advisory.py`, already wired on Write for tile shards, checks at
-write time. When a Write *creates* `sessions/<project>/tiles/<N>.json`, it fetches `main` and
-`draft/*` from origin (at most 4 seconds, no credential prompt, no `FETCH_HEAD` write), then reads
-that path on `origin/main` and the 30 newest `origin/draft/*` refs in one `git cat-file --batch`
-call, all inside an 8-second budget under the hook's 30-second timeout (raised from 10, the wiring floor for a hook that spawns
-subprocesses). If any branch carries the
-shard, the advisory names the branches, the existing `spawned` date and title, and says to keep
-one card. It is an advisory (exit 2 on stderr, PostToolUse); nothing is blocked. A Write with
-`type: "update"` is skipped, because the Write tool overwrites only a file the session has read.
-Every git failure or timeout gives no advisory; a timed-out fetch still checks the refs already
-fetched.
+write time. When a Write's result says it *created* `sessions/<project>/tiles/<N>.json`, and only
+when that path is in the journal checkout (`_journal_canon`'s root or one of its
+`.claude/worktrees/`), the hook:
+
+1. starts `git fetch --prune` of `main` and `draft/*` from origin into remote-tracking refs, with
+   no credential prompt, no `FETCH_HEAD` write and no automatic gc, and waits for it at most
+   8 seconds. A fetch still running then is left to finish, never killed: killing git while it
+   updates refs can leave a `*.lock` file that breaks every later fetch in the shared journal
+   checkout;
+2. lists the 30 newest `origin/draft/*` refs not merged into `origin/main` (a merged draft's
+   shards are whatever main now holds), by full ref name;
+3. reads the shard's path on `origin/main` and those refs in one `git cat-file --batch` call.
+
+All of it runs inside a 20-second budget. The hook's timeout rises from 10 to 30 seconds, the
+wiring test's floor for a hook that spawns subprocesses; the same floor raises its budget inside
+`hook-dispatch.py` for Bash and PowerShell calls to the 30-second default, although the check does
+not run there. If any branch carries the shard, the advisory names the branches, the existing
+`spawned` date and title, and says to keep one card. It is an advisory (exit 2 on stderr,
+PostToolUse); nothing is blocked. A Write with `type: "update"` (the Write tool overwrites only a
+file the session has read) or a result without `type` gives no advisory. Every git failure or
+timeout gives no advisory, and so does a machine so loaded that the budget runs out: a duplicate
+missed then is still resolved at compose by Amendment 7.
 
 **Alternatives rejected.** Checking at `start_session`: no hook sees that call's issue number
 reliably, and the shard write is the first checkable moment. Reading branches through the GitHub
@@ -637,7 +649,8 @@ API: it spends the shared rate limit for data git already has. Blocking the writ
 replacement tile is legitimate, and Amendment 7 already keeps the journal consistent. Skipping the
 fetch: the checkout rarely holds other days' drafts, so the check would miss the case it is for.
 
-**Limits.** A duplicate on a draft branch older than the 30 newest is not seen (drafts compose
-daily). A session that deletes its own pushed shard and writes it again is warned about its own
-copy.
+**Limits.** A duplicate on a draft branch older than the 30 newest unmerged ones is not seen
+(drafts compose daily). A session that deletes its own pushed shard and writes it again is warned
+about its own copy. A fetch left running past its wait updates refs for the next check, not this
+one.
 

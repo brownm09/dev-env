@@ -1494,7 +1494,7 @@ For a one-line navigational map of the older tests, see
     Bash harvest, other tools and missing `tool_input` yielding nothing). `collect_problems` is
     exercised against real `tempfile.TemporaryDirectory()` fixtures (its only impure surface is the
     filesystem, matching `test_hookutil.py`) including the size-cap skip. `main()`'s stdin plumbing is
-    not covered (pure-helper convention). The token-harvest regexes are deliberately **not**
+    covered once, by the duplicate-tile test below. The token-harvest regexes are deliberately **not**
     `_hookio.scan_top_level`-anchored — this hook validates on-disk data, not command intent, so a
     path merely mentioned inside a heredoc/quoted argument/subshell is harmless to check — which also
     means item 39's AST gate does not apply to this file's `re.findall` calls (confirmed: they are not
@@ -1562,6 +1562,24 @@ For a one-line navigational map of the older tests, see
     actually `stub`/`task_id`-shaped. `test_format_advisory_documents_stub_and_task_id_rules` (updated
     to pass a `stub`/`task_id`-shaped input, since the paragraph it checks for is now conditional)
     confirms the guidance text itself.
+
+    **Duplicate tile shards** (dev-env#1554, [ADR-118](adr/118-tile-persistence-shards.md)
+    Amendment 9) are tested against real git, not offline: a throwaway bare origin, built once per
+    run, with `tiles/5.json` and `open-prs/5.json` on `main` and, pushed only after the journal clone
+    is made, a `draft/2026-12-09` branch carrying `tiles/7.json` (git 2.28 or later, for
+    `init -b`). The tests pin: a draft shard found only through the hook's own fetch (the ref is
+    deleted first); a `main` shard reported once with every ref sharing its blob; an absent shard
+    and an `open-prs` path silent; only a `type: "create"` result checked (`update`, `{}` and `None`
+    are silent); a draft merged into `main` and a draft deleted on origin not reported
+    (`--no-merged` and `--prune`); a hung fetch (`uploadpack` sleeps 60 s) waited on for
+    `FETCH_WAIT_S`, not killed, with the lookup answered from refs already fetched; no git at all
+    for a path outside the journal checkout; no advisory when git can't run or times out; and
+    `main()` once end to end (exit 2, stderr), with `isolate_heartbeat()` keeping item 106 green.
+    The red checks run at fix time were removing `--prune`, `--no-merged` or the journal-root
+    guard, each of which fails its test. These tests patch the journal root and raise the time
+    budget through `_patched`; the fixture's `git` calls pass `-c core.hooksPath=<nonexistent>` so
+    the machine's global pre-push hook does not run inside it. The file takes about a minute on a
+    loaded Windows machine.
 
     ```bash
     py -3 claude/scripts/tests/test_journal_shard_write_advisory.py
