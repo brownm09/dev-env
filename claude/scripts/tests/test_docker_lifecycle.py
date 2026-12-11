@@ -482,10 +482,10 @@ def test_two_sessions_hold_the_engine_until_the_newer_lease_ages_out():
 
 def test_the_marker_s_own_time_counts_when_no_lease_is_left():
     _reset_state()
-    now = time.time()
     lifecycle.write_marker()
-    age = lifecycle.newest_lease_age(now + 60)
-    assert 59 <= age <= 61, age
+    written = os.path.getmtime(os.path.join(lifecycle.state_dir(), "started-by-session"))
+    age = lifecycle.newest_lease_age(written + 60)
+    assert abs(age - 60) < 1e-3, age
 
 
 def test_lease_names_cannot_escape_the_state_directory():
@@ -732,6 +732,22 @@ def test_the_tick_records_an_engine_answer():
     now = time.time()
     watchdog.tick(runner=FakeDocker(engine=True, backend=True, tray=True), now=now)
     assert lifecycle.engine_seen_recently(time.time()), "the tick's answer wasn't recorded"
+
+
+def test_an_answer_stamped_this_instant_counts_as_recent():
+    # dev-env#1618: on Python 3.12 the stamp can read 2.4e-7 s after a later time.time().
+    # Every `now` here is read from the stamp itself, so no wall-clock time matters.
+    _reset_state()
+    lifecycle.mark_engine_seen()
+    stamp = os.path.getmtime(os.path.join(lifecycle.state_dir(), "engine-seen"))
+    for now, expected, label in (
+        (stamp - 2.4e-7, True, "a rounding step before the stamp"),
+        (stamp, True, "the stamp's own instant"),
+        (stamp + lifecycle.ENGINE_SEEN_SECONDS - 1, True, "inside the window"),
+        (stamp + lifecycle.ENGINE_SEEN_SECONDS, False, "the window has passed"),
+        (stamp - 5, False, "a clock moved back"),
+    ):
+        _eq(lifecycle.engine_seen_recently(now), expected, label)
 
 
 def test_process_created_reads_this_process():
