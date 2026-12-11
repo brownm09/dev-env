@@ -499,7 +499,7 @@ Applies to every table shown to the user: chat replies, PR and issue bodies, rev
 
 - **Give every table a leading `#` column numbered 1..N.** The user rules on rows by position ("all except rows 3, 6, 10"). When the same table is shown again, keep each row's number and append new rows at the end; never renumber.
 - **Exception: an unnumbered table already in a repo file** (a README index, a ROADMAP list): match its format.
-- **Give each row the context to decide from without opening another file.** A ruling row says what the item is, why it was flagged, where it sits and what each choice changes; numbered notes under the table carry the rest.
+- **Give each row the context to decide from without opening another file.** A ruling row says what the item is, why it came up, where it sits and what each choice changes; numbered notes under the table carry the rest.
 
 Nothing enforces these mechanically. [Detail](../docs/REFERENCE.md#detail-table-rows)
 
