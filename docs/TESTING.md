@@ -3091,7 +3091,7 @@ For a one-line navigational map of the older tests, see
     test files ...)` label right above a `Tests:` line that fully matches the PR-body shape
     `Tests: N passed, N skipped, N failed (N.Ns)`; one retry wording, `[retried 2x]`, on the
     file's line and in `Retried:`; a retried file's time over all its attempts, labelled
-    `all attempts` (three 1 s attempts report at least 3 s); and the two kinds of skip named
+    `all 3 attempts` (three 1 s attempts report at least 3 s); and the two kinds of skip named
     apart, `on the runner's skip list` and `not runnable here: SKIP: ...`, with the `SKIP:` line
     chosen as the reason even when the test printed something first.
 

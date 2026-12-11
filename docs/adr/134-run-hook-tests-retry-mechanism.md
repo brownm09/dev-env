@@ -222,7 +222,7 @@ unchanged" no longer holds for `Suite:`:
 2. **One retry wording.** `Retried:` lists `name [retried Nx]`, the same tag as the file's own
    line, instead of `name (xN)`, which one tester read as "failed N times". The list's outer
    brackets went with it.
-3. **A retried file's time covers all its attempts**, labelled `all attempts`. The returned
+3. **A retried file's time covers all its attempts**, labelled `all N attempts`. The returned
    output is still the final attempt's (decision 1); only the reported time is summed, so the
    file that used the most time no longer looks fast. `RETRY` lines keep each attempt's own time.
 4. **The two skips are named apart:** `on the runner's skip list` (never launched, `SKIP_TESTS`)

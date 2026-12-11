@@ -529,7 +529,7 @@ def test_retried_file_time_covers_all_attempts():
     # dev-env#1617: three 1 s attempts report about 3 s, labelled, not the last attempt's 1 s.
     _code, out = _run_main({"test_slow.py": "slowfail:1"}, "--max-retries", "2")
     line = _line(out, "FAIL  test_slow.py")
-    m = re.search(r"\(\s*([\d.]+)s, all attempts\)  \[retried 2x\]$", line)
+    m = re.search(r"\(\s*([\d.]+)s, all 3 attempts\)  \[retried 2x\]$", line)
     assert m and float(m.group(1)) >= 3.0, out
     assert mod.result_block("t.py", "pass", 1.0, "", 0) == f"PASS  {'t.py':<42}  (  1.0s)"
 

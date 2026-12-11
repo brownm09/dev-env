@@ -481,7 +481,7 @@ def result_block(name, status, elapsed, output, retries_used) -> str:
     (dev-env#1617), since its ``RETRY`` lines show each failed attempt's own time.
     """
     if retries_used:
-        timing = f"({elapsed:5.1f}s, all attempts)  {retried_label(retries_used)}"
+        timing = f"({elapsed:5.1f}s, all {retries_used + 1} attempts)  {retried_label(retries_used)}"
     else:
         timing = f"({elapsed:5.1f}s)"
     if status == "pass":
