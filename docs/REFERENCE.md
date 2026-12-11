@@ -2107,8 +2107,23 @@ Moved here from the rule in `claude/CLAUDE.md` to make room under its size ceili
 - **Why memory isn't enough.** Agent memory is invisible to the user and to everyone else who works in these repos and processes, and it is not reliably consulted at the moments it matters. The instructions (`CLAUDE.md` and project docs) are loaded every session and visible to everyone — that is where durable rules must live.
 - **Filing the issue is the floor, not the finish.** The issue exists to drive the rule *into* the instructions — not to substitute for doing so. A deferred issue is the backstop that keeps the rule from being forgotten, not a place to park it indefinitely.
 - **The backstops.** A non-blocking write-time hook (`memory-write-advisory.py`) reminds you when a memory file is written without such a link, the `/memory-audit` skill reconciles memory against the instructions on demand, and the `weekly-memory-audit` routine runs every Monday to sweep existing memory across all projects for never-ported durables (auto-filing deduped *promote* issues in the correct repo) and report stale/drift findings without modifying any memory file.
+- **Transient context is exempt.** The pairing rule governs only durable, cross-session rules: the things a human collaborator would need to know to work the way the user expects. Moved here from the rule in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
 
 ### Detail: Platform and environment
+
+These three bullets moved here from the *Platform & Environment* rules in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)); the rest of this section was already here:
+
+- **Parsing JSON without `jq`.** Write the command's output to a temp file in the scratch directory and read it with `node -e` (no cleanup line: scratch leftovers are harmless — see the Scratch directory bullet below):
+  ```bash
+  TMPFILE="C:/Users/brown/.claude/scratch/tmp_$$.json"
+  some-command --format json > "$TMPFILE"
+  node -e "
+    const d = JSON.parse(require('fs').readFileSync('$TMPFILE','utf8'));
+    console.log('VAR=' + d.field);
+  "
+  ```
+- **Why never `/tmp/`.** Node.js on Windows cannot resolve Git Bash Unix paths.
+- **Why Git Bash over PowerShell.** PowerShell handles arrays and arithmetic differently and has caused failures in this environment.
 
 - **Scratch directory:** `C:/Users/brown/.claude/scratch/` — all processing tmp files (`gh` output, JSON parsing intermediaries, etc.) go here regardless of which project is active. Never write tmp files into a project repo working directory. Cleaning up scratch is optional, since leftovers are harmless; if you do, run it as its own standalone `rm -f` Bash call, never chained onto `gh`, `git`, or any other command, because only a command that does nothing but delete scratch files is auto-approved ([ADR-147](adr/147-scratch-only-rm-auto-allow-hook.md)). In that call, name the file by its literal path (`rm -f "C:/Users/brown/.claude/scratch/pr_body_123.md"`) or a non-recursive glob (`rm -f C:/Users/brown/.claude/scratch/tmp_item_*.json`): shell state does not persist between Bash calls, so a variable like `$TMPFILE` set in an earlier call is not defined there, and a `$$`-named file can't be retyped. A file you mean to delete later therefore needs a deterministic name (a date, PR number, or other fixed suffix) rather than `$$`.
 
@@ -2500,9 +2515,21 @@ Also observed on a **freshly created** `git worktree add`/`EnterWorktree` checko
 
 **Refreshing the caches (step 3).** Refresh every machine-local cache of the old option IDs, in the same PR, with the regenerated IDs — most commonly `.claude/hook-config.json` (the `required_fields`/`epic_options` the `post-tool-use.py` project-board hook reads) and `.claude/propose.json` (the `epics` array `/propose` reads). `post-tool-use.py` now live-fetches `single_select` field options at hook-fire time and falls back to this cache only when the live call fails ([ADR-076](adr/076-live-fetch-project-hook-single-select-options.md)), so a stale cache degrades to a labeled fallback rather than blocking — refreshing it here still matters for that fallback path and for `/propose`, which has no live-fetch equivalent. Don't assume `hook-config.json` is gitignored: that's dev-env's own convention (`.gitignore` ignores all of `.claude/`), not a universal one — e.g. lifting-logbook deliberately tracks it in git, so refreshing it there means a normal commit in this PR, not a local-only edit.
 
+**Where dev-env's own rules live.** Dev-env's own architecture (the `~/.claude/` symlink/junction map, the worktree-on-`main` rule, routine authoring) and its GitHub Project IDs, field IDs and board procedures are in the dev-env project `CLAUDE.md` because they are project-specific and must not load into every project. The global "Test before PR" rule defers to each project's `## Testing` section. Moved here from the opening of *Dev-Env & Project Boards* in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
+
+### Detail: Code quality
+
+Moved here from the *Code Quality* rules in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)):
+
+- **Fix errors on encounter.** This comes up most often in lifting-logbook.
+- **Scope of a change: sources.** The two rules are adapted, not copied, from [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills/tree/2c606141936f1eeef17fa3043a72095b4765b9c2) by Jiayuan Zhang ([@forrestchang](https://github.com/forrestchang)), which distills [Andrej Karpathy's observations](https://x.com/karpathy/status/2015883857489522876) on LLM coding pitfalls ([ADR-149](adr/149-scope-of-a-change-rules.md)).
+- **TypeScript build artifacts.** The stale-`*.tsbuildinfo` behaviour was observed in lifting-logbook, whose `CLAUDE.md` has the purge command; `composite` itself is in the [TypeScript documentation on project references](https://www.typescriptlang.org/docs/handbook/project-references.html).
+
 ### Detail: No terminal spawn
 
 For PowerShell or batch scripts on Windows, do not author or accept patterns that spawn a new console window or trigger UAC re-launch from inside the script: `Start-Process -Verb RunAs` self-relaunch, `Start-Process ... -NoExit` sibling consoles, `cmd /c start ... powershell ...`, or any equivalent round-trip. In agent-driven and non-interactive contexts the UAC dialog may have no desktop to render against, the prompt hangs the session or is silently dismissed, the new console dies before producing output, and the user pays cleanup tokens to disentangle the orphan processes.
+
+**At review time, don't downgrade the finding** on the grounds that a project CLAUDE.md "documents" the self-relaunch pattern — that documentation only covers the allowlist. Moved here from the rule in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
 
 ### Detail: Backup and restore
 
@@ -2526,7 +2553,7 @@ The stash stack is shared by every worktree and session, so in a shared checkout
 
 **What rule 1's justification looks like.** It names the specific tests or thresholds and says why removal or degradation is right, for example "deleted tests for the removed `/legacy-export` endpoint".
 
-**Tests that can't fail (rule 4).** A mock returning the empty case, an assertion on one lucky index, and a test iterating the code's own input all pass without proving anything.
+**Tests that can't fail (rule 4).** A mock returning the empty case, an assertion on one lucky index, and a test iterating the code's own input all pass without proving anything. Nothing enforces rule 4 mechanically (moved here from the rule in `claude/CLAUDE.md`, [dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
 
 **Scope note.** The grep patterns above target JavaScript/TypeScript test frameworks (Jest, Vitest, Mocha). For pytest, Go `testing`, or Rust projects, extend the patterns to cover the language's idioms (`@pytest.mark.skip`, `pytest.skip(`, `t.Skip(`, `#[ignore]`, etc.) before running. A clean grep against JS-only patterns in a non-JS repo is not evidence the policy was satisfied.
 
@@ -2649,6 +2676,8 @@ A direct *or transitive* caret dependency can publish a new in-range version whi
 **Token source:** stated by the user on 2026-11-06, after a session priced a test in dollars without confirming what its runs would bill against ([dev-env#1280](https://github.com/brownm09/dev-env/issues/1280)). Nothing enforces this mechanically.
 
 **Mechanical operations.** Candidate operations for a script rather than an interactive session: stale PR remediation, branch cleanup, rebase-and-merge sequences. **Pass 1's single-message `Agent` rule:** a synchronous preflight agent that a parallel sibling redid was the root cause of dev-env#51. Both moved here from `claude/CLAUDE.md` ([dev-env#1486](https://github.com/brownm09/dev-env/issues/1486)).
+
+**Project-specific Pass 3 gates.** Examples of the extra gates a project CLAUDE.md declares: lifting-logbook, OTel trace correlation, raw-SQL spans and LLM data scrubbing; career-playbook, `validate.sh`, briefing regeneration and artifact-schema parity. Moved here from the end of Pass 3 in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
 
 ### Detail: Gate calibration
 
@@ -2840,6 +2869,12 @@ Nothing enforces this mechanically.
 
 Incident: a 2026-09-30 career-playbook interview-prep session coined "R2P" (Round 2 technical prep), "R1"/"R4" (interview rounds), "SD" (system design), and "ACC:51"-style row citations, and used them across prep docs, chat, commits, and a PR body. The user had never seen them defined and had not agreed to them ([dev-env#1120](https://github.com/brownm09/dev-env/issues/1120)). Nothing enforces this mechanically; a Stop hook or doc lint is warranted only if it recurs now that the rule is written down.
 
+**Why defining a coined term once doesn't fix it.** A coined term reads like an established one but is private to the session that made it up. Defining it once doesn't fix that, because it spreads into chat replies, commit messages, and PR bodies that never carry the definition. Moved here from the rule in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
+
+### Detail: Table row numbers
+
+Stated by the user on 2026-10-08 ([dev-env#1131](https://github.com/brownm09/dev-env/issues/1131)). The user rules on rows by position ("all except rows 3, 6, 10"), and without numbers they have to count by hand. Nothing enforces this mechanically. Moved here from the rule in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
+
 ### Detail: Asking the user
 
 Stated by the user on 2026-11-05, after a session closed with a numbered list of decisions in prose. Asked again with clicks, the same decisions took seconds and the answers were unambiguous ([dev-env#1230](https://github.com/brownm09/dev-env/issues/1230)). Nothing enforces this mechanically.
@@ -2872,7 +2907,11 @@ Stated by the user on 2026-11-05, after a session closed with a numbered list of
   [dev-env#52](https://github.com/brownm09/dev-env/issues/52) and
   [#892](https://github.com/brownm09/dev-env/issues/892).
 
+- **End of day (last session).** `/journal-compose --force` discovers all stubs via manifest (or glob fallback), merges them, produces the canonical 11-section document, and auto-merges the PR. `--force` is required when composing today's branch; past-date composition (`/journal-compose YYYY-MM-DD` for a prior day) does not need the flag. Composition runs inside a dedicated, disposable engineering-journal worktree — the shared canonical checkout is never branch-switched or committed to ([ADR-082](adr/082-journal-compose-worktree-isolation.md)). Moved here from the rule in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
+
 ### Detail: Journal shards
+
+**Stub isolation.** Each session writes an isolated stub file — no shared mutable draft. This eliminates write contention when multiple sessions run in parallel. Slug is determined at day end. Moved here from the opening of *Stub file workflow* in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
 
 **Sharded companion files — no shared-file editing.** The stub's two companion files are also sharded
 per session / per PR ([ADR-056](adr/056-per-session-sharding-journal-companion-files.md)), so
@@ -2982,6 +3021,8 @@ Never use git plumbing to push around a stuck checkout. See [ADR-119](adr/119-da
 **Sync the canonical with `fetch` + `merge --ff-only origin/<branch>`, never `git pull`.** `git pull` (with or without `--ff-only`) fetches into `.git/FETCH_HEAD` and then merges whatever that file holds, and every concurrent session shares that one file. Another session's fetch can rewrite it in between, so the merge fails with `fatal: not something we can merge in .git/FETCH_HEAD` or, worse, merges the wrong branch into `draft/YYYY-MM-DD`. `merge origin/<branch>` reads the remote-tracking ref instead, which each fetch updates atomically. If the fast-forward fails because the branch has diverged, run the same `merge` without `--ff-only`. See [ADR-056](adr/056-per-session-sharding-journal-companion-files.md) Addendum (2026-10-31), [dev-env#1166](https://github.com/brownm09/dev-env/issues/1166).
 
 ### Detail: Journal steps
+
+**Why stub filenames use local time.** Local time is used so stub filenames and branch names always share the same calendar day. Moved here from the *Stub filename* rule in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
 
 **First session of the day:**
 1. `git -C C:/Users/brown/Git/engineering-journal fetch origin main && git -C C:/Users/brown/Git/engineering-journal checkout main && git -C C:/Users/brown/Git/engineering-journal merge --ff-only origin/main`
