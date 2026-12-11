@@ -132,7 +132,10 @@ def get_context_stats(transcript_path_str: str) -> tuple[int, int] | None:
     otherwise read as a drop and then a spurious rise back to the main thread's.
     So are zero-usage records, since counting a synthetic turn would add the whole
     context back as growth (_hookutil.record_context_tokens decides both).
-    Returns None if the transcript cannot be read or has no assistant turns yet.
+    So is a record whose uuid was already seen: ``/compact`` re-appends earlier
+    records, same uuids, just before its ``compact_boundary``, and counting them
+    would report the replaced context as current and add its rises twice
+    (dev-env#1566, ADR-150 Amendment 2). Returns None if the transcript cannot be read or has no assistant turns yet.
 
     transcript_path_str comes from the documented `transcript_path` field in the
     UserPromptSubmit hook payload (see code.claude.com/docs/en/hooks.md).
@@ -145,6 +148,7 @@ def get_context_stats(transcript_path_str: str) -> tuple[int, int] | None:
 
     current = None
     growth = 0
+    seen_uuids: set = set()
     try:
         with open(path, encoding="utf-8") as f:
             for line in f:
@@ -158,6 +162,11 @@ def get_context_stats(transcript_path_str: str) -> tuple[int, int] | None:
                 tokens = _hookutil.record_context_tokens(record)
                 if tokens is None:
                     continue
+                uuid = record.get("uuid")
+                if isinstance(uuid, str):
+                    if uuid in seen_uuids:
+                        continue
+                    seen_uuids.add(uuid)
                 if current is not None and tokens > current:
                     growth += tokens - current
                 current = tokens

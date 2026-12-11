@@ -5061,7 +5061,7 @@ For a one-line navigational map of the older tests, see
     ([ADR-150](adr/150-context-growth-journal-stub-trigger.md), dev-env#1160).
 
     The hook nudges Claude to update the session's journal stub the first time cumulative context
-    growth reaches each band, and warns with `[session-size]` on the same growth figure. Twenty-three
+    growth reaches each band, and warns with `[session-size]` on the same growth figure. Twenty-four
     cases, all against fixture transcripts in a temp directory with the module's `SCRATCH` swapped out,
     so no case touches the real `~/.claude/scratch`:
 
@@ -5072,7 +5072,11 @@ For a one-line navigational map of the older tests, see
       turn reset the current size to 0 and the next real turn added the whole context back as
       growth, which the `/review` of PR #1164 found in 38 of 192 local transcripts. A record with
       a non-integer usage field (`null`, a string) is skipped rather than raised, since one bad
-      record would otherwise silence every warning for the rest of the session.
+      record would otherwise silence every warning for the rest of the session. A record whose uuid
+      was already seen is skipped: `/compact` re-appends earlier turns, same uuids, before its
+      `compact_boundary`, and counting them made the replaced context read as current and added
+      its rises to growth twice (dev-env#1566, [ADR-150 Amendment 2](adr/150-context-growth-journal-stub-trigger.md)).
+      The fixture is turns, copies of two of them, the boundary, the summary, then a later turn.
     - **The size warning keys on growth, not absolute size** ([ADR-150 Amendment 1](adr/150-context-growth-journal-stub-trigger.md#amendment-1-2026-11-06--the-size-warning-also-keys-on-growth),
       dev-env#1217). A 167k start with no growth is silent and writes no state file. It fires at the
       first threshold and each step, naming the growth and the current size. A jump over several

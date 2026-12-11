@@ -177,6 +177,38 @@ def test_stats_skip_malformed_usage() -> str:
     return "a non-integer usage field skips that record instead of raising"
 
 
+def test_stats_skip_compaction_reappended_records() -> str:
+    # The layout a /compact leaves (dev-env#1566): the session's turns, then
+    # copies of earlier turns re-appended with the same uuids and their original
+    # timestamps, then the compact_boundary, the summary (a new uuid), and the
+    # next real turn.
+    def turn(n: int, uid: str, ts: str) -> dict:
+        rec = _assistant(n)
+        rec.update(uuid=uid, timestamp=ts)
+        return rec
+
+    turns = [
+        turn(170_000, "a1", "2026-12-01T10:00:00Z"),
+        turn(400_000, "a2", "2026-12-01T11:00:00Z"),
+        turn(900_000, "a3", "2026-12-01T12:00:00Z"),
+    ]
+    reappended = [dict(r) for r in turns[:2]]  # copies of a1 and a2
+    boundary = {"type": "system", "subtype": "compact_boundary", "uuid": "b1",
+                "timestamp": "2026-12-01T13:00:00Z"}
+    summary = {"type": "user", "isCompactSummary": True, "uuid": "s1",
+               "timestamp": "2026-12-01T13:00:00Z", "message": {"content": "summary"}}
+    with _Tmp() as t:
+        _write_transcript(t.transcript, turns + reappended + [boundary, summary])
+        current, growth = tch.get_context_stats(str(t.transcript))
+        assert current == 900_000, f"current is the last real turn, not a re-appended copy: {current:,}"
+        assert growth == 730_000, f"each rise counted once: {growth:,}"
+        _write_transcript(t.transcript, [turn(260_000, "a4", "2026-12-01T13:05:00Z")])
+        current, growth = tch.get_context_stats(str(t.transcript))
+    assert current == 260_000, f"current is the post-compaction turn: {current:,}"
+    assert growth == 730_000, f"the drop adds nothing and the copies add nothing: {growth:,}"
+    return f"current={current:,}, growth={growth:,} (re-appended copies skipped)"
+
+
 # --- check_context_tokens --------------------------------------------------------
 
 def test_warn_silent_at_large_start() -> str:
@@ -458,6 +490,7 @@ def main() -> int:
         ("stats: sidechain records skipped", test_stats_skip_sidechain),
         ("stats: zero-usage synthetic records skipped", test_stats_skip_zero_usage_synthetic),
         ("stats: malformed usage skipped, not raised", test_stats_skip_malformed_usage),
+        ("stats: /compact re-appended records skipped", test_stats_skip_compaction_reappended_records),
         ("size warning: silent at a large start", test_warn_silent_at_large_start),
         ("size warning: fires when growth crosses", test_warn_fires_when_growth_crosses),
         ("size warning: multi-threshold jump fires once", test_warn_multi_jump_fires_once),
