@@ -259,6 +259,22 @@ includes the known-bad reference that a bare `python <missing>.py` exits 2.
   `test_settings_sync.py` group 8 (item 98), `test_settings_hook_wiring.py` (item 63),
   `test_pyw_stdio.py` (item 2).
 
+## Amendment 2026-12-10: the regress residual risk is closed (dev-env#1148)
+
+The Consequences section's residual risk, a regress to a tree made after ADR-139 but before this
+ADR, is closed. After a successful fast-forward, and after it returns the canonical to `main`,
+`dev-env-sync.py` now re-runs the settings sync through `importlib.reload(_settings_sync)`. The
+reload re-executes the file `~/.claude/scripts` serves from the updated tree, so the current
+module's missing-script guard decides the write in the same prompt, not the next one.
+
+- **Rejected:** a subprocess running the fresh `_settings_sync.py` (it would refresh its helpers too,
+  but spawns Python from a hook on every pull), and moving the whole sync after the pull (it breaks
+  ADR-139's ordering).
+- **Tradeoff:** the reload does not refresh the helper modules `_settings_sync` imports. A new
+  module that needs a new helper symbol fails its re-sync once; the failure is caught, reported
+  as one warning line, and the next prompt's sync applies it, which was the behaviour before.
+- Tests: `test_dev_env_sync.py` (Testing item 56), the `#1148` cases.
+
 ---
 
 [^1]: Claude Code hooks reference, *Exit code 2 behavior*: https://code.claude.com/docs/en/hooks

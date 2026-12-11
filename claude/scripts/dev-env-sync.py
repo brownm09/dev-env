@@ -57,6 +57,7 @@ Exit 0 always — never block the user's prompt.
 
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import json
+import importlib
 import os
 import subprocess
 import sys
@@ -856,6 +857,7 @@ def main(out: Output) -> None:
                 f"[dev-env-sync] Returned canonical worktree to main (was on '{current_branch}') - "
                 "symlinked tooling restored."
             )
+            _resync_settings(out)
             current_branch = "main"
         # "on-main" cannot occur on this path (current_branch != "main"); fall through to pull.
 
@@ -908,6 +910,28 @@ def main(out: Output) -> None:
     _fast_forward(out, local, remote, behind_count)
 
 
+def _resync_settings(out: Output, reload=importlib.reload) -> None:
+    """Re-apply the settings sync with the module the tree now holds (dev-env#1148).
+
+    main() syncs BEFORE the pull (ADR-139), so after a pull or a return to main the live
+    settings still carry the old tree's wiring. The in-memory ``_settings_sync`` is the old
+    code too; reloading re-executes the file ``~/.claude/scripts`` now serves from the updated
+    canonical, so the new module's missing-script guard (ADR-148) decides the write. Helpers it
+    imports are not reloaded: a failure here is reported, and the next prompt's sync applies it.
+    """
+    try:
+        settings = reload(_settings_sync).sync()
+        if settings.error:
+            out.say(f"[dev-env-sync] WARNING: settings re-sync skipped - {settings.error}")
+        if settings.note:
+            out.say(settings.note)
+    except Exception:
+        out.say(
+            "[dev-env-sync] WARNING: settings re-sync after the update failed; "
+            "the next prompt's sync applies it."
+        )
+
+
 def _fast_forward(out: Output, local: str, remote: str, behind_count: int) -> None:
     """Fast-forward the canonical's ``main`` to ``origin/main`` and report the outcome.
 
@@ -924,6 +948,7 @@ def _fast_forward(out: Output, local: str, remote: str, behind_count: int) -> No
         lines = [line for line in log.stdout.strip().splitlines() if line]
         out.say(format_pulled_message(local, remote, behind_count, lines))
         clear_failure_state()  # resolved — reset the persistence counter (dev-env#797)
+        _resync_settings(out)
     else:
         # A failed fast-forward is almost always a dirty tracked file conflicting with an
         # incoming commit — a condition that NEVER self-heals (unlike a transient concurrent
