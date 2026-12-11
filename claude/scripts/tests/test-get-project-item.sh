@@ -55,6 +55,16 @@ skip() {
   echo "SKIP: $*"
   exit 0
 }
+# dev-env#1061: the preflight below checks the GraphQL budget once, and the live lookups
+# after it can still spend it. A lookup that fails on the rate limit is the environment,
+# not a get-project-item.sh regression, so it skips the rest like the preflight does.
+# The match is gh's own message ("API rate limit exceeded", "API rate limit already
+# exceeded"); any other failure stays a FAIL.
+skip_if_rate_limited() {
+  case "$1" in
+    *"rate limit"*) skip "GraphQL rate limit hit mid-run, not a get-project-item.sh regression (after $PASS passed): $1" ;;
+  esac
+}
 
 [ -f "$SCRIPT" ] || { echo "FATAL: script not found at $SCRIPT" >&2; exit 1; }
 
@@ -240,13 +250,15 @@ fi
 # tmp file) so this always exercises the live lookup, not a leftover cache entry
 # from a prior run.
 FALLBACK_CACHE="$CACHE_TMP/fallback-cache.json"
-if ITEM_ID=$(PROJECT_ITEM_CACHE_PATH_OVERRIDE="$FALLBACK_CACHE" bash "$SCRIPT" "$KNOWN_ISSUE" 2>/dev/null); then
+LIVE_ERR="$STUB_DIR/live-stderr"
+if ITEM_ID=$(PROJECT_ITEM_CACHE_PATH_OVERRIDE="$FALLBACK_CACHE" bash "$SCRIPT" "$KNOWN_ISSUE" 2>"$LIVE_ERR"); then
   case "$ITEM_ID" in
     PVTI_*) ok "resolved #$KNOWN_ISSUE -> $ITEM_ID" ;;
     *)      bad "expected a PVTI_ id for #$KNOWN_ISSUE, got: '$ITEM_ID'" ;;
   esac
 else
-  bad "script exited non-zero resolving known issue #$KNOWN_ISSUE (the #334 ENOENT regression)"
+  skip_if_rate_limited "$(cat "$LIVE_ERR")"
+  bad "script exited non-zero resolving known issue #$KNOWN_ISSUE (the #334 ENOENT regression): $(cat "$LIVE_ERR")"
 fi
 
 # Test 1b — the fallback path populates the cache under the EXACT expected key (not
@@ -278,17 +290,19 @@ if [ -n "$ITEM_ID" ]; then
 fi
 
 # Test 1d — a PR resolves the same way an issue does.
-if PR_ITEM_ID=$(PROJECT_ITEM_CACHE_PATH_OVERRIDE="$FALLBACK_CACHE" bash "$SCRIPT" "$KNOWN_PR" 2>/dev/null); then
+if PR_ITEM_ID=$(PROJECT_ITEM_CACHE_PATH_OVERRIDE="$FALLBACK_CACHE" bash "$SCRIPT" "$KNOWN_PR" 2>"$LIVE_ERR"); then
   case "$PR_ITEM_ID" in
     PVTI_*) ok "resolved PR #$KNOWN_PR -> $PR_ITEM_ID" ;;
     *)      bad "expected a PVTI_ id for PR #$KNOWN_PR, got: '$PR_ITEM_ID'" ;;
   esac
 else
-  bad "script exited non-zero resolving known PR #$KNOWN_PR"
+  skip_if_rate_limited "$(cat "$LIVE_ERR")"
+  bad "script exited non-zero resolving known PR #$KNOWN_PR: $(cat "$LIVE_ERR")"
 fi
 
 # Test 2 — failure path: a non-existent issue exits 1 with the diagnostic.
 err=$(PROJECT_ITEM_CACHE_PATH_OVERRIDE="$FALLBACK_CACHE" bash "$SCRIPT" 99999999 2>&1 >/dev/null); rc=$?
+skip_if_rate_limited "$err"
 if [ "$rc" -eq 1 ]; then ok "no-match exits 1"; else bad "no-match expected exit 1, got $rc"; fi
 case "$err" in
   *"no item found"*) ok "no-match emits diagnostic to stderr" ;;
@@ -298,18 +312,20 @@ esac
 # Test 2b — an issue on another board only is a no-match for board 3. The control after
 # it keeps this from passing vacuously: the same issue does resolve on its real board.
 err=$(PROJECT_REPO="$OTHER_BOARD_REPO" PROJECT_ITEM_CACHE_PATH_OVERRIDE="$FALLBACK_CACHE" bash "$SCRIPT" "$OTHER_BOARD_ISSUE" 2>&1 >/dev/null); rc=$?
+skip_if_rate_limited "$err"
 if [ "$rc" -eq 1 ]; then ok "an issue on another board only exits 1 for board 3"
 else bad "an issue on another board only expected exit 1, got $rc"; fi
 case "$err" in
   *"no item found"*) ok "an issue on another board only reports 'no item found'" ;;
   *)                 bad "another-board stderr missing 'no item found': '$err'" ;;
 esac
-if OTHER_ID=$(PROJECT_REPO="$OTHER_BOARD_REPO" PROJECT_ITEM_CACHE_PATH_OVERRIDE="$FALLBACK_CACHE" bash "$SCRIPT" "$OTHER_BOARD_ISSUE" "$OTHER_BOARD_NUMBER" "$OTHER_BOARD_OWNER" 2>/dev/null); then
+if OTHER_ID=$(PROJECT_REPO="$OTHER_BOARD_REPO" PROJECT_ITEM_CACHE_PATH_OVERRIDE="$FALLBACK_CACHE" bash "$SCRIPT" "$OTHER_BOARD_ISSUE" "$OTHER_BOARD_NUMBER" "$OTHER_BOARD_OWNER" 2>"$LIVE_ERR"); then
   case "$OTHER_ID" in
     PVTI_*) ok "control: #$OTHER_BOARD_ISSUE resolves on its real board -> $OTHER_ID" ;;
     *)      bad "control: expected a PVTI_ id on the real board, got: '$OTHER_ID'" ;;
   esac
 else
+  skip_if_rate_limited "$(cat "$LIVE_ERR")"
   bad "control: #$OTHER_BOARD_ISSUE did not resolve on $OTHER_BOARD_OWNER/$OTHER_BOARD_NUMBER"
 fi
 

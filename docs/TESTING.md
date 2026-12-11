@@ -72,6 +72,9 @@ For a one-line navigational map of the older tests, see
    `PVTI_` ids, a nonexistent issue and an issue on another board only exit 1 (with a control showing
    that issue does resolve on its real board). The live half SKIPs
    (exit 0) when `gh` is unauthenticated/offline, so it is a local pre-PR check, not a CI gate.
+   It also SKIPs when a live lookup fails on the GraphQL rate limit after the preflight passed
+   (gh's message contains `rate limit`), since the budget is shared and the board workflow can spend
+   it mid-run; any other failure stays a FAIL (dev-env#1061).
 
    **GraphQL cost per run: 6 points** — the preflight plus 5 lookups, each one query at 1 point
    (counted with a logging `gh` shim; each query priced with `rateLimit(dryRun: true)`). Before
