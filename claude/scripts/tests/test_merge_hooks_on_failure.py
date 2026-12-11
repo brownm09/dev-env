@@ -87,7 +87,7 @@ def test_pull() -> str:
     with tempfile.TemporaryDirectory() as tmp:
         code, err, calls = _run(module, tmp, {
             "extract_repo": lambda c, d: REPO,
-            "REPO_LOCAL_PATHS": {REPO: tmp},
+            "repo_local_paths": lambda: {REPO: tmp},
             "list_worktrees": lambda p: [],
             "pull_main": lambda p, r, m: pulled.append(r) or "pulled",
             "park_worktree_off_main": lambda c, w: None,
