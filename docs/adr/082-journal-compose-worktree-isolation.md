@@ -723,6 +723,43 @@ and its drift test, and a second copy would be a fourth place to keep in sync.
 
 Not covered here, and tracked in [dev-env#1574](https://github.com/brownm09/dev-env/issues/1574):
 the token-provenance and table-of-contents checks the issue's 2026-10-02 comment also proposed.
+They are now covered by the 2026-12-11 addendum below.
+
+---
+
+## Addendum (2026-12-11): verify reports token provenance and TOC anchors, and fails on neither
+
+**Context.** [dev-env#1574](https://github.com/brownm09/dev-env/issues/1574). On 2026-10-01 the
+dev-env journal reported each scheduled routine's stub placeholder `input=0 output=0 cost≈$0` as its
+usage, although the JSONL log had $2.95 to $4.56 per run. The career-playbook journal attributed the
+whole day's $630.65 across all projects to itself. Its TOC also pointed at eight anchors no heading
+produced. Neither the headings nor the fidelity measure catches these failures.
+
+**Decision.** `verify` prints three more lines. `TOC_ANCHORS` lists TOC entries whose anchor
+matches none of the headings' GitHub slugs. `TOKEN_PROVENANCE` lists the sessions in
+`token-report.py`'s log that are dated to the compose date and ran in the project's folder (keyed on
+`cwd`), when Token Usage names them only in the raw report or not at all. `TOKEN_PLACEHOLDER` counts
+lines that report the stub placeholder as a figure. Section 7a's per-session table gains a
+`JSONL session` row, so a conforming journal names every id. None of these lines changes the exit
+code. Phase 2 fixes what they name, or carries each line into the PR body.
+
+**Calibration (ADR-144)**, in full in `docs/TESTING.md` item 100. The TOC check flags 84 of the 639
+journals on `main` that have a TOC, and GitHub's own rendering confirms all 84. Provenance separates
+the 2026-10-01 first composes (`missing`) from their repairs (`ok`). On the journals since
+2026-10-20 it fires on 95%, because the template asked for no ids until now.
+
+**Why report only.** Provenance has two known-good references and a rule younger than every journal
+it measured. TOC anchors are precise, but a broken one costs a reader one click. A failure would cost
+an unattended run a re-spawn round on about one journal in eight, while the coordinator can fix one
+by hand. Revisit failing on provenance once a month of composes under the new template shows the
+known-good rate.
+
+**Alternatives rejected.** (1) Fail on `input=0` anywhere, as the issue proposed: the repaired
+dev-env journal quotes the placeholder five times to explain it, so only an unquoted one counts.
+(2) Require ids without reading the log, which means any id anywhere in Token Usage: the 2026-10-01
+dev-env journal has all three ids in its raw report, so it would pass. (3) Check that the anchor
+text matches the TOC text: GitHub resolves an anchor, not the link text, so the rendering is the
+ground truth.
 
 ---
 

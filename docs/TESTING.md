@@ -4747,6 +4747,42 @@ For a one-line navigational map of the older tests, see
     `FIDELITY_SHORTFALL` / `FIDELITY_MISREPORTED` lines, and the Phase 1 template its
     `STATUS=no-progress`.
 
+    **`verify`'s two report-only checks** (dev-env#1574, ADR-082's 2026-12-11 addendum). Neither
+    changes the exit code. Calibration harness:
+    `py -3 experiments/2026-12-journal-verify-calibration/calibrate.py --render 10`, which prints
+    counts only because engineering-journal is private.
+    - **`TOC_ANCHORS`**: a TOC entry (a list item that is only `[text](#anchor)`) whose anchor
+      matches no heading's GitHub slug, no `-N` repeat and no `<a id|name>`. Corpus:
+      every composed journal on engineering-journal `main` at 2026-12-11, 639 with a TOC (of 861).
+      It flags 84 (13%), spread over every month from 2026-04 to 2026-12, so no window on `main` is
+      free of them. Ground truth is GitHub's own rendering of each file (`Accept:
+      application/vnd.github.html`): **84/84 flagged journals are really broken there** (no false
+      positives), and 54/55 unflagged journals (every 10th) agree. The one miss is a meta journal with
+      NUL bytes, where GitHub renders less than the file holds. Known-bad cases are the 2026-10-01
+      career-playbook first compose (eight TOC entries whose text had been rewritten) and entries
+      such as `#session-1` for a `Session 1 — …` heading. The slug cases in
+      `test_heading_slug_matches_githubs_rendered_anchors` are taken from that rendering: emphasis
+      markup outside code spans renders away (`__file__` becomes `file`), and a space before `--`
+      gives three hyphens.
+    - **`TOKEN_PROVENANCE` / `TOKEN_PLACEHOLDER`**: sessions in `token-sessions.jsonl` whose first
+      turn falls on the date (UTC, as `token-report.py` buckets them) and whose `cwd` is under
+      `Git/<project>` (worktrees included) must each be named by short id in Token Usage, outside the
+      raw report's `| YYYY-MM-DD |` rows. A stub with no row for the date requires nothing.
+      `TOKEN_PLACEHOLDER` counts lines with an `input=0` outside backticks. Known-bad: the 2026-10-01
+      dev-env and career-playbook journals as first composed (engineering-journal #273's head),
+      `missing` 3/3 and 4/4. Known-good: the same two journals as repaired (#274), `ok`. Both are
+      reproduced as fixtures in `test_issue_1574_*`, since the real journals are private and the
+      2026-10-01 log rows are on another machine. On `main`'s journals from 2026-10-20 (this
+      machine's log start) it reports `missing` on 87, `ok` on 4 and no rows on 81. These hits are
+      real, because the Section 7a template named no session id until this change, so this check
+      measures conformance to a new rule. The log is per machine, so a compose sees only that
+      machine's sessions.
+    - **Why neither fails a compose.** `TOKEN_PROVENANCE` has two known-good references and fires on
+      95% of today's output, which is too thin to fail a scheduled run. `TOC_ANCHORS` is precise, but
+      a broken anchor is a navigation defect that the coordinator fixes in one edit. Failing a
+      project on it would cost a re-spawn round on about one journal in eight. Phase 2 has the
+      coordinator fix what each line names, or copy it into the PR body as `VERIFY_REPORT`.
+
     **Drift gates** (extraction asserted non-empty before anything is compared): the eleven heading
     regexes equal both `chk()` copies in `SKILL.md`; the seven trigger slugs equal the skill's
     `**Trigger slugs**` line **and** the copy inlined in the Phase 1 template (a subagent acts on its

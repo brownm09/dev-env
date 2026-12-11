@@ -632,6 +632,15 @@ its stubs. Those measured values are the ones every later step and the PR body u
 `FIDELITY` that differs from the subagent's own as `FIDELITY_MISREPORTED <project> claimed <x>
 measured <y>` for the PR body.
 
+It also prints three lines that only report and never fail a project
+([#1574](https://github.com/brownm09/dev-env/issues/1574); calibration in dev-env
+`docs/TESTING.md` item 100): `TOC_ANCHORS=ok|broken:<anchors>` (a TOC entry whose anchor names no
+heading), `TOKEN_PROVENANCE=ok|missing:<ids>|unchecked:no-token-log` (a session that
+`token-report.py`'s log puts in this project's folder on this date but that Token Usage never names
+outside the raw report; `TOKEN_SESSIONS` counts them) and `TOKEN_PLACEHOLDER=<n>` (lines reporting a
+stub's `input=0` placeholder as a figure). Fix what they name in the journal before Step 7 when it is
+quick; otherwise copy each non-`ok` line into the PR body as `VERIFY_REPORT <project> <line>`.
+
 A project fails when its subagent did not return `STATUS=done` or `verify` exited non-zero. Stop
 and report which project(s) failed, and why (the missing sections, or the measured fidelity),
 before touching any README or running git commands. Do not proceed with a partial set: a missing
@@ -995,7 +1004,16 @@ For each JSONL session row (matched to a draft slug where possible):
 | 5 | Cache write tokens | N |
 | 6 | Turns | N (+N subagent turns if applicable) |
 | 7 | Estimated cost | $N |
+| 8 | JSONL session | `<session-id[:8]>` |
 ```
+
+Name the JSONL session id in every per-session table: the raw report in 7b lists every project's
+sessions, so an id cited only there attributes nothing. Never report a stub's `input=0 output=0`
+comment as a session's usage (a scheduled run cannot see its own, so it writes that placeholder);
+quote it in backticks if you mention it. A stub with no JSONL row for the date (a session resumed
+from an earlier day, or started late in the local evening, which `token-report.py` files under the
+UTC date of its first turn) gets a line saying so instead of a table
+([#1574](https://github.com/brownm09/dev-env/issues/1574)).
 
 If a JSONL row cannot be matched to a draft slug, label it with the short session ID
 and note: *"No corresponding draft session block — may be a scratch session or the
