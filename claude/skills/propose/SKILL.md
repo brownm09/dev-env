@@ -348,13 +348,14 @@ no-issue finding.
 ## Step 11 — Open the PR
 
 Read `~/.claude/templates/pr-body.md` and use it as the structural guide for the PR body.
-This is a docs PR — use the "Docs / proposal PR" pattern.
+This is a docs PR — use the "Docs / proposal PR" pattern. Write the body with the **Write tool**
+to `C:/Users/brown/.claude/scratch/propose-pr-body-<slug>.md`, then pass that path:
 
 ```bash
 gh pr create \
   -R <config.github_repo> \
   --title "[docs] Propose: <title>" \
-  --body "..."
+  --body-file C:/Users/brown/.claude/scratch/propose-pr-body-<slug>.md
 ```
 
 Return the PR URL to the user.
