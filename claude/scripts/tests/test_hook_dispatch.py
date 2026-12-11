@@ -390,6 +390,23 @@ def test_end_to_end_stop_block() -> str:
     return "through the launcher, a Stop block survives beside a crashing handler's warning"
 
 
+def test_dispatcher_crash_fails_open_with_notice() -> str:
+    wrapper = (  # break the dispatcher itself (its first call), then run it as __main__ through its own guard
+        "import runpy, sys\n"
+        f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+        "import _hookutil\n"
+        "def boom(*a, **k):\n    raise RuntimeError('ledger gone')\n"
+        "_hookutil.record_heartbeat = boom\n"
+        f"sys.argv = [{str(DISPATCH)!r}, '--event', 'Stop']\n"
+        f"runpy.run_path({str(DISPATCH)!r}, run_name='__main__')\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", wrapper], input=PAYLOAD, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0 and proc.stderr == "", (proc.returncode, proc.stdout, proc.stderr)
+    shown = json.loads(proc.stdout)["systemMessage"]
+    assert "[hook-dispatch] crashed (RuntimeError: ledger gone)" in shown, shown
+    return "a crash of the dispatcher itself exits 0 with one systemMessage saying so"
+
+
 def main() -> int:
     tests = [
         ("exit_code mapping", test_exit_code_mapping),
@@ -417,6 +434,7 @@ def main() -> int:
         ("end to end: prompt argv and settings rewrite", test_end_to_end_prompt_argv_and_settings_rewrite),
         ("end to end: Stop block", test_end_to_end_stop_block),
         ("end to end: a late gate's block is kept", test_end_to_end_late_gate_block_kept),
+        ("end to end: a dispatcher crash fails open with a notice", test_dispatcher_crash_fails_open_with_notice),
     ]
     failed = 0
     for name, fn in tests:
