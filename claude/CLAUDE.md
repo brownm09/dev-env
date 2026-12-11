@@ -20,7 +20,7 @@ Agent memory (`~/.claude/projects/.../memory/`) is a private cache, not the sour
 - **Never let a durable preference or workflow rule live only in memory.** Whenever you commit one to a `user`/`feedback`/`project` memory file, **pair it — in the same session — with a GitHub issue whose explicit job is to immortalize it into the instructions** (the appropriate `CLAUDE.md`, global or project, or project docs). Link that issue from **both** the memory body and its `MEMORY.md` pointer so the two never drift apart.
 - **Search before filing — check for an existing issue first.** Run the *Check for an existing issue before filing a new one* search first, against **dev-env for a global rule, the project's own repo otherwise**. A match means the rule is tracked: reference that issue from the memory body, and comment on it if this occurrence adds detail. File a new issue only when the search is empty. [Detail](../docs/REFERENCE.md#detail-memory-and-issue-pairing)
 - **Filing the issue is the floor, not the finish.** Prefer to make the instruction edit immediately and close the issue in the same session; a deferred issue is the backstop, not a place to park the rule.
-- **Transient context is exempt.** Session-local or fast-changing notes (open-PR lists, in-flight working state) may live in memory and expire there — no issue required. This rule governs only durable, cross-session rules: the things a human collaborator would need to know to work the way the user expects.
+- **Transient context is exempt.** Session-local or fast-changing notes (open-PR lists, in-flight working state) may live in memory and expire there — no issue required.
 - Backstops: the `memory-write-advisory.py` hook, the `/memory-audit` skill and the Monday `weekly-memory-audit` routine.
 
 See [ADR-038](../docs/adr/038-durable-preferences-documented-in-repo.md), [ADR-048](../docs/adr/048-memory-immortalization-issue-pairing.md), [ADR-069](../docs/adr/069-weekly-memory-audit-routine.md).
@@ -32,19 +32,11 @@ See [ADR-038](../docs/adr/038-durable-preferences-documented-in-repo.md), [ADR-0
 - **OS:** Windows 11, Git Bash terminal
 - **Node:** 20.11.1 (managed by nvm for Windows; `.nvmrc` is set — run `nvm use` at session start if not already active)
 - **Package manager:** npm (workspaces where applicable)
-- **`jq` is NOT available.** Use `node -e` with a temp file for JSON parsing (no cleanup line: scratch leftovers are harmless — see the Scratch directory bullet below):
-  ```bash
-  TMPFILE="C:/Users/brown/.claude/scratch/tmp_$$.json"
-  some-command --format json > "$TMPFILE"
-  node -e "
-    const d = JSON.parse(require('fs').readFileSync('$TMPFILE','utf8'));
-    console.log('VAR=' + d.field);
-  "
-  ```
-- **Never use `/tmp/`** for temp files — Node.js on Windows cannot resolve Git Bash Unix paths.
+- **`jq` is NOT available.** Parse JSON with `node -e` reading a temp file in the scratch directory. [Detail](../docs/REFERENCE.md#detail-platform-and-environment)
+- **Never use `/tmp/`** for temp files.
 - **Scratch directory:** `C:/Users/brown/.claude/scratch/`: all temp files (`gh` output, JSON intermediaries) go here, never in a project repo. Cleanup is optional. If you clean up, run it as its own standalone `rm -f` Bash call naming a literal path or a non-recursive glob, never chained onto another command: only that form is auto-approved ([ADR-147](../docs/adr/147-scratch-only-rm-auto-allow-hook.md)), and shell state doesn't persist between calls. A file you'll delete later needs a fixed name, not `$$`.
 - **`gh` CLI** is available and authenticated. The `project` scope must be added separately when needed: `gh auth refresh -s project`.
-- **Prefer Git Bash** over PowerShell for scripting — PowerShell handles arrays and arithmetic differently and has caused failures in this environment.
+- **Prefer Git Bash** over PowerShell for scripting.
 - **Run an elevated command yourself with `sudo <command>`; don't ask the user to open an elevated terminal or run it for you.** Windows `sudo` is in Inline mode here, so output and exit code return. If `sudo config` says it's disabled, ask the user to re-enable it (Settings → For developers, Inline); meanwhile run a one-shot script logging to a file via `Start-Process powershell -Verb RunAs -Wait`. Ask the user only if both fail, and say what failed. This changes how a session runs a command, not what it may run: confirm-first rules for risky or hard-to-reverse actions still apply. Scripts are unchanged: they still fail fast and never relaunch (see *No spawning new terminal windows*).
   - A non-zero exit code can come from `sudo` itself, so read stderr first. Each call shows a UAC prompt, and answering it is the user's approval; if declined, report that and don't retry. A scheduled routine shouldn't count on `sudo`. From the Bash tool, prefix `MSYS_NO_PATHCONV=1` when an argument starts with `/`, or Git Bash rewrites it and `sudo cmd /c ...` hangs on an interactive prompt. [Detail](../docs/REFERENCE.md#detail-platform-and-environment)
 - **`HKCU` writes from a Claude desktop session stay private to the app, so make and verify them from Task Scheduler.** The app is packaged (MSIX), and [Microsoft documents](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes) that its `HKCU` writes go to a private per-app copy, which a session's shell inherits. Run the change and its read-back as a one-shot scheduled task logging outside `AppData` (`-RunLevel Limited`, no elevation; `Highest` for an elevated script). A session's own read-back proves nothing, `sudo` stays private too, and `HKLM` writes are real. Terminal panel tabs and detecting a session: [Detail](../docs/REFERENCE.md#detail-platform-and-environment)
@@ -158,7 +150,7 @@ Projects that run process experiments **should** add an `## Experiments` section
 - **Create an issue before changing files.** `gh issue create` describing the problem/goal, not the implementation, before any edit. Single-line change: ask first; anything longer warrants an issue without prompting. Exception: engineering-journal `draft/YYYY-MM-DD` branches. Every PR references the issue via `Closes #N`.
 - **Every implementation issue has a `## Acceptance criteria` checklist, and every PR is verified against it.** Each `- [ ]` item names how it is checked: a command and its expected result, a test, a file and what it contains, or an observable behaviour. "Works", "is clean", and "docs updated" don't qualify. Investigation and tracking issues put `Exempt: <reason>` as the section's first line. `/review` Step 2g scores each criterion `met`, `not met`, or `not verifiable`, and a missing section is a finding, never a pass. A `not met` criterion is fixed in the PR, or deferred by amending the issue to link a follow-up issue that names the criterion as its own work. After merge, record the verification on each linked issue. Schema: [`claude/templates/acceptance-evidence.md`](templates/acceptance-evidence.md). [Detail](../docs/REFERENCE.md#detail-acceptance-criteria)
 - **Keep every screenshot or GIF a session takes as evidence that a change works.** Commit it to the repo's `signoff-assets` branch the way `/signoff` Step 2b does and embed it in the acceptance-evidence row it proves (else the PR's Testing section), so the issue's `Verified by` comment carries it; it never stays only in the session. [Detail](../docs/REFERENCE.md#detail-evidence-images)
-- **Check for an existing issue before filing a new one.** Before `gh issue create` for a bug or defect, search open and closed issues, as its own command: `gh issue list --search "<keywords>" --state all` (add `--repo <owner>/<repo>` when the defect lives elsewhere). Read the result before filing: never put the search and `gh issue create` in the same invocation, because the create runs whatever the search finds. An **open** match means it's tracked: reference it and comment with any new detail. A **closed** match means verify the fix (`gh issue view <N> --json state,closedAt` plus the closing PR's diff); if it didn't stick, reopen or reference it. [Detail](../docs/REFERENCE.md#detail-duplicate-checks)
+- **Check for an existing issue before filing a new one.** Before `gh issue create` for a bug or defect, search open and closed issues, as its own command: `gh issue list --search "<keywords>" --state all` (add `--repo <owner>/<repo>` when the defect lives elsewhere). Read the result before filing: never put the search and `gh issue create` in the same invocation. An **open** match means it's tracked: reference it and comment with any new detail. A **closed** match means verify the fix (`gh issue view <N> --json state,closedAt` plus the closing PR's diff); if it didn't stick, reopen or reference it. [Detail](../docs/REFERENCE.md#detail-duplicate-checks)
 - **Check for an existing open PR before implementing.** Before implementing any issue, confirm no open PR addresses it: `gh pr list --search "<issue-number-or-keywords>" --state open`, or `gh issue view <N> --json` for linked PRs. A match means **surface it to the user via `AskUserQuestion`**; closing, superseding or consolidating isn't yours to decide alone. See [ADR-125](../docs/adr/125-check-open-pr-before-implementing-issue.md).
 - **Multi-PR decomposition: top-level issue + sub-issues.** When work maps to several PRs, file a **top-level issue** with the full scope and rationale, then a **sub-issue** per PR that references it. Each PR closes its sub-issue; the top-level issue closes after the last sub-PR merges. A tile spawned for one of them names **both** issues in its prompt. ([ADR-059](../docs/adr/059-multi-pr-issue-hierarchy.md))
 - **Test before PR.** Before `gh pr create`, run the project's `## Testing` command. Every failing test has a fix in this PR or a PR-body line citing the **open** issue that tracks it (`#N`, filed if none exists); a prose explanation such as "pre-existing" doesn't qualify ([ADR-167](../docs/adr/167-test-failures-tracked-by-open-issue.md)). Put what was tested + the `Tests: N passed, N skipped, N failed (duration)` line + outcome in the PR body. **No `## Testing` section → stop and ask the user to add one before opening the PR.** Also run, before `gh pr create`:
@@ -207,13 +199,13 @@ Projects that run process experiments **should** add an `## Experiments` section
 - **Sequence merges around a large refactor.** Land a sizable refactor *ahead* of smaller concurrent PRs, or hold the small ones and rebase them once after it lands, rather than rebasing the large diff every time `main` advances.
 - **PR branch state comes from the remote, not the local worktree.** Before judging whether a PR addressed findings or is mergeable: `git fetch origin <headRefName>`, then read via `git show origin/<headRefName>:<path>` — never the local tree, which may be stale or on another branch ([ADR-004](../docs/adr/004-pr-review-reads-from-remote.md)).
 - **Missing-file investigation: verify `origin/main` before concluding a feature is unbuilt.** The worktree base may be behind. Run `git fetch origin`, then `git ls-tree -r origin/main --name-only | grep <file>` and `git show origin/main:<path>` before building ([ADR-066](../docs/adr/066-worktree-session-safety-rules.md)).
-- **Runbooks** for merging a PR from a worktree, separate clones for independent parallel work, deleting a remote branch in web sessions ([ADR-035](../docs/adr/035-git-push-delete-web-session-constraint.md)), worktree deregistration recovery ([ADR-066](../docs/adr/066-worktree-session-safety-rules.md)), stacked-PR squash-merge sequencing, remote git ops hanging on the Git Credential Manager GUI ([ADR-047](../docs/adr/047-standardize-gh-credential-helper.md)), post-merge follow-up tiles ([ADR-046](../docs/adr/046-post-merge-followup-tiles.md)), and one-time `core.hooksPath` setup are in [`docs/REFERENCE.md` → Git Workflow Runbooks](../docs/REFERENCE.md#git-workflow-runbooks).
+- **Runbooks** for merging a PR from a worktree, separate clones for independent parallel work, deleting a remote branch in web sessions, worktree deregistration recovery, stacked-PR squash-merge sequencing, remote git ops hanging on the Git Credential Manager GUI, post-merge follow-up tiles, and one-time `core.hooksPath` setup are in [`docs/REFERENCE.md` → Git Workflow Runbooks](../docs/REFERENCE.md#git-workflow-runbooks).
 
 ### Git failure patterns
 
 - **CI not firing: a merge conflict silences GitHub Actions.** A `CONFLICTING` PR never fires `pull_request` events, so `gh pr checks` reports "no checks reported". Diagnose with `gh pr view <N> --json mergeable,mergeStateStatus`; rebase onto `origin/main` and force-push with lease. [Detail](../docs/REFERENCE.md#detail-ci-not-firing)
 
-- **A worktree holding the base branch blocks `gh pr merge --delete-branch`'s local step.** Symptom: `fatal: '<base>' is already checked out at '<path>'` on a PR that did merge; both branch deletes were skipped. Avoid it with two API calls as separate commands: `gh pr merge <N> --squash`, then, only once `gh api "repos/{owner}/{repo}/pulls/<N>" --jq .merged` prints `true`, `gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/<branch>"`. If the checkout error already hit, run just the delete. The merge itself can still fail (a conflict), and deleting an open PR's branch closes it: push the branch back at its old commit, then `gh pr reopen <N>`. [Detail](../docs/REFERENCE.md#detail-base-branch-worktree)
+- **A worktree holding the base branch blocks `gh pr merge --delete-branch`'s local step.** Symptom: `fatal: '<base>' is already checked out at '<path>'` on a PR that did merge; both branch deletes were skipped. Avoid it with two API calls as separate commands: `gh pr merge <N> --squash`, then, only once `gh api "repos/{owner}/{repo}/pulls/<N>" --jq .merged` prints `true`, `gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/<branch>"`. If the checkout error already hit, run just the delete. [Detail](../docs/REFERENCE.md#detail-base-branch-worktree)
 
 - **Bare `--force` after rebase auto-closes any open PR on the target branch,** and a plain `gh pr reopen` then fails. When `--force-with-lease` rejects with `(stale info)`, run `git fetch origin` and retry the lease; never fall back to `--force`. Already closed: [the runbook](../docs/REFERENCE.md#bare---force-after-rebase-auto-closes-any-open-pr-on-the-target-branch) has the reopen workaround and the replacement-PR route. [Detail](../docs/REFERENCE.md#detail-bare-force)
 
@@ -227,7 +219,7 @@ Projects that run process experiments **should** add an `## Experiments` section
 
 ## Dev-Env & Project Boards
 
-Dev-env's own architecture (the `~/.claude/` symlink/junction map, the worktree-on-`main` rule, routine authoring) and its GitHub Project IDs, field IDs, and board procedures live in the **dev-env project `CLAUDE.md`** (repo root) — they are project-specific and must not load into every project. Each project's `CLAUDE.md` owns its own `## Testing` commands and board configuration; the global "Test before PR" rule defers to that section.
+Dev-env's own architecture and its GitHub Project IDs and board procedures live in the **dev-env project `CLAUDE.md`** (repo root), not here. Each project's `CLAUDE.md` owns its own `## Testing` commands and board configuration.
 
 **GitHub Projects — single-select option mutation hazard (every project).** `updateProjectV2Field` with `singleSelectOptions` replaces the whole list: even unchanged options get new IDs, and every item loses its assignment for that field. Before adding, removing or renaming an option: (1) snapshot per-item assignments to a tracked file under the repo's `.claude/backups/` and commit it; (2) run the mutation with the full desired list; (3) in the same PR, update the project CLAUDE.md option-ID table and every machine-local cache of the old IDs; (4) restore assignments with `gh project item-edit`, mapping option name to new ID. If a mutation ran without a committed snapshot, stop and recover from the latest snapshot first. [Detail](../docs/REFERENCE.md#detail-project-boards)
 
@@ -241,9 +233,8 @@ Fix any error you encounter in any project, including issues unrelated to the ta
 
 - **Truly unrelated errors go in a separate PR** (still follow the issue-before-changes and test-before-PR rules — the fix is normal work, not an exception to process).
 - **Scope guard:** before taking on an unrelated fix, estimate whether it would increase the scope of the current work by more than ~75%. If it would, stop and discuss with the user before proceeding rather than absorbing it silently.
-- This comes up most often in lifting-logbook.
 
-See [ADR-038](../docs/adr/038-durable-preferences-documented-in-repo.md).
+See [ADR-038](../docs/adr/038-durable-preferences-documented-in-repo.md). [Detail](../docs/REFERENCE.md#detail-code-quality)
 
 ### Scope of a change
 
@@ -251,7 +242,7 @@ See [ADR-038](../docs/adr/038-durable-preferences-documented-in-repo.md).
 - **Surgical diffs.** Every changed line should trace to the PR's issue. Match the surrounding style even where you'd choose differently, and don't reformat, re-comment, or refactor code next to your change. Remove the imports, variables, and functions *your* change left unused, and nothing else.
 - **How this fits *Fix errors on encounter*.** That rule still applies. Surgical scope governs *this PR's diff*, and an unrelated fix goes in its own issue and PR, as that rule's "separate PR" bullet already says. Pre-existing dead code that isn't an error is not something you encountered and broke: mention it or tile it, but don't delete it in passing.
 
-Adapted, not copied, from [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills/tree/2c606141936f1eeef17fa3043a72095b4765b9c2) by Jiayuan Zhang ([@forrestchang](https://github.com/forrestchang)), which distills [Andrej Karpathy's observations](https://x.com/karpathy/status/2015883857489522876) on LLM coding pitfalls. `/review` checks both rules as non-blocking `[maintainability]` findings. See [ADR-149](../docs/adr/149-scope-of-a-change-rules.md).
+`/review` checks both rules as non-blocking `[maintainability]` findings. See [ADR-149](../docs/adr/149-scope-of-a-change-rules.md); sources: [Detail](../docs/REFERENCE.md#detail-code-quality).
 
 ### No spawning new terminal windows (Windows scripts)
 
@@ -261,7 +252,7 @@ For PowerShell or batch scripts on Windows, do not author or accept patterns tha
 
 **Pre-existing exemption (closed allowlist).** `win11-init-tools/install_base_apps.ps1`, `win11-init-tools/set_irfanview_image_assoc.ps1`, and `win11-init-tools/configure_dev_env.ps1` already use self-relaunch for the Explorer-double-click UX. New files needing elevation must use `#Requires` instead.
 
-**At review time**, surface as a **blocking [reliability] finding** when a new file introduces any of the patterns above. Do not downgrade on the grounds that a project CLAUDE.md "documents" the self-relaunch pattern — that documentation only covers the allowlist.
+**At review time**, surface as a **blocking [reliability] finding** when a new file introduces any of the patterns above.
 
 See [ADR-041](../docs/adr/041-no-terminal-spawn-in-windows-scripts.md).
 
@@ -301,7 +292,7 @@ git diff origin/main -- . | grep -E '(it\.skip|\bxit\(|xdescribe\(|test\.skip|de
 git diff --diff-filter=D --name-only origin/main -- '*.test.*' '*.spec.*' 'tests/**' 'e2e/**'
 git diff origin/main -- jest.config.* .nycrc vitest.config.* | grep -E 'threshold|coverage'
 ```
-4. **A test must be able to fail.** Break what it claims to cover and watch it go red; for a lookup or resolver, change the data it reads as well as its logic. Nothing enforces this mechanically.
+4. **A test must be able to fail.** Break what it claims to cover and watch it go red; for a lookup or resolver, change the data it reads as well as its logic.
 
 [Detail](../docs/REFERENCE.md#detail-test-integrity) · [ADR-029](../docs/adr/029-test-integrity-policy.md)
 
@@ -315,11 +306,11 @@ This policy guards against *inherited red state*: tests already failing when the
 
 ### Privilege-restricted test defaults
 
-When a project enforces a security or isolation guarantee through a specific runtime identity (a restricted DB role, a scoped service account, a tenant-scoped credential), tests and local dev must default to that restricted identity; the privileged one is the opt-in exception. A test passing under admin proves nothing about the boundary. Before adding coverage for a boundary, confirm the test runs under the identity it's scoped to, and through the real framework/DI machinery rather than a hand-built object graph. For any change touching such a boundary, state which identity the coverage runs under in the Pass 3 Security audit. See [ADR-089](../docs/adr/089-privilege-restricted-test-defaults.md). [Detail](../docs/REFERENCE.md#detail-privilege-tests)
+When a project enforces a security or isolation guarantee through a specific runtime identity (a restricted DB role, a scoped service account, a tenant-scoped credential), tests and local dev must default to that restricted identity; the privileged one is the opt-in exception. Before adding coverage for a boundary, confirm the test runs under the identity it's scoped to, and through the real framework/DI machinery rather than a hand-built object graph. For any change touching such a boundary, state which identity the coverage runs under in the Pass 3 Security audit. See [ADR-089](../docs/adr/089-privilege-restricted-test-defaults.md). [Detail](../docs/REFERENCE.md#detail-privilege-tests)
 
 ### TypeScript build artifacts
 
-**Purge `*.tsbuildinfo` along with `dist/`.** In a project using `composite: true`, deleting `dist/` alone leaves the build-info file behind, and `tsc` then skips emit, so later builds fail with a misleading error about missing declarations. That behaviour was observed in lifting-logbook, whose `CLAUDE.md` has the command; `composite` itself is in the [TypeScript documentation on project references](https://www.typescriptlang.org/docs/handbook/project-references.html).
+**Purge `*.tsbuildinfo` along with `dist/`.** In a project using `composite: true`, deleting `dist/` alone leaves the build-info file behind, and `tsc` then skips emit, so later builds fail with a misleading error about missing declarations. [Detail](../docs/REFERENCE.md#detail-code-quality)
 
 ### Dependency and lockfile policy
 
@@ -418,7 +409,7 @@ Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handle
 13. **Cost** — recurring tokens, CI minutes and human attention, and who pays them.
 14. **Portability** — the OS and runtime assumptions (Windows host, Linux CI and cloud sessions).
 
-Each project's CLAUDE.md may declare additional project-specific gates (e.g. lifting-logbook: OTel trace correlation, raw-SQL spans, LLM data scrubbing; career-playbook: `validate.sh`, briefing regeneration, artifact-schema parity) — the audit defers to those.
+Each project's CLAUDE.md may declare additional project-specific gates; the audit defers to those. [Detail](../docs/REFERENCE.md#detail-context-efficiency)
 
 ---
 
@@ -486,7 +477,7 @@ No "see the file" without the path. No "check the PR" or "see the issue" without
 
 Applies to every kind of output, including chat replies, docs, file and branch names, commit messages, and PR and issue titles and bodies.
 
-- **Never coin an abbreviation, acronym, or initialism.** Spell the name out, or use a short descriptive name ("the Round 2 prep"), never initials ("R2P"). The same goes for invented citation codes: cite a record by its file and row or heading, not a code like "ACC:51". A coined term reads like an established one but is private to the session that made it up. Defining it once doesn't fix that, because it spreads into chat replies, commit messages, and PR bodies that never carry the definition.
+- **Never coin an abbreviation, acronym, or initialism.** Spell the name out, or use a short descriptive name ("the Round 2 prep"), never initials ("R2P"). The same goes for invented citation codes: cite a record by its file and row or heading, not a code like "ACC:51". Defining a coined term once doesn't fix it.
 - **Define standard abbreviations the reader may not know.** Established terms (API, CDC for change data capture, SLO for service-level objective) are fine, but define each one on first use, or in a linked glossary, whenever the reader may not know it.
 
 [Detail](../docs/REFERENCE.md#detail-abbreviations)
@@ -497,11 +488,11 @@ Applies to every kind of output, including chat replies, docs, file and branch n
 
 Applies to every table shown to the user: chat replies, PR and issue bodies, review comments, generated docs and reports.
 
-- **Give every table a leading `#` column numbered 1..N.** The user rules on rows by position ("all except rows 3, 6, 10"). When the same table is shown again, keep each row's number and append new rows at the end; never renumber.
+- **Give every table a leading `#` column numbered 1..N.** The user rules on rows by position. When the same table is shown again, keep each row's number and append new rows at the end; never renumber.
 - **Exception: an unnumbered table already in a repo file** (a README index, a ROADMAP list): match its format.
 - **Give each row the context to decide from without opening another file.** A ruling row says what the item is, why it came up, where it sits and what each choice changes; numbered notes under the table carry the rest.
 
-Nothing enforces these mechanically. [Detail](../docs/REFERENCE.md#detail-table-rows)
+[Detail](../docs/REFERENCE.md#detail-table-rows)
 
 ---
 
@@ -551,9 +542,6 @@ Use that path wherever `sessions/<project>/` appears below.
 
 ### Stub file workflow
 
-Each session writes an isolated stub file — no shared mutable draft. This eliminates write
-contention when multiple sessions run in parallel. Slug is determined at day end.
-
 **Sharded companion files — no shared-file editing** ([ADR-056](../docs/adr/056-per-session-sharding-journal-companion-files.md)). All four journal content kinds (stub, manifest, open-PR, tile) are written with the Write tool, or Edit for a same-session rewrite, never through the shell; `pre-tool-use-journal-shell-write-guard.py` blocks that unconditionally ([ADR-129](../docs/adr/129-journal-shell-write-guard.md)). [Detail](../docs/REFERENCE.md#detail-journal-shards)
 
 - **Manifest:** this session's own `sessions/<project>/YYYY-MM-DD_HHMMSS.manifest.jsonl`, one JSON object paired with the stub. A shard re-created after a compose consumed the original must carry all five fields (`stub`, `topic`, `tokens`, `prs_opened`, `prs_closed`).
@@ -587,9 +575,8 @@ git -C C:/Users/brown/Git/engineering-journal commit -m "journal: close open-pr 
 
 **Stub filename:** `sessions/<project>/YYYY-MM-DD_HHMMSS.stub.md`
 where `YYYY-MM-DD` is the **local calendar date** and `HHMMSS` is the **local start time**
-of the session (`date +%Y-%m-%d` / `date +%H%M%S`). Local time is used so stub filenames
-and branch names always share the same calendar day. UTC is reserved for internal
-operational artifacts (compose lock files, log file timestamps).
+of the session (`date +%Y-%m-%d` / `date +%H%M%S`). UTC is reserved for internal
+operational artifacts (compose lock files, log file timestamps). [Detail](../docs/REFERENCE.md#detail-journal-steps)
 
 **Sync the canonical with `fetch` + `merge --ff-only origin/<branch>`, never `git pull`.** Concurrent sessions share `.git/FETCH_HEAD`, so `git pull` can merge the wrong branch. If the fast-forward fails on divergence, run the same `merge` without `--ff-only`. [Detail](../docs/REFERENCE.md#detail-journal-canonical)
 
@@ -599,17 +586,12 @@ operational artifacts (compose lock files, log file timestamps).
 3. With the Write tool, create the stub (ending with a `<!-- tokens: input=N output=N cost≈$N -->` comment) and this session's manifest shard ([Engineering Journal Internals](../docs/REFERENCE.md#engineering-journal-internals)).
 4. `git add <paths>`, `git commit -m "draft: YYYY-MM-DD session N" -- <paths>`, `git push` (`-u origin draft/YYYY-MM-DD` on a new branch). `<paths>` is the stub, the manifest, and only the exact `open-prs/<N>.json` and `tiles/<issue-number>.json` shards this session created or removed: never the bare directory, which sweeps in another session's shard, and never a path that doesn't exist, which aborts the whole `git add`.
 
-**File formats, stub template, and recovery:** the manifest-shard and open-PR-shard schemas
-(referenced in the workflow steps above), the stub-file template, the canonical 11-section compose
-structure, and the draft-branch recovery procedure are documented in
-[`docs/REFERENCE.md` → Engineering Journal Internals](../docs/REFERENCE.md#engineering-journal-internals).
+**File formats, stub template, and recovery:** shard schemas, the stub template, the 11-section
+compose structure and draft-branch recovery are in [Engineering Journal Internals](../docs/REFERENCE.md#engineering-journal-internals).
 
-**End of day (last session):** Run `/journal-compose --force` — it discovers all stubs via manifest
-(or glob fallback), merges them, produces the canonical 11-section document, and auto-merges the PR.
-`--force` is required when composing today's branch; past-date composition
-(`/journal-compose YYYY-MM-DD` for a prior day) does not need the flag. Composition runs inside a
-dedicated, disposable engineering-journal worktree — the shared canonical checkout is never
-branch-switched or committed to ([ADR-082](../docs/adr/082-journal-compose-worktree-isolation.md)).
+**End of day (last session):** Run `/journal-compose --force`, which composes the day's stubs and
+auto-merges the PR. `--force` is needed only for today's branch, not a past date
+(`/journal-compose YYYY-MM-DD`). [Detail](../docs/REFERENCE.md#detail-journal-composition)
 
 ---
 
