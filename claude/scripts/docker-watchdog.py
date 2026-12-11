@@ -10,7 +10,8 @@ to start Docker (--start). It has to run from there: only a process outside the
 Claude app's tree can delete Docker's stale socket files.
 
   --tick    Monitor: once per boot, check the hypervisor and notify if it's off.
-            Repair: stop a Docker stuck for WEDGE_SECONDS; delete stale sockets
+            Repair: stop a Docker stuck for WEDGE_SECONDS, saving its logs first
+            (`_docker_lifecycle.capture_evidence`); delete stale sockets
             whenever no backend is running, so the next start can't hit them.
             Idle stop: stop a session-started engine per `_docker_lifecycle.decide`.
   --start   Repair, then `docker desktop start`, and mark the engine as a session's.
@@ -79,6 +80,15 @@ def repair_sockets(runner=lifecycle.run) -> None:
 
 
 def force_stop(runner=lifecycle.run) -> None:
+    # Docker's logs rotate away within hours; this is the last moment they show the
+    # stall (dev-env#1542). Best effort: the stop runs whatever happens here.
+    try:
+        folder, problems = lifecycle.capture_evidence(runner)
+    except Exception as exc:  # noqa: BLE001 -- evidence must never cost the stop
+        folder, problems = None, [f"{type(exc).__name__}: {exc}"]
+    lifecycle.log(f"evidence saved to {folder}" if folder else "evidence not saved")
+    for problem in problems:
+        lifecycle.log(f"evidence incomplete: {problem}")
     decided = time.time()
     code, _ = runner(["docker", "desktop", "stop", "--force", "--timeout", "60"], timeout=90)
     lifecycle.log(f"force stop rc={code}")
