@@ -2871,9 +2871,13 @@ Incident: a 2026-09-30 career-playbook interview-prep session coined "R2P" (Roun
 
 **Why defining a coined term once doesn't fix it.** A coined term reads like an established one but is private to the session that made it up. Defining it once doesn't fix that, because it spreads into chat replies, commit messages, and PR bodies that never carry the definition. Moved here from the rule in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
 
-### Detail: Table row numbers
+### Detail: Table rows
 
-Stated by the user on 2026-10-08 ([dev-env#1131](https://github.com/brownm09/dev-env/issues/1131)). The user rules on rows by position ("all except rows 3, 6, 10"), and without numbers they have to count by hand. Nothing enforces this mechanically. Moved here from the rule in `claude/CLAUDE.md` ([dev-env#1590](https://github.com/brownm09/dev-env/issues/1590)).
+**Row numbers.** Stated by the user on 2026-10-08 ([dev-env#1131](https://github.com/brownm09/dev-env/issues/1131)). The user rules on rows by position ("all except rows 3, 6, 10"), and without numbers they have to count by hand. An unnumbered table already in a repo file (a README entry index, a ROADMAP proposal list) keeps its format, because retrofitting numbers there is churn in a file other tools and readers already use.
+
+**Context in each row** ([dev-env#1156](https://github.com/brownm09/dev-env/issues/1156)). On 2026-10-18 a career-playbook session put five advisory flags on a cover letter to the user for keep, rewrite or cut rulings. Each row held the check name, the paragraph number and the flagged sentence. The user ruled on four and answered the fifth with "needs more context (which should always be provided in these review tables or any other table)". That row, a closing sentence flagged as meta-narration, needed three things the table didn't carry: the paragraph around the sentence, the sentence it echoed in the opener, and what keeping or cutting it would change. A row that leaves the reader to reconstruct that defeats the table. So every table shown to the user carries enough in each row to decide without opening another file. A row put up for a ruling says what the item is, why it came up (the flag, finding or question behind it), where it sits (the surrounding text, or its role), and what each choice changes. When that won't fit in a row, numbered notes under the table carry it, keyed to the row numbers. No ADR: the rule carries its reasoning, like the row-number rule beside it.
+
+Nothing enforces either rule mechanically. The row-number story moved here from `claude/CLAUDE.md` in [dev-env#1590](https://github.com/brownm09/dev-env/issues/1590).
 
 ### Detail: Asking the user
 

@@ -486,12 +486,13 @@ Applies to every kind of output, including chat replies, docs, file and branch n
 
 ## Table Row Numbers
 
-Applies to every table shown to the user, including chat replies, PR and issue bodies, review comments, and generated docs and reports.
+Applies to every table shown to the user: chat replies, PR and issue bodies, review comments, generated docs and reports.
 
 - **Give every table a leading `#` column numbered 1..N.** The user rules on rows by position. When the same table is shown again, keep each row's number and append new rows at the end; never renumber.
-- **Exception: existing tables in tracked files.** When adding a row to an unnumbered table that already lives in a repo file (a README entry index, a ROADMAP proposal list), match that table's format rather than retrofitting it.
+- **Exception: an unnumbered table already in a repo file** (a README index, a ROADMAP list): match its format.
+- **Give each row the context to decide from without opening another file.** A ruling row says what the item is, why it came up, where it sits and what each choice changes; numbered notes under the table carry the rest.
 
-[Detail](../docs/REFERENCE.md#detail-table-row-numbers)
+[Detail](../docs/REFERENCE.md#detail-table-rows)
 
 ---
 
