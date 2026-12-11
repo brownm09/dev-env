@@ -36,7 +36,7 @@ approval.
 py -3 ~/.claude/scripts/routine-host-check.py
 ```
 
-If it exits non-zero, stop: make its message this run's result and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
+If it exits non-zero, stop: make its message this run's result (Python's "can't open file" means dev-env isn't synced on this machine; say that) and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
 
 **Objective:** Every Monday, walk every project's memory store, classify each entry against the
 repos, and act in a deliberately **safe** shape: **read-only on memory — never edit or delete a

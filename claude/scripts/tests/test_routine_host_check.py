@@ -11,6 +11,7 @@ checks the routines that change shared state call it, and the per-machine ones d
 """
 import importlib.util
 import io
+import re
 import sys
 import tempfile
 from contextlib import redirect_stdout
@@ -27,13 +28,20 @@ HOST_ROUTINES = ("daily-journal-compose", "biweekly-retro", "weekly-memory-audit
                  "prune-closed-tile-shards")
 EVERY_MACHINE = ("prune-stale-worktrees", "reclaim-worktree-disk", "pc-health-daily-check",
                  "pc-health-weekly-analysis", "nightly-research")
+COMMAND = "py -3 ~/.claude/scripts/routine-host-check.py"
+# The first line that starts the routine's own work: a step heading, a Steps label or a numbered step.
+FIRST_STEP = re.compile(r"^(#+ Step|\*\*Steps:?\*\*|\d+\. )", re.MULTILINE)
+# A README Routines row: | schedule | `name` | runs on | purpose |
+README_ROW = re.compile(r"^\| [^|\n]+ \| `([a-z0-9-]+)` \| ([^|\n]+) \|", re.MULTILINE)
 
 
 def _run(content):
     """Run main() against a machine.json holding `content` (None: no file). Return (code, out)."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "machine.json"
-        if content is not None:
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        elif content is not None:
             path.write_text(content, encoding="utf-8")
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -74,6 +82,23 @@ def test_lookalikes_are_not_host():
     return "string, number, missing key, array and bare true: all exit 1"
 
 
+def test_windows_encodings_are_read():
+    good = '{"routine_host": true}'
+    for label, content in (("UTF-8 with byte-order mark", b"\xef\xbb\xbf" + good.encode("utf-8")),
+                           ("UTF-16", good.encode("utf-16"))):
+        code, out = _run(content)
+        assert code == 0, (label, code, out)
+    code, out = _run(b"\xff\xfe\x00\xd8")  # a UTF-16 byte-order mark then an unpaired surrogate
+    assert code == 1 and "not UTF-8 or UTF-16" in out, (code, out)
+    return "byte-order-mark UTF-8 and UTF-16 files are read; undecodable bytes exit 1 with a reason"
+
+
+def test_missing_key_is_named():
+    code, out = _run("{}")
+    assert code == 1 and "has no routine_host key" in out, (code, out)
+    return "missing key: says so, not 'null'"
+
+
 def test_every_routine_is_classified():
     routines = {p.parent.name for p in ROUTINES.glob("*/SKILL.md")}
     unlisted = sorted(routines - set(HOST_ROUTINES) - set(EVERY_MACHINE))
@@ -85,21 +110,41 @@ def test_every_routine_is_classified():
 
 
 def test_routines_call_the_check():
-    missing = [r for r in HOST_ROUTINES
-               if "routine-host-check.py" not in (ROUTINES / r / "SKILL.md").read_text(encoding="utf-8")]
-    assert not missing, f"host-only routines without the check: {missing}"
+    missing, late = [], []
+    for r in HOST_ROUTINES:
+        text = (ROUTINES / r / "SKILL.md").read_text(encoding="utf-8")
+        at = text.find(COMMAND)
+        if at < 0:
+            missing.append(r)
+            continue
+        first_step = FIRST_STEP.search(text)
+        if first_step and first_step.start() < at:
+            late.append(r)
+    assert not missing, f"host-only routines without `{COMMAND}`: {missing}"
+    assert not late, f"host-only routines that run a step before the check: {late}"
     extra = [r for r in EVERY_MACHINE
              if "routine-host-check.py" in (ROUTINES / r / "SKILL.md").read_text(encoding="utf-8")]
     assert not extra, f"every-machine routines that would stop off the host: {extra}"
     sync = (SCRIPTS.parent / "skills" / "sync-routine-worktree" / "SKILL.md").read_text(encoding="utf-8")
     assert "routine-host-check.py" not in sync, "sync-routine-worktree must not gate on the host"
-    return f"{len(HOST_ROUTINES)} host-only routines call it; {len(EVERY_MACHINE)} others and sync-routine-worktree don't"
+    return f"{len(HOST_ROUTINES)} host-only routines call it before any step; {len(EVERY_MACHINE)} others and sync-routine-worktree don't"
+
+
+def test_readme_runs_on_matches():
+    readme = (SCRIPTS.parents[1] / "README.md").read_text(encoding="utf-8")
+    cells = dict(README_ROW.findall(readme))
+    host = {name for name, runs_on in cells.items() if runs_on.strip() == "host"}
+    every = {name for name, runs_on in cells.items() if runs_on.strip().startswith("every machine")}
+    assert host == set(HOST_ROUTINES), f"README host rows {sorted(host)} != {sorted(HOST_ROUTINES)}"
+    assert every == set(EVERY_MACHINE), f"README every-machine rows {sorted(every)} != {sorted(EVERY_MACHINE)}"
+    return "the README Runs on column matches both lists"
 
 
 def main() -> int:
     tests = [test_true_is_host, test_false_is_not_host, test_absent_is_not_host,
-             test_malformed_is_not_host, test_lookalikes_are_not_host, test_every_routine_is_classified,
-             test_routines_call_the_check]
+             test_malformed_is_not_host, test_lookalikes_are_not_host, test_windows_encodings_are_read,
+             test_missing_key_is_named, test_every_routine_is_classified, test_routines_call_the_check,
+             test_readme_runs_on_matches]
     passed = failed = 0
     for fn in tests:
         try:

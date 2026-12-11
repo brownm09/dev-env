@@ -24,7 +24,7 @@ Compose yesterday's engineering journal entries, plus any recent day a missed ru
 py -3 ~/.claude/scripts/routine-host-check.py
 ```
 
-If it exits non-zero, stop: make its message this run's result and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
+If it exits non-zero, stop: make its message this run's result (Python's "can't open file" means dev-env isn't synced on this machine; say that) and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
 
 **Objective:** For every past day in the last two weeks whose draft still holds stubs (yesterday,
 plus any day a missed run left behind), run `/journal-compose` once per day, oldest first (it fans

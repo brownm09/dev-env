@@ -25,18 +25,25 @@ DEFAULT_CONFIG = Path.home() / ".claude" / "machine.json"
 def check(config: Path) -> tuple[bool, str]:
     """Return (is_host, reason) for the machine.json at `config`."""
     try:
-        text = config.read_text(encoding="utf-8")
+        raw = config.read_bytes()
     except FileNotFoundError:
         return False, f"{config} does not exist"
     except OSError as exc:
         return False, f"{config} could not be read ({exc})"
+    # Windows PowerShell writes a byte-order mark (Set-Content -Encoding UTF8) or UTF-16 (Out-File, >).
+    try:
+        text = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        return False, f"{config} is not UTF-8 or UTF-16 text ({exc})"
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         return False, f"{config} is not valid JSON ({exc})"
     if not isinstance(data, dict):
         return False, f"{config} does not hold a JSON object"
-    value = data.get("routine_host")
+    if "routine_host" not in data:
+        return False, f"{config} has no routine_host key"
+    value = data["routine_host"]
     if value is True:
         return True, f"{config} sets routine_host to true"
     return False, f"{config} sets routine_host to {json.dumps(value)}, not true"
