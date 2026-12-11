@@ -114,6 +114,59 @@ UserPromptSubmit and Stop, then the PreToolUse gates. This ADR records the model
 - **Always exit 2 when any handler blocks.** Rejected: on a merge it drops the post-merge pull and
   reclaim messages meant for the user.
 
+## Amendment 1 (2026-12-10): stage 2, UserPromptSubmit and Stop
+
+dev-env#1179 wires the UserPromptSubmit hooks and the Stop hooks through the dispatcher, one command
+per event. The PostToolUse behavior above is unchanged.
+
+1. **The dispatcher knows its event.** A leading `--event UserPromptSubmit` or `--event Stop` selects
+   how output is combined; with no `--event` it is PostToolUse, as stage 1 wired it. An unknown name is
+   reported and combined as PostToolUse. The wiring lint checks each dispatcher's `--event` matches the
+   event it is wired under.
+2. **Context is carried per event, as each event delivered it.** On UserPromptSubmit a handler's plain
+   stdout and its `hookSpecificOutput.additionalContext` both reached Claude, so both are joined into
+   one `additionalContext` in one JSON object, which also escapes plain text that used to cross the
+   pipe raw. On Stop plain stdout never reached Claude, so it stays unseen, and only
+   `additionalContext` is carried. A block (exit 2 with stderr, or JSON `decision: "block"`) from any
+   handler blocks, with every blocking handler's text joined: exit 2 with stderr when nothing else
+   needs carrying, else the JSON `decision: "block"` form, so the user's `systemMessage`s survive. On
+   UserPromptSubmit a block rejects the prompt, so the others' context is dropped, as it was when each
+   ran as its own hook.
+3. **Fail direction is unchanged from separate hooks.** The Stop gates (`stop-tile-enumeration-gate`,
+   `stop-journal-stub-checkpoint`, `stop-experiment-verdict-gate`) block by exit 2 or JSON, which the
+   dispatcher carries; a handler that crashes (exit 1) becomes a warning and does not block, exactly as
+   an exit 1 from its own hook did not. A crash of the dispatcher itself exits 0 and would drop a
+   block, as Decision 5 accepts for advisory groups; these gates already fail open on their own
+   errors, so the group fails in the same direction its members do.
+4. **One background hook stays separate.** `worktree-npm-install.py` is wired `async` with an
+   1800-second timeout, which a synchronous dispatcher command can't carry, so it stays its own
+   command: 15 UserPromptSubmit hooks are dispatched, not all 16.
+5. **Each handler sees a one-entry `sys.argv`.** As its own hook a handler saw only its script name.
+   Inside the dispatcher `sys.argv` held the handler list, and `routine-findings.py` switches to its
+   command-line mode on any argument, so the dispatcher trims `sys.argv` to its first entry before
+   running handlers. The handler list is read once, before any handler runs, so `dev-env-sync.py`
+   rewriting `settings.json` mid-run cannot change it.
+6. **Shared modules are shared.** Handlers in one process import one copy of each shared module.
+   `dev-env-sync.py` reloads `_settings_sync` after a pull (dev-env#1148) while
+   `hook-liveness-check.py` may be reading it in another thread. Reload re-executes the module in place,
+   and `hook-liveness-check.py` only calls `py_tokens`, which exists before and after; the window is
+   accepted rather than giving each handler its own module copies.
+7. **Output size.** Claude Code caps each hook's output at 10,000 characters (beyond that it saves the
+   text to a file and shows a 2,000-character preview), and merged handlers now share one cap. Over the
+   last 1,174 prompts on ANGSTROM-B the combined UserPromptSubmit context peaked at 5,955 characters;
+   the dispatcher adds a warning to the user if a joined `reason` or `additionalContext` ever passes
+   the cap.
+8. **A stale canonical degrades, it doesn't break.** If the shared settings land before the scripts do,
+   an old dispatcher reads `--event` and the event name as two handler paths, warns that they are
+   missing, and combines the rest as PostToolUse until the pull brings the new dispatcher. Since
+   `~/.claude/scripts` and the settings source come from the same canonical pull, the window is one
+   prompt at most.
+9. **Measurement.** Pre-registered on dev-env#851 before any run (issuecomment-7606774674); the
+   results are in the stage 2 PR's Testing section.
+
+**Alternative rejected:** a separate dispatcher script per event. It would duplicate the threading,
+routing and budget logic stage 1 tested, for a difference that is only in how output is combined.
+
 ## References
 
 - [Claude Code hooks reference](https://code.claude.com/docs/en/hooks): parallel execution of an
