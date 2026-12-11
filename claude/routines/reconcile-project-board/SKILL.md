@@ -28,6 +28,14 @@ required field)**.
 > pin is **inert** — the scheduler ignores it — making this imperative the sole effective, model-agnostic
 > mitigation). See the **Restorable live-copy imperative** at the bottom of this file.
 
+**Routine host check: run this before any step below ([dev-env#1110](https://github.com/brownm09/dev-env/issues/1110), [ADR-178](../../../docs/adr/178-two-machine-operation.md)).** This routine changes state other machines share, so it runs only on the routine host:
+
+```bash
+py -3 ~/.claude/scripts/routine-host-check.py
+```
+
+If it exits non-zero, stop: make its message this run's result (Python's "can't open file" means dev-env isn't synced on this machine; say that) and do nothing else. Never write `machine.json` yourself: choosing the host is the user's step. On exit 0, continue.
+
 **Why:** `post-tool-use.py` auto-adds each newly-created issue to its repo's board, but
 it only runs when PostToolUse runs for the create call: a chain that exits non-zero runs none, and
 in the rare inert session none run at all
