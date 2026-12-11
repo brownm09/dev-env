@@ -74,6 +74,16 @@ def test_lookalikes_are_not_host():
     return "string, number, missing key, array and bare true: all exit 1"
 
 
+def test_every_routine_is_classified():
+    routines = {p.parent.name for p in ROUTINES.glob("*/SKILL.md")}
+    unlisted = sorted(routines - set(HOST_ROUTINES) - set(EVERY_MACHINE))
+    assert not unlisted, (f"routines in neither list: {unlisted}. Add each to HOST_ROUTINES if it "
+                          "changes state other machines share (and give it the check), else to EVERY_MACHINE")
+    gone = sorted((set(HOST_ROUTINES) | set(EVERY_MACHINE)) - routines)
+    assert not gone, f"listed routines with no SKILL.md: {gone}"
+    return f"all {len(routines)} routines are classified host or every machine"
+
+
 def test_routines_call_the_check():
     missing = [r for r in HOST_ROUTINES
                if "routine-host-check.py" not in (ROUTINES / r / "SKILL.md").read_text(encoding="utf-8")]
@@ -88,7 +98,8 @@ def test_routines_call_the_check():
 
 def main() -> int:
     tests = [test_true_is_host, test_false_is_not_host, test_absent_is_not_host,
-             test_malformed_is_not_host, test_lookalikes_are_not_host, test_routines_call_the_check]
+             test_malformed_is_not_host, test_lookalikes_are_not_host, test_every_routine_is_classified,
+             test_routines_call_the_check]
     passed = failed = 0
     for fn in tests:
         try:
