@@ -931,6 +931,17 @@ def test_duplicate_on_draft_branch_found_via_fetch():
         assert f"origin/{_DRAFT}" in msg
         assert "2026-12-09" in msg and "draft tile" in msg
         msg.encode("cp1252")  # must not raise
+        assert '"draft tile - older"' in msg, msg  # em dash shown plainly, not as an escape
+
+
+def test_duplicate_advisory_names_shared_blob_once_and_says_how_to_dismiss():
+    msg = mod.format_duplicate_advisory("x/tiles/1.json", [
+        (["origin/main", "origin/draft/2026-12-10"], "2026-11-30", "Old"),
+        (["origin/draft/2026-12-09"], "2026-12-09", "New")])
+    assert "one shard, on origin/main and origin/draft/2026-12-10" in msg
+    assert "-- on origin/draft/2026-12-09" in msg
+    assert "dismiss_task" in msg and "not yours to dismiss" in msg
+    assert "no shard needs deleting" in msg
 
 
 def test_duplicate_on_origin_main_found():

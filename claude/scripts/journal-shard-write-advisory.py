@@ -653,19 +653,38 @@ def find_existing_tile_shards(path: str) -> list[tuple[list[str], str, str]] | N
 def format_duplicate_advisory(path: str, existing: list[tuple[list[str], str, str]]) -> str:
     """The exit-2 advisory for a tile shard created where another branch already has one."""
     lines = [
-        f"[journal-shard] {path} was just created, but a tile shard for the same issue "
-        "already exists on another branch:",
+        f"[journal-shard] {path} was just created, but this issue already has a tile shard "
+        "on another branch:",
     ]
     for refs, spawned, title in existing:
-        # ascii(): a title with an em dash must not crash a cp1252 stderr.
-        lines.append(f"  - {', '.join(refs)}: spawned {ascii(spawned)}, title {ascii(title)}")
-    lines.append(
-        "One issue should have one tile. Two shards mean two cards, and at compose the later "
-        "`spawned` wins (ADR-118 Amendment 7), dropping the other prompt. If the existing tile "
-        "still stands, delete the file you just wrote and dismiss the new card; if yours "
-        "replaces it, keep yours and dismiss the older card. Notice only: nothing was blocked."
-    )
+        where = (f"on {refs[0]}" if len(refs) == 1
+                 else f"one shard, on {' and '.join(refs)}")
+        lines.append(f'  - spawned {_plain(spawned)}, "{_plain(title)}" -- {where}')
+    lines += [
+        "One issue should have one tile: two shards mean two cards. At compose the shard with "
+        "the later `spawned` date is kept and the other's prompt is dropped (ADR-118 "
+        "Amendment 7), so no shard needs deleting from another branch.",
+        "  - If the existing tile still stands: delete the file you just wrote, and withdraw "
+        "the card you just proposed (dismiss_task with its task_id).",
+        "  - If yours replaces it: keep your file, and tell the user the older card for this "
+        "issue is out of date so they can dismiss it. A card another session proposed is not "
+        "yours to dismiss, and it may already have expired (cards last 7 days).",
+        "Notice only: nothing was blocked.",
+    ]
     return "\n".join(lines)
+
+
+_PUNCT = str.maketrans({"\N{EM DASH}": "-", "\N{EN DASH}": "-",
+                        "\N{LEFT SINGLE QUOTATION MARK}": "'",
+                        "\N{RIGHT SINGLE QUOTATION MARK}": "'",
+                        "\N{LEFT DOUBLE QUOTATION MARK}": '"',
+                        "\N{RIGHT DOUBLE QUOTATION MARK}": '"'})
+
+
+def _plain(text: str) -> str:
+    """ASCII for a cp1252 stderr: common punctuation mapped to its ASCII form, anything
+    else non-ASCII shown as '?', so a title neither crashes the hook nor prints an escape."""
+    return text.translate(_PUNCT).encode("ascii", "replace").decode("ascii")
 
 
 def duplicate_tile_check(tool_name: str, tool_input: dict, tool_response) -> str | None:
