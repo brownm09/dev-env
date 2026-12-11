@@ -2132,6 +2132,13 @@ def test_token_provenance_ignores_ids_only_in_the_raw_report_and_reports_a_missi
         only_raw = _with_token_usage("#### All sessions (from token-report.py)\n\n" + RAW_REPORT + "\n")
         _write(root, DEV_JOURNAL, only_raw)
         assert _verify_with_log(root, log)[1]["TOKEN_PROVENANCE"].startswith("missing:")
+        # Section 7a titles an unmatched session by its id: a heading naming an id cites it.
+        by_heading = _with_token_usage(
+            "".join(f"### Session {i} — {sid}\n\n" for i, sid in enumerate(DEV_IDS, 1))
+            + "#### All sessions (from token-report.py)\n\n" + RAW_REPORT + "\n"
+        )
+        _write(root, DEV_JOURNAL, by_heading)
+        assert _verify_with_log(root, log)[1]["TOKEN_PROVENANCE"] == "ok"
         # A day with no row for the project requires nothing: every stub may lack a row.
         values = _verify_with_log(root, _token_log(root, rows=LOG_ROWS[3:]))[1]
         assert values["TOKEN_SESSIONS"] == "0" and values["TOKEN_PROVENANCE"] == "ok"

@@ -638,7 +638,7 @@ It also prints four lines that only report and never fail a project
 - `TOC_ANCHORS=ok|broken:<anchors>`: a TOC entry whose anchor matches no heading's GitHub slug
   (lowercase, punctuation dropped, each space a hyphen: `## Session 2 — Fix` is `#session-2--fix`).
 - `TOKEN_SESSIONS=<n>|unknown`: how many sessions `token-report.py`'s log puts in this project's
-  folder on this date.
+  folder on this date. It is context, not a finding: copy it only with a non-`ok` `TOKEN_PROVENANCE`.
 - `TOKEN_PROVENANCE=ok|missing:<ids>|unchecked:no-token-log`: those sessions that Token Usage never
   names outside the raw report.
 - `TOKEN_PLACEHOLDER=<n>`: lines reporting a stub's `input=0` placeholder as a figure (`0` is ok).

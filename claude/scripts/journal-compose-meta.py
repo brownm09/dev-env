@@ -810,7 +810,7 @@ def cited_session_ids(text):
         title = heading_text(line)
         if title is not None:
             in_report = "token-report" in title.lower()
-            continue
+            line = title   # an unmatched session's heading names its id (Section 7a)
         if not in_report and not _REPORT_ROW_RE.match(line):
             cited.update(_SESSION_ID_RE.findall(line.lower()))
     return cited
