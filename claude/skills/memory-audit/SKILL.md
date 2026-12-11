@@ -50,10 +50,20 @@ git -C C:/Users/brown/Git/dev-env log --oneline -1 origin/main
 
 When a memory claims an instruction home (a `CLAUDE.md` section, an `ADR-NNN`,
 a doc path), **confirm the cited file/section actually exists on `origin/main`**
-(`git show origin/main:<path>` or grep the working tree only if it is on
-`origin/main`). A claim that points at a non-existent ADR or section is **drift**,
-not proof of immortalization. (This guard exists because the audit that created this
-skill first produced a false "drift" finding from a stale worktree base.)
+(`MSYS_NO_PATHCONV=1 git -C C:/Users/brown/Git/dev-env show origin/main:<path>` or grep the working tree only if
+it is on `origin/main`). A claim that points at a non-existent ADR or section is
+**drift**, not proof of immortalization. (This guard exists because the audit that
+created this skill first produced a false "drift" finding from a stale worktree base.)
+
+Classify the `git show` by exit status **and stderr text**
+([ADR-120 Amendment 1](../../../docs/adr/120-review-skill-absence-checks-over-api.md#amendment-1-2026-12-09-memory-audit-remote-reads)):
+exit 0 → the claimed home exists; `fatal: path '<path>' does not exist in 'origin/main'`,
+quoting exactly the `<path>` you asked for → genuinely absent (drift); **any other
+non-zero** (e.g. `invalid object name`, or that message quoting a different, mangled
+path) → a tool error: report the entry as unverified, with the stderr line, and never
+record it as `drift` or `promote`. `git show` exits 128 for both an absent path and an
+unresolved ref, so the exit code alone cannot tell them apart. Never pair it with
+`2>/dev/null`.
 
 ## Step 3 — Classify each entry
 

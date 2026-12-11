@@ -203,3 +203,28 @@ local read against an already-fetched branch is a case where `git show` remains 
   `MSYS2_ARG_CONV_EXCL` / path-conversion escape hatches.
 - [GitHub REST API — Get repository content](https://docs.github.com/en/rest/repos/contents#get-repository-content)
   — the `?ref=` parameter and the `application/vnd.github.raw` media type used by the new probes.
+
+## Amendment 1 (2026-12-09): memory-audit remote reads
+
+[dev-env#880](https://github.com/brownm09/dev-env/issues/880). The sweep done for this ADR found
+two more sites deciding an absence with `git show origin/main:<path>`:
+`claude/skills/memory-audit/SKILL.md` (Step 2) and `claude/routines/weekly-memory-audit/SKILL.md`
+(Step 2, item 3). Both ask "does the instruction home this memory claims exist on `origin/main`?",
+and a false "no" yields a false `drift` or `promote` finding, and from the weekly routine an
+auto-filed duplicate immortalization issue. Claimed homes are often dot-prefixed (`.claude/…`,
+`.github/…`), the deterministic mangle trigger recorded above.
+
+Neither site used `2>/dev/null`, so the `fatal:` was visible, but neither said what a non-zero
+exit meant. Both now apply this ADR's pattern, keeping `git show` rather than the API form because
+both already run `git fetch origin` first, the case decision 5 reserves for it:
+
+- `MSYS_NO_PATHCONV=1` on the `git show`.
+- Exit 0 means the home exists. `fatal: path '<path>' does not exist in 'origin/main'`, quoting
+  exactly the requested path, means it is absent. Any other non-zero, including that message
+  quoting a different (mangled) path, is a **tool error**, recorded as unverified and never as
+  `drift` or `promote`. The weekly routine gains a report-only `unverified` disposition for it.
+- `git show` exits 128 for both an absent path and an unresolved ref, so only the stderr text
+  separates them.
+
+No new lint: decision 4's gate already covers the `2>/dev/null` pairing at these sites, and the
+classification itself is prompt text that no static check can verify.

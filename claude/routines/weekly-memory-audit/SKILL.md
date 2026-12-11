@@ -146,9 +146,16 @@ For every `*.md` file in the memory dir **except `MEMORY.md`**, the subagent mus
    substrings `CLAUDE.md` or `Documented in repo`.
 3. When the body **claims** an instruction home (a `CLAUDE.md`/docs path or "Documented in repo:
    <path>"), verify it on the **current remote**, not the local worktree:
-   `git -C <repo-worktree> fetch origin --quiet` then `git show origin/main:<claimed-path>` — the
-   claim is real only if the path resolves on `origin/main`. (The worktree can be a commit behind;
-   verifying against `origin/main` avoids false "gap" flags.)
+   `git -C <repo-worktree> fetch origin --quiet` then
+   `MSYS_NO_PATHCONV=1 git -C <repo-worktree> show origin/main:<claimed-path>` — the claim is real
+   only if the path resolves on `origin/main`. (The worktree can be a commit behind; verifying
+   against `origin/main` avoids false "gap" flags.) Classify by exit status **and stderr text**
+   (ADR-120 Amendment 1): exit 0 → verified; `fatal: path '<claimed-path>' does not exist in
+   'origin/main'`, quoting exactly the path asked for → not present; **any other non-zero**
+   (`invalid object name`, or that message quoting a different, mangled path) → a **tool error**:
+   record instruction-home as "unverified (tool error: <stderr line>)" and assign `unverified`,
+   never `drift` or `promote`. `git show` exits 128 for both an absent path and an unresolved
+   ref, so only the stderr text separates them. Never pair it with `2>/dev/null`.
 4. Assign exactly one **disposition**:
    - **remain** — durable (`user`/`feedback`/`project` encoding a cross-session rule) **and** a
      verified, current instruction home exists. Keep as a recall cache.
@@ -160,6 +167,8 @@ For every `*.md` file in the memory dir **except `MEMORY.md`**, the subagent mus
      current code. Report-only.
    - **drift** — the body names a file/function/flag that has moved or no longer exists.
      Report-only.
+   - **unverified** — the instruction-home check in item 3 hit a tool error, so it is not known
+     whether the claimed home exists. Report-only; the next run re-checks it.
    - **transient** — session-local / fast-changing (open-PR lists, in-flight state). Not durable;
      no action (ADR-048 exempts these).
    - Also flag **index-drift**: the entry is missing from `MEMORY.md`, or its `MEMORY.md` line
@@ -292,8 +301,8 @@ rm -f "<the path from above>"
 Capture every filed issue URL, and keep a running count of **filed** vs **deduped** (skipped) per
 repo. If a repo has zero genuinely-new promote findings this run, file nothing for it.
 
-Stale, drift, index-drift, tracked-pending, and remain dispositions are **never** auto-actioned —
-they go to the report only (Step 5).
+Stale, drift, index-drift, tracked-pending, unverified, and remain dispositions are **never**
+auto-actioned — they go to the report only (Step 5).
 
 ---
 
@@ -340,7 +349,7 @@ are reported here only. See ADR-069, ADR-038, ADR-048.
 2. Write the report to `${STAGE}/${RUN_DATE}-audit.md`:
    - A title + the run date + the projects scanned.
    - A one-line summary: `<N> projects, <F> memory files; <G> never-ported durables → <I> issues
-     filed (<D> deduped); <S> stale/drift/index-drift findings (report-only)`.
+     filed (<D> deduped); <S> stale/drift/index-drift/unverified findings (report-only)`.
    - The full **cross-project reconciliation table**, grouped by project:
 
      ```
@@ -349,8 +358,8 @@ are reported here only. See ADR-069, ADR-038, ADR-048.
      ```
    - A **"Promote issues filed"** subsection — each new issue (repo#N + URL) and the deduped/skipped
      slugs.
-   - A **"Stale / drift / index-drift (report-only)"** subsection — each finding with file, what is
-     stale/wrong, and the suggested human fix. These are *not* auto-actioned by design.
+   - A **"Stale / drift / index-drift / unverified (report-only)"** subsection — each finding with file, what is
+     stale/wrong (for `unverified`, the stderr line), and the suggested human fix. These are *not* auto-actioned by design.
    - A **"Projects not scanned (subagent failures)"** subsection — **include only when at least one
      subagent returned `scanned: false` or returned no data at all**. Format:
      ```
