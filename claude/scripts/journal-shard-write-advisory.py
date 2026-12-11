@@ -482,7 +482,8 @@ def format_advisory(problems: list[tuple[str, list[str]]]) -> str:
 # Duplicate tile shard across branches (dev-env#1554, ADR-118 Amendment 9)
 # ---------------------------------------------------------------------------
 
-# The Write hook's own timeout is 10 s (settings.shared.json). The three git calls share an
+# The Write hook's own timeout is 30 s (settings.shared.json; the floor for a hook that
+# imports _winsubp). The three git calls share an
 # 8 s budget, the fetch may use at most 4 s of it, and a timed-out fetch still leaves the
 # lookup over already-fetched refs. Measured under load on ANGSTROM-B (2026-12-11): one
 # local git call took 1-12 s, so a fixed 2 s per-call cap would fail open on a busy machine.

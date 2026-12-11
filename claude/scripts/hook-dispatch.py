@@ -76,7 +76,6 @@ BUDGET_SECONDS = {
     "post-pr-merge-pull": 40,
     "post-pr-merge-reclaim": 40,
     "pr-merge-reminder": 40,
-    "journal-shard-write-advisory": 10,
 }
 
 # The JSON keys a handler's exit-0 output may carry; anything else is reported, not lost silently.

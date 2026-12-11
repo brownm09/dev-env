@@ -477,7 +477,7 @@
           {
             "type": "command",
             "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/journal-shard-write-advisory.py",
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -492,7 +492,7 @@
           {
             "type": "command",
             "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/journal-shard-write-advisory.py",
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",

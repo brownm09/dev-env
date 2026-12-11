@@ -623,7 +623,8 @@ hasn't fetched.
 write time. When a Write *creates* `sessions/<project>/tiles/<N>.json`, it fetches `main` and
 `draft/*` from origin (at most 4 seconds, no credential prompt, no `FETCH_HEAD` write), then reads
 that path on `origin/main` and the 30 newest `origin/draft/*` refs in one `git cat-file --batch`
-call, all inside an 8-second budget under the hook's 10-second timeout. If any branch carries the
+call, all inside an 8-second budget under the hook's 30-second timeout (raised from 10, the wiring floor for a hook that spawns
+subprocesses). If any branch carries the
 shard, the advisory names the branches, the existing `spawned` date and title, and says to keep
 one card. It is an advisory (exit 2 on stderr, PostToolUse); nothing is blocked. A Write with
 `type: "update"` is skipped, because the Write tool overwrites only a file the session has read.
