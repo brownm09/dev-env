@@ -2034,7 +2034,7 @@ names each tile shard two sessions wrote for the same issue, where the later spa
 (ADR-118 Amendment 7).
 
 `README_RESOLVED` lists the READMEs whose conflict had the bounded shape every compose now
-produces (each is also on `BOTH_CHANGED`, which names every path both sides changed) (dev-env#1598, ADR-104 Amendment 5): both sides' Entries rows are merged, each row the
+produces (dev-env#1598, ADR-104 Amendment 5; each is also on `BOTH_CHANGED`): both sides' Entries rows are merged, each row the
 draft added placed among `origin/main`'s by date (after the last row dated on or before it); and
 where both sides replaced the same one-day block (a folder README's day paragraph with the rest
 of its section, "Where to start" included, a top-level project's
