@@ -174,3 +174,33 @@ untouched.
   with; this ADR concerns *non-deterministic* single-run flakiness within one suite invocation.
 - `claude/scripts/run-hook-tests.py`, `claude/scripts/tests/test_run_hook_tests.py` — the
   changed runner and its test suite.
+
+## Amendment 1 (2026-12-10): test files run in parallel
+
+[dev-env#843](https://github.com/brownm09/dev-env/issues/843). The suite had grown to about
+150 files and 11 to 13 minutes run one at a time, both locally and on `windows-latest`.
+
+1. **Up to N files run at once.** `--jobs N` defaults to the CPU count capped at 4, the cap
+   the issue set because one test file can itself start dozens of processes. `--serial`
+   (`--jobs 1`) keeps the old one-at-a-time run in discovery order.
+2. **Threads, not processes.** Each test file is already its own subprocess, so a worker
+   thread only waits on it. A process pool would add start-up cost and pickling for no gain.
+3. **Output stays readable.** A file's lines are held until it finishes and printed as one
+   block under a lock, so two files never interleave. `RETRY` lines take the same lock.
+   Counts and the summary's failed, flaky and skipped lists follow discovery order, not
+   finish order, so two runs of the same tree print the same summary.
+4. **Retry is unchanged.** A file's retries run inside its own worker, so a retried file
+   still holds one job slot for all its attempts and is reported once.
+5. **No serial list yet.** A file that cannot share the machine would go on a documented list
+   run alone. On 2026-12-10, three serial and three `--jobs 4` full runs on a 16-core host all
+   gave `145 passed, 3 skipped, 0 failed` with no retries; serial took 694 to 805 s, four jobs
+   220 to 292 s. Add the list when a file first fails or retries only in parallel.
+6. **Interaction with the machine-wide slot ([ADR-169](169-machine-wide-test-slot-limit.md)).**
+   A slot now holds up to four test files instead of one, so the per-8-core slot heuristic
+   admits about four times the processes it was set against. That is a load the slot limit
+   should watch for: if load flakes come back, lower the slot count or `--jobs` before adding
+   retries.
+
+**Rejected:** running every file at once (unbounded load on a host other sessions share), and
+splitting the suite across several CI jobs (more runner minutes and a matrix to keep in step
+with discovery, for a gain a single four-way job already gives).
