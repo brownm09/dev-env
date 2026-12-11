@@ -28,6 +28,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import re
 import sys
 import tempfile
 import time
@@ -500,8 +501,45 @@ def test_parallel_summary_follows_discovery_order_not_finish_order():
     assert body and body[-1].startswith("FAIL  test_a.py"), f"test_a should finish last:\n{out}"
     assert _line(out, "Failed:") == "Failed: test_a.py, test_b.py", out
     retried = _line(out, "Retried:")
-    assert "flaky-passed=[test_c.py (x1), test_d.py (x1)]" in retried, out
-    assert "hard-failed=[test_a.py (x1), test_b.py (x1)]" in retried, out
+    assert "flaky-passed=test_c.py [retried 1x], test_d.py [retried 1x]" in retried, out
+    assert "hard-failed=test_a.py [retried 1x], test_b.py [retried 1x]" in retried, out
+
+
+def test_summary_has_one_labelled_count_line_in_the_pr_body_shape():
+    # dev-env#1617: no "Suite:" line repeating the counts; a label says what the
+    # one Tests: line is, and that line keeps the exact shape PR bodies quote (ADR-029).
+    code, out = _run_main({"test_bad.py": "fail", "test_ok.py": "pass", "test_skip.py": "skip"},
+                          "--max-retries", "0")
+    assert code == 1, out
+    assert "Suite:" not in out, out
+    lines = out.splitlines()
+    tests_at = lines.index(_line(out, "Tests:"))
+    assert lines[tests_at - 1].startswith("Summary (counts are test files"), out
+    assert re.fullmatch(r"Tests: 1 passed, 1 skipped, 1 failed \(\d+\.\ds\)", lines[tests_at]), out
+
+
+def test_retry_count_reads_the_same_on_the_file_line_and_in_retried():
+    # dev-env#1617: one wording for the count, so "x2" is never read as "failed twice".
+    _code, out = _run_main({"test_bad.py": "fail"}, "--max-retries", "2")
+    assert _line(out, "FAIL  test_bad.py").endswith("[retried 2x]"), out
+    assert _line(out, "Retried:") == "Retried: flaky-passed=none  hard-failed=test_bad.py [retried 2x]", out
+
+
+def test_retried_file_time_covers_all_attempts():
+    # dev-env#1617: three 1 s attempts report about 3 s, labelled, not the last attempt's 1 s.
+    _code, out = _run_main({"test_slow.py": "slowfail:1"}, "--max-retries", "2")
+    line = _line(out, "FAIL  test_slow.py")
+    m = re.search(r"\(\s*([\d.]+)s, all attempts\)  \[retried 2x\]$", line)
+    assert m and float(m.group(1)) >= 3.0, out
+    assert mod.result_block("t.py", "pass", 1.0, "", 0) == f"PASS  {'t.py':<42}  (  1.0s)"
+
+
+def test_two_kinds_of_skip_are_named_apart():
+    # dev-env#1617: the runner's skip list and a test that cannot run here have different names.
+    _code, out = _run_main({"test_skip.py": "skip", "test_ok.py": "pass"})
+    assert _line(out, "Discovered").endswith("(0 on the runner's skip list)."), out
+    assert "(not runnable here: SKIP: no optional tool)" in _line(out, "SKIP  test_skip.py"), out
+    assert "runner-skipped" not in out and "(env:" not in out, out
 
 
 def test_parallel_output_blocks_never_interleave():

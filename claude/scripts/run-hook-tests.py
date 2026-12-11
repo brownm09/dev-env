@@ -440,7 +440,7 @@ def main(argv=None) -> int:
 
     print(
         f"Discovered {len(py_tests)} Python + {len(sh_tests)} bash test files "
-        f"({len(runner_skipped)} runner-skipped).",
+        f"({len(runner_skipped)} on the runner's skip list).",
         flush=True,
     )
     discovery_error = suite_discovery_error(py_tests)
@@ -460,7 +460,7 @@ def main(argv=None) -> int:
         for p in to_run:
             print(f"  run   {p.name}")
         for p in runner_skipped:
-            print(f"  skip  {p.name}  (runner: {runner_skip_reason(p)})")
+            print(f"  skip  {p.name}  (runner's skip list: {runner_skip_reason(p)})")
         return 0
 
     # Wait for a machine-wide test slot so concurrent sessions' suites don't
@@ -469,15 +469,28 @@ def main(argv=None) -> int:
         return _run_suite(args, bash_bin, to_run, runner_skipped)
 
 
+def retried_label(retries_used) -> str:
+    """The one wording for a retry count, on a file's line and in ``Retried:`` alike."""
+    return f"[retried {retries_used}x]"
+
+
 def result_block(name, status, elapsed, output, retries_used) -> str:
-    """The lines one finished test file prints, as one string (no trailing newline)."""
-    retry_suffix = f"  [retried {retries_used}x]" if retries_used else ""
+    """The lines one finished test file prints, as one string (no trailing newline).
+
+    ``elapsed`` is the file's time over all its attempts; a retried file says so
+    (dev-env#1617), since its ``RETRY`` lines show each failed attempt's own time.
+    """
+    if retries_used:
+        timing = f"({elapsed:5.1f}s, all attempts)  {retried_label(retries_used)}"
+    else:
+        timing = f"({elapsed:5.1f}s)"
     if status == "pass":
-        return f"PASS  {name:<42}  ({elapsed:5.1f}s){retry_suffix}"
+        return f"PASS  {name:<42}  {timing}"
     if status == "skip":
-        first = next((ln.strip() for ln in output.splitlines() if ln.strip()), "SKIP")
-        return f"SKIP  {name:<42}  (env: {first})"
-    lines = [f"FAIL  {name:<42}  ({elapsed:5.1f}s){retry_suffix}", "      " + "-" * 66]
+        lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
+        first = next((ln for ln in lines if ln.startswith("SKIP:")), lines[0] if lines else "SKIP")
+        return f"SKIP  {name:<42}  (not runnable here: {first})"
+    lines = [f"FAIL  {name:<42}  {timing}", "      " + "-" * 66]
     lines += [f"      | {line}" for line in (output or "").rstrip().splitlines()]
     lines.append("      " + "-" * 66)
     return "\n".join(lines)
@@ -521,7 +534,7 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
     suite_start = time.monotonic()
 
     for p in runner_skipped:
-        print(f"SKIP  {p.name:<42}  (runner: {runner_skip_reason(p)})", flush=True)
+        print(f"SKIP  {p.name:<42}  (runner's skip list: {runner_skip_reason(p)})", flush=True)
         skipped += 1
 
     def _make_on_attempt(name):
@@ -537,8 +550,18 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
         return _cb
 
     def _run_file(p):
-        runner = functools.partial(_run_one, p, bash_bin, args.timeout)
-        return run_with_retries(runner, args.max_retries, on_attempt=_make_on_attempt(p.name))
+        times = []
+
+        def runner():
+            result = _run_one(p, bash_bin, args.timeout)
+            times.append(result[1])
+            return result
+
+        status, _last, output, retries_used = run_with_retries(
+            runner, args.max_retries, on_attempt=_make_on_attempt(p.name)
+        )
+        # Report the time over all attempts, so a retried file doesn't look fast (dev-env#1617).
+        return status, sum(times), output, retries_used
 
     if args.jobs > 1:
         print(
@@ -563,11 +586,13 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
 
     total = time.monotonic() - suite_start
     print("", flush=True)
+    # One count line, labelled, not a "Suite:" line repeating it (dev-env#1617).
     print(
-        f"Suite: {passed} passed, {skipped} skipped, {failed} failed ({total:.1f}s)",
+        "Summary (counts are test files, each by its final result; "
+        "a PR body quotes the Tests: line):",
         flush=True,
     )
-    # Also emit the CLAUDE.md test-integrity summary shape for PR-body use.
+    # The CLAUDE.md test-integrity summary shape for PR-body use (ADR-029).
     # Byte-for-byte unchanged in format from before retries existed -- counts
     # are FINAL status only, so a flaky-but-passed file still counts as passed
     # and a hard-failed-after-retries file still counts as failed here.
@@ -575,9 +600,9 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
     if failures:
         print("Failed: " + ", ".join(failures), flush=True)
     if flaky or hard_failed_retried:
-        flaky_str = ", ".join(f"{n} (x{r})" for n, r in flaky) or "none"
-        hard_str = ", ".join(f"{n} (x{r})" for n, r in hard_failed_retried) or "none"
-        print(f"Retried: flaky-passed=[{flaky_str}]  hard-failed=[{hard_str}]", flush=True)
+        flaky_str = ", ".join(f"{n} {retried_label(r)}" for n, r in flaky) or "none"
+        hard_str = ", ".join(f"{n} {retried_label(r)}" for n, r in hard_failed_retried) or "none"
+        print(f"Retried: flaky-passed={flaky_str}  hard-failed={hard_str}", flush=True)
     return 1 if failed else 0
 
 
