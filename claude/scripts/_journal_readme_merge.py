@@ -276,11 +276,18 @@ def _day_extras(lines):
     """A day region's paragraphs other than the dated one and its 'Where to start'."""
     lines = list(lines)
     extras = []
+    body = False
     for s, e in _paragraphs(lines):
+        if body:
+            body = False  # heading form: its one body paragraph is the "Where to start" text
+            continue
         if HEADING.match(lines[s]) and WTS.match(lines[s]):
-            break  # heading form: the rest of the region is its text
+            body = True
+            continue
         if not (DATED.match(lines[s]) or WTS.match(lines[s])):
             extras.append(tuple(lines[s:e]))
+    # The fixed progress-history pointer may sit in another paragraph with no blank line.
+    extras.append(tuple(line for line in lines if "progress-history.md" in line))
     return extras
 
 

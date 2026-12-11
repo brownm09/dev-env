@@ -292,6 +292,29 @@ class ReviewShapes(unittest.TestCase):
         with self.assertRaises(m.Refuse):
             m.merge("folder", base, draft, main)
 
+    def test_losing_side_change_after_a_heading_form_body_refuses(self):
+        def f(day, ptr, note):
+            return (f"# P\n\nDesc.\n\n## Progress Summary\n\nThe {day} day did {day}.\n\n"
+                    f"## Where to Start Next Session\n\nSee {ptr}.\n\n{note}\n\n" + self.TAB)
+        base = f("2026-12-01", "b", "Earlier: [h](progress-history.md).")
+        draft = f("2026-12-04", "d", "Earlier: [h](progress-history.md).")
+        main = f("2026-12-03", "m", "Earlier: [h](progress-history.md), fixed.")
+        with self.assertRaises(m.Refuse):
+            m.merge("folder", base, draft, main)
+        # The same pointer on both sides resolves, keeping the later day's body.
+        text, _ = m.merge("folder", base, draft, f("2026-12-03", "m", "Earlier: [h](progress-history.md)."))
+        self.assertIn("See d.", text)
+        self.assertNotIn("See m.", text)
+
+    def test_losing_side_pointer_fix_glued_to_where_to_start_refuses(self):
+        base = folder(BASE_ROWS, wts="**Where to start next session:** b.\n[h](progress-history.md)")
+        draft = folder(BASE_ROWS, day="The 2026-12-10 day did D.",
+                       wts="**Where to start next session:** d.\n[h](progress-history.md)")
+        main = folder(BASE_ROWS, day="The 2026-12-09 day did M.",
+                      wts="**Where to start next session:** m.\n[h](progress-history.md) fixed")
+        with self.assertRaises(m.Refuse):
+            m.merge("folder", base, draft, main)
+
     def test_wrapped_hash_line_does_not_end_the_section(self):
         # `#1177 ...` at the start of a wrapped line is not a heading.
         base = folder(BASE_ROWS, wts="**Where to start next session:** pick up, then\n#1177 stays open.")
