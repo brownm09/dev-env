@@ -338,7 +338,7 @@ are reported here only. See ADR-069, ADR-038, ADR-048.
 2. Write the report to `${STAGE}/${RUN_DATE}-audit.md`:
    - A title + the run date + the projects scanned.
    - A one-line summary: `<N> projects, <F> memory files; <G> never-ported durables → <I> issues
-     filed (<D> deduped); <S> stale/drift/index-drift findings (report-only)`.
+     filed (<D> deduped); <S> stale/drift/index-drift/unverified findings (report-only)`.
    - The full **cross-project reconciliation table**, grouped by project:
 
      ```
@@ -347,8 +347,8 @@ are reported here only. See ADR-069, ADR-038, ADR-048.
      ```
    - A **"Promote issues filed"** subsection — each new issue (repo#N + URL) and the deduped/skipped
      slugs.
-   - A **"Stale / drift / index-drift (report-only)"** subsection — each finding with file, what is
-     stale/wrong, and the suggested human fix. These are *not* auto-actioned by design.
+   - A **"Stale / drift / index-drift / unverified (report-only)"** subsection — each finding with file, what is
+     stale/wrong (for `unverified`, the stderr line), and the suggested human fix. These are *not* auto-actioned by design.
    - A **"Projects not scanned (subagent failures)"** subsection — **include only when at least one
      subagent returned `scanned: false` or returned no data at all**. Format:
      ```
