@@ -611,3 +611,32 @@ review with no decision in it.
 **Rejected:** archiving or deleting open-issue shards after 90 days (loses or hides live work);
 running the sweep only by hand (the store drifts back); spreading the sweep across session starts
 (the hook already takes about 24 of its 30 seconds on a 673-shard store).
+
+## Amendment 9 (2026-12-11, dev-env#1554) — warn when a second shard is written for one issue
+
+**Context.** Amendment 7 makes compose survive two shards for one issue, but by then the user may
+already hold two cards for it and the older prompt is dropped. The writing session can't see the
+other shard: it sits on another day's draft branch, which the shared journal checkout usually
+hasn't fetched.
+
+**Decision.** `journal-shard-write-advisory.py`, already wired on Write for tile shards, checks at
+write time. When a Write *creates* `sessions/<project>/tiles/<N>.json`, it fetches `main` and
+`draft/*` from origin (at most 4 seconds, no credential prompt, no `FETCH_HEAD` write), then reads
+that path on `origin/main` and the 30 newest `origin/draft/*` refs in one `git cat-file --batch`
+call, all inside an 8-second budget under the hook's 10-second timeout. If any branch carries the
+shard, the advisory names the branches, the existing `spawned` date and title, and says to keep
+one card. It is an advisory (exit 2 on stderr, PostToolUse); nothing is blocked. A Write with
+`type: "update"` is skipped, because the Write tool overwrites only a file the session has read.
+Every git failure or timeout gives no advisory; a timed-out fetch still checks the refs already
+fetched.
+
+**Alternatives rejected.** Checking at `start_session`: no hook sees that call's issue number
+reliably, and the shard write is the first checkable moment. Reading branches through the GitHub
+API: it spends the shared rate limit for data git already has. Blocking the write: a deliberate
+replacement tile is legitimate, and Amendment 7 already keeps the journal consistent. Skipping the
+fetch: the checkout rarely holds other days' drafts, so the check would miss the case it is for.
+
+**Limits.** A duplicate on a draft branch older than the 30 newest is not seen (drafts compose
+daily). A session that deletes its own pushed shard and writes it again is warned about its own
+copy.
+

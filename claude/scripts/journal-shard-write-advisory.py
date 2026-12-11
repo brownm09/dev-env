@@ -48,6 +48,15 @@ Schema validation itself is shared with `validate-manifest.py` via `_journal_sch
 and tile kinds (it was `shard_pr_number` when open-PR was the only numeric kind; the generic
 name is the honest one now that two kinds share it — the two are the same function).
 
+One check is not about the schema: a **duplicate tile** (dev-env#1554, ADR-118 Amendment 9).
+ADR-118 keys a tile shard by issue number, but two sessions on different days can each tile
+the same issue on their own draft branches, and neither checkout sees the other's shard. When
+a Write *creates* a tile shard (the Write tool's `type: "update"` means the session read an
+existing file first, so it is skipped), `find_existing_tile_shards` runs a bounded
+`git fetch` of `main` and `draft/*`, then one `git cat-file --batch` over `origin/main` and
+the newest `MAX_DRAFT_REFS` `origin/draft/*` refs, and the advisory names every branch that
+already carries that shard. Plain git only, no GitHub API; every failure returns no finding.
+
 The Bash trigger also fires for the PowerShell tool (dev-env#763): registered
 under both the Bash and PowerShell PostToolUse matchers in settings.json (the
 separate Write/Edit matchers are unaffected), since PowerShell is an equally
@@ -68,12 +77,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import _hookutil
 
 try:
+    import _winsubp  # noqa: F401  -- suppress console windows on Windows
     from _journal_schema import (
         decode_shard_bytes,
         malformed_manifest_fields,
@@ -466,6 +478,161 @@ def format_advisory(problems: list[tuple[str, list[str]]]) -> str:
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------------------
+# Duplicate tile shard across branches (dev-env#1554, ADR-118 Amendment 9)
+# ---------------------------------------------------------------------------
+
+# The Write hook's own timeout is 10 s (settings.shared.json). The three git calls share an
+# 8 s budget, the fetch may use at most 4 s of it, and a timed-out fetch still leaves the
+# lookup over already-fetched refs. Measured under load on ANGSTROM-B (2026-12-11): one
+# local git call took 1-12 s, so a fixed 2 s per-call cap would fail open on a busy machine.
+TOTAL_BUDGET_S = 8.0
+FETCH_TIMEOUT_S = 4.0
+MAX_DRAFT_REFS = 30
+_GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+
+def tile_repo_and_relpath(path: str) -> tuple[str, str] | None:
+    """Split a tile shard path into (journal repo root, ``sessions/<project>/tiles/<N>.json``).
+    The root is everything before the first ``sessions`` component after the journal
+    component, so a Claude-managed journal worktree resolves to the worktree."""
+    norm = path.replace("\\", "/")
+    parts = norm.split("/")
+    seen_journal = False
+    for i, part in enumerate(parts):
+        if part in ("engineering-journal", "engineering_journal"):
+            seen_journal = True
+        elif seen_journal and part == "sessions":
+            root = "/".join(parts[:i])
+            rel = "/".join(parts[i:])
+            return (root, rel) if root and rel else None
+    return None
+
+
+def _git(repo: str, args: list[str], timeout: float, stdin: bytes | None = None):
+    """Run git in ``repo``; return CompletedProcess or ``None`` on any failure to run."""
+    env = dict(os.environ)
+    env.update(_GIT_ENV)
+    try:
+        return subprocess.run(
+            ["git", "-C", repo, *args], input=stdin, capture_output=True,
+            timeout=timeout, env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def parse_cat_file_batch(out: bytes, names: list[str]) -> dict[str, tuple[str, bytes]]:
+    """Parse ``git cat-file --batch`` output for ``names`` (one request each, in order).
+    Returns ``{name: (blob_sha, content)}`` for the names that exist as blobs. Stops at
+    the first malformed header rather than guessing."""
+    found: dict[str, tuple[str, bytes]] = {}
+    pos = 0
+    for name in names:
+        nl = out.find(b"\n", pos)
+        if nl < 0:
+            break
+        header = out[pos:nl].decode("utf-8", "replace").split()
+        pos = nl + 1
+        if len(header) == 3 and header[1] == "blob" and header[2].isdigit():
+            size = int(header[2])
+            found[name] = (header[0], out[pos:pos + size])
+            pos += size + 1  # content is followed by a newline
+        elif len(header) >= 2 and header[-1] in ("missing", "ambiguous"):
+            continue
+        elif len(header) == 3 and header[2].isdigit():
+            pos += int(header[2]) + 1  # a non-blob object: skip its content
+        else:
+            break
+    return found
+
+
+def find_existing_tile_shards(path: str) -> list[tuple[list[str], str, str]] | None:
+    """Look for a tile shard at the same repo-relative path on ``origin/main`` and the
+    most recent ``origin/draft/*`` branches. Returns ``[(refs, spawned, title), ...]``,
+    one entry per distinct blob, or ``None`` when git can't answer (fail open).
+
+    Fetches first (bounded, no prompt, no FETCH_HEAD) because the writing checkout
+    usually hasn't fetched other days' draft branches; a failed fetch still falls
+    through to whatever refs are already present."""
+    split = tile_repo_and_relpath(path)
+    if split is None:
+        return None
+    repo, rel = split
+    deadline = time.monotonic() + TOTAL_BUDGET_S
+
+    def remaining() -> float:
+        return max(0.1, deadline - time.monotonic())
+
+    _git(repo, ["fetch", "--quiet", "--no-write-fetch-head", "origin",
+                "+refs/heads/main:refs/remotes/origin/main",
+                "+refs/heads/draft/*:refs/remotes/origin/draft/*"],
+         min(FETCH_TIMEOUT_S, remaining()))
+    listed = _git(repo, ["for-each-ref", "--sort=-committerdate", f"--count={MAX_DRAFT_REFS}",
+                         "--format=%(refname:short)", "refs/remotes/origin/draft/"], remaining())
+    if listed is None or listed.returncode != 0:
+        return None
+    refs = ["origin/main"] + [r for r in listed.stdout.decode("utf-8", "replace").split() if r]
+    names = [f"{ref}:{rel}" for ref in refs]
+    batch = _git(repo, ["cat-file", "--batch"], remaining(),
+                 stdin=("\n".join(names) + "\n").encode("utf-8"))
+    if batch is None or batch.returncode != 0:
+        return None
+    found = parse_cat_file_batch(batch.stdout, names)
+    by_blob: dict[str, tuple[list[str], str, str]] = {}
+    for ref, name in zip(refs, names):
+        if name not in found:
+            continue
+        sha, content = found[name]
+        if sha not in by_blob:
+            spawned, title = "?", "?"
+            try:
+                entry = json.loads(content.decode("utf-8-sig"))
+                if isinstance(entry, dict):
+                    spawned = str(entry.get("spawned", "?"))
+                    title = str(entry.get("title", "?"))
+            except (ValueError, UnicodeDecodeError):
+                pass
+            by_blob[sha] = ([], spawned, title)
+        by_blob[sha][0].append(ref)
+    return list(by_blob.values())
+
+
+def format_duplicate_advisory(path: str, existing: list[tuple[list[str], str, str]]) -> str:
+    """The exit-2 advisory for a tile shard created where another branch already has one."""
+    lines = [
+        f"[journal-shard] {path} was just created, but a tile shard for the same issue "
+        "already exists on another branch:",
+    ]
+    for refs, spawned, title in existing:
+        # ascii(): a title with an em dash must not crash a cp1252 stderr.
+        lines.append(f"  - {', '.join(refs)}: spawned {ascii(spawned)}, title {ascii(title)}")
+    lines.append(
+        "One issue should have one tile. Two shards mean two cards, and at compose the later "
+        "`spawned` wins (ADR-118 Amendment 7), dropping the other prompt. If the existing tile "
+        "still stands, delete the file you just wrote and dismiss the new card; if yours "
+        "replaces it, keep yours and dismiss the older card. Notice only: nothing was blocked."
+    )
+    return "\n".join(lines)
+
+
+def duplicate_tile_check(tool_name: str, tool_input: dict, tool_response) -> str | None:
+    """Advisory text when a Write *created* a tile shard that another branch already has,
+    else ``None``. A Write with ``type: "update"`` is skipped: the Write tool only
+    overwrites a file the session has read, so that is a deliberate update."""
+    if tool_name != "Write":
+        return None
+    if isinstance(tool_response, dict) and tool_response.get("type") == "update":
+        return None
+    path = tool_input.get("file_path", "")
+    if not path or classify_shard_path(path) != "tile":
+        return None
+    existing = find_existing_tile_shards(path)
+    if not existing:
+        return None
+    return format_duplicate_advisory(path, existing)
+
+
 def main() -> None:
     _hookutil.record_heartbeat("journal-shard-write-advisory")
     raw_stdin = sys.stdin.read().strip()
@@ -492,9 +659,18 @@ def main() -> None:
     if not paths:
         sys.exit(0)
 
+    messages = []
     problems = collect_problems(paths)
     if problems:
-        print(format_advisory(problems), file=sys.stderr)
+        messages.append(format_advisory(problems))
+    try:
+        duplicate = duplicate_tile_check(tool_name, tool_input, data.get("tool_response"))
+    except Exception:  # fail open: the schema advisory above must still print
+        duplicate = None
+    if duplicate:
+        messages.append(duplicate)
+    if messages:
+        print("\n\n".join(messages), file=sys.stderr)
         sys.exit(2)
     sys.exit(0)
 
