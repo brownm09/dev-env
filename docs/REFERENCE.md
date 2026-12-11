@@ -1083,7 +1083,7 @@ non-failing. This runner is the engine behind **`.github/workflows/hook-tests.ym
 only, never on pushes to `main`, per the same scoping lesson the lockfile drift gate learned
 (dev-env `CLAUDE.md` → Dependency and lockfile policy). The workflow sets a throwaway git identity
 so the many tests that spin up fixture repos can commit, and grants no gh token, so the network- and
-shellcheck-dependent gates self-skip. Unlike shellcheck (no admin rights to `choco install` on a
+shellcheck-dependent gates self-skip; the Linux job runs the shellcheck gate instead (dev-env#1062). Unlike shellcheck (no admin rights to `choco install` on a
 hosted runner), pylint is a plain pip package — the workflow installs `pylint==4.0.6` explicitly, so
 `run-pylint-unreachable.sh` runs for real in CI instead of self-skipping ([ADR-112](adr/112-unreachable-code-lint-check.md)).
 The runner's own pure helpers are unit-tested by
