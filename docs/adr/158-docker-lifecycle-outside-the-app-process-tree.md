@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-06
 **Status:** Accepted
-**Amended:** 2026-12-10 (see Amendment below)
+**Amended:** 2026-12-10, 2026-12-11 (see Amendments below)
 **Closes:** [dev-env#1278](https://github.com/brownm09/dev-env/issues/1278)
 **Tags:** docker, wsl, memory, hooks, scheduled-task, watchdog, windows, hypervisor, adr-041, adr-079
 **Related:** [ADR-041](041-no-terminal-spawn-in-windows-scripts.md), [ADR-079](079-backup-restore-convention.md), [ADR-144](144-gate-calibration-pass-3-dimension.md), [ADR-155](155-record-console-flashes-before-fixing-them.md)
@@ -117,3 +117,22 @@ The 20-minute limit is Decision 2's, unchanged. The 2026-12-09 backend and VM lo
 **Alternative rejected:** reading `docker desktop status`, which asks the backend rather than the engine. While Docker is starting it returns an HTTP 500 (see Decision 2's engine check), and it is a subprocess, so it times out under the same pressure. It also can't tell a slow start from one that will never finish, which only elapsed time with no answer can.
 
 **What it doesn't fix.** Why the VM's init never ran is still unknown; memory pressure is the leading suspect. After the force stop, the next `docker` command starts Docker through `ClaudeDockerStart` as before, and a start that wedges again is stopped again 20 minutes later rather than holding for hours.
+
+## Amendment (2026-12-11): save Docker's logs before a force stop
+
+**Closes:** [dev-env#1542](https://github.com/brownm09/dev-env/issues/1542).
+
+**Why.** The cause of the stalls is still unknown because Docker's own logs are gone by the time anyone looks. Docker rotates `com.docker.backend.exe.log` at about 1 MB, which its retry noise filled every 32 minutes during the 2026-12-06 stall, so that stall's backend and VM logs had rotated out. The force stop is the one moment the watchdog knows a stall is happening, and the evidence still exists.
+
+**Decision.** Every force stop first saves, into `captures/<YYYYMMDD-HHMMSS>/` under the state directory:
+
+- `com.docker.backend.exe.log` from `%LOCALAPPDATA%\Docker\log\host` and `init.log` from `log\vm`, the current files only;
+- `state.txt`: free and total physical memory (`GlobalMemoryStatusEx`, a Win32 call that still answers under memory pressure), the `vmmemWSL` working set from `tasklist`, and `wsl --list --verbose`.
+
+It sits in `force_stop`, so it covers both wedge paths and the orphan-tray stop in `--start`, which is a stall of its own. `watchdog.log` names the folder, and each part that couldn't be read is logged as `evidence incomplete: ...`.
+
+**Bound.** The newest 5 capture folders are kept and older ones deleted, only folders whose name is a capture's timestamp. Docker caps each log near 1 MB, so 5 captures hold about 10 MB. Five is a judgment, not a calibrated count: ANGSTROM-B's watchdog log from 2026-11-06 to 2026-12-11 shows 3 force stops, so five keeps weeks of stalls, while a wedge that repeats every 20 minutes still keeps its first hour and 40 minutes. The stall [dev-env#1536](https://github.com/brownm09/dev-env/issues/1536) fixed made no force stops at all, so the rate may rise now that it does.
+
+**It never costs the stop.** Each part is caught on its own, and `force_stop` catches anything the capture raises, so a missing log, a command that times out or a full disk only shortens the evidence. The commands time out at 15 and 30 seconds, so a capture under memory pressure adds at most about 45 seconds to a tick, well inside the task's 10-minute limit. It reads; it never starts, resets or shuts down Docker or WSL.
+
+**Alternatives rejected.** Copying every rotated log too: on 2026-12-11 the host directory held nine rotated backend logs of about 1 MB each, which would make each capture about five times larger for lines mostly from before the stall. The trade-off is that a stall whose first lines rotated out before the stop keeps only its later retries; if a capture shows that, copying the one rotated file before the current one is the next step. Running `docker desktop diagnose`: it asks the backend that is stuck and takes minutes. Saving on a schedule rather than at the stop: most captures would be of a healthy Docker, and the bound would push out the stalls.

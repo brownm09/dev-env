@@ -29,6 +29,8 @@ State lives in `_hookutil.SCRATCH/docker-lifecycle/`:
   unhealthy-since      First time the watchdog saw a stuck Docker.
   health.json          Hypervisor result for the current boot.
   watchdog.log         What the watchdog did.
+  captures/<stamp>/    Docker's logs and memory and WSL state, saved before each
+                       force stop; the newest CAPTURE_KEEP are kept.
   lock                 Held across a start, a stop, or a tick.
 
 Test-only override: DOCKER_LIFECYCLE_DIR_OVERRIDE replaces the state directory.
@@ -42,6 +44,7 @@ import json
 import msvcrt
 import os
 import re
+import shutil
 import subprocess
 import time
 from typing import Callable, NamedTuple, Optional
@@ -458,6 +461,104 @@ def decide(state: Snapshot) -> str:
         # normal start for a moment; neither recovers once it has lasted.
         return FORCE_STOP if state.unhealthy_for >= WEDGE_SECONDS else WAIT
     return TIDY
+
+
+# --- Evidence capture -------------------------------------------------------
+
+# Docker rotates each log at about 1 MB, so a capture is about 2 MB and the newest
+# CAPTURE_KEEP of them about 10 MB (dev-env#1542).
+CAPTURE_KEEP = 5
+DOCKER_LOGS = (("host", "com.docker.backend.exe.log"), ("vm", "init.log"))
+_CAPTURE_NAME = re.compile(r"^\d{8}-\d{6}$")
+
+
+def docker_log_dir() -> str:
+    return os.path.join(os.environ.get("LOCALAPPDATA", ""), "Docker", "log")
+
+
+def free_memory_mb() -> Optional["tuple[int, int]"]:
+    """(free, total) physical memory in MB, or None. A Win32 call, so it answers
+    when memory pressure times out every command."""
+
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [("dwLength", wintypes.DWORD), ("dwMemoryLoad", wintypes.DWORD)] + [
+            (name, ctypes.c_ulonglong) for name in (
+                "ullTotalPhys", "ullAvailPhys", "ullTotalPageFile", "ullAvailPageFile",
+                "ullTotalVirtual", "ullAvailVirtual", "ullAvailExtendedVirtual")]
+
+    status = MemoryStatus()
+    status.dwLength = ctypes.sizeof(MemoryStatus)
+    if not ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(status)):
+        return None
+    return status.ullAvailPhys // 2**20, status.ullTotalPhys // 2**20
+
+
+def _capture_facts(runner: Runner) -> "tuple[str, list]":
+    """The text file's body, and what couldn't be read."""
+    lines, failed = [], []
+    try:
+        memory = free_memory_mb()
+    except (OSError, AttributeError) as exc:
+        memory = None
+        failed.append(f"free memory: {exc}")
+    lines.append("free memory: " + (f"{memory[0]} MB of {memory[1]} MB" if memory else "unknown"))
+    code, out = runner(["tasklist", "/FI", "IMAGENAME eq vmmemWSL", "/FO", "CSV", "/NH"], timeout=15)
+    rows = [row for row in csv.reader(out.splitlines()) if len(row) >= 5 and row[0].lower() == "vmmemwsl"]
+    if code != 0:
+        failed.append(f"tasklist vmmemWSL rc={code}")
+    lines.append("vmmemWSL working set: " + (", ".join(row[4] for row in rows) if rows else "not running or unknown"))
+    os.environ["WSL_UTF8"] = "1"  # Otherwise wsl.exe writes UTF-16.
+    code, out = runner(["wsl", "--list", "--verbose"], timeout=30)
+    if code != 0:
+        failed.append(f"wsl --list --verbose rc={code}")
+    lines += [f"wsl --list --verbose (rc={code}):", out.replace("\x00", "").rstrip()]
+    return "\n".join(lines) + "\n", failed
+
+
+def capture_evidence(runner: Runner = run, now: Optional[float] = None) -> "tuple[Optional[str], list]":
+    """Copy Docker's current host and VM logs and a note of memory and WSL state into
+    captures/<timestamp>/, then keep only the newest CAPTURE_KEEP captures. Returns
+    (folder, problems); folder is None when nothing could be written. Never raises:
+    a force stop must not wait on its evidence (dev-env#1542)."""
+    problems = []
+    try:
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() if now is None else now))
+        folder = _path("captures", stamp)
+        os.makedirs(folder, exist_ok=True)
+    except OSError as exc:
+        return None, [f"capture folder: {exc}"]
+    source = docker_log_dir()
+    for sub, name in DOCKER_LOGS:
+        try:
+            shutil.copyfile(os.path.join(source, sub, name), os.path.join(folder, name))
+        except OSError as exc:
+            problems.append(f"{sub}/{name}: {exc}")
+    try:
+        body, failed = _capture_facts(runner)
+        problems += failed
+        with open(os.path.join(folder, "state.txt"), "w", encoding="utf-8") as handle:
+            handle.write(body)
+    except Exception as exc:  # noqa: BLE001 -- the evidence is best effort, the stop isn't
+        problems.append(f"state.txt: {type(exc).__name__}: {exc}")
+    problems += prune_captures()
+    return folder, problems
+
+
+def prune_captures() -> list:
+    """Delete all but the newest CAPTURE_KEEP capture folders. Only names a capture
+    writes are touched. Returns what couldn't be deleted."""
+    root = _path("captures")
+    try:
+        names = sorted(name for name in os.listdir(root) if _CAPTURE_NAME.match(name))
+    except OSError:
+        return []
+    failed = []
+    for name in names[:-CAPTURE_KEEP]:
+        try:
+            shutil.rmtree(os.path.join(root, name))
+        except OSError as exc:
+            failed.append(f"prune {name}: {exc}")
+    return failed
 
 
 # --- Lock and log -----------------------------------------------------------

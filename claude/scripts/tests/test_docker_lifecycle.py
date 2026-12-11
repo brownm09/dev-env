@@ -13,7 +13,8 @@ what it was asked to run, and charges each call its timeout on a fake clock.
 which commands need the engine, the direct-start block (nested shells and
 launchers included), starting only through the scheduled task within the hook's
 timeout, every stop-decision state, checks that time out across many ticks,
-ownership races, the process lock, the once-per-boot hypervisor check, deleting
+ownership races, the process lock, the evidence saved before a force stop (from a
+fake Docker log directory), the once-per-boot hypervisor check, deleting
 only old AF_UNIX sockets, and the registration script's task settings.
 
 Scope gap: the failure this exists for only reproduces on a real machine, inside the
@@ -41,6 +42,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 _TMP = tempfile.mkdtemp(prefix="docker_lifecycle_")
 os.environ["DOCKER_LIFECYCLE_DIR_OVERRIDE"] = os.path.join(_TMP, "state")
+# A force stop copies Docker's logs from here, and repair deletes sockets under it.
+os.environ["LOCALAPPDATA"] = os.path.join(_TMP, "localappdata")
 os.environ["HOOK_HEARTBEAT_DIR_OVERRIDE"] = os.path.join(_TMP, "heartbeat")
 
 import _docker_lifecycle as lifecycle  # noqa: E402
@@ -110,8 +113,12 @@ class FakeDocker:
             return (0, "29.4.3\n") if self.engine else (1, "")
         if joined.startswith("docker ps"):
             return 0, "abc\n" * self.containers
+        if joined.startswith("wsl --list --verbose"):
+            return 0, "  NAME              STATE           VERSION\n* docker-desktop    Running         2\n"
         if joined.startswith("tasklist"):
             image = joined.split("IMAGENAME eq ")[1].split(" /FO")[0]
+            if image == "vmmemWSL":
+                return 0, '"vmmemWSL","70268","Services","0","1,699,172 K"\n'
             if image == lifecycle.BACKEND_IMAGE:
                 up, pid = self.backend, self.backend_pid
             else:
@@ -725,6 +732,115 @@ def test_an_unreadable_backend_start_time_stops_nothing():
     fake = FakeDocker(backend=True, tray=True, failing=("docker version",))
     _eq(watchdog.tick(runner=fake, now=now), lifecycle.UNKNOWN, "action")
     assert not fake.ran("docker", "desktop", "stop"), fake.calls
+
+
+# --- Evidence saved before a force stop (dev-env#1542) -----------------------
+
+
+def _fake_docker_logs():
+    """Docker's current host and VM logs, plus a rotated one that isn't copied."""
+    root = os.path.join(os.environ["LOCALAPPDATA"], "Docker", "log")
+    shutil.rmtree(root, ignore_errors=True)
+    for sub, name, text in (("host", "com.docker.backend.exe.log", "still waiting for init control API\n"),
+                            ("host", "com.docker.backend.exe.log.20261209-102700.000", "rotated\n"),
+                            ("vm", "init.log", "vm init\n")):
+        os.makedirs(os.path.join(root, sub), exist_ok=True)
+        with open(os.path.join(root, sub, name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+    return root
+
+
+def _captures():
+    root = os.path.join(lifecycle.state_dir(), "captures")
+    return sorted(os.listdir(root)) if os.path.isdir(root) else []
+
+
+def _watchdog_log():
+    with open(os.path.join(lifecycle.state_dir(), "watchdog.log"), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _assert_evidence_before_stop(fake):
+    folders = _captures()
+    _eq(len(folders), 1, "one capture folder")
+    folder = os.path.join(lifecycle.state_dir(), "captures", folders[0])
+    _eq(sorted(os.listdir(folder)), ["com.docker.backend.exe.log", "init.log", "state.txt"], "captured files")
+    with open(os.path.join(folder, "com.docker.backend.exe.log"), encoding="utf-8") as handle:
+        _eq(handle.read(), "still waiting for init control API\n", "host log copied")
+    with open(os.path.join(folder, "state.txt"), encoding="utf-8") as handle:
+        state = handle.read()
+    for needle in ("free memory: ", " MB of ", "vmmemWSL working set: 1,699,172 K", "docker-desktop    Running"):
+        assert needle in state, f"state.txt lacks {needle!r}:\n{state}"
+    stop = next(i for i, call in enumerate(fake.calls) if "--force" in call)
+    wsl = next(i for i, call in enumerate(fake.calls) if call[0] == "wsl")
+    assert wsl < stop, "evidence is taken before the stop"
+    assert f"evidence saved to {folder}" in _watchdog_log(), "watchdog.log names the folder"
+
+
+@_with_process_created
+def test_a_wedge_on_timed_out_checks_saves_docker_s_logs_before_the_force_stop():
+    _reset_state()
+    _fake_docker_logs()
+    now = time.time()
+    _backend_started(lifecycle.WEDGE_SECONDS // 60 + 1, now)
+    fake = FakeDocker(backend=True, tray=True, failing=("docker version",))
+    _eq(watchdog.tick(runner=fake, now=now), lifecycle.FORCE_STOP, "action")
+    _assert_evidence_before_stop(fake)
+
+
+def test_a_wedge_the_decision_finds_saves_docker_s_logs_before_the_force_stop():
+    _reset_state()
+    _fake_docker_logs()
+    _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 5)
+    fake = FakeDocker(backend=True, tray=True)
+    _eq(watchdog.tick(runner=fake), lifecycle.FORCE_STOP, "action")
+    _assert_evidence_before_stop(fake)
+
+
+def test_only_the_newest_captures_are_kept():
+    _reset_state()
+    _fake_docker_logs()
+    root = os.path.join(lifecycle.state_dir(), "captures")
+    older = [f"2026120{day}-120000" for day in range(1, 8)]
+    for name in older + ["not-a-capture"]:
+        os.makedirs(os.path.join(root, name))
+    folder, problems = lifecycle.capture_evidence(FakeDocker(), now=time.mktime((2026, 12, 11, 9, 0, 0, 0, 0, -1)))
+    _eq(problems, [], "problems")
+    _eq(os.path.basename(folder), "20261211-090000", "folder name")
+    kept = older[-(lifecycle.CAPTURE_KEEP - 1):] + ["20261211-090000", "not-a-capture"]
+    _eq(_captures(), sorted(kept), "newest kept, a foreign folder untouched")
+
+
+def test_a_capture_that_fails_never_stops_the_force_stop():
+    _reset_state()
+    shutil.rmtree(os.path.join(os.environ["LOCALAPPDATA"], "Docker", "log"), ignore_errors=True)
+    _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 5)
+    fake = FakeDocker(backend=True, tray=True, failing=("wsl", "tasklist /FI IMAGENAME eq vmmemWSL"))
+    _eq(watchdog.tick(runner=fake), lifecycle.FORCE_STOP, "action")
+    assert fake.ran("docker", "desktop", "stop", "--force"), fake.calls
+    text = _watchdog_log()
+    for needle in ("evidence saved to", "evidence incomplete: host/com.docker.backend.exe.log",
+                   "evidence incomplete: vm/init.log", "evidence incomplete: wsl --list --verbose rc=-1",
+                   "evidence incomplete: tasklist vmmemWSL rc=-1"):
+        assert needle in text, f"watchdog.log lacks {needle!r}:\n{text}"
+
+
+def test_a_capture_that_raises_never_stops_the_force_stop():
+    _reset_state()
+    original = lifecycle.capture_evidence
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("disk gone")
+
+    lifecycle.capture_evidence = broken
+    try:
+        fake = FakeDocker(backend=True, tray=True)
+        watchdog.force_stop(runner=fake)
+    finally:
+        lifecycle.capture_evidence = original
+    assert fake.ran("docker", "desktop", "stop", "--force"), fake.calls
+    text = _watchdog_log()
+    assert "evidence not saved" in text and "RuntimeError: disk gone" in text, text
 
 
 def test_the_tick_records_an_engine_answer():
