@@ -68,7 +68,6 @@ import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import _test_slot
 import argparse
 import concurrent.futures
-import functools
 import os
 import re
 import shutil
@@ -309,8 +308,8 @@ def run_with_retries(run_one, max_retries: int, on_attempt=None):
     non-"fail" status. Returns ``(status, elapsed, output, retries_used)``.
 
     ``run_one`` is a zero-arg callable returning the same ``(status, elapsed,
-    output)`` shape as ``_run_one`` -- a real call site passes
-    ``functools.partial(_run_one, path, bash_bin, timeout)``. Only ``"fail"``
+    output)`` shape as ``_run_one`` -- the real call site passes a closure
+    over ``_run_one(path, bash_bin, timeout)``. Only ``"fail"``
     is ever retried: ``"pass"`` and ``"skip"`` return immediately with
     ``retries_used == 0`` on the very first attempt, by construction (the loop
     only continues when the just-run attempt's status is exactly "fail") --
@@ -588,8 +587,8 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
     print("", flush=True)
     # One count line, labelled, not a "Suite:" line repeating it (dev-env#1617).
     print(
-        "Summary (counts are test files, each by its final result; "
-        "a PR body quotes the Tests: line):",
+        "Summary (counts are test files, each by its final result; the time is the "
+        "whole run's; a PR body quotes the Tests: line):",
         flush=True,
     )
     # The CLAUDE.md test-integrity summary shape for PR-body use (ADR-029).

@@ -216,8 +216,9 @@ of the output on dev-env#843 misread four lines. Decision 3's "`Suite:`/`Tests:`
 unchanged" no longer holds for `Suite:`:
 
 1. **One count line.** The `Suite:` line, which repeated the `Tests:` counts, is gone. A
-   `Summary (counts are test files, each by its final result; a PR body quotes the Tests: line):`
-   label sits above `Tests:`, whose shape is unchanged byte for byte (ADR-029). So the all-pass
+   `Summary (counts are test files, each by its final result; the time is the whole run's; a PR
+   body quotes the Tests: line):` label sits above `Tests:`, saying its time isn't the slowest
+   file's (which it can equal when files run in parallel), whose shape is unchanged byte for byte (ADR-029). So the all-pass
    output is no longer byte-identical to the pre-retry runner; nothing parsed `Suite:`.
 2. **One retry wording.** `Retried:` lists `name [retried Nx]`, the same tag as the file's own
    line, instead of `name (xN)`, which one tester read as "failed N times". The list's outer

@@ -514,7 +514,10 @@ def test_summary_has_one_labelled_count_line_in_the_pr_body_shape():
     assert "Suite:" not in out, out
     lines = out.splitlines()
     tests_at = lines.index(_line(out, "Tests:"))
-    assert lines[tests_at - 1].startswith("Summary (counts are test files"), out
+    label = lines[tests_at - 1]
+    assert label.startswith("Summary (counts are test files"), out
+    # The time is the run's, not the slowest file's, which it can equal when files run in parallel.
+    assert "the time is the whole run's" in label, out
     assert re.fullmatch(r"Tests: 1 passed, 1 skipped, 1 failed \(\d+\.\ds\)", lines[tests_at]), out
 
 

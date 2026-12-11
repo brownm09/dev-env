@@ -3088,7 +3088,7 @@ For a one-line navigational map of the older tests, see
     in that file must not print `SKIP:`, or the runner labels the whole file skipped.
 
     Four cases pin the summary wording (dev-env#1617): no `Suite:` line, a `Summary (counts are
-    test files ...)` label right above a `Tests:` line that fully matches the PR-body shape
+    test files ...; the time is the whole run's; ...)` label right above a `Tests:` line that fully matches the PR-body shape
     `Tests: N passed, N skipped, N failed (N.Ns)`; one retry wording, `[retried 2x]`, on the
     file's line and in `Retried:`; a retried file's time over all its attempts, labelled
     `all 3 attempts` (three 1 s attempts report at least 3 s); and the two kinds of skip named
