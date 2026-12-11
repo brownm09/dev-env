@@ -49,8 +49,8 @@ fi
 
 echo "run-shellcheck: scanning ${#FILES[@]} shell files with $("$SC" --version | awk '/version:/{print $2}')."
 
-# Advisory pass (warnings + info) — informational, never blocks.
-echo "--- advisory (warning/info, non-blocking) ---"
+# Advisory pass (every severity) — informational, never blocks on its own.
+echo "--- advisory (all findings; the blocking ones repeat below) ---"
 "$SC" --severity=info "${FILES[@]}" || true
 
 # Blocking passes: warning severity and up, then SC2086 alone (shellcheck rates it info).
