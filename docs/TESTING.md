@@ -5471,7 +5471,9 @@ For a one-line navigational map of the older tests, see
      Sentinel text in prompts, tool inputs, tool results and the model field is checked absent from the
      markdown and JSON output. The command line runs through `main()` with a fixture root, covering the
      inclusive `--until`, `--project`, and the flag combinations it rejects. Session tables mark unpriced
-     rows, and `backfill-tokens.py`'s `process_transcript` records `model_unpriced`. The empty-extraction
+     rows, and `backfill-tokens.py`'s `process_transcript` records `model_unpriced` and takes
+     `last_turn_ts` as the newest assistant timestamp, so a record `/compact` re-appended with its
+     original timestamp does not move it back (dev-env#1566). The empty-extraction
      check asserts tables rendered before it checks their `#` columns. Deliberately not covered: whether
      the bands, `CHARS_PER_TOKEN` and `PREFIX_LOST_RATIO` are the right values. They only sort spend into
      rows, and no check acts on them. `_count_turns_from_jsonl` and `read_subagents` count a repeated

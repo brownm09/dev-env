@@ -9,7 +9,8 @@ reaches each band (dev-env#1160, ADR-150). This suite pins:
 
   * get_context_stats: current = the last main-thread assistant turn's
     context; growth = the sum of increases between consecutive turns, so a
-    compaction's drop never subtracts and sidechain records are ignored;
+    compaction's drop never subtracts, sidechain records are ignored, and a
+    record /compact re-appended (a repeated uuid) is counted once;
   * check_context_tokens: silent at a large start with no growth, fires when
     growth crosses each threshold, a multi-threshold jump fires once, and a
     post-compaction re-climb does not re-fire;
