@@ -373,6 +373,10 @@ def test_main_blocks_ambient_checkout_outside_canonical() -> str:
         # separator-only false failure.
         if worktree.name not in reason:
             raise AssertionError(f"reason should name the resolved (wrong) target: {reason!r}")
+        # The recovery commands name the configured canonical, not the author's path (dev-env#1543).
+        journal_fwd = str(journal).replace("\\", "/")
+        if f"git -C {journal_fwd} fetch origin main" not in reason:
+            raise AssertionError(f"recovery commands should name the configured journal {journal_fwd}: {reason!r}")
     return "ambient checkout draft/YYYY-MM-DD outside the canonical blocked (exit 2), names the wrong target"
 
 

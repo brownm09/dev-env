@@ -5,7 +5,8 @@
 # 1. Finds the attached dev-env and engineering-journal clones under the clone roots
 #    ($DEV_ENV_CLONE_ROOTS, space-separated; default: $HOME, /home/user, /workspace,
 #    /workspaces, /code), unless DEV_ENV_REPO / DEV_ENV_JOURNAL_PATH already name them.
-# 2. Runs dev-env's setup.sh, which links ~/.claude and syncs settings.json; the sync
+# 2. Copies that clone to ~/.dev-env-pinned and runs the copy's setup.sh, which links
+#    ~/.claude into the copy and syncs settings.json; the sync
 #    rewrites the hook commands for this home and interpreter (ADR-139 Amendment 1).
 # 3. Persists DEV_ENV_JOURNAL_PATH in the `env` block of ~/.claude/settings.json, which
 #    Claude Code passes to the session and to every hook.
@@ -80,8 +81,34 @@ elif ! is_journal "$journal"; then
 fi
 echo "[cloud-setup] dev-env: $dev_env"
 
+# The hooks run from a copy of the clone taken now, not from the clone itself, so a session that
+# checks out another branch there, or edits a hook, doesn't change the hooks it runs under
+# (dev-env#1545). The copy has no .git: no branch switch, pull or worktree prune reaches it.
+# Built beside the old copy and swapped in, so a failed copy leaves the last one in place.
+# Worktrees a session made in the clone are left out too: each is a whole checkout of its own.
+pinned="$HOME/.dev-env-pinned"
+head="$(cat "$dev_env/.git/HEAD" 2>/dev/null)" || head=""
+case "$head" in
+  "ref: refs/heads/"*) branch="branch ${head#ref: refs/heads/}" ;;
+  "") branch="a checkout whose branch can't be read" ;;
+  *) branch="a detached commit (${head:0:12})" ;;
+esac
+rm -rf "$pinned.new"
+mkdir -p "$pinned.new"
+tar -C "$dev_env" --exclude=./.git --exclude=./.claude/worktrees -cf - . | tar -C "$pinned.new" -xf -
+# The sync seeds this machine-local file into the copy; keep the last copy's, so a re-run neither
+# reseeds it nor drops an edit made there.
+cfg=.claude/hook-config.json
+if [ -f "$pinned/$cfg" ] && [ ! -e "$pinned.new/$cfg" ]; then
+  mkdir -p "$pinned.new/.claude"
+  cp -p "$pinned/$cfg" "$pinned.new/$cfg"
+fi
+rm -rf "$pinned"
+mv "$pinned.new" "$pinned"
+echo "[cloud-setup] Copied $dev_env ($branch) to $pinned, replacing any earlier copy; ~/.claude links into the copy."
+
 # setup.sh leaves the closing line to this script, which knows it runs in the cloud.
-DEV_ENV_CLOUD_SETUP=1 bash "$dev_env/setup.sh"
+DEV_ENV_CLOUD_SETUP=1 bash "$pinned/setup.sh"
 
 settings="$HOME/.claude/settings.json"
 # setup.sh carries on when the settings sync fails or holds the hooks back, and a session with
@@ -100,30 +127,24 @@ PY
   exit 1
 }
 
-# report_active [no-journal] -- the closing lines. The links point into the clone's working
-# tree, so what runs is whatever it has checked out: a branch other than main is named first.
+# report_active [no-journal] -- the closing lines. The links point into the copy, so what runs
+# is what the clone held when this script ran: a branch other than main is named first.
 report_active() {
-  local head=""
-  [ -f "$dev_env/.git/HEAD" ] && head="$(cat "$dev_env/.git/HEAD")"
+  local from="$pinned, a copy of $dev_env taken now"
   if [ -n "$head" ] && [ "$head" != "ref: refs/heads/main" ]; then
-    case "$head" in
-      "ref: refs/heads/"*) head="branch ${head#ref: refs/heads/}" ;;
-      *) head="a detached commit (${head:0:12})" ;;
-    esac
-    echo "[cloud-setup] WARNING: $dev_env has $head checked out, not main. The hooks and"
-    echo "  settings this run applied come from that $head, and sessions here run its hooks."
-    echo "  To run main's: git -C $dev_env checkout main, then run this script again."
-    head="$dev_env, $head (see the warning above)"
-  else
-    head="$dev_env"
+    echo "[cloud-setup] WARNING: $dev_env has $branch checked out, not main, so the copy holds"
+    echo "  that branch's hooks and settings, and sessions here run them. To run main's:"
+    echo "  git -C $dev_env checkout main && git -C $dev_env pull, then run this script again."
+    from="$from (on $branch, see the warning above)"
   fi
   if [ "${1:-}" = no-journal ]; then
     echo "[cloud-setup] Done, but the journal is NOT set up: sessions here run the Claude Code hooks"
-    echo "  in ~/.claude/scripts, from $head, and the journal hooks have no journal to write to."
+    echo "  in ~/.claude/scripts, from $from, and the journal hooks have no journal to write to."
   else
     echo "[cloud-setup] Done: sessions here run the Claude Code hooks in ~/.claude/scripts, from"
-    echo "  $head, and write the journal in $journal."
+    echo "  $from, and write the journal in $journal."
   fi
+  echo "  Later changes in that clone don't reach them until this script runs again."
 }
 
 if [ -z "$journal" ]; then

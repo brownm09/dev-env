@@ -250,6 +250,15 @@ through `relocate_owned`, which:
 The plan then compares the relocated value with the live file, so a relocated sync is a no-op
 the second time. `claude/settings.shared.json` itself is unchanged.
 
+**Amendment 2 (2026-12-10): permission rules on Linux and macOS (dev-env#1548).** On Linux and
+macOS a `Bash` rule's leading `py -3 ` (the Windows launcher) becomes `python3 `, the same swap
+hook commands get, so `Bash(py -3 *)` allows the same scripts there; `test_settings_sync.py`
+pins that no rule is changed in any other way. `Edit(<home>/Git/**)` is left at `<home>/Git`
+although cloud clones sit under `/workspace`: no wider path is known to leave out
+`<home>/.claude`, whose `settings.json` holds these permissions, cloud setup also searches
+`$HOME`, and an edit the rule misses prompts, which fails safe. Whether either prompts in a
+real cloud session is dev-env#1580's to record.
+
 ---
 
 [^1]: Claude Code settings reference — *Settings files and who they affect* and *Find or

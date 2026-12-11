@@ -85,7 +85,7 @@ of:
 Usage:
     py -3 claude/scripts/retro-chain-status.py \\
         --repo brownm09/career-playbook --repo brownm09/dev-env \\
-        [--journal-repo C:/Users/brown/Git/engineering-journal]
+        [--journal-repo <path to the journal clone>]
 """
 from __future__ import annotations
 

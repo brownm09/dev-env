@@ -465,7 +465,7 @@ Whenever directing the user to view, test, run, or consume any resource, or nami
 - **Local files, scripts, and logs** — provide the absolute path or the exact invocation string. Never say "run the script" without the full path, or "see the log" without the file path.
 - **Every web resource you mention gets its full URL, visible**: PRs, issues, Drive files, libraries, products, organizations, docs. Write the raw URL, or make the link text the URL; never hide it behind a title, which may not work over Remote Control. [Detail](../docs/REFERENCE.md#detail-user-references)
 - **Give the steps for any work needing the user's hands, even a named follow-up or blocker:** in order, commands in code blocks, each step linking the exact page where they act (not a landing page), with an image where the screen isn't obvious: the job awaiting their deploy approval, not the run list. [Detail](../docs/REFERENCE.md#detail-user-references)
-- **Name the machine for a step that only takes effect on one** (auth or credential stores, registry, user-profile files, installs, Task Scheduler), from `hostname`: "on ANGSTROM-B". If the user reports it done and the session doesn't see the effect, first ask which machine they ran it on. In an SSH session (`SSH_CONNECTION` is set), have them run a login from an SSH shell on that machine: the session can't read credentials saved at its desktop. Say that this can store the token in plain text. [Detail](../docs/REFERENCE.md#detail-user-references)
+- **Name the machine for a step that only takes effect on one** (credentials, registry, profile files, installs, Task Scheduler, a local server), from `hostname`: "on ANGSTROM-B". If it has no effect, first ask which machine they used. Over SSH (`SSH_CONNECTION` set), have them run the login in an SSH shell there, as the session can't read its desktop's credentials, and say this may store the token as plain text. For a local page, drive the Chrome `list_connected_browsers` marks `onThisComputer`. [Detail](../docs/REFERENCE.md#detail-user-references)
 
 No "see the file" without the path. No "check the PR" or "see the issue" without the URL, in the message and in any question dialog or recap box. When your own action hands the user a step (an invitation sent, an approval requested), the line reporting it gives the filled-in link, never a `<placeholder>` URL, and the account to act as: the user doesn't see tool output.
 
@@ -527,11 +527,11 @@ Use that path wherever `sessions/<project>/` appears below.
   > "Journal composition must run in its own session. Open a new Claude Code session and invoke `/journal-compose` there."
   Then stop — do not compose.
 
-- **Never compose proactively.** On meeting a `draft/YYYY-MM-DD` branch, check the remote
-  (`git -C C:/Users/brown/Git/engineering-journal ls-remote --heads origin draft/YYYY-MM-DD`).
-  Local-only: ignore it silently. On the remote: say once, at the next natural pause,
-  "Incomplete journal detected — run `/journal-compose` in a dedicated session.", then carry
-  on with the user's request, without reading stubs, composing or asking. [Detail](../docs/REFERENCE.md#detail-journal-composition)
+- **Flag incomplete journals; never compose proactively.** Incomplete: a past day's `draft/*`
+  branch on the remote (`git -C C:/Users/brown/Git/engineering-journal ls-remote --heads origin "draft/*"`)
+  or an open engineering-journal PR (`gh pr list --repo brownm09/engineering-journal`). On learning
+  of one, tell the user once at the next pause, naming each; suggest `/journal-compose <date>`,
+  then carry on: never compose, merge or ask. [Detail](../docs/REFERENCE.md#detail-journal-composition)
 
 - **PR grouping heuristic.** Stubs sharing a PR number (`prs_opened` in one, `prs_closed` in another), or written on a day the open-PR records show that PR open, compose under a single H2, annotated "→ merged in session N". [Detail](../docs/REFERENCE.md#detail-journal-composition)
 

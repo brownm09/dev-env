@@ -505,6 +505,22 @@ def test_reminder_includes_cwd():
     return "format_reminder: includes the cwd context line when given"
 
 
+def test_reminder_names_configured_journal():
+    # dev-env#1543: the reminder names this machine's journal clone, not the author's path.
+    saved = os.environ.get("DEV_ENV_JOURNAL_PATH")
+    os.environ["DEV_ENV_JOURNAL_PATH"] = "D:/elsewhere/engineering-journal"
+    try:
+        msg = hook.format_reminder()
+    finally:
+        if saved is None:
+            os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
+        else:
+            os.environ["DEV_ENV_JOURNAL_PATH"] = saved
+    assert "under D:/elsewhere/engineering-journal)" in msg, msg
+    assert "C:/Users/brown/Git/engineering-journal" not in msg, msg
+    return "format_reminder: names the journal from DEV_ENV_JOURNAL_PATH"
+
+
 def test_malformed_records_do_not_disable():
     recs = [None, "str", 123, [], {"type": "weird"}] + list(_REPORT_NO_STUB)
     fire, resolved = hook.evaluate(recs)
@@ -751,6 +767,7 @@ def main():
         # format_reminder / robustness
         ("reminder cp1252-encodable", test_reminder_is_cp1252_encodable),
         ("reminder includes cwd", test_reminder_includes_cwd),
+        ("reminder names configured journal", test_reminder_names_configured_journal),
         ("malformed records do not disable", test_malformed_records_do_not_disable),
         # behavioral end-to-end
         ("e2e fire blocks on stderr", test_e2e_fire_blocks_on_stderr),

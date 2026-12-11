@@ -1317,10 +1317,9 @@ def _run_hook(payload: dict, env_overrides: dict = None) -> subprocess.Completed
     disposable temp dir without losing PATH/other inherited variables the
     subprocess needs (to find `git`, etc.).
     """
-    env = None
-    if env_overrides:
-        env = dict(os.environ)
-        env.update(env_overrides)
+    # A suite run inside a cloud session must still see the guard block (dev-env#1545).
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_REMOTE"}
+    env.update(env_overrides or {})
     return subprocess.run(
         [sys.executable, str(MODULE_PATH)],
         input=json.dumps(payload),
@@ -1404,6 +1403,27 @@ def test_main_blocks_mutating_command_from_canonical_root() -> str:
                 raise AssertionError(f"block reason still has {unwanted!r}: {reason!r}")
     return ("mutating command from a canonical (non-worktree) git repo blocked (exit 2), reason on "
             "stderr, saying the command did not run and naming the branch in its remedy")
+
+
+def test_main_allows_commit_in_cloud_session() -> str:
+    """dev-env#1545: a cloud session (CLAUDE_CODE_REMOTE=true) has its machine to itself, so a
+    commit in an attached clone (a plain checkout) is allowed. Any other value still blocks."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "attached-clone"
+        repo.mkdir()
+        _init_throwaway_repo(repo)
+        payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m 'cloud work'"},
+            "cwd": str(repo),
+        }
+        for value, want in (("true", 0), ("TRUE", 0), ("false", 2), ("", 2)):
+            proc = _run_hook(payload, {"CLAUDE_CODE_REMOTE": value})
+            if proc.returncode != want:
+                raise AssertionError(f"CLAUDE_CODE_REMOTE={value!r}: expected exit {want}, got "
+                                     f"{proc.returncode}. stderr={proc.stderr!r}")
+    return "a commit in a plain checkout runs in a cloud session and is blocked everywhere else"
 
 
 def test_branch_hint_names_only_a_branch_the_command_creates() -> str:
@@ -2488,6 +2508,7 @@ def test_main_wiring_shares_one_toplevel_resolution_for_cwd() -> str:
 def main_e2e() -> list:
     return [
         ("main() blocks mutating command from canonical root", test_main_blocks_mutating_command_from_canonical_root),
+        ("main() allows a commit in a cloud session's plain clone (dev-env#1545)", test_main_allows_commit_in_cloud_session),
         ("_branch_hint names only a branch the command creates (dev-env#1505)", test_branch_hint_names_only_a_branch_the_command_creates),
         ("main() allows read-only command from canonical root", test_main_allows_readonly_command_from_canonical_root),
         ("main() allows quoted fake-verb git log (dev-env#511)", test_main_allows_quoted_fake_verb_git_log_from_canonical_root),

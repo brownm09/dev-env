@@ -14,8 +14,8 @@ Today is never listed: /journal-compose's today-guard (ADR-017) would refuse it.
 
 Reads the local origin/* refs; the caller fetches first.
 
-Usage:
-    git -C C:/Users/brown/Git/engineering-journal fetch origin --prune --quiet
+Usage (<journal> is the journal clone: $DEV_ENV_JOURNAL_PATH, else ~/Git/engineering-journal):
+    git -C <journal> fetch origin --prune --quiet
     py -3 claude/scripts/uncomposed-journal-dates.py
 
 Exit 0 always on a successful read, printing nothing when there is nothing to compose.

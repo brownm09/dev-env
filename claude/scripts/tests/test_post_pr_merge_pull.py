@@ -55,7 +55,12 @@ Exit 0 = all pass.
 """
 
 import importlib.util
+import io
+import json
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # tests/ -> scripts/ -> claude/ -> repo root
@@ -64,6 +69,10 @@ SCRIPT = REPO_ROOT / "claude" / "scripts" / "post-pr-merge-pull.py"
 
 # The script imports _winsubp and _hookio (siblings in scripts/); make resolvable.
 sys.path.insert(0, str(SCRIPT.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
+
+isolate_heartbeat()  # test_main_pulls_journal_under_fake_home runs the real main()
 
 # Hyphenated filename — import by path rather than `import`.
 _spec = importlib.util.spec_from_file_location("post_pr_merge_pull", SCRIPT)
@@ -490,8 +499,72 @@ def test_plan_advisory_nothing_is_none() -> str:
     return "no messages -> None (nothing to emit)"
 
 
+def _git(*args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                           "-c", "init.defaultBranch=main", "-c", "core.hooksPath=", *args],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_main_pulls_journal_under_fake_home() -> str:
+    """dev-env#1543: a journal merge fast-forwards the journal clone under this machine's home,
+    not a literal author path. The real pull runs, but only on a path under the fake home: any
+    other path fails the test before git touches it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        journal = home / "Git" / "engineering-journal"
+        origin = Path(tmp) / "origin.git"
+        other = Path(tmp) / "other"
+        journal.mkdir(parents=True)
+        _git("init", "-q", str(journal))
+        _git("-C", str(journal), "commit", "-q", "--allow-empty", "-m", "one")
+        _git("clone", "-q", "--bare", str(journal), str(origin))
+        _git("-C", str(journal), "remote", "add", "origin", str(origin))
+        _git("-C", str(journal), "fetch", "-q", "origin")
+        _git("clone", "-q", str(origin), str(other))
+        _git("-C", str(other), "commit", "-q", "--allow-empty", "-m", "merged PR")
+        _git("-C", str(other), "push", "-q", "origin", "main")
+        want = _git("-C", str(other), "rev-parse", "HEAD")
+
+        real_pull, seen = ppmp.pull_main, []
+
+        def pull_only_under_home(local_path, repo, on_main):
+            seen.append(local_path)
+            if not Path(local_path).resolve().is_relative_to(home.resolve()):
+                raise AssertionError(f"pulled {local_path}, outside the fake home {home}")
+            return real_pull(local_path, repo, on_main)
+
+        payload = {"tool_name": "Bash", "cwd": tmp,
+                   "tool_input": {"command": "gh pr merge 5 --repo brownm09/engineering-journal --squash"},
+                   "tool_response": {"stdout": "Squashed and merged pull request #5"}}
+        saved = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE", "DEV_ENV_JOURNAL_PATH")}
+        stdin = sys.stdin
+        try:
+            os.environ.update(HOME=str(home), USERPROFILE=str(home))
+            os.environ.pop("DEV_ENV_JOURNAL_PATH", None)
+            ppmp.pull_main = pull_only_under_home
+            sys.stdin = io.StringIO(json.dumps(payload))
+            try:
+                ppmp.main()
+            except SystemExit:
+                pass
+        finally:
+            ppmp.pull_main, sys.stdin = real_pull, stdin
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        if not seen:
+            raise AssertionError("the hook pulled nothing (journal path not found under the fake home?)")
+        got = _git("-C", str(journal), "rev-parse", "main")
+        if got != want:
+            raise AssertionError(f"journal main at {got[:7]}, expected origin's {want[:7]}")
+    return "a journal merge fast-forwards <home>/Git/engineering-journal, and nothing else"
+
+
 def main() -> int:
     tests = [
+        ("main: a journal merge pulls the journal under this home (dev-env#1543)", test_main_pulls_journal_under_fake_home),
         ("merge marker present -> pulls", test_clean_merge_with_marker_pulls),
         ("non-merge command ignored", test_non_merge_command_ignored),
         ("failed merge with no marker ignored", test_failed_merge_no_marker_ignored),

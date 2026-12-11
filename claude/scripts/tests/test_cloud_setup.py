@@ -7,7 +7,8 @@ Run: py -3 claude/scripts/tests/test_cloud_setup.py
 
 Runs the script against a temporary HOME holding fake attached clones (a copy of this
 repo's setup.sh, bin/ and claude/, plus an empty journal repo) and checks the ~/.claude
-links, the relocated hook commands, the persisted journal variable, the one settings backup,
+links into the pinned copy, that another branch checked out in the clone leaves the live hooks
+alone (dev-env#1545), the relocated hook commands, the persisted journal variable, the one settings backup,
 and that a same-named directory which isn't a journal clone is passed over. Linux/macOS only:
 the script targets Linux cloud sessions, and setup.sh takes its Windows path on Git Bash.
 """
@@ -74,10 +75,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check(result.returncode == 0, f"setup exits 0 (got {result.returncode})")
 
     claude = home / ".claude"
+    pinned = home / ".dev-env-pinned"
     for item in ("CLAUDE.md", "scripts", "skills", "hooks", "templates", "routines"):
         link = claude / item
-        check(link.is_symlink() and link.resolve() == (clone / "claude" / item).resolve(),
-              f"~/.claude/{item} links into the attached dev-env clone")
+        check(link.is_symlink() and link.resolve() == (pinned / "claude" / item).resolve(),
+              f"~/.claude/{item} links into the copy of the attached dev-env clone")
+    check(not (pinned / ".git").exists(), "the copy has no .git for a branch switch or prune to act on")
 
     settings = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
     commands = [h.get("command", "") for groups in settings.get("hooks", {}).values()
@@ -96,7 +99,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # What a first-time reader needs from the output (dev-env#1546).
     out = result.stdout
     check("ADR-" not in out and "dev-env#" not in out, "the output uses plain words, not ADR or issue numbers")
-    check(out.count("Done") == 1 and out.rstrip().splitlines()[-2].startswith("[cloud-setup] Done:"),
+    check(out.count("Done") == 1 and out.rstrip().splitlines()[-3].startswith("[cloud-setup] Done:"),
           "one closing Done line, from the cloud script, at the end")
     check("Reload your shell" not in out, "no shell-reload advice in a cloud session")
     check("scripts/ (the Claude Code hook scripts" in out and "not the Claude Code hooks)" in out,
@@ -146,6 +149,29 @@ with tempfile.TemporaryDirectory() as tmp:
               f"the first {event} hook loads {script.name} under python3 (exit {ran.returncode}) "
               f"{ran.stderr[-600:]}")
 
+    # dev-env#1545: checking out another branch in the clone doesn't change the hooks that run.
+    git = ["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(["git", "-C", str(clone), "symbolic-ref", "HEAD", "refs/heads/main"], check=True)
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-qm", "main"], check=True)
+    hook = Path(settings["hooks"]["SessionStart"][0]["hooks"][0]["command"].split()[2]).name
+    subprocess.run(git + ["checkout", "-qb", "unreviewed"], check=True)
+    with open(clone / "claude" / "scripts" / hook, "a", encoding="utf-8") as f:
+        f.write("\n# UNREVIEWED-BRANCH-EDIT\n")
+    subprocess.run(git + ["commit", "-qam", "unreviewed"], check=True)
+    live = (claude / "scripts" / hook).read_text(encoding="utf-8")
+    check("UNREVIEWED-BRANCH-EDIT" not in live,
+          f"another branch checked out in the clone leaves the live {hook} unchanged")
+    rerun = run(home)
+    check(rerun.returncode == 0 and "UNREVIEWED-BRANCH-EDIT" in (claude / "scripts" / hook).read_text(
+        encoding="utf-8"), "running the setup again takes the clone's current files")
+    subprocess.run(git + ["checkout", "-q", "main"], check=True)
+    # A worktree a session made inside the clone is a whole checkout: it stays out of the copy.
+    (clone / ".claude" / "worktrees" / "some-session").mkdir(parents=True)
+    (clone / ".claude" / "worktrees" / "some-session" / "big.txt").write_text("x\n", encoding="utf-8")
+    run(home)
+    check(not (pinned / ".claude" / "worktrees").exists(), "the clone's .claude/worktrees is not copied")
+
     for branch, warns in (("main", False), ("session-branch", True)):
         subprocess.run(["git", "-C", str(clone), "symbolic-ref", "HEAD", f"refs/heads/{branch}"],
                        check=True)
@@ -175,7 +201,7 @@ with tempfile.TemporaryDirectory() as tmp:
     stale = run(home)
     check(stale.returncode == 0 and f"still sets DEV_ENV_JOURNAL_PATH={journal}" in stale.stdout,
           "a journal gone since the last run is reported, with the stale value")
-    check(stale.stdout.rstrip().splitlines()[-2].startswith("[cloud-setup] Done, but the journal is NOT set up"),
+    check(stale.stdout.rstrip().splitlines()[-3].startswith("[cloud-setup] Done, but the journal is NOT set up"),
           "with no journal clone, the closing lines say the journal is not set up")
 
     # A home the sync refuses to rewrite: it holds the hooks back, and setup.sh carries on.

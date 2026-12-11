@@ -1395,7 +1395,8 @@ you just wrote, so the folder README always points to the current thread.>
 | YYYY-MM-DD | [<slug title>](<filename>.md) | <comma-separated topic keywords> |
 ```
 
-**If it already exists**, read it and append a new row to the Entries table. In the
+**If it already exists**, read it and append a new row at the bottom of the Entries table,
+which runs oldest first. In the
 Progress Summary, **replace** the latest-day paragraph with one for today's journal and
 **replace** the single `**Where to start next session:**` line with today's Next Session
 Context. Never append a second paragraph or a second "Where to start" line: the Entries
@@ -1658,9 +1659,12 @@ fi
 - **Exit 0:** proceed to Step 9.
 - **Exit 1:** each line names a README and the rule it breaks (a second `**Recent**`/`**Open:**`/
   `**Next:**` bullet, an undated `**Recent:**` label, a `(Previously:` chain, a line of only `)`,
-  more than one "Where to start next session" or dated day paragraph, or a dropped link to
-  `progress-history.md`). A `note:` line about a long Progress Summary is a prompt to check it,
-  not a failure. Rewrite that part of the README to one
+  more than one "Where to start next session" or dated day paragraph, a dropped link to
+  `progress-history.md`, an Entries row dated before the row above it, or no dated Entries rows
+  at all, which means the table's format changed and the checker needs updating). A `note:` line about
+  a long Progress Summary is a prompt to check it, not a failure. For an Entries row out of
+  order, which a clean 3-way merge in Step 10.5 can produce (dev-env#1177), move the row to its
+  place by date and delete nothing. Otherwise rewrite that part of the README to one
   current bullet or paragraph per Steps 7 and 8, keeping today's and deleting the older one
   (older text is already in the journal entries; don't move it into `progress-history.md`),
   and re-run until exit 0. A violation in a

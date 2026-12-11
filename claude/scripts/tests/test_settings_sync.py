@@ -768,24 +768,58 @@ for unsafe in ("", "/", "C:", "C:/", "/home/*", "/home/u?", "/home/[ab]", "/home
           f"unsafe home {unsafe!r}: refused, so no rule is widened")
 
 
-def never_widened(before: dict, after: dict, home: str) -> bool:
+def never_widened(before: dict, after: dict, home: str, posix: bool = True) -> bool:
     """Same rules, same order, each equal to its source with only the author prefix
-    replaced (by `//<home>` in a file-tool rule) -- and no glob character introduced."""
+    replaced (by `//<home>` in a file-tool rule) and, on POSIX only, a leading
+    `Bash(py -3 ` swapped for `Bash(python3 ` (dev-env#1548) -- and no glob character
+    introduced. Any other difference is a widening."""
     for kind in ("allow", "deny", "ask"):
         old, new = before.get(kind, []), after.get(kind, [])
         if len(old) != len(new):
             return False
         for o, n in zip(old, new):
             moved = home if o.startswith("Bash(") else "/" + home
-            if n != o.replace(AUTHOR + "/", moved + "/") or n.count("*") != o.count("*"):
+            expected = o.replace(AUTHOR + "/", moved + "/")
+            if posix and expected.startswith("Bash(py -3 "):
+                expected = "Bash(python3 " + expected[len("Bash(py -3 "):]
+            if n != expected or n.count("*") != o.count("*"):
                 return False
     return True
 
+
+# The Windows launcher `py -3` in a Bash rule becomes `python3` on Linux/macOS, the same
+# swap hook commands get, and nowhere else (dev-env#1548).
+PY_RULES = {"allow": ["Bash(py -3 *)", "Bash(py -3 -m py_compile *)", "Bash(py -30 *)",
+                      "Bash(py -3)", "Bash(npx py -3 x)"]}
+py_linux = _settings_sync.relocate_owned({"permissions": PY_RULES}, "/home/user", posix=True)
+check(py_linux["permissions"]["allow"] == [
+    "Bash(python3 *)", "Bash(python3 -m py_compile *)", "Bash(py -30 *)", "Bash(py -3)",
+    "Bash(npx py -3 x)",
+], "POSIX: a Bash rule's leading `py -3 ` becomes `python3 `; nothing else changes")
+py_windows = _settings_sync.relocate_owned({"permissions": PY_RULES}, "C:/Users/someone", posix=False)
+check(py_windows["permissions"]["allow"] == PY_RULES["allow"],
+      "Windows: `py -3` rules are kept as they are")
+py_spaced = _settings_sync.relocate_owned({"permissions": PY_RULES}, "/home/Jane Doe", posix=True)
+check(py_spaced["permissions"]["allow"][:2] == ["Bash(python3 *)", "Bash(python3 -m py_compile *)"],
+      "POSIX with a spaced home: the interpreter swap still applies (it names no path)")
+check(never_widened({"allow": ["Bash(py -3 *)"]}, {"allow": ["Bash(python3 *)"]}, "/h"),
+      "never_widened allows exactly the POSIX py -3 -> python3 swap")
+for wider in ("Bash(python3*)", "Bash(python *)", "Bash(*)", "Bash(python3 * *)", "Bash(py *)"):
+    check(not never_widened({"allow": ["Bash(py -3 *)"]}, {"allow": [wider]}, "/h"),
+          f"never_widened refuses Bash(py -3 *) -> {wider}")
+check(not never_widened({"allow": ["Bash(py -3 *)"]}, {"allow": ["Bash(python3 *)"]}, "/h",
+                        posix=False),
+      "never_widened refuses the swap on Windows")
+check(not never_widened({"allow": ["Bash(node -e *)"]}, {"allow": ["Bash(python3 -e *)"]}, "/h"),
+      "never_widened refuses a swap to python3 from anything but py -3")
 
 real_shared = _settings_sync.read_json(_settings_sync.SHARED_PATH) or {}
 real_linux = _settings_sync.relocate_owned(real_shared, "/home/user", posix=True)
 check(never_widened(real_shared["permissions"], real_linux["permissions"], "/home/user"),
       "the real shipped permissions: every rule rewritten in place, none widened")
+check(not any(r.startswith("Bash(py -3") for r in real_linux["permissions"]["allow"])
+      and "Bash(python3 *)" in real_linux["permissions"]["allow"],
+      "the real shipped permissions on Linux: no `py -3` rule is left, `python3 *` is allowed")
 # A rule left unrewritten matches nothing here: harmless for allow, but a deny or ask rule
 # would stop protecting. None may name the author home.
 check(not any(AUTHOR in rule for kind in ("deny", "ask")
