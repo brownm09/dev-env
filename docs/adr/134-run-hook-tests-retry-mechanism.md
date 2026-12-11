@@ -208,3 +208,27 @@ untouched.
 **Rejected:** running every file at once (unbounded load on a host other sessions share), and
 splitting the suite across several CI jobs (more runner minutes and a matrix to keep in step
 with discovery, for a gain a single four-way job already gives).
+
+## Amendment 2 (2026-12-10): summary wording
+
+[dev-env#1617](https://github.com/brownm09/dev-env/issues/1617). Two fresh-agent usability tests
+of the output on dev-env#843 misread four lines. Decision 3's "`Suite:`/`Tests:`/`Failed:`
+unchanged" no longer holds for `Suite:`:
+
+1. **One count line.** The `Suite:` line, which repeated the `Tests:` counts, is gone. A
+   `Summary (counts are test files, each by its final result; the time is the whole run's; a PR
+   body quotes the Tests: line):` label sits above `Tests:`, saying its time isn't the slowest
+   file's (which it can equal when files run in parallel), whose shape is unchanged byte for byte (ADR-029). So the all-pass
+   output is no longer byte-identical to the pre-retry runner; nothing parsed `Suite:`.
+2. **One retry wording.** `Retried:` lists `name [retried Nx]`, the same tag as the file's own
+   line, instead of `name (xN)`, which one tester read as "failed N times". The list's outer
+   brackets went with it.
+3. **A retried file's time covers all its attempts**, labelled `all N attempts`. The returned
+   output is still the final attempt's (decision 1); only the reported time is summed, so the
+   file that used the most time no longer looks fast. `RETRY` lines keep each attempt's own time.
+4. **The two skips are named apart:** `on the runner's skip list` (never launched, `SKIP_TESTS`)
+   and `not runnable here: SKIP: ...` (the test skipped itself for a missing tool, or no bash),
+   whose reason is now the `SKIP:` line even when the test printed something first.
+
+**Rejected:** dropping `Tests:` and keeping `Suite:` (PR bodies and `/review` Step 2e parse
+`Tests:`), and keeping both lines with a label on each (still two identical counts to compare).
