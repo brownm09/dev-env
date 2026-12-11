@@ -1902,13 +1902,14 @@ and `$WT`, so it can never be staged and survives the worktree's removal. Litera
   "meta_status_line": "<Step 6.7's Meta journal: line, with any META_TRIGGER_REJECTED lines>",
   "pr_head": null,
   "both_changed": null,
-  "tile_shard_kept": null
+  "tile_shard_kept": null,
+  "readme_notes": null
 }
 ```
 
 `composed_files` includes the meta journal when `META_JOURNAL` is set. Empty lists are `[]`, never
-omitted. Step 10.5 fills `pr_head` (and `both_changed` and `tile_shard_kept` on the conflict path) with the Edit tool once
-it knows them. Step 11 deletes the file after cleanup, and Step 0.6 deletes any left by an earlier
+omitted. Step 10.5 fills `both_changed`, `tile_shard_kept` and `readme_notes` (on the conflict path) as soon
+as the replay prints them, and `pr_head` after the push, with the Edit tool. Step 11 deletes the file after cleanup, and Step 0.6 deletes any left by an earlier
 run for the same date, so a later compose never picks up a stale one.
 
 **Before proceeding to Step 11**, run Step 10.5 to check whether the draft branch can be
@@ -2024,24 +2025,46 @@ git -C "$WT" push -u origin compose/YYYY-MM-DD
 git -C "$WT" push origin --delete "$SOURCE_BRANCH" || true
 ```
 
-The script prints seven `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
-`TILE_SHARD_KEPT`, `MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`, `SHARD_RESTORE_SKIPPED`. Carry
-`BOTH_CHANGED` and `TILE_SHARD_KEPT` forward the way `RECONCILED_SHARDS` already is; both go in
-the Step 11 PR body. `TILE_SHARD_KEPT` names each tile shard two sessions wrote for the same
-issue, where the later spawn was kept (ADR-118 Amendment 7).
+The script prints eight `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
+`TILE_SHARD_KEPT`, `README_RESOLVED`, `MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`,
+`SHARD_RESTORE_SKIPPED` — plus a `README_NOTE:` line per conflicting README. Carry
+`BOTH_CHANGED`, `TILE_SHARD_KEPT` and the `README_NOTE` lines of the `README_RESOLVED` paths
+forward the way `RECONCILED_SHARDS` already is; all go in the Step 11 PR body. `TILE_SHARD_KEPT`
+names each tile shard two sessions wrote for the same issue, where the later spawn was kept
+(ADR-118 Amendment 7).
+
+`README_RESOLVED` lists the READMEs whose conflict had the bounded shape every compose now
+produces (dev-env#1598, ADR-104 Amendment 5; each is also on `BOTH_CHANGED`): both sides' Entries rows are merged, each row the
+draft added placed among `origin/main`'s by date (after the last row dated on or before it); and
+where both sides replaced the same one-day block (a folder README's day paragraph with the rest
+of its section, "Where to start" included, a top-level project's
+`**Recent**`/`**Open:**`/`**Next:**` bullets, or the start-here block), the side with the later
+date is kept whole. Its `README_NOTE` names each choice (one per region, separated by ` || `) and
+quotes, after `dropped:`, the text it left out. Check it is the right call: the
+later-dated side is the more current one only if each compose wrote that block from the state
+it saw, so if the earlier day's compose added something the later one lacks (an Open item, a
+"Where to start" pointer), read the kept block in `$WT`'s copy of the README and carry the missing text into it by hand
+before committing. Any other
+conflict in the file, equal dates, an edited or removed Entries row, a different row each side
+added for the same day, other text in the day's section that only the losing side changed, or
+an `origin/main` table not oldest first, is refused: the README stays on `MANUAL_RECONCILE` with a `README_NOTE` saying why
+(`not resolved (exit 3)` is the resolver's own refusal code; the replay itself then exits 2).
+A note reading `RESOLVER ERROR` means the resolver itself failed, not a refusal: reconcile that
+README by hand and file a dev-env issue against `_journal_readme_merge.py` with the note.
 
 **Exit-code rule — do not commit until this is 0.**
 
 - **`0`** — every path resolved mechanically. Proceed to step 3 above.
 - **`2`** — one or more paths in `MANUAL_RECONCILE` are ones `origin/main` *also* changed since
-  the merge base, and the 3-way merge could not resolve them. **Stop.** Those paths still hold
+  the merge base, and neither the 3-way merge nor, for a README, the date resolver could resolve
+  them (its `README_NOTE` says why). **Stop.** Those paths still hold
   `origin/main`'s content on disk (never a half-merged file, never conflict markers).
   Reconcile each by hand — read `origin/main`'s version, re-apply the day's composed additions
   *on top of it* rather than replacing it, `git -C "$WT" add` the result — and only then run
   step 3. In a README, "on top of it" means the day's Entries row is added to `origin/main`'s
   table, while the Progress Summary's day paragraph and "Where to start" line, and the
-  top-level `**Recent (YYYY-MM-DD):**`/`**Open:**`/`**Next:**` bullets, are **replaced** with
-  the day's, per Steps 7 and 8: never both versions side by side. This is the shape the
+  top-level `**Recent (YYYY-MM-DD):**`/`**Open:**`/`**Next:**` bullets and the start-here block,
+  are **replaced** with the day's (from the pre-compose draft tip, `$PREV`), per Steps 7 and 8: never both versions side by side. This is the shape the
   2026-07-21 compose hit: `origin/main` had advanced by the 2026-07-20 compose (engineering-journal [PR #181](https://github.com/brownm09/engineering-journal/pull/181)),
   which had edited the same 6 README sections, and a blind replay would have silently reverted
   the previous day's entry rows and Progress Summary updates
@@ -2058,9 +2081,12 @@ A non-empty `SHARD_RESTORE_SKIPPED` is not an error: those are open-PR shards `o
 deleted since the merge base — a concurrent session verified those PRs merged, so restoring
 them would resurrect stale records (ADR-119's shard-resurrection failure).
 
-Set `PR_HEAD=compose/YYYY-MM-DD`, and record it as the checkpoint's `pr_head`, with the replay's
-`BOTH_CHANGED` as `both_changed` and `TILE_SHARD_KEPT` as `tile_shard_kept`, using the Edit tool. Do this once step 3's push succeeds, not
-before: a set `pr_head` tells a post-compaction recovery the compose branch is published.
+As soon as the replay prints, record its `BOTH_CHANGED` as the checkpoint's `both_changed`,
+`TILE_SHARD_KEPT` as `tile_shard_kept` and the `README_NOTE` lines of the `README_RESOLVED` paths
+as `readme_notes` (a list; `[]` when no README was resolved, so a `null` after a compaction means
+not yet recorded), using the Edit tool, so Step 11's PR body still has them after a compaction. Then set `PR_HEAD=compose/YYYY-MM-DD` and record it as `pr_head` once step 3's push
+succeeds, not before: a set `pr_head` tells a post-compaction recovery the compose branch is
+published.
 
 **Caution (pre-existing, not introduced by this change):** step 4 above deletes the remote
 `$SOURCE_BRANCH` unconditionally. If a stub-writing session's worktree still holds that branch and
@@ -2135,6 +2161,8 @@ Open-PR shards reconciled (verified merged/closed via gh before removal): <RECON
 Paths both branches changed (3-way merged or hand-reconciled, never overwritten): <BOTH_CHANGED or "none">.
 
 Tile shards written twice for one issue (later spawn kept): <TILE_SHARD_KEPT or "none">.
+
+READMEs resolved by date (each choice): <"none", or the README_NOTE lines for README_RESOLVED paths, without the `README_NOTE: ` prefix, one per line inside a ```text fence so quoted HTML comments and bold stay visible; then "Carried by hand: <what, into which README>" or "Carried by hand: nothing">.
 
 Meta journal: <composed: sessions/meta/YYYY-MM-DD-<slug>.md (N triggers accepted, M rejected) | none: no meta triggers (real meta stubs composed: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">) | FAILED — <reason>; triggers not captured: <list>; meta journal from the real stubs alone: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">>.
 
