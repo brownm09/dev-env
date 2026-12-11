@@ -35,6 +35,7 @@ Stdout is injected as context Claude sees before processing the user's message.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -59,6 +60,7 @@ STUB_FIRST_TOKENS = 150_000    # growth since the first turn before the first nu
 STUB_STEP_TOKENS = 100_000     # further growth per additional nudge
 
 _STUB_PATH_RE = re.compile(r"\.stub\.md$", re.IGNORECASE)
+_STUB_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_[^/\\]*$")
 
 CONFIG_FILE = ".claude/hook-config.json"
 COUNTER_MAX_AGE_DAYS = 30
@@ -281,8 +283,19 @@ def check_stub_band(
 
     threshold = first + (band - 1) * step
     stub = find_session_stub(transcript_path_str)
-    if stub:
+    m = _STUB_DATE_RE.search(stub) if stub else None
+    today = datetime.date.today().isoformat()
+    if stub and m and m.group(1) == today:
         where = f"Update this session's stub in place with the Edit tool: {stub}"
+    elif stub and m:
+        # Day rollover (ADR-119): never edit a stub dated another day.
+        where = (
+            f"This session's last stub is dated {m.group(1)}, not today. Do not edit "
+            f"it: create a new stub for today on draft/{today}, "
+            f"sessions/<project>/{today}_HHMMSS.stub.md and its manifest shard "
+            "with the Write tool, per the Stub file workflow in ~/.claude/CLAUDE.md "
+            "(Engineering Journal)"
+        )
     else:
         where = (
             "No stub was written in this session yet: create "

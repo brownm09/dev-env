@@ -5037,7 +5037,7 @@ For a one-line navigational map of the older tests, see
     ([ADR-150](adr/150-context-growth-journal-stub-trigger.md), dev-env#1160).
 
     The hook nudges Claude to update the session's journal stub the first time cumulative context
-    growth reaches each band, and warns with `[session-size]` on the same growth figure. Twenty-three
+    growth reaches each band, and warns with `[session-size]` on the same growth figure. Twenty-four
     cases, all against fixture transcripts in a temp directory with the module's `SCRATCH` swapped out,
     so no case touches the real `~/.claude/scratch`:
 
@@ -5072,6 +5072,12 @@ For a one-line navigational map of the older tests, see
       `tool_result` is an error (blocked, denied, failed) are ignored. With no stub,
       the nudge says to create one with the Write tool. The text is ASCII, starts with
       `[journal-stub]`, and carries the ADR-129 rule.
+    - **Day rollover** ([ADR-150 Amendment 2](adr/150-context-growth-journal-stub-trigger.md), dev-env#1202).
+      The nudge offers the newest stub for in-place Edit only when its filename date is today's
+      local date. A stub dated the day before gets the create-today's-stub-on-`draft/<today>`
+      instruction and its path is not named. A path with no parseable `YYYY-MM-DD_` date gets the
+      same "No stub was written" instruction as a session with no stub. The same-day case is the
+      Edit assertion in the stub-discovery test, which builds its filename from today's date.
     - **End to end.** `main()` runs as a subprocess with a temporary home directory: two prompts in
       the same band produce one nudge, and garbage stdin still exits 0.
 

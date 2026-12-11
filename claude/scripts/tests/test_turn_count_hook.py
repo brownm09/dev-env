@@ -32,6 +32,7 @@ Usage:
 Exit 0 = all pass.
 """
 
+import datetime
 import importlib.util
 import json
 import os
@@ -385,7 +386,8 @@ def test_main_unsafe_session_id_falls_back() -> str:
 
 
 def test_message_names_stub_or_says_create() -> str:
-    stub = "C:/Users/brown/Git/engineering-journal/sessions/dev-env/2026-10-30_120000.stub.md"
+    today = datetime.date.today().isoformat()
+    stub = f"C:/Users/brown/Git/ej/sessions/dev-env/{today}_120000.stub.md"
     with _Tmp() as t:
         msg = t.band([_assistant(170_000), _assistant(170_000 + FIRST)])
         assert "No stub was written" in msg and "Write tool" in msg, msg
@@ -399,6 +401,29 @@ def test_message_names_stub_or_says_create() -> str:
     assert msg.isascii(), "nudge must be ASCII (cp1252-safe stdout)"
     assert msg.startswith("[journal-stub]"), msg
     return "nudge names the stub (Edit) or says to create one (Write); ASCII; ADR-129"
+
+
+def test_message_day_rollover() -> str:
+    d = "C:/Users/brown/Git/ej/sessions/dev-env/"
+    today = datetime.date.today()
+    yesterday = (today - datetime.timedelta(days=1)).isoformat()
+    old = f"{d}{yesterday}_120000.stub.md"
+    undatable = f"{d}notes.stub.md"
+    with _Tmp() as t:
+        msg = t.band([
+            _assistant(170_000, content=[_tool("Write", file_path=old, content="x")]),
+            _assistant(170_000 + FIRST),
+        ])
+        assert old not in msg and "Edit tool" not in msg, msg
+        assert f"draft/{today.isoformat()}" in msg and "Write tool" in msg, msg
+    with _Tmp() as t:
+        msg = t.band([
+            _assistant(170_000, content=[_tool("Write", file_path=undatable, content="x")]),
+            _assistant(170_000 + FIRST),
+        ])
+        assert undatable not in msg and "Edit tool" not in msg, msg
+        assert "No stub was written" in msg and "Write tool" in msg, msg
+    return "a stub dated before today, or undatable, is never offered for editing"
 
 
 # --- main() end to end -----------------------------------------------------------
@@ -473,6 +498,7 @@ def main() -> int:
         ("find_session_stub newest Write/Edit", test_find_session_stub_newest_write_or_edit),
         ("find_session_stub skips failed write", test_find_session_stub_skips_failed_write),
         ("nudge names stub or says create", test_message_names_stub_or_says_create),
+        ("nudge on day rollover or undatable stub", test_message_day_rollover),
         ("main() end to end", test_main_end_to_end),
         ("main() size warning end to end", test_main_size_warning_end_to_end),
         ("main() unsafe session id falls back", test_main_unsafe_session_id_falls_back),
