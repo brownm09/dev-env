@@ -5,9 +5,6 @@
 
 MAX_RETRIES=3
 RETRY_DELAY=300  # 5 minutes — long enough for transient API issues to clear
-# PROBE dev-env#1606 (reverted before merge): one SC2086 and one SC2155 warning.
-: $1
-export PROBE_1606="$(date)"
 
 LOG_DIR="C:/Users/brown/.claude/scratch"
 LOG_FILE="$LOG_DIR/journal-compose-$(date -u +%Y-%m-%d).log"
