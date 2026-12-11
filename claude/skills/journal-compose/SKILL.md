@@ -2148,7 +2148,7 @@ them from that SHA. In an unattended run the PR body is the only surface any of 
 
 Write the body with the **Write tool** to
 `C:/Users/brown/.claude/scratch/journal-compose-pr-body-YYYY-MM-DD.md`, then pass that path to
-`--body-file`. Never inline it as `--body "$(cat <<'EOF' ...)"`: a heredoc piped into `gh`'s prose
+`--body-file`. Never inline it in `--body` through a shell heredoc: a heredoc piped into `gh`'s prose
 argument is blocked by the shell-content write guard
 ([ADR-138](https://github.com/brownm09/dev-env/blob/main/docs/adr/138-shell-content-write-guard.md),
 [dev-env#1101](https://github.com/brownm09/dev-env/issues/1101)). The body's content:
