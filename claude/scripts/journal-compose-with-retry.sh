@@ -37,6 +37,7 @@ if ! DATES=$(py -3 C:/Users/brown/.claude/scripts/uncomposed-journal-dates.py 2>
     log "Could not list uncomposed dates (see the error above). Manual intervention required."
     exit 1
 fi
+# shellcheck disable=SC2086  # unquoted on purpose: word splitting puts the dates on one line
 DATES=$(echo $DATES)
 if [ -z "$DATES" ]; then
     log "No uncomposed days with stubs. Nothing to do."
@@ -86,7 +87,7 @@ for attempt in $(seq 1 $MAX_RETRIES); do
 
     log "FAILED (exit $exit_code)"
 
-    if [ $attempt -lt $MAX_RETRIES ]; then
+    if [ "$attempt" -lt "$MAX_RETRIES" ]; then
         log "Retrying in ${RETRY_DELAY}s..."
         sleep $RETRY_DELAY
     fi
