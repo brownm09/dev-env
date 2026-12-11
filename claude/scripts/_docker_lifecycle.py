@@ -183,7 +183,10 @@ def mark_engine_seen() -> None:
 
 def engine_seen_recently(now: float) -> bool:
     stamp = _mtime(_path("engine-seen"))
-    return stamp is not None and 0 <= now - stamp < ENGINE_SEEN_SECONDS
+    # On Python 3.12 a stamp written this instant can read a fraction of a microsecond
+    # after a later time.time(): the two round it differently (dev-env#1618). A stamp
+    # more than a second ahead means the clock moved back, and doesn't count.
+    return stamp is not None and -1 < now - stamp < ENGINE_SEEN_SECONDS
 
 
 def process_created(pid: int) -> Optional[float]:
