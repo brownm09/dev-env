@@ -41,8 +41,8 @@ Six checks:
 Checks 2, 4, 5 and 6 also run in Claude-managed worktree sessions: those write
 stubs into the canonical via `git -C`, so they are exactly who needs the warning
 (and who benefits from the auto-recovery). Check 2 reports, together with the open
-engineering-journal PRs, as one "incomplete journals" message, which every session
-gets once (dev-env#1571). Checks 1 and 3 concern the canonical's own housekeeping
+engineering-journal PRs, as one "incomplete journals" message that tells every
+session each item once (dev-env#1571). Checks 1 and 3 concern the canonical's own housekeeping
 and stay out of worktree sessions.
 
 Exit 0 always — never block the user's prompt (advisory hook, fails open).
@@ -248,8 +248,9 @@ def remote_draft_refs() -> tuple[dict[str, str], dict[str, str]]:
     return tips, reconciled
 
 
-def remote_draft_dates() -> set[str]:
-    """Return YYYY-MM-DD date strings for all remote draft/* branches."""
+def remote_draft_dates() -> set[str] | None:
+    """Return YYYY-MM-DD date strings for all remote draft/* branches; None when the remote
+    could not be read, so a caller can tell a failed read from no branches (dev-env#1571)."""
     try:
         # Parse through branch_date so a suffixed branch (draft/2026-05-09-late,
         # draft/2026-07-03-lifting-logbook-late — 6 of 33 live branches) yields its
@@ -258,17 +259,20 @@ def remote_draft_dates() -> set[str]:
         # branch was reported as unmerged forever. (dev-env#873 review)
         return {parsed for branch in remote_draft_refs()[0] if (parsed := branch_date(branch))}
     except Exception:
-        return set()
+        return None
 
 
-def unmerged_draft_branches() -> list[str]:
-    """Return remote draft/* branch names not yet merged into origin/main.
+def unmerged_draft_branches() -> list[str] | None:
+    """Return remote draft/* branch names not yet merged into origin/main; None when the
+    remote could not be read.
 
     Uses composed_dates_on_main() as the merge signal — squash merges don't
     leave branch commits in main's ancestry, making git branch --merged
     unreliable. A composed journal file on main is the authoritative indicator.
     """
     remote_dates = remote_draft_dates()
+    if remote_dates is None:
+        return None
     if not remote_dates:
         return []
     merged = composed_dates_on_main()
@@ -909,6 +913,22 @@ def touch_flag(path: Path) -> None:
         pass
 
 
+def read_lines(path: Path) -> list[str]:
+    try:
+        return path.read_text(encoding="utf-8").splitlines()
+    except Exception:
+        return []
+
+
+def write_lines(path: Path, lines: list[str]) -> None:
+    """Rewrite a sentinel with `lines`; writing it also re-arms its age."""
+    try:
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def main() -> None:
     _hookutil.record_heartbeat("new-day-journal-check")
     raw = ""
@@ -964,17 +984,27 @@ def main() -> None:
             touch_flag(rollover_flag)
 
     # Check 2 plus open journal PRs (dev-env#1571): every session, worktree or not, hears once
-    # which journals are incomplete. Its own sentinels: a quiet run re-arms on age like the
-    # others, so a day that becomes incomplete mid-session is still caught, but once the list
-    # has been told, the session is not told again.
+    # which journals are incomplete. `incomplete_flag` holds the items already told, one per
+    # line, and its age re-arms the check like the other sentinels, so a quiet run, or one
+    # where a source failed to read, tries again later and tells only what is new. Once both
+    # sources have read cleanly and something was told, `done_flag` ends the check for the
+    # session, so the list is not re-read every RECHECK_MINUTES.
     incomplete_flag = SCRATCH / f"journal_hook_incomplete_{session_id}.flag" if session_id else None
-    told_flag = SCRATCH / f"journal_hook_incomplete_told_{session_id}.flag" if session_id else None
-    if incomplete_flag is None or not (told_flag.exists() or flag_fresh(incomplete_flag)):
-        incomplete = format_incomplete_journals(unmerged_draft_branches(), open_journal_prs())
+    done_flag = SCRATCH / f"journal_hook_incomplete_done_{session_id}.flag" if session_id else None
+    if incomplete_flag is None or not (done_flag.exists() or flag_fresh(incomplete_flag)):
+        told = set(read_lines(incomplete_flag)) if incomplete_flag is not None else set()
+        unmerged = unmerged_draft_branches()
+        prs = open_journal_prs()
+        new_dates = [d for d in unmerged or [] if d not in told]
+        new_prs = [p for p in prs or [] if p not in told]
+        incomplete = format_incomplete_journals(new_dates, new_prs)
         if incomplete:
             messages.append(incomplete)
         if incomplete_flag is not None:
-            touch_flag(told_flag if incomplete else incomplete_flag)
+            told |= set(new_dates) | set(new_prs)
+            write_lines(incomplete_flag, sorted(told))
+            if told and unmerged is not None and prs is not None:
+                touch_flag(done_flag)
 
     if in_worktree:
         emit(messages)

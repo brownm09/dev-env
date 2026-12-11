@@ -361,7 +361,7 @@ def _run_main(cwd, session_id, scratch, rollover="ROLLOVER-MSG", resurrected=lam
     mod.remote_today_not_in_head = lambda: remote_ahead
     mod.day_rollover_message = lambda: rollover
     mod.stale_draft_artifacts = lambda: ["/x/sessions/dev-env/2026-07-01_010101.stub.md"]
-    mod.unmerged_draft_branches = lambda: list(unmerged)
+    mod.unmerged_draft_branches = lambda: None if unmerged is None else list(unmerged)
     mod.open_journal_prs = lambda: prs
     mod.late_commit_branches = resurrected
     mod.cleanup_stale_flags = lambda: None
@@ -441,6 +441,37 @@ def test_main_incomplete_journals_told_once_per_session() -> str:
         assert "2026-07-01" in later, \
             f"a quiet run re-arms on age, so a day that becomes incomplete mid-session is caught; got {later!r}"
     return "told once per session; a quiet run still re-checks after the recheck window"
+
+
+def _age_flags(scratch: Path) -> None:
+    old = time.time() - (mod.RECHECK_MINUTES + 5) * 60
+    for flag in scratch.glob("*.flag"):
+        os.utime(flag, (old, old))
+
+
+def test_main_partial_read_tells_the_rest_later_without_repeating() -> str:
+    """A source that failed to read must not be skipped for the session: the told-once
+    sentinel used to arm on whatever one source returned, so a failed gh hid the PRs (and a
+    failed ls-remote hid the branches) until the next session."""
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch, sid, prs = Path(tmp), "sid-partial", ["#401 x (y)"]
+        first = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, prs=None)
+        assert "2026-07-01" in first and "#401" not in first, first
+        _age_flags(scratch)
+        second = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, prs=prs)
+        assert "#401" in second, f"the PRs gh failed to read must be told once it reads; got {second!r}"
+        assert "2026-07-01" not in second, f"an item already told must not be repeated; got {second!r}"
+        _age_flags(scratch)
+        third = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, prs=prs)
+        assert third == "", f"both sources read and the list told: done for the session; got {third!r}"
+        sid2 = "sid-partial-branches"
+        first = _run_main(WORKTREE_CWD, sid2, scratch, rollover=None, unmerged=None, prs=prs)
+        assert "#401" in first and "no composed journal" not in first, first
+        _age_flags(scratch)
+        second = _run_main(WORKTREE_CWD, sid2, scratch, rollover=None, prs=prs)
+        assert "2026-07-01" in second and "#401" not in second, \
+            f"branches a failed ls-remote hid are told later, PRs not repeated; got {second!r}"
+    return "a source that failed is read again later; only items not yet told are told"
 
 
 def _open_journal_prs_with(run) -> list[str] | None:
@@ -1092,6 +1123,7 @@ def main() -> int:
         ("a failed gh fails open", test_main_gh_failure_fails_open),
         ("incomplete journals told once per session; quiet runs re-check", test_main_incomplete_journals_told_once_per_session),
         ("open_journal_prs parses one gh call and fails open", test_open_journal_prs_parses_and_fails_open),
+        ("a partial read tells the rest later without repeating", test_main_partial_read_tells_the_rest_later_without_repeating),
         ("main checkout: rollover plus checks 1-3", test_main_non_worktree_session_gets_everything),
         ("worktree emission does not suppress checks 1-3", test_main_worktree_emission_does_not_suppress_canonical_checks),
         ("rollover re-suppresses within the recheck window", test_main_rollover_resuppresses_within_the_recheck_window),
