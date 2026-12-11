@@ -5248,6 +5248,22 @@ For a one-line navigational map of the older tests, see
     and exactly one duration line (the exit-time record does not double it), and a handler past a 1 s
     budget is dropped with a warning while the rest still report and the process does not wait for it.
 
+    Stage 2 (dev-env#1179) adds `--event`: `parse_argv` reads `UserPromptSubmit` and `Stop`, defaults
+    to PostToolUse and reports any other name, an explicit `PostToolUse` included. On UserPromptSubmit
+    two handlers' plain stdout, or two `additionalContext` outputs, become one `additionalContext` with
+    nothing reported as not carried; a `systemMessage` rides beside it; exit 2 blocks with its text and
+    the others' context is dropped. On Stop an exit-2 block and a JSON block keep both texts in the
+    reason, a crash stays a warning, plain stdout stays unseen and `hookSpecificOutput` is reported as
+    not carried, never sent beside a block. On every event exit 2 with empty stderr, and
+    `decision: "block"` with an empty reason, still block. A joined `additionalContext` or
+    `systemMessage` past the 10,000-character cap warns the user; with no event the PostToolUse output
+    is unchanged. End to end, each handler sees a one-entry `sys.argv` (without that trim, a mutant
+    shows 6 entries and fails), and the others still run after one rewrites a settings file mid-run,
+    which fails only for a dispatcher that re-reads its handler list after start. A Stop block
+    survives beside a crash, and a gate that blocks just past its own 1 s budget while a sibling is
+    still awaited still blocks (with the old budget check on ended handlers, that case fails). `test_settings_hook_wiring.py` checks each dispatcher's
+    `--event` matches the event it is wired to, and that UserPromptSubmit and Stop name theirs.
+
     Not covered here: the real handlers' behavior, which their own items cover; the dispatcher only
     runs them. The structural gates (items 61-63 and 68), item 2 and the liveness check (item 67) read
     every handler path in a dispatcher command (`_hook_wiring.scripts_from_command` and

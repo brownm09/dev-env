@@ -176,7 +176,9 @@ def test_all_settings_hooks_use_pyw_and_resolve_to_repo() -> str:
         if Path(parts[2]).name != "hook-launch.py" or (len(parts) != 4 and not dispatched):
             no_hook_launch.append(cmd)
             continue
-        for script in parts[3:]:
+        # A dispatcher may name its event first: `--event UserPromptSubmit` (dev-env#1179).
+        scripts = [p for p in parts[3:] if p.endswith(".py")] if dispatched else parts[3:]
+        for script in scripts:
             local = SCRIPTS_DIR / Path(script).name
             if not local.exists():
                 missing.append(local.name)

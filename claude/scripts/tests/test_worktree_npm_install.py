@@ -432,9 +432,11 @@ def test_install_entries_are_async_and_notices_are_not() -> str:
     for event, groups in settings["hooks"].items():
         for group in groups:
             for h in group["hooks"]:
-                command = h.get("command", "")
+                # A script is wired as its own command, or as one handler of a
+                # hook-dispatch.py command (dev-env#1179), which runs it in that entry.
+                args = h.get("command", "").split()
                 for script in ("worktree-npm-install.py", "worktree-npm-notice.py"):
-                    if command.endswith("/" + script):
+                    if any(arg.endswith("/" + script) for arg in args):
                         seen[(event, script)] = bool(h.get("async"))
     for event in ("SessionStart", "UserPromptSubmit"):
         assert seen.get((event, "worktree-npm-install.py")) is True, (
