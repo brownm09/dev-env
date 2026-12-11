@@ -15,8 +15,7 @@ one repo, so both go through the same number-keyed set difference.
 
 This script lists a repo's open issues and open PRs and the project's items, computes
 the set difference (orphans = open issues or PRs not on the board), adds each orphan, then
-reports
-the orphans — and any *pre-existing* open board items — still missing a required
+reports the orphans — and any *pre-existing* open board items — still missing a required
 field, emitting the exact `gh project item-edit` commands. It **never guesses** a
 field value and **never** mutates single-select *options* (so it cannot trip the
 option-mutation hazard documented in the global CLAUDE.md), which is what makes it
@@ -411,21 +410,21 @@ def render_report(
     # --- orphans ------------------------------------------------------------
     if orphans:
         if dry_run:
-            lines.append(f"Would add {len(orphans)} orphan issue(s) to project {proj_num}:")
+            lines.append(f"Would add {len(orphans)} orphan item(s) to project {proj_num}:")
         elif add_failed:
             lines.append(
-                f"Added {added_count}/{len(orphans)} orphan issue(s) to project "
+                f"Added {added_count}/{len(orphans)} orphan item(s) to project "
                 f"{proj_num} ({add_failed} failed):"
             )
         else:
-            lines.append(f"Added {added_count} orphan issue(s) to project {proj_num}:")
+            lines.append(f"Added {added_count} orphan item(s) to project {proj_num}:")
         for o in orphans:
             flag = "" if (dry_run or o.get("item_id")) else "  [ADD FAILED - re-run]"
             lines.append(f"  #{o['number']}  {o.get('title', '')}{flag}")
             lines.append(f"      {o['url']}")
     else:
         lines.append(
-            f"No orphan issues - every open issue is already on project {proj_num}."
+            f"No orphan items - every open issue and PR is already on project {proj_num}."
         )
 
     # --- needs-attention = orphans (all required fields) + pre-existing gaps -

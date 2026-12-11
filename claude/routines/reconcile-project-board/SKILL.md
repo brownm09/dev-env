@@ -65,7 +65,7 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
    state file is missing or unreadable (`baseline=true` in the `RESULT:` line). To see every
    issue still flagged, add `--full`, which leaves the state file alone
    ([ADR-161](../../../docs/adr/161-maintenance-routines-report-what-changed.md)).
-2. Report the script output per repo: how many orphan issues were added (vs. attempted — a
+2. Report the script output per repo: how many orphan items (issues and PRs) were added (vs. attempted — a
    partial failure shows as `Added M/N ... (K failed)`), and the per-issue list it printed
    (the exact `gh project item-edit` commands for each, under its own `Repo: <name>` heading).
    Don't re-list issues it summarized as unchanged.

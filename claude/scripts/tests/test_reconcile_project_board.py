@@ -488,7 +488,7 @@ def test_is_truncated() -> str:
 def test_render_report_adds_and_lists_commands() -> str:
     orphans = [{"number": 434, "url": f"https://github.com/{REPO}/issues/434", "title": "audit issue", "item_id": "PVTI_434"}]
     report = render_report(orphans, [], CONFIG, dry_run=False)
-    assert "Added 1 orphan issue(s) to project 3:" in report
+    assert "Added 1 orphan item(s) to project 3:" in report
     assert "#434 missing: Impact, Why" in report, "a just-added orphan needs both fields"
     # Emits the edit COMMANDS targeting the real item id...
     assert "--id PVTI_434" in report
@@ -505,7 +505,7 @@ def test_render_report_adds_and_lists_commands() -> str:
 def test_render_report_dry_run() -> str:
     orphans = [{"number": 447, "url": f"https://github.com/{REPO}/issues/447", "title": "t"}]  # no item_id
     report = render_report(orphans, [], CONFIG, dry_run=True)
-    assert "Would add 1 orphan issue(s)" in report
+    assert "Would add 1 orphan item(s)" in report
     assert "(add to the board first, then set fields)" in report, "no item id yet in dry-run"
     assert "RESULT: orphans_added=0 add_failed=0 needs_attention=1 dry_run=true" in report
     return "dry-run reports would-add orphans, sets nothing, RESULT shows orphans_added=0 dry_run=true"
@@ -513,7 +513,7 @@ def test_render_report_dry_run() -> str:
 
 def test_render_report_all_clean() -> str:
     report = render_report([], [], CONFIG, dry_run=False)
-    assert "No orphan issues" in report
+    assert "No orphan items" in report
     assert "All open board issues have their required fields set." in report
     assert "RESULT: orphans_added=0 add_failed=0 needs_attention=0 dry_run=false" in report
     return "no orphans + no gaps -> clean report, needs_attention=0"
@@ -538,7 +538,7 @@ def test_render_report_partial_add_failure() -> str:
         {"number": 435, "url": f"https://github.com/{REPO}/issues/435", "title": "b", "item_id": None},
     ]
     report = render_report(orphans, [], CONFIG, dry_run=False)
-    assert "Added 1/2 orphan issue(s) to project 3 (1 failed):" in report
+    assert "Added 1/2 orphan item(s) to project 3 (1 failed):" in report
     assert "#435  b  [ADD FAILED - re-run]" in report
     assert "RESULT: orphans_added=1 add_failed=1 needs_attention=2 dry_run=false" in report
     return "a partial add failure shows in both the header and RESULT.add_failed, not just the per-item flag"
