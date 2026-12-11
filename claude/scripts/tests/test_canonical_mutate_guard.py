@@ -1405,6 +1405,57 @@ def test_main_blocks_mutating_command_from_canonical_root() -> str:
             "stderr, saying the command did not run and naming the branch in its remedy")
 
 
+def test_blocked_commit_says_how_to_carry_edits_over() -> str:
+    """dev-env#1538: a blocked commit's remedy says how to move the session's own uncommitted
+    edits into the new worktree, and to leave other edits alone; a blocked `checkout -b` has no
+    edits to carry, so it doesn't. Each carry-over command the message gives must itself pass the
+    guard from the canonical checkout, or the remedy would just be blocked again."""
+    carry = "The edits you meant to commit are uncommitted in this checkout"
+    leave = "Leave alone any changed file you didn't edit"
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "canonical-repo"
+        other = Path(tmp) / "other-repo"
+        for r in (repo, other):
+            r.mkdir()
+            _init_throwaway_repo(r)
+
+        def reason_for(command: str, cwd: Path) -> str:
+            proc = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                              "tool_input": {"command": command}, "cwd": str(cwd)})
+            if proc.returncode != 2:
+                raise AssertionError(f"{command!r}: expected exit 2, got {proc.returncode}. "
+                                     f"stderr={proc.stderr!r}")
+            return json.loads(proc.stderr)["reason"]
+
+        commits = (reason_for("git commit -m 'tidy'", repo),
+                   reason_for(f"git -C {repo.as_posix()} commit -m 'tidy'", other))
+        for reason in commits:
+            for want in (carry, leave, "Run the last command only after the apply succeeds"):
+                if want not in reason:
+                    raise AssertionError(f"commit block missing {want!r}: {reason!r}")
+        branch = reason_for("git checkout -b some-branch", repo)
+        for unwanted in (carry, leave, ".patch"):
+            if unwanted in branch:
+                raise AssertionError(f"checkout -b block has {unwanted!r}: {branch!r}")
+
+        lines = [ln.strip() for ln in commits[0].splitlines()]
+        start = next(i for i, ln in enumerate(lines) if ln.startswith(carry))
+        cmds = [ln for ln in lines[start + 1:start + 4] if ln.startswith("git ")]
+        status = [ln for ln in lines if "status --short" in ln]
+        if len(cmds) != 3 or not status:
+            raise AssertionError(f"expected 3 carry-over commands and a status hint: {lines!r}")
+        cmds.append(f"git -C {repo.as_posix()} status --short")
+        for cmd in cmds:
+            filled = cmd.replace("<your-paths>", "a.txt b.txt").replace("<name>", "tidy")
+            proc = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                              "tool_input": {"command": filled}, "cwd": str(repo)})
+            if proc.returncode != 0:
+                raise AssertionError(f"carry-over command {filled!r} is blocked by the guard: "
+                                     f"exit {proc.returncode}, stderr={proc.stderr!r}")
+    return ("a blocked commit (ambient and through -C) names a carry-over the guard allows and "
+            "says to leave others' edits alone; a blocked checkout -b doesn't")
+
+
 def test_main_allows_commit_in_cloud_session() -> str:
     """dev-env#1545: a cloud session (CLAUDE_CODE_REMOTE=true) has its machine to itself, so a
     commit in an attached clone (a plain checkout) is allowed. Any other value still blocks."""
@@ -2508,6 +2559,7 @@ def test_main_wiring_shares_one_toplevel_resolution_for_cwd() -> str:
 def main_e2e() -> list:
     return [
         ("main() blocks mutating command from canonical root", test_main_blocks_mutating_command_from_canonical_root),
+        ("a blocked commit says how to carry edits over (dev-env#1538)", test_blocked_commit_says_how_to_carry_edits_over),
         ("main() allows a commit in a cloud session's plain clone (dev-env#1545)", test_main_allows_commit_in_cloud_session),
         ("_branch_hint names only a branch the command creates (dev-env#1505)", test_branch_hint_names_only_a_branch_the_command_creates),
         ("main() allows read-only command from canonical root", test_main_allows_readonly_command_from_canonical_root),
