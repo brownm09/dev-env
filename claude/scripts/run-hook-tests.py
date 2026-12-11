@@ -541,7 +541,11 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
         return run_with_retries(runner, args.max_retries, on_attempt=_make_on_attempt(p.name))
 
     if args.jobs > 1:
-        print(f"Running {args.jobs} test files at a time.", flush=True)
+        print(
+            f"Running {args.jobs} test files at a time; each prints when it finishes, "
+            "and the summary lists them in discovery order.",
+            flush=True,
+        )
     results = run_files(to_run, _run_file, args.jobs, lambda block: print(block, flush=True))
     # Counted in discovery order, so the summary's lists don't depend on finish order.
     for p, (status, _elapsed, _output, retries_used) in zip(to_run, results):
