@@ -14,6 +14,14 @@ This is the engine behind ``.github/workflows/hook-tests.yml`` (windows-latest,
     py -3 claude/scripts/run-hook-tests.py            # run the whole suite
     py -3 claude/scripts/run-hook-tests.py --list     # just list what would run
     py -3 claude/scripts/run-hook-tests.py --timeout 600
+    py -3 claude/scripts/run-hook-tests.py --serial   # one file at a time, old order
+
+**Parallelism** (``--jobs N``, dev-env#843): up to N test files run at once,
+default the CPU count capped at 4; ``--serial`` is ``--jobs 1``. Each file's
+lines are held until it finishes and printed whole, so they never interleave,
+and the summary's counts and lists follow discovery order whatever the finish
+order. A file that can't share the machine with others would go on a documented
+serial list; none has needed one (three runs each way, dev-env#843).
 
 Discovery is glob-based on purpose: a new ``test_*.py`` or a new ``*.sh`` in
 either dedicated test directory is picked up automatically, so the runner covers
@@ -59,12 +67,14 @@ from __future__ import annotations
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import _test_slot
 import argparse
+import concurrent.futures
 import functools
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -100,6 +110,10 @@ _SELF_SKIP_RE = re.compile(r"(?m)^\s*SKIP:")
 
 DEFAULT_TIMEOUT_SECONDS = 300
 DEFAULT_MAX_RETRIES = 2
+# The issue's cap (dev-env#843): a test file can itself launch dozens of processes.
+MAX_DEFAULT_JOBS = 4
+# Held for every line printed while files run, so two files' output never interleaves.
+PRINT_LOCK = threading.Lock()
 
 
 def _discover(dirs, pattern, name_ok):
@@ -356,7 +370,31 @@ def _parse_args(argv):
         action="store_true",
         help="List the tests that would run (and any runner-skips), then exit.",
     )
-    return ap.parse_args(argv)
+    ap.add_argument(
+        "--jobs",
+        type=int,
+        default=default_jobs(os.cpu_count()),
+        help=(
+            "Run up to N test files at once (default: the CPU count, at most "
+            f"{MAX_DEFAULT_JOBS})."
+        ),
+    )
+    ap.add_argument(
+        "--serial",
+        action="store_true",
+        help="Run one file at a time in discovery order; the same as --jobs 1.",
+    )
+    args = ap.parse_args(argv)
+    if args.serial:
+        args.jobs = 1
+    if args.jobs < 1:
+        ap.error("--jobs must be at least 1")
+    return args
+
+
+def default_jobs(cpu_count) -> int:
+    """Default ``--jobs``: the CPU count, at most ``MAX_DEFAULT_JOBS``, at least 1."""
+    return max(1, min(cpu_count or 1, MAX_DEFAULT_JOBS))
 
 
 def _make_stdout_crash_proof():
@@ -428,6 +466,42 @@ def main(argv=None) -> int:
         return _run_suite(args, bash_bin, to_run, runner_skipped)
 
 
+def result_block(name, status, elapsed, output, retries_used) -> str:
+    """The lines one finished test file prints, as one string (no trailing newline)."""
+    retry_suffix = f"  [retried {retries_used}x]" if retries_used else ""
+    if status == "pass":
+        return f"PASS  {name:<42}  ({elapsed:5.1f}s){retry_suffix}"
+    if status == "skip":
+        first = next((ln.strip() for ln in output.splitlines() if ln.strip()), "SKIP")
+        return f"SKIP  {name:<42}  (env: {first})"
+    lines = [f"FAIL  {name:<42}  ({elapsed:5.1f}s){retry_suffix}", "      " + "-" * 66]
+    lines += [f"      | {line}" for line in (output or "").rstrip().splitlines()]
+    lines.append("      " + "-" * 66)
+    return "\n".join(lines)
+
+
+def run_files(paths, run_file, jobs: int, emit):
+    """Run ``run_file(path)`` for every path, ``jobs`` at a time, and return the
+    results in ``paths`` order whatever order they finish in (dev-env#843).
+
+    ``run_file`` returns ``(status, elapsed, output, retries_used)``. ``emit`` is
+    called once per finished file with its whole ``result_block``, under
+    ``PRINT_LOCK``, so two files' lines never interleave. Threads are enough: each test is its own
+    subprocess, and the threads only wait on it. ``jobs`` of 1 is the old serial
+    run, in discovery order.
+    """
+    def _one(path):
+        result = run_file(path)
+        with PRINT_LOCK:
+            emit(result_block(path.name, *result))
+        return result
+
+    if jobs <= 1:
+        return [_one(p) for p in paths]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        return list(pool.map(_one, paths))
+
+
 def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
     """Run every discovered test and print the summary; returns the exit code."""
     passed = failed = skipped = 0
@@ -444,34 +518,30 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
         def _cb(attempt_index, status, elapsed, output, is_final):
             if is_final:
                 return
-            print(
-                f"RETRY {name:<42}  (attempt {attempt_index + 1} failed, "
-                f"{elapsed:5.1f}s; retrying)",
-                flush=True,
-            )
+            with PRINT_LOCK:
+                print(
+                    f"RETRY {name:<42}  (attempt {attempt_index + 1} failed, "
+                    f"{elapsed:5.1f}s; retrying)",
+                    flush=True,
+                )
         return _cb
 
-    for p in to_run:
+    def _run_file(p):
         runner = functools.partial(_run_one, p, bash_bin, args.timeout)
-        status, elapsed, output, retries_used = run_with_retries(
-            runner, args.max_retries, on_attempt=_make_on_attempt(p.name)
-        )
-        retry_suffix = f"  [retried {retries_used}x]" if retries_used else ""
+        return run_with_retries(runner, args.max_retries, on_attempt=_make_on_attempt(p.name))
+
+    if args.jobs > 1:
+        print(f"Running {args.jobs} test files at a time.", flush=True)
+    results = run_files(to_run, _run_file, args.jobs, lambda block: print(block, flush=True))
+    # Counted in discovery order, so the summary's lists don't depend on finish order.
+    for p, (status, _elapsed, _output, retries_used) in zip(to_run, results):
         if status == "pass":
-            print(f"PASS  {p.name:<42}  ({elapsed:5.1f}s){retry_suffix}", flush=True)
             passed += 1
             if retries_used:
                 flaky.append((p.name, retries_used))
         elif status == "skip":
-            first = next((ln.strip() for ln in output.splitlines() if ln.strip()), "SKIP")
-            print(f"SKIP  {p.name:<42}  (env: {first})", flush=True)
             skipped += 1
         else:  # fail
-            print(f"FAIL  {p.name:<42}  ({elapsed:5.1f}s){retry_suffix}", flush=True)
-            print("      " + "-" * 66, flush=True)
-            for line in (output or "").rstrip().splitlines():
-                print(f"      | {line}", flush=True)
-            print("      " + "-" * 66, flush=True)
             failed += 1
             failures.append(p.name)
             if retries_used:
