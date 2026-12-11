@@ -14,9 +14,10 @@ on:
     branches: [main]
 
 # Least privilege: read-only, and deliberately NO gh token in the job env. The
-# network-dependent gates (test-get-project-item.sh) and the shellcheck gate then
-# self-SKIP (exit 0 with a "SKIP:" line) rather than run -- the runner reports
-# those as non-failing environment skips.
+# network-dependent gates (test-get-project-item.sh) and, on the Windows job, the
+# shellcheck gate then self-SKIP (exit 0 with a "SKIP:" line) rather than run --
+# the runner reports those as non-failing environment skips. The Linux job runs
+# the shellcheck gate (dev-env#1062).
 permissions:
   contents: read
 
@@ -137,6 +138,11 @@ jobs:
 
       - name: Lint the cloud setup script
         run: shellcheck claude/cloud/setup.sh
+
+      # The Windows job can't install shellcheck, so run-shellcheck.sh self-skips
+      # there; this image ships it, so the gate runs here on every PR (dev-env#1062).
+      - name: Run the shellcheck gate
+        run: bash claude/scripts/tests/run-shellcheck.sh
 
       - name: Run the cloud tests
         run: |

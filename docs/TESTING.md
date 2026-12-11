@@ -87,7 +87,9 @@ For a one-line navigational map of the older tests, see
    (the tree is error-clean as of 2026-06-07); pre-existing warnings/info are printed advisorily and
    not gated. SKIPs (exit 0) with an install hint when `shellcheck` is absent — it is not installed by
    default here and `choco install shellcheck` needs an elevated shell, so set `SHELLCHECK_BIN` to a
-   [portable binary](https://github.com/koalaman/shellcheck/releases) to run it locally.
+   [portable binary](https://github.com/koalaman/shellcheck/releases) to run it locally. It skips on
+   the Windows CI job too, but runs on every PR in the Linux job (`Cloud bootstrap tests (linux)`,
+   step "Run the shellcheck gate"), whose image ships shellcheck (dev-env#1062).
 
    ```bash
    bash claude/scripts/tests/run-shellcheck.sh
