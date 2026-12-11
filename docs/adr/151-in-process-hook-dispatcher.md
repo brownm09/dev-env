@@ -126,18 +126,28 @@ per event. The PostToolUse behavior above is unchanged.
 2. **Context is carried per event, as each event delivered it.** On UserPromptSubmit a handler's plain
    stdout and its `hookSpecificOutput.additionalContext` both reached Claude, so both are joined into
    one `additionalContext` in one JSON object, which also escapes plain text that used to cross the
-   pipe raw. On Stop plain stdout never reached Claude, so it stays unseen, and only
-   `additionalContext` is carried. A block (exit 2 with stderr, or JSON `decision: "block"`) from any
-   handler blocks, with every blocking handler's text joined: exit 2 with stderr when nothing else
-   needs carrying, else the JSON `decision: "block"` form, so the user's `systemMessage`s survive. On
-   UserPromptSubmit a block rejects the prompt, so the others' context is dropped, as it was when each
-   ran as its own hook.
+   pipe raw. On Stop plain stdout never reached Claude, so it stays unseen, and `hookSpecificOutput` is
+   reported as not carried: `_hookout` gives Stop no model context, and no Stop handler emits it, so
+   nothing rides in the same object as a block. A block (exit 2, or JSON `decision: "block"`) from any
+   handler blocks, with every blocking handler's text joined, and a block with an empty reason still
+   blocks under a placeholder naming the handler, as its exit 2 did on its own: exit 2 with stderr when
+   nothing else needs carrying, else the JSON `decision: "block"` form, so the user's `systemMessage`s
+   survive. On UserPromptSubmit a block rejects the prompt, so the others' context is dropped, as it was
+   when each ran as its own hook.
 3. **Fail direction is unchanged from separate hooks.** The Stop gates (`stop-tile-enumeration-gate`,
    `stop-journal-stub-checkpoint`, `stop-experiment-verdict-gate`) block by exit 2 or JSON, which the
    dispatcher carries; a handler that crashes (exit 1) becomes a warning and does not block, exactly as
-   an exit 1 from its own hook did not. A crash of the dispatcher itself exits 0 and would drop a
-   block, as Decision 5 accepts for advisory groups; these gates already fail open on their own
-   errors, so the group fails in the same direction its members do.
+   an exit 1 from its own hook did not. A crash of the dispatcher itself exits 0 and drops any block,
+   as Decision 5 accepts for advisory groups; these gates already fail open on their own errors, so
+   the group fails in the same direction its members do. It says so in a `systemMessage`, so a lost
+   gate is seen rather than read as "no gate fired".
+   **A handler that has ended is kept, even past its own budget.** The handlers now share one
+   interpreter, so a Stop gate can run past its 10 s budget because of its siblings' transcript work,
+   not its own. Three gates record that they fired before writing their block, so dropping a late
+   block would lose it for good, whereas Claude Code killed a late hook before it got that far. The
+   budget therefore only bounds how long the dispatcher waits: anything that has ended when the
+   waiting ends (at most the largest budget, inside the command's timeout) is kept, and only a
+   handler still running is dropped.
 4. **One background hook stays separate.** `worktree-npm-install.py` is wired `async` with an
    1800-second timeout, which a synchronous dispatcher command can't carry, so it stays its own
    command: 15 UserPromptSubmit hooks are dispatched, not all 16.
@@ -154,15 +164,17 @@ per event. The PostToolUse behavior above is unchanged.
 7. **Output size.** Claude Code caps each hook's output at 10,000 characters (beyond that it saves the
    text to a file and shows a 2,000-character preview), and merged handlers now share one cap. Over the
    last 1,174 prompts on ANGSTROM-B the combined UserPromptSubmit context peaked at 5,955 characters;
-   the dispatcher adds a warning to the user if a joined `reason` or `additionalContext` ever passes
-   the cap.
+   the dispatcher adds a warning to the user if a joined `reason`, `additionalContext` or
+   `systemMessage` ever passes the cap.
 8. **A stale canonical degrades, it doesn't break.** If the shared settings land before the scripts do,
    an old dispatcher reads `--event` and the event name as two handler paths, warns that they are
    missing, and combines the rest as PostToolUse until the pull brings the new dispatcher. Since
    `~/.claude/scripts` and the settings source come from the same canonical pull, the window is one
    prompt at most.
 9. **Measurement.** Pre-registered on dev-env#851 before any run (issuecomment-7606774674); the
-   results are in the stage 2 PR's Testing section.
+   results are in the stage 2 PR's Testing section. Per-handler headroom against each budget under
+   the shared interpreter is read after merge from the `hook-timing-report.py` duration lines, with
+   the production measurement.
 
 **Alternative rejected:** a separate dispatcher script per event. It would duplicate the threading,
 routing and budget logic stage 1 tested, for a difference that is only in how output is combined.

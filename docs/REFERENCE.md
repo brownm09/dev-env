@@ -482,10 +482,15 @@ and the 7 Stop hooks are each wired as one command, `hook-dispatch.py --event <e
 its handlers finish. `--event` selects how output combines: on UserPromptSubmit a handler's plain
 stdout and its `hookSpecificOutput.additionalContext` are joined into one `additionalContext`, and a
 block (which rejects the prompt) drops the others' context, as before; on Stop every blocking
-handler's text is kept in the joined `reason`, a crash is a warning that never blocks, and plain
-stdout stays unseen, as it always was there. Because Claude Code caps each hook's context at 10,000
-characters, the dispatcher warns the user when the joined context passes it (measured over 1,174
-prompts before the change: at most 5,955). Each handler sees a one-entry `sys.argv`, as it did as
+handler's text is kept in the joined `reason`, a block with an empty reason still blocks, a crash is
+a warning that never blocks, plain stdout stays unseen, as it always was there, and
+`hookSpecificOutput` is reported, not carried (`_hookout` gives Stop no model context). A handler
+that finishes past its own budget while a slower sibling is still awaited is kept, so a Stop gate
+that has already recorded that it fired can't lose its block. Because Claude Code caps each hook's
+output at 10,000 characters, the dispatcher warns the user when the joined `reason`,
+`additionalContext` or `systemMessage` passes it (measured over 1,174 prompts before the change:
+context at most 5,955). If the dispatcher itself crashes it fails open with a `systemMessage`
+saying so. Each handler sees a one-entry `sys.argv`, as it did as
 its own hook. Rollback is restoring the per-handler commands in `claude/settings.shared.json`
 ([ADR-151 Amendment 1](adr/151-in-process-hook-dispatcher.md), dev-env#1179).
 
