@@ -38,11 +38,12 @@ Six checks:
    to it, never force-pushing over it. Reads the last fetch's remote-tracking ref, so
    no network call.
 
-Checks 4, 5 and 6 are the only ones that also run in Claude-managed worktree
-sessions: those write stubs into the canonical via `git -C`, so they are
-exactly who needs the warning (and who benefits from the auto-recovery),
-whereas checks 1-3 concern the canonical's own housekeeping and would be
-noise there.
+Checks 2, 4, 5 and 6 also run in Claude-managed worktree sessions: those write
+stubs into the canonical via `git -C`, so they are exactly who needs the warning
+(and who benefits from the auto-recovery). Check 2 reports, together with the open
+engineering-journal PRs, as one "incomplete journals" message, which every session
+gets once (dev-env#1571). Checks 1 and 3 concern the canonical's own housekeeping
+and stay out of worktree sessions.
 
 Exit 0 always — never block the user's prompt (advisory hook, fails open).
 Stdout is injected as context Claude sees before processing the user's message.
@@ -277,6 +278,47 @@ def unmerged_draft_branches() -> list[str]:
     return sorted(
         [d for d in remote_dates if d != TODAY and d not in merged],
         reverse=True,
+    )
+
+
+def open_journal_prs() -> list[str] | None:
+    """Open engineering-journal PRs as `#N title (head)` strings; None when `gh` fails, so the
+    caller can leave them out rather than claim there are none (dev-env#1571)."""
+    try:
+        result = subprocess.run(
+            ["gh", "pr", "list", "--repo", "brownm09/engineering-journal", "--state", "open",
+             "--json", "number,title,headRefName"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=min(10, seconds_left()),
+            check=True,
+        )
+        prs = json.loads(result.stdout)
+        return [f"#{pr['number']} {pr['title']} ({pr['headRefName']})"
+                for pr in sorted(prs, key=lambda pr: pr["number"])]
+    except Exception:
+        return None
+
+
+def format_incomplete_journals(unmerged: list[str], prs: list[str] | None) -> str | None:
+    """The incomplete-journals advisory, worded after claude/CLAUDE.md's "Flag incomplete
+    journals" rule (dev-env#1153), or None when there is nothing to name. Pure."""
+    parts = []
+    if unmerged:
+        parts.append(
+            f"draft branch(es) with no composed journal on main: {', '.join(unmerged)} "
+            f"(each never composed, or composed but never merged via a PR)"
+        )
+    if prs:
+        parts.append(f"open engineering-journal PR(s): {'; '.join(prs)}")
+    if not parts:
+        return None
+    suggest = f" Suggest /journal-compose {unmerged[0]} (and any other date listed) in a dedicated session;" \
+        f" it skips any project already composed for that date." if unmerged else ""
+    return (
+        f"[journal-hook] Incomplete journals: {'; '.join(parts)}. Tell the user once at the "
+        f"next pause, naming each.{suggest} Then carry on: never compose, merge or ask."
     )
 
 
@@ -877,7 +919,7 @@ def main() -> None:
     hook_data = json.loads(raw) if raw else {}
     session_id = hook_data.get("session_id", "")
 
-    # Checks 1-3 stay suppressed in Claude-managed worktree sessions — they concern the
+    # Checks 1 and 3 stay suppressed in Claude-managed worktree sessions — they concern the
     # canonical's own housekeeping and are only actionable from a main-checkout session.
     # Check 4 (day rollover) is NOT suppressed: worktree sessions write journal stubs into
     # the canonical via `git -C` just like any other session, so they are exactly who needs
@@ -921,6 +963,19 @@ def main() -> None:
         if rollover_flag is not None:
             touch_flag(rollover_flag)
 
+    # Check 2 plus open journal PRs (dev-env#1571): every session, worktree or not, hears once
+    # which journals are incomplete. Its own sentinels: a quiet run re-arms on age like the
+    # others, so a day that becomes incomplete mid-session is still caught, but once the list
+    # has been told, the session is not told again.
+    incomplete_flag = SCRATCH / f"journal_hook_incomplete_{session_id}.flag" if session_id else None
+    told_flag = SCRATCH / f"journal_hook_incomplete_told_{session_id}.flag" if session_id else None
+    if incomplete_flag is None or not (told_flag.exists() or flag_fresh(incomplete_flag)):
+        incomplete = format_incomplete_journals(unmerged_draft_branches(), open_journal_prs())
+        if incomplete:
+            messages.append(incomplete)
+        if incomplete_flag is not None:
+            touch_flag(told_flag if incomplete else incomplete_flag)
+
     if in_worktree:
         emit(messages)
         sys.exit(0)
@@ -940,20 +995,6 @@ def main() -> None:
             f"the engineering journal draft from {artifact_date} was never composed. "
             f"Mention this to the user at a natural pause and suggest running /journal-compose "
             f"in a dedicated session. Do not defer or interrupt the user's current request."
-        )
-
-    unmerged = unmerged_draft_branches()
-    if unmerged:
-        dates_str = ", ".join(unmerged)
-        # Wording tracks the predicate exactly: unmerged_draft_branches() returns dates with
-        # NO composed file on main, which covers two states the old text conflated (it
-        # asserted "these branches have composed journal files", the opposite of the filter).
-        # /journal-compose handles both — it skips a project already composed for that date.
-        messages.append(
-            f"[journal-hook] Draft branch(es) with no composed journal on main: {dates_str}\n"
-            f"Each was either never composed, or composed but never merged via a PR.\n"
-            f"Suggest running /journal-compose {unmerged[0]} (and any others listed) in a "
-            f"dedicated session; it skips any project already composed for that date."
         )
 
     late = late_commit_branches()
