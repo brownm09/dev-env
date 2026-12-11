@@ -405,7 +405,7 @@ def test_main_worktree_lists_open_journal_prs() -> str:
         msg = _run_main(WORKTREE_CWD, "sid-prs", Path(tmp), rollover=None, prs=prs)
         assert msg.count("[journal-hook]") == 1, f"branches and PRs share one message; got {msg!r}"
         for needle in ("2026-07-01", "#401 Compose 2026-07-02", "#402 Memory audit",
-                       "Tell the user once", "never compose, merge or ask"):
+                       "Tell the user once", "never compose, merge or ask on your own initiative", "brownm09/engineering-journal PR"):
             assert needle in msg, f"message must carry {needle!r}; got {msg!r}"
         only_prs = _run_main(WORKTREE_CWD, "sid-prs-only", Path(tmp), rollover=None, unmerged=(), prs=prs)
         assert "#401" in only_prs and "/journal-compose" not in only_prs, \
@@ -418,7 +418,7 @@ def test_main_gh_failure_fails_open() -> str:
         silent = _run_main(WORKTREE_CWD, "sid-gh-fail", Path(tmp), rollover=None, unmerged=(), prs=None)
         assert silent == "", f"a failed gh with no draft branches must print nothing; got {silent!r}"
         branches = _run_main(WORKTREE_CWD, "sid-gh-fail-2", Path(tmp), rollover=None, prs=None)
-        assert "2026-07-01" in branches and "open engineering-journal PR" not in branches, branches
+        assert "2026-07-01" in branches and "engineering-journal PR" not in branches, branches
     return "a failed gh leaves the PRs out and still reports the draft branches"
 
 

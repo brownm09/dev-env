@@ -315,14 +315,14 @@ def format_incomplete_journals(unmerged: list[str], prs: list[str] | None) -> st
             f"(each never composed, or composed but never merged via a PR)"
         )
     if prs:
-        parts.append(f"open engineering-journal PR(s): {'; '.join(prs)}")
+        parts.append(f"open brownm09/engineering-journal PR(s): {'; '.join(prs)}")
     if not parts:
         return None
     suggest = f" Suggest /journal-compose {unmerged[0]} (and any other date listed) in a dedicated session;" \
         f" it skips any project already composed for that date." if unmerged else ""
     return (
         f"[journal-hook] Incomplete journals: {'; '.join(parts)}. Tell the user once at the "
-        f"next pause, naming each.{suggest} Then carry on: never compose, merge or ask."
+        f"next pause, naming each.{suggest} Then carry on: never compose, merge or ask on your own initiative; a user who asks you to merge decides."
     )
 
 
