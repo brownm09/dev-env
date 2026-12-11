@@ -157,7 +157,7 @@ LAUNCHED_COMMAND_RE = re.compile(
     r"^pyw -3 " + re.escape(wiring.LAUNCHER_PATH) + " "
     + r"(?:(?!" + re.escape(wiring.SCRIPTS_PREFIX + wiring.DISPATCHER_NAME) + r"$)" + _SCRIPT_TOKEN
     + r"|" + re.escape(wiring.SCRIPTS_PREFIX + wiring.DISPATCHER_NAME)
-    + r"(?: --event (?:UserPromptSubmit|Stop|PostToolUse))?(?: " + _SCRIPT_TOKEN + r")+)$"
+    + r"(?: --event (?:UserPromptSubmit|Stop))?(?: " + _SCRIPT_TOKEN + r")+)$"
 )
 # The event a dispatcher command combines for (dev-env#1179); none means PostToolUse.
 _DISPATCH_EVENT_RE = re.compile(r" --event (\S+)")

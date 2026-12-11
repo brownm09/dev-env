@@ -239,9 +239,10 @@ def test_parse_argv_event() -> str:
     assert hd.parse_argv(["a.py"]) == ("PostToolUse", ["a.py"], [])
     assert hd.parse_argv(["--event", UPS, "a.py"]) == (UPS, ["a.py"], [])
     assert hd.parse_argv(["--event", STOP, "a.py"]) == (STOP, ["a.py"], [])
-    event, args, warnings = hd.parse_argv(["--event", "Bogus", "a.py"])
-    assert (event, args) == ("PostToolUse", ["a.py"]) and "unknown --event 'Bogus'" in warnings[0], warnings
-    return "no --event is PostToolUse; UserPromptSubmit and Stop are read; an unknown one is reported"
+    for name in ("Bogus", "PostToolUse"):  # nothing is wired with an explicit PostToolUse
+        event, args, warnings = hd.parse_argv(["--event", name, "a.py"])
+        assert (event, args) == ("PostToolUse", ["a.py"]) and f"unknown --event {name!r}" in warnings[0], warnings
+    return "no --event is PostToolUse; UserPromptSubmit and Stop are read; any other name is reported"
 
 
 def test_prompt_plain_stdout_joined() -> str:
@@ -294,9 +295,29 @@ def test_stop_advisory_only_and_crash_does_not_block() -> str:
         "tokens logged\n\n[hook-dispatch] b failed (exit 1): boom "
         "(a crashed handler blocks nothing; its output was dropped)"
     ), body
-    body = json.loads(hd.combine([_Run("a", 0, stdout=_ctx("run the tests", STOP))], [], STOP)[0])
-    assert body == {"hookSpecificOutput": {"hookEventName": STOP, "additionalContext": "run the tests"}}, body
-    return "advisories become one systemMessage at exit 0, a crash is a warning, a Stop additionalContext is carried"
+    runs = [_Run("a", 0, stdout=_ctx("run the tests", STOP)), _Run("g", 2, stderr="[g] tile it")]
+    body = json.loads(hd.combine(runs, [], STOP)[0])
+    assert body == {
+        "decision": "block", "reason": "[g] tile it",
+        "systemMessage": "[hook-dispatch] a output keys not carried: hookSpecificOutput",
+    }, body  # _hookout gives Stop no model context, so nothing rides beside the block
+    return "advisories become one systemMessage at exit 0, a crash is a warning, Stop hookSpecificOutput is reported, not carried"
+
+
+def test_block_with_empty_reason_still_blocks() -> str:
+    for event in (STOP, UPS, "PostToolUse"):
+        out, err, code = hd.combine([_Run("g", 2, stderr="  \n")], [], event)
+        assert (out, code) == ("", 2) and err == "[hook-dispatch] g blocked with no reason.\n", (event, out, err, code)
+        out, err, code = hd.combine([_Run("g", 0, stdout=json.dumps({"decision": "block", "reason": ""}))], [], event)
+        assert (out, code) == ("", 2) and "g blocked with no reason" in err, (event, out, err, code)
+    return "exit 2 with empty stderr and decision:block with an empty reason both still block, on every event"
+
+
+def test_system_message_over_cap_is_reported() -> str:
+    big = json.dumps({"systemMessage": "y" * (hd.OUTPUT_CAP // 2 + 10)})
+    body = json.loads(hd.combine([_Run("a", 0, stdout=big), _Run("b", 0, stdout=big)], [], STOP)[0])
+    assert "systemMessage is over Claude Code's 10000-character cap" in body["systemMessage"], body["systemMessage"][-300:]
+    return "joined systemMessages past the per-hook cap are reported too"
 
 
 def test_context_over_cap_is_reported() -> str:
@@ -338,12 +359,24 @@ def test_end_to_end_prompt_argv_and_settings_rewrite() -> str:
         late = Path(tmp) / "late.py"
         late.write_text("import time\ntime.sleep(1)\nprint('[late] still ran')\n", encoding="utf-8")
         proc = _fire_event(UPS, [rewriter, argv_reader, late])
-        rewritten = json.loads(settings.read_text(encoding="utf-8"))
     assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
     context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert rewritten == {"hooks": {}}, rewritten
+    # Fails only for a dispatcher that re-reads its handler list from settings after start;
+    # this one never reads settings at all, which is the design this pins.
     assert context == "[rewriter] settings rewritten\n\n[argv-reader] 1 argv entries\n\n[late] still ran", context
-    return "after one handler rewrote settings, the others still ran from the argv read at start, each seeing a one-entry argv"
+    return "after one handler rewrote settings, the others still ran from argv, each seeing a one-entry argv"
+
+
+def test_end_to_end_late_gate_block_kept() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        gate = Path(tmp) / "gate.py"
+        gate.write_text("import sys, time\ntime.sleep(1.5)\nsys.stderr.write('[gate] tile it\\n')\nsys.exit(2)\n",
+                        encoding="utf-8")
+        slow = Path(tmp) / "slow.py"
+        slow.write_text("import time\ntime.sleep(3)\n", encoding="utf-8")
+        proc, _ = _fire([gate, slow], budgets={"gate": 1, "slow": 5})
+    assert (proc.returncode, proc.stderr) == (2, "[gate] tile it\n"), (proc.returncode, proc.stdout, proc.stderr)
+    return "a gate that blocks just past its own budget, while a sibling is still awaited, still blocks"
 
 
 def test_end_to_end_stop_block() -> str:
@@ -376,11 +409,14 @@ def main() -> int:
         ("UserPromptSubmit: additionalContext merged and carried", test_prompt_additional_context_merged_and_carried),
         ("UserPromptSubmit: systemMessage and block", test_prompt_system_message_and_block),
         ("Stop: blocks never lost", test_stop_blocks_never_lost),
-        ("Stop: advisories, crash, additionalContext", test_stop_advisory_only_and_crash_does_not_block),
+        ("Stop: advisories, crash, hookSpecificOutput not carried", test_stop_advisory_only_and_crash_does_not_block),
+        ("a block with an empty reason still blocks", test_block_with_empty_reason_still_blocks),
+        ("systemMessage over the cap is reported", test_system_message_over_cap_is_reported),
         ("context over the cap is reported", test_context_over_cap_is_reported),
         ("PostToolUse default unchanged", test_post_tool_use_default_unchanged),
         ("end to end: prompt argv and settings rewrite", test_end_to_end_prompt_argv_and_settings_rewrite),
         ("end to end: Stop block", test_end_to_end_stop_block),
+        ("end to end: a late gate's block is kept", test_end_to_end_late_gate_block_kept),
     ]
     failed = 0
     for name, fn in tests:

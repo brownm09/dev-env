@@ -17,11 +17,14 @@ Each handler keeps what it had as its own process:
   ``if __name__ == "__main__":`` block runs, including its own crash guard. It reads
   the same stdin payload. Its module globals are its own.
 - **Concurrency and its time budget.** Claude Code runs an event's hooks in parallel,
-  so each handler runs in its own thread. Its output counts only if it finished within
-  the timeout it had as a hook command (``BUDGET_SECONDS``), counted from the dispatch
-  start, as Claude Code's own timeout counted from its spawn. A handler that missed its
-  budget is dropped with a warning, as a killed hook got a timeout notice, and if one
-  is still running the process ends with ``os._exit`` rather than wait for it.
+  so each handler runs in its own thread. The dispatcher waits for each one up to the
+  timeout it had as a hook command (``BUDGET_SECONDS``), counted from the dispatch
+  start, as Claude Code's own timeout counted from its spawn. A handler still running
+  when the waiting ends is dropped with a warning, as a killed hook got a timeout
+  notice, and the process ends with ``os._exit`` rather than wait for it. A handler that
+  ran past its own budget but finished while a sibling was still being waited for is
+  kept: its output is complete, and a Stop gate has already recorded that it fired, so
+  dropping its block would lose it for good (dev-env#1179).
 - **Its streams.** ``sys.stdin``/``stdout``/``stderr`` are routed per thread to the
   handler's own buffers, and stay routed until the process exits, so a late handler
   never writes into the result. A child process inherits the real standard handles, as
@@ -31,9 +34,12 @@ Each handler keeps what it had as its own process:
   ``sys.modules`` stays this dispatcher; this records each kept handler's run time
   instead (ADR-106 Amendment 2). That run time now spans compiling the handler and its
   imports too, with no separate startup sample.
-- **Its fail direction.** Every handler wired through this today is advisory and fails
-  open, and so does the dispatcher: a missing handler file is skipped with the
-  launcher's own throttled warning (ADR-148), and anything unexpected here exits 0.
+- **Its fail direction.** A handler blocks exactly as it did as its own hook: the Stop
+  gates block by exit 2 or JSON, and a handler's crash is a warning that blocks nothing.
+  The dispatcher itself fails open: a missing handler file is skipped with the
+  launcher's own throttled warning (ADR-148), and anything unexpected here exits 0 with
+  a ``systemMessage`` saying so, which also drops any Stop gate's block in that run
+  (ADR-151 Amendment 1 item 3).
 
 The handlers' results are combined into the one output Claude Code reads:
 
@@ -46,11 +52,13 @@ The handlers' results are combined into the one output Claude Code reads:
 - neither: nothing, exit 0.
 
 That is the PostToolUse contract, used with no ``--event``. A leading
-``--event UserPromptSubmit`` or ``--event Stop`` (dev-env#1179) also carries context:
-UserPromptSubmit handlers' plain stdout and ``hookSpecificOutput.additionalContext`` are
-joined into one ``additionalContext``, dropped when a block rejects the prompt; on Stop,
-``additionalContext`` is carried and plain stdout stays unseen, as it always was there.
-Each handler sees a one-entry ``sys.argv``, as it did as its own hook.
+``--event UserPromptSubmit`` or ``--event Stop`` (dev-env#1179) selects that event's
+contract. On UserPromptSubmit, handlers' plain stdout and
+``hookSpecificOutput.additionalContext`` are joined into one ``additionalContext``,
+dropped when a block rejects the prompt. On Stop, plain stdout stays unseen, as it
+always was there, and ``hookSpecificOutput`` is reported, not carried (``_hookout``
+gives Stop no model context). A block with an empty reason still blocks. Each handler
+sees a one-entry ``sys.argv``, as it did as its own hook.
 
 A handler's exit 1 (an error its own guard missed) and any JSON key this cannot carry
 through become warnings instead of vanishing. See ADR-151 and its Amendment 1.
@@ -103,8 +111,8 @@ OUTPUT_CAP = 10_000
 
 # The JSON keys a handler's exit-0 output may carry; anything else is reported, not lost silently.
 _CARRIED_KEYS = {"systemMessage", "decision", "reason"}
-# UserPromptSubmit and Stop also carry hookSpecificOutput's additionalContext.
-_CONTEXT_CARRIED_KEYS = _CARRIED_KEYS | {"hookSpecificOutput"}
+# UserPromptSubmit also carries hookSpecificOutput's additionalContext.
+_PROMPT_CARRIED_KEYS = _CARRIED_KEYS | {"hookSpecificOutput"}
 
 
 class _Routed:
@@ -206,11 +214,12 @@ def _text(value):
 def read_output(run: HandlerRun, event: str = DEFAULT_EVENT) -> tuple:
     """``(block_text, system_message, context, warning)`` from a kept handler's own output.
 
-    ``context`` is text for Claude's context, read on UserPromptSubmit (plain stdout, or
-    ``hookSpecificOutput.additionalContext``) and on Stop (``additionalContext`` only: a
-    Stop hook's plain stdout never reached Claude), and always ``None`` on PostToolUse."""
+    ``context`` is text for Claude's context, read on UserPromptSubmit only (plain stdout,
+    or ``hookSpecificOutput.additionalContext``). A block with no reason text still
+    blocks, as it did as its own hook, with a placeholder naming the handler."""
+    no_reason = f"[hook-dispatch] {run.name} blocked with no reason."
     if run.code == 2:
-        return run.stderr.strip() or None, None, None, None
+        return run.stderr.strip() or no_reason, None, None, None
     if run.code != 0:
         last = run.stderr.strip().splitlines()[-1:] or [f"exit {run.code}"]
         return None, None, None, (
@@ -224,17 +233,17 @@ def read_output(run: HandlerRun, event: str = DEFAULT_EVENT) -> tuple:
     if not isinstance(data, dict):
         plain = run.stdout.strip() if event == "UserPromptSubmit" else ""
         return None, None, plain or None, None
-    block = data.get("reason") if data.get("decision") == "block" else None
-    carried = _CONTEXT_CARRIED_KEYS if event in CONTEXT_EVENTS else _CARRIED_KEYS
-    dropped = sorted(set(data) - carried)
+    block = (_text(data.get("reason")) or no_reason) if data.get("decision") == "block" else None
+    prompt = event == "UserPromptSubmit"
+    dropped = sorted(set(data) - (_PROMPT_CARRIED_KEYS if prompt else _CARRIED_KEYS))
     context = None
-    if event in CONTEXT_EVENTS and "hookSpecificOutput" in data:
+    if prompt and "hookSpecificOutput" in data:
         specific = data["hookSpecificOutput"]
         specific = specific if isinstance(specific, dict) else {}
         context = _text(specific.get("additionalContext"))
         dropped += [f"hookSpecificOutput.{k}" for k in sorted(set(specific) - {"hookEventName", "additionalContext"})]
     warning = f"[hook-dispatch] {run.name} output keys not carried: {', '.join(dropped)}" if dropped else None
-    return _text(block), _text(data.get("systemMessage")), context, warning
+    return block, _text(data.get("systemMessage")), context, warning
 
 
 def combine(runs: list, warnings: list, event: str = DEFAULT_EVENT) -> tuple:
@@ -276,11 +285,12 @@ def _combine_context_event(event: str, blocks: list, messages: list, contexts: l
     """
     reason = "\n\n".join(blocks)
     context = "" if (event == "UserPromptSubmit" and blocks) else "\n\n".join(contexts)
-    over = [name for name, text in (("reason", reason), ("additionalContext", context)) if len(text) > OUTPUT_CAP]
+    fields = (("reason", reason), ("additionalContext", context), ("systemMessage", "\n\n".join(messages)))
+    over = [name for name, text in fields if len(text) > OUTPUT_CAP]
     if over:
         messages = messages + [
             f"[hook-dispatch] {event} {', '.join(over)} is over Claude Code's {OUTPUT_CAP}-character "
-            "cap for one hook, so Claude sees only its first 2,000 characters and a file path."
+            "cap for one hook, so only its first 2,000 characters and a file path are shown."
         ]
     body = {}
     if blocks:
@@ -289,7 +299,7 @@ def _combine_context_event(event: str, blocks: list, messages: list, contexts: l
         body["systemMessage"] = "\n\n".join(messages)
     if context:
         body["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": context}
-    if blocks and len(body) == 2:
+    if blocks and not messages and not context:
         return "", _hookout.ascii_sanitize(reason) + "\n", 2
     if body:
         return json.dumps(body, ensure_ascii=True) + "\n", "", 0
@@ -300,11 +310,12 @@ def parse_argv(argv: list) -> tuple:
     """``(event, handler_args, warnings)`` from the dispatcher's arguments.
 
     A leading ``--event <name>`` names the event; without it the event is PostToolUse,
-    as stage 1 wired it. An unknown name is reported and treated as PostToolUse."""
+    as stage 1 wired it. The wiring lint rejects any other name in the shared settings;
+    the warning here covers a hand-edited live ``settings.json``, treated as PostToolUse."""
     if argv[:1] != ["--event"]:
         return DEFAULT_EVENT, argv, []
     name = argv[1] if len(argv) > 1 else ""
-    if name in CONTEXT_EVENTS or name == DEFAULT_EVENT:
+    if name in CONTEXT_EVENTS:
         return name, argv[2:], []
     return DEFAULT_EVENT, argv[2:], [f"[hook-dispatch] unknown --event {name!r}; combined as {DEFAULT_EVENT}."]
 
@@ -317,7 +328,8 @@ def main() -> None:
     warnings += missing
     runs = [HandlerRun(path) for path in paths]
     # Each handler sees argv as it did as its own hook: just a script name. Two read
-    # argv for their own command-line modes (routine-findings.py: any argument at all).
+    # argv for their own command-line modes: routine-findings.py (any argument at all)
+    # and awake-blocker.py (--watcher).
     sys.argv = sys.argv[:1]
 
     real_out, real_err = sys.__stdout__, sys.__stderr__
@@ -331,8 +343,8 @@ def main() -> None:
         threads.append(thread)
     for run, thread in zip(runs, threads):
         thread.join(max(0.0, start + run.budget - time.monotonic()))
-    for run in runs:  # one decision per handler, read once
-        run.kept = run.ended is not None and run.ended - start <= run.budget
+    for run in runs:  # one decision per handler, read once: anything that has ended is kept
+        run.kept = run.ended is not None
 
     for run in runs:
         if run.kept:
@@ -355,5 +367,11 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 -- fail open, but say so: a Stop gate's block is lost with it
+        try:
+            notice = f"[hook-dispatch] crashed ({type(exc).__name__}: {exc}); no hook in this run blocked or reported."
+            sys.__stdout__.write(json.dumps({"systemMessage": notice}, ensure_ascii=True) + "\n")
+            sys.__stdout__.flush()
+        except Exception:  # noqa: BLE001
+            pass
         sys.exit(0)
