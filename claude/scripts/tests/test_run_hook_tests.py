@@ -23,12 +23,14 @@ Enforcement & migration section.
 
 Run: py -3 claude/scripts/tests/test_run_hook_tests.py
 """
+import _thread
 import contextlib
 import importlib.util
 import io
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run-hook-tests.py"
@@ -512,6 +514,37 @@ def test_parallel_output_blocks_never_interleave():
             name = ln.split()[1]
             assert lines[i + 2] == f"      | ran {name}", "\n".join(lines[i:i + 4])
             assert lines[i + 1] == lines[i + 3] == "      " + "-" * 66, "\n".join(lines[i:i + 4])
+
+
+def test_parallel_interrupt_sets_stop():
+    # Ctrl-C reaches only the main thread; run_files must tell the workers.
+    def run_file(path):
+        if path == 0:
+            _thread.interrupt_main()  # what a real Ctrl-C does: the main thread gets it
+        time.sleep(0.2)
+        return ("pass", 0.2, "", 0)
+
+    try:
+        mod.run_files(list(range(6)), run_file, 2, lambda _block: None)
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("the interrupt was swallowed")
+    finally:
+        was_set = mod.STOP.is_set()
+        mod.STOP.clear()
+    assert was_set, "STOP was not set, so running workers would retry interrupted files"
+
+
+def test_stop_makes_a_failure_final():
+    # An interrupted child fails; once STOP is set it must not be run again.
+    calls = []
+    mod.STOP.set()
+    try:
+        result = mod.run_with_retries(lambda: calls.append(1) or ("fail", 0.1, "x"), 2)
+    finally:
+        mod.STOP.clear()
+    assert len(calls) == 1 and result == ("fail", 0.1, "x", 0), (calls, result)
 
 
 def test_jobs_flag_parsing_and_default():

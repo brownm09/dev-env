@@ -114,6 +114,8 @@ DEFAULT_MAX_RETRIES = 2
 MAX_DEFAULT_JOBS = 4
 # Held for every line printed while files run, so two files' output never interleaves.
 PRINT_LOCK = threading.Lock()
+# Set when the run is interrupted, so a worker starts no further retry.
+STOP = threading.Event()
 
 
 def _discover(dirs, pattern, name_ok):
@@ -337,7 +339,8 @@ def run_with_retries(run_one, max_retries: int, on_attempt=None):
     attempt = 0
     while True:
         status, elapsed, output = run_one()
-        is_final = status != "fail" or attempt >= max_retries
+        # STOP: the run was interrupted, so a failure is final (dev-env#843).
+        is_final = status != "fail" or attempt >= max_retries or STOP.is_set()
         if on_attempt is not None:
             on_attempt(attempt, status, elapsed, output, is_final)
         if is_final:
@@ -499,7 +502,14 @@ def run_files(paths, run_file, jobs: int, emit):
     if jobs <= 1:
         return [_one(p) for p in paths]
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        return list(pool.map(_one, paths))
+        try:
+            return list(pool.map(_one, paths))
+        except BaseException:
+            # Ctrl-C reaches only this thread. map cancels the queued files, but
+            # leaving the pool waits for the running ones, whose workers would
+            # retry the files the interrupt killed. STOP ends those retries.
+            STOP.set()
+            raise
 
 
 def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:

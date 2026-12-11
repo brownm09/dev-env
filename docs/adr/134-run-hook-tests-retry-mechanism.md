@@ -189,8 +189,12 @@ untouched.
    block under a lock, so two files never interleave. `RETRY` lines take the same lock.
    Counts and the summary's failed, flaky and skipped lists follow discovery order, not
    finish order, so two runs of the same tree print the same summary.
-4. **Retry is unchanged.** A file's retries run inside its own worker, so a retried file
-   still holds one job slot for all its attempts and is reported once.
+4. **Retry is unchanged, except after Ctrl-C.** A file's retries run inside its own worker,
+   so a retried file still holds one job slot for all its attempts and is reported once. A
+   Ctrl-C reaches only the main thread: the queued files are cancelled, but the workers still
+   running would retry the files the interrupt killed, each new attempt up to the timeout,
+   before the run could end. So the interrupt sets a stop flag, and with it set a failure is
+   final.
 5. **No serial list yet.** A file that cannot share the machine would go on a documented list
    run alone. On 2026-12-10, three serial and three `--jobs 4` full runs on a 16-core host all
    gave `145 passed, 3 skipped, 0 failed` with no retries; serial took 694 to 805 s, four jobs
