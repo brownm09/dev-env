@@ -566,7 +566,7 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
     if args.jobs > 1:
         print(
             f"Running {args.jobs} test files at a time; each prints when it finishes, "
-            "and the summary lists them in discovery order.",
+            "and the Failed: and Retried: lists keep discovery order.",
             flush=True,
         )
     results = run_files(to_run, _run_file, args.jobs, lambda block: print(block, flush=True))
