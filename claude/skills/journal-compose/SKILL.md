@@ -2083,8 +2083,8 @@ them would resurrect stale records (ADR-119's shard-resurrection failure).
 
 As soon as the replay prints, record its `BOTH_CHANGED` as the checkpoint's `both_changed`,
 `TILE_SHARD_KEPT` as `tile_shard_kept` and the `README_NOTE` lines of the `README_RESOLVED` paths
-as `readme_notes` (a list), using the Edit tool, so Step 11's PR body still has them after a
-compaction. Then set `PR_HEAD=compose/YYYY-MM-DD` and record it as `pr_head` once step 3's push
+as `readme_notes` (a list; `[]` when no README was resolved, so a `null` after a compaction means
+not yet recorded), using the Edit tool, so Step 11's PR body still has them after a compaction. Then set `PR_HEAD=compose/YYYY-MM-DD` and record it as `pr_head` once step 3's push
 succeeds, not before: a set `pr_head` tells a post-compaction recovery the compose branch is
 published.
 
@@ -2162,7 +2162,7 @@ Paths both branches changed (3-way merged or hand-reconciled, never overwritten)
 
 Tile shards written twice for one issue (later spawn kept): <TILE_SHARD_KEPT or "none">.
 
-READMEs resolved by date (each choice): <"none", or the README_NOTE lines for README_RESOLVED paths, without the `README_NOTE: ` prefix, one per line inside a ```text fence so quoted HTML comments and bold stay visible>.
+READMEs resolved by date (each choice): <"none", or the README_NOTE lines for README_RESOLVED paths, without the `README_NOTE: ` prefix, one per line inside a ```text fence so quoted HTML comments and bold stay visible; then "Carried by hand: <what, into which README>" or "Carried by hand: nothing">.
 
 Meta journal: <composed: sessions/meta/YYYY-MM-DD-<slug>.md (N triggers accepted, M rejected) | none: no meta triggers (real meta stubs composed: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">) | FAILED — <reason>; triggers not captured: <list>; meta journal from the real stubs alone: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">>.
 
