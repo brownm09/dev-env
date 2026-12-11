@@ -3115,7 +3115,11 @@ For a one-line navigational map of the older tests, see
     resilience case: a file of only invalid UTF-8 bytes degrades to the zero/None defaults instead of
     raising, so a corrupted subagent or session transcript no longer crashes `main()` before it can
     record anything (dev-env#804 — these two functions had no prior test coverage; kept to a smoke test
-    plus the new behavior rather than backfilling exhaustive pre-existing-behavior coverage). A `/review`
+    plus the new behavior rather than backfilling exhaustive pre-existing-behavior coverage).
+    `aggregate_session` also takes `last_turn_ts` as the newest assistant timestamp, not the last by
+    file position: `/compact` re-appends earlier records with their original timestamps, and a fixture
+    of two turns, a copy of the first and a `compact_boundary` pins the later turn's timestamp and a
+    turn count of 2 (dev-env#1566). A `/review`
     finding on PR #808 found the two functions had each pasted an identical try/except-around-open()+
     for-loop scaffold; both now consume the shared `_iter_file_lines_safely` generator instead, exercised
     only indirectly through these same two functions' tests (it has no behavior of its own beyond what
