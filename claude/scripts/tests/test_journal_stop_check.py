@@ -265,8 +265,10 @@ def test_archive_message_names_the_six_archive_criteria():
     assert "does not make this session archivable" in low, msg
     assert "detail-session-archive" in msg, msg
     for phrase in ("merged", "deploy", "github issue", "started or handed off",
-                   "composed", "child session"):
+                   "journal stub after its last pr merged", "child session"):
         assert phrase in low, f"missing {phrase!r}: {msg}"
+    # dev-env#1620: composing the day no longer counts toward criterion 5.
+    assert "composed" not in low, msg
     assert "archive this session now" not in low, msg
     return "archive reminder names the six archive criteria and links the rule"
 
