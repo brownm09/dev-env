@@ -290,7 +290,10 @@ def test_stop_advisory_only_and_crash_does_not_block() -> str:
     out, err, code = hd.combine(runs, [], STOP)
     body = json.loads(out)
     assert (err, code) == ("", 0) and "decision" not in body, body
-    assert body["systemMessage"] == "tokens logged\n\n[hook-dispatch] b failed (exit 1): boom", body
+    assert body["systemMessage"] == (
+        "tokens logged\n\n[hook-dispatch] b failed (exit 1): boom "
+        "(a crashed handler blocks nothing; its output was dropped)"
+    ), body
     body = json.loads(hd.combine([_Run("a", 0, stdout=_ctx("run the tests", STOP))], [], STOP)[0])
     assert body == {"hookSpecificOutput": {"hookEventName": STOP, "additionalContext": "run the tests"}}, body
     return "advisories become one systemMessage at exit 0, a crash is a warning, a Stop additionalContext is carried"

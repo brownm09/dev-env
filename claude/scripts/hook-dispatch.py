@@ -213,7 +213,10 @@ def read_output(run: HandlerRun, event: str = DEFAULT_EVENT) -> tuple:
         return run.stderr.strip() or None, None, None, None
     if run.code != 0:
         last = run.stderr.strip().splitlines()[-1:] or [f"exit {run.code}"]
-        return None, None, None, f"[hook-dispatch] {run.name} failed (exit {run.code}): {last[0]}"
+        return None, None, None, (
+            f"[hook-dispatch] {run.name} failed (exit {run.code}): {last[0]} "
+            "(a crashed handler blocks nothing; its output was dropped)"
+        )
     try:
         data = json.loads(run.stdout)
     except ValueError:
