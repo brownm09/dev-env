@@ -188,7 +188,8 @@ resolve_readme() {
           "$BASE_TMP" "$PREV_TMP" "$MAIN_TMP" "$MERGED_TMP" 2>&1)
   rc=$?
   out=${out//$'\r'/}
-  out=${out//$'\n'/; }
+  # " || " between regions: each note already uses "; " and its dropped text " / ".
+  out=${out//$'\n'/ || }
   if [ "$rc" -eq 0 ]; then
     cp "$MERGED_TMP" "$WT/$1" || return 1
     git -C "$WT" add -- "$1" || return 1

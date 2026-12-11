@@ -462,7 +462,9 @@ anything outside the regions changed on both sides in a way `merge-file` can't m
 dates are equal or one is missing; a side edited or removed an Entries row rather than only
 adding; both sides added a different row for the same date or journal file (the same day
 composed twice); `origin/main`'s rows are not oldest first; text sits before the dated
-paragraph in its section; or a region appears twice (two dated day paragraphs, a repeated
+paragraph in its section; the losing side changed other text in the day's section (an extra
+paragraph, the fixed progress-history pointer) that the winner lacks, which keeping the winner
+would silently drop; or a region appears twice (two dated day paragraphs, a repeated
 bullet, a bullet that continues onto another line, a "Where to start" line outside the day's
 section). A resolver crash is reported differently, as
 `RESOLVER ERROR`, so a bug isn't mistaken for a refusal. So a format change in engineering-journal that this module

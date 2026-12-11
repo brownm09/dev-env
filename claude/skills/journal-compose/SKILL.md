@@ -2039,13 +2039,14 @@ draft added placed among `origin/main`'s by date (after the last row dated on or
 where both sides replaced the same one-day block (a folder README's day paragraph with the rest
 of its section, "Where to start" included, a top-level project's
 `**Recent**`/`**Open:**`/`**Next:**` bullets, or the start-here block), the side with the later
-date is kept whole. Its `README_NOTE` names each choice and quotes, after `dropped:`, the text it
-left out. Check it is the right call: the
+date is kept whole. Its `README_NOTE` names each choice (one per region, separated by ` || `) and
+quotes, after `dropped:`, the text it left out. Check it is the right call: the
 later-dated side is the more current one only if each compose wrote that block from the state
 it saw, so if the earlier day's compose added something the later one lacks (an Open item, a
 "Where to start" pointer), carry it into the kept block by hand before committing. Any other
 conflict in the file, equal dates, an edited or removed Entries row, a different row each side
-added for the same day, or an `origin/main` table not oldest first, is refused: the README stays on `MANUAL_RECONCILE` with a `README_NOTE` saying why.
+added for the same day, other text in the day's section that only the losing side changed, or
+an `origin/main` table not oldest first, is refused: the README stays on `MANUAL_RECONCILE` with a `README_NOTE` saying why.
 A note reading `RESOLVER ERROR` means the resolver itself failed, not a refusal: reconcile that
 README by hand and file a dev-env issue against `_journal_readme_merge.py` with the note.
 

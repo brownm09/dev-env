@@ -6,7 +6,9 @@ Run: py -3 claude/scripts/tests/test_journal_readme_merge.py
 
 The fixtures follow the bounded README shapes engineering-journal#370 introduced. The known-bad
 side is every case that must refuse: an edited row, a misordered main table, equal dates, a
-both-sides change outside the known regions, and a second dated paragraph.
+both-sides change outside the known regions, a second dated paragraph, the same day composed
+twice (a different row for one date or journal file), text before the day block in its section,
+a region added twice, and a continued root bullet.
 """
 import os
 import subprocess
@@ -245,31 +247,70 @@ class ReviewShapes(unittest.TestCase):
 
     # Second review: text in the day's section but outside the old region merged line by line.
 
-    def test_losing_side_extra_paragraph_goes_with_its_block(self):
+    # A losing side's other text in the day's section can't merge beside the winner's block
+    # (second review) and mustn't vanish behind it (third review): it refuses.
+
+    def test_losing_side_extra_paragraph_refuses(self):
         base = folder(BASE_ROWS)
         draft = folder(BASE_ROWS, day="The 2026-12-09 day did D.\n\nDraft second paragraph.")
         main = folder(BASE_ROWS, day="The 2026-12-10 day did M.")
-        text, notes = m.merge("folder", base, draft, main)
-        self.assertIn("did M.", text)
-        self.assertNotIn("Draft second paragraph.", text)
-        self.assertIn("Draft second paragraph.", notes[0])
+        with self.assertRaises(m.Refuse) as cm:
+            m.merge("folder", base, draft, main)
+        self.assertIn("the draft changed text in the day's section", str(cm.exception))
 
-    def test_losing_side_paragraph_after_where_to_start_goes_with_it(self):
+    def test_winning_side_extra_paragraph_is_kept(self):
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS, day="The 2026-12-09 day did D.")
+        main = folder(BASE_ROWS, day="The 2026-12-10 day did M.\n\nMain second paragraph.")
+        text, _ = m.merge("folder", base, draft, main)
+        self.assertIn("Main second paragraph.", text)
+        self.assertNotIn("did D.", text)
+
+    def test_losing_side_paragraph_after_where_to_start_refuses(self):
         base = folder(BASE_ROWS)
         draft = folder(BASE_ROWS, day="The 2026-12-09 day did D.",
                        wts="**Where to start next session:** D.\n\nDraft trailing note.")
         main = folder(BASE_ROWS, day="The 2026-12-10 day did M.")
-        text, _ = m.merge("folder", base, draft, main)
-        self.assertNotIn("Draft trailing note.", text)
+        with self.assertRaises(m.Refuse):
+            m.merge("folder", base, draft, main)
 
-    def test_winner_does_not_get_the_losers_where_to_start_list(self):
+    def test_losers_where_to_start_list_refuses_rather_than_mixing(self):
         base = folder(BASE_ROWS)
         draft = folder(BASE_ROWS, day="The 2026-12-10 day did D.", wts="**Where to start next session:** D.")
         main = folder(BASE_ROWS, day="The 2026-12-09 day did M.",
                       wts="**Where to start next session:**\n\n- main item")
+        with self.assertRaises(m.Refuse):
+            m.merge("folder", base, draft, main)
+
+    def test_losing_side_pointer_fix_refuses(self):
+        # The fixed progress-history pointer sits in the day's section; a fix on the losing
+        # side would be replaced by the winner's stale copy.
+        base = folder(BASE_ROWS)
+        draft = folder(BASE_ROWS, day="The 2026-12-10 day did D.")
+        main = folder(BASE_ROWS, day="The 2026-12-09 day did M.").replace(
+            "Earlier paragraphs:", "Earlier Progress Summary paragraphs:")
+        with self.assertRaises(m.Refuse):
+            m.merge("folder", base, draft, main)
+
+    def test_wrapped_hash_line_does_not_end_the_section(self):
+        # `#1177 ...` at the start of a wrapped line is not a heading.
+        base = folder(BASE_ROWS, wts="**Where to start next session:** pick up, then\n#1177 stays open.")
+        draft = folder(BASE_ROWS, day="The 2026-12-10 day did D.",
+                       wts="**Where to start next session:** pick up d, then\n#1177 stays open.")
+        main = folder(BASE_ROWS, day="The 2026-12-09 day did M.",
+                      wts="**Where to start next session:** pick up m, then\n#1177 closed; start #1200.")
         text, _ = m.merge("folder", base, draft, main)
-        self.assertIn("**Where to start next session:** D.", text)
-        self.assertNotIn("main item", text)
+        self.assertIn("pick up d, then\n#1177 stays open.", text)
+        self.assertNotIn("#1200", text)
+
+    def test_level_four_where_to_start_heading_moves_with_its_day(self):
+        def f(day, ptr):
+            return (f"# P\n\nDesc.\n\n## Progress Summary\n\nThe {day} day did {day}.\n\n"
+                    f"#### Where to start\n\nSee {ptr}.\n\n" + self.TAB)
+        text, _ = m.merge("folder", f("2026-12-01", "b"), f("2026-12-04", "b"), f("2026-12-03", "m"))
+        self.assertIn("did 2026-12-04", text)
+        self.assertIn("See b.", text)
+        self.assertNotIn("See m.", text)
 
     def test_text_before_the_day_paragraph_in_its_section_refuses(self):
         base = folder(BASE_ROWS)
@@ -277,14 +318,20 @@ class ReviewShapes(unittest.TestCase):
         main = folder(BASE_ROWS, day="The 2026-12-10 day did M.")
         with self.assertRaises(m.Refuse) as cm:
             m.merge("folder", base, draft, main)
-        self.assertIn("text before the dated day block", str(cm.exception))
+        self.assertIn("text before the dated day paragraph", str(cm.exception))
+        # With no dated paragraph, the message names the block that is there.
+        lone = folder(BASE_ROWS, day="Intro.", wts="**Where to start next session:** D.")
+        with self.assertRaises(m.Refuse) as cm:
+            m.merge("folder", base, lone, main)
+        self.assertIn("text before the 'Where to start' line", str(cm.exception))
 
     def test_long_dropped_text_is_cut_short(self):
         base = folder(BASE_ROWS)
         draft = folder(BASE_ROWS, day="The 2026-12-09 day did " + "x" * 500 + ".")
         main = folder(BASE_ROWS, day="The 2026-12-10 day did M.")
         _, notes = m.merge("folder", base, draft, main)
-        self.assertIn("... (the rest is in the draft's README)", notes[0])
+        self.assertIn("... (cut; the full block is in the pre-compose draft tip the PR body names)",
+                      notes[0])
         self.assertLess(len(notes[0]), m.DROPPED_MAX + 150)
 
 

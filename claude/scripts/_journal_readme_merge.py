@@ -18,9 +18,11 @@ Each of those regions is cut out of all three versions and replaced by a placeho
 everything left (the skeleton) goes through `git merge-file`. A skeleton conflict means some other
 part of the file changed on both sides: that is not a known shape, so the file is refused. Then
 each region is resolved: a region only one side changed takes that side; Entries rows are the
-union, each row the draft added inserted after the last of main's rows dated on or before it; a
-one-day block both sides replaced keeps the side with the later date, and equal or missing dates
-refuse. Anything else refuses too. Nothing here guesses: a refusal sends the path to
+union, each row the draft added inserted after the last of main's rows dated on or before it,
+unless both sides added a different row for the same day or journal file (the day composed
+twice), which refuses; a one-day block both sides replaced keeps the side with the later date,
+and equal or missing dates refuse, as does other text in the day's section that only the losing
+side changed. Text before the day block in its section refuses too. Anything else refuses too. Nothing here guesses: a refusal sends the path to
 MANUAL_RECONCILE, as before this module existed.
 
 The format rules are engineering-journal's (`scripts/check-readme-format.js` owns them, and the
@@ -43,9 +45,11 @@ import _winsubp  # noqa: F401,E402 -- no console window for the git child
 ENTRY_ROW = re.compile(r"^\|\s*\[?(\d{4}-\d{2}-\d{2})\b")
 DATED = re.compile(r"^(?:\*\*|\*\(|\*)?\s*(?:The )?(\d{4}-\d{2}-\d{2})\b")
 WTS = re.compile(
-    r"^(?:[-*]\s+)?\*\*Where to start( next session)?:?\*\*|^#{2,3} Where to Start( Next Session)?\s*$",
+    r"^(?:[-*]\s+)?\*\*Where to start( next session)?:?\*\*|^#{1,6} Where to Start( Next Session)?\s*$",
     re.IGNORECASE,
 )
+# A real Markdown heading; a wrapped line that merely starts with `#1177` is not one.
+HEADING = re.compile(r"^#{1,6}\s")
 BULLET = re.compile(r"^(?:[-*]\s+)?\*\*(Recent \((\d{4}-\d{2}-\d{2})\)|Recent|Open|Next):\*\*")
 # Any other bold-labelled field line in a project section (`**Repo:**`, `**Journal:**`).
 FIELD = re.compile(r"^(?:[-*]\s+)?\*\*[^*\n]+:\*\*")
@@ -112,18 +116,18 @@ def decompose_folder(text):
     # (dev-env#1598 review). A heading-form "Where to start" section directly after it joins it.
     span = None
     if day:
-        _require_section_start(lines, day[0])
+        _require_section_start(lines, day[0], "dated day paragraph")
         span = (day[0], _section_end(lines, day[0]))
     if wts_at:
         w = wts_at[0]
         if span and span[0] < w < span[1]:
             pass  # paragraph form, inside the day's section
-        elif span and lines[w].startswith("#") and w >= span[1] \
+        elif span and HEADING.match(lines[w]) and w >= span[1] \
                 and not any(lines[i].strip() for i in range(span[1], w)):
             span = (span[0], _section_end(lines, w))
         elif not span:
-            if not lines[w].startswith("#"):
-                _require_section_start(lines, w)
+            if not HEADING.match(lines[w]):
+                _require_section_start(lines, w, "'Where to start' line")
             span = (w, _section_end(lines, w))
         else:
             raise Refuse("'Where to start' is not in or directly after the dated day's section")
@@ -137,19 +141,19 @@ def decompose_folder(text):
 def _section_end(lines, start):
     """End of the block starting at `start`: the next heading or table line, less blank lines."""
     end = start + 1
-    while end < len(lines) and not lines[end].startswith(("#", "|")):
+    while end < len(lines) and not (HEADING.match(lines[end]) or lines[end].startswith("|")):
         end += 1
     while end > start + 1 and lines[end - 1].strip() == "":
         end -= 1
     return end
 
 
-def _require_section_start(lines, start):
+def _require_section_start(lines, start, what):
     """Refuse when text sits between the block at `start` and its section's heading."""
     i = start - 1
-    while i >= 0 and not lines[i].startswith("#"):
+    while i >= 0 and not HEADING.match(lines[i]):
         if lines[i].strip():
-            raise Refuse("text before the dated day block in its section")
+            raise Refuse(f"text before the {what} in its section")
         i -= 1
 
 
@@ -261,8 +265,23 @@ def _dropped(lines, side):
     """The discarded block as one line, so the compose PR body shows what was dropped."""
     text = " / ".join(line.strip() for line in lines if line.strip())
     if len(text) > DROPPED_MAX:
-        text = text[:DROPPED_MAX] + f"... (the rest is in {side}'s README)"
+        # The draft branch is deleted after the replay, so point at a commit that survives.
+        where = ("the pre-compose draft tip the PR body names" if side == "the draft"
+                 else "the origin/main commit the compose branch starts from")
+        text = text[:DROPPED_MAX] + f"... (cut; the full block is in {where})"
     return text
+
+
+def _day_extras(lines):
+    """A day region's paragraphs other than the dated one and its 'Where to start'."""
+    lines = list(lines)
+    extras = []
+    for s, e in _paragraphs(lines):
+        if HEADING.match(lines[s]) and WTS.match(lines[s]):
+            break  # heading form: the rest of the region is its text
+        if not (DATED.match(lines[s]) or WTS.match(lines[s])):
+            extras.append(tuple(lines[s:e]))
+    return extras
 
 
 def resolve(key, base, draft, main):
@@ -282,6 +301,13 @@ def resolve(key, base, draft, main):
         raise Refuse(f"'{key}' changed on both sides and one side has no date")
     if d_date == m_date:
         raise Refuse(f"'{key}' changed on both sides with the same date {d_date}")
+    if key == "day":
+        # The section's other text (the progress-history pointer, an extra paragraph) isn't
+        # dated: a change to it on the losing side would vanish behind the winner's copy.
+        loser, winner, name = (m, d, "origin/main") if d_date > m_date else (d, m, "the draft")
+        if _day_extras(loser) not in (_day_extras(b or ()), _day_extras(winner)):
+            raise Refuse(f"'day': {name} changed text in the day's section besides its dated "
+                         "paragraph and 'Where to start', and it would be dropped")
     if d_date > m_date:
         return d, (f"{key}: kept draft {d_date} over origin/main {m_date}; "
                    f"dropped: {_dropped(m, 'origin/main')}")
