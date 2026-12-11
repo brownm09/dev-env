@@ -632,14 +632,20 @@ its stubs. Those measured values are the ones every later step and the PR body u
 `FIDELITY` that differs from the subagent's own as `FIDELITY_MISREPORTED <project> claimed <x>
 measured <y>` for the PR body.
 
-It also prints three lines that only report and never fail a project
+It also prints four lines that only report and never fail a project
 ([#1574](https://github.com/brownm09/dev-env/issues/1574); calibration in dev-env
-`docs/TESTING.md` item 100): `TOC_ANCHORS=ok|broken:<anchors>` (a TOC entry whose anchor names no
-heading), `TOKEN_PROVENANCE=ok|missing:<ids>|unchecked:no-token-log` (a session that
-`token-report.py`'s log puts in this project's folder on this date but that Token Usage never names
-outside the raw report; `TOKEN_SESSIONS` counts them) and `TOKEN_PLACEHOLDER=<n>` (lines reporting a
-stub's `input=0` placeholder as a figure). Fix what they name in the journal before Step 7 when it is
-quick; otherwise copy each non-`ok` line into the PR body as `VERIFY_REPORT <project> <line>`.
+`docs/TESTING.md` item 100):
+- `TOC_ANCHORS=ok|broken:<anchors>`: a TOC entry whose anchor matches no heading's GitHub slug
+  (lowercase, punctuation dropped, each space a hyphen: `## Session 2 — Fix` is `#session-2--fix`).
+- `TOKEN_SESSIONS=<n>|unknown`: how many sessions `token-report.py`'s log puts in this project's
+  folder on this date.
+- `TOKEN_PROVENANCE=ok|missing:<ids>|unchecked:no-token-log`: those sessions that Token Usage never
+  names outside the raw report.
+- `TOKEN_PLACEHOLDER=<n>`: lines reporting a stub's `input=0` placeholder as a figure (`0` is ok).
+  Replace that session's figures with its JSONL row's, or the no-row line Section 7a describes.
+
+Fix what they name in the journal before Step 7 when it is quick, then run `verify` again. Otherwise
+copy each non-`ok` line into the PR body as `VERIFY_REPORT <project> <line>`.
 
 A project fails when its subagent did not return `STATUS=done` or `verify` exited non-zero. Stop
 and report which project(s) failed, and why (the missing sections, or the measured fidelity),
@@ -709,7 +715,7 @@ Open one PR covering all projects (Step 11). List each composed journal in the P
 the combined `RECONCILED_SHARDS` list from every project's Step 9.5, plus any `LOCK_TAKEOVER`
 reported in Phase 1 — a takeover means that project's subagent died and was re-spawned mid-run,
 which is worth recording alongside the shard list rather than dropping — plus every
-`FIDELITY_MISREPORTED` and `FIDELITY_SHORTFALL` line from the error check, plus Step 6.7's
+`FIDELITY_MISREPORTED`, `FIDELITY_SHORTFALL` and `VERIFY_REPORT` line from the error check, plus Step 6.7's
 `Meta journal:` status line with every `META_TRIGGER_REJECTED` line it printed.
 
 After completing Phase 2, skip to the end — do not re-run Steps 2–9 individually.
@@ -821,6 +827,7 @@ node -e "
     const t = s.tokens || {};
     console.log('S' + i + '_ID=' + (s.session_id||'').slice(0,8));
     console.log('S' + i + '_BRANCH=' + (s.git_branch||''));
+    console.log('S' + i + '_CWD=' + (s.cwd||''));
     console.log('S' + i + '_TURNS=' + (s.turn_count||0));
     console.log('S' + i + '_INP=' + (t.input_tokens||0));
     console.log('S' + i + '_OUT=' + (t.output_tokens||0));
@@ -1008,7 +1015,9 @@ For each JSONL session row (matched to a draft slug where possible):
 ```
 
 Name the JSONL session id in every per-session table: the raw report in 7b lists every project's
-sessions, so an id cited only there attributes nothing. Never report a stub's `input=0 output=0`
+sessions, so an id cited only there attributes nothing. The sessions that belong to this project
+are the rows whose `S<i>_CWD` is this project's folder under `C:\Users\brown\Git\` or one of its
+worktrees; `verify` checks exactly those. Never report a stub's `input=0 output=0`
 comment as a session's usage (a scheduled run cannot see its own, so it writes that placeholder);
 quote it in backticks if you mention it. A stub with no JSONL row for the date (a session resumed
 from an earlier day, or started late in the local evening, which `token-report.py` files under the
@@ -1239,7 +1248,9 @@ py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py verify "$WT" YYYY-M
 ```
 Exit 2 means a missing heading or a journal under 50%: fix or expand it and run it again. If it is
 still under 50% after one expansion that did not raise `LINE_COUNT`, continue and put
-`FIDELITY_SHORTFALL <project> <n/m>` in the Step 11 PR body.
+`FIDELITY_SHORTFALL <project> <n/m>` in the Step 11 PR body. Handle its four report-only lines
+(`TOC_ANCHORS`, `TOKEN_SESSIONS`, `TOKEN_PROVENANCE`, `TOKEN_PLACEHOLDER`) as Phase 2 says: fix and
+re-run `verify`, or put each non-`ok` line in the Step 11 PR body as `VERIFY_REPORT <project> <line>`.
 
 ## Step 6.7 — Meta journal pass (both modes; never prompts)
 

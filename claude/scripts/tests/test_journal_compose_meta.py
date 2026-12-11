@@ -73,6 +73,9 @@ _spec.loader.exec_module(mod)
 
 import _journal_schema  # noqa: E402
 
+# verify reads token-report.py's log; no test may depend on this machine's real one (dev-env#1574).
+os.environ[mod.TOKEN_LOG_ENV] = os.path.join(tempfile.gettempdir(), "journal-compose-meta-tests-no-token-log.jsonl")
+
 _REPO = os.path.abspath(os.path.join(_SCRIPTS, "..", ".."))
 _SKILL = os.path.join(_REPO, "claude", "skills", "journal-compose", "SKILL.md")
 _ROUTINE = os.path.join(_REPO, "claude", "routines", "daily-journal-compose", "SKILL.md")
@@ -2159,6 +2162,51 @@ def test_toc_anchor_check_flags_an_entry_with_no_heading_and_follows_githubs_slu
         assert rc == 0 and values["VERIFY"] == "ok"
 
 
+def test_token_provenance_skips_a_numbered_report_and_the_real_renderers_rows():
+    # Review of PR #1635: four journals on main number the pasted report, and each row then counted.
+    numbered = "\n".join(f"| {n} | {DATE} | `{i}…` | main | 30 |" for n, i in enumerate(DEV_IDS, 1))
+    assert mod.cited_session_ids(_with_token_usage(numbered)) == set()
+    # The whole subsection under a heading naming token-report is skipped, prose included.
+    section = "#### All sessions (from token-report.py)\n\nRows 1-3 (`418415e8`, `dc5a1cf6`) are dev-env's.\n"
+    assert mod.cited_session_ids(_with_token_usage(section)) == set()
+    assert mod.cited_session_ids(_with_token_usage(section + "\n### Combined\n\n| `27167b61` |\n")) == {"27167b61"}
+    # token-report.py's own renderer, not a hand-written copy of its shape.
+    spec = importlib.util.spec_from_file_location("token_report", os.path.join(_SCRIPTS, "token-report.py"))
+    token_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(token_report)
+    rows = [{"session_id": f"{i}-0000-4000-8000-000000000000", "git_branch": "main", "first_turn_ts": f"{DATE}T08:06:00Z",
+             "turn_count": 3, "tokens": {"input_tokens": 1, "output_tokens": 1}} for i in DEV_IDS]
+    rendered = token_report.render_markdown(rows)
+    assert all(i in rendered for i in DEV_IDS), "the renderer no longer prints short ids: the fixture is stale"
+    assert mod.cited_session_ids(_with_token_usage("Raw report:\n\n" + rendered)) == set()
+
+
+def test_an_undecodable_or_hostile_token_log_never_crashes_verify():
+    with worktree() as root:
+        _write(root, DEV_JOURNAL, DEV_REPAIRED)
+        log = os.path.join(root, "bad-log.jsonl")
+        good = json.dumps({"session_id": f"{DEV_IDS[0]}-0000", "cwd": r"C:\Users\brown\Git\dev-env", "first_turn_ts": f"{DATE}T08:00:00Z"})
+        with open(log, "wb") as handle:   # a BOM, a byte that is not UTF-8, and a row nested past the recursion limit
+            handle.write(b"\xef\xbb\xbf" + good.encode() + b"\n\xff\xfe garbage\n" + b"[" * 100000 + b"\n")
+        rc, values, err = _verify_with_log(root, log)
+        assert rc == 0 and values["VERIFY"] == "ok", err
+        assert values["TOKEN_SESSIONS"] == "1" and values["TOKEN_PROVENANCE"] == "ok"
+
+
+def test_fences_and_headings_follow_commonmark_as_github_renders_them():
+    text = (
+        "~~~\n```\n## InsideTilde\n~~~\n## AfterTilde\n"
+        "````\n```\n## InsideFour\n````\n"
+        "```foo``` inline code, not a fence\n## AfterInline\n"
+        "## Closed ##\n   ## Indented\n"
+        "```python\n## InFence\n```\n"
+    )
+    anchors = mod.heading_anchors(text)
+    assert {"aftertilde", "afterinline", "closed", "indented"} <= anchors
+    assert not {"insidetilde", "insidefour", "infence"} & anchors
+    assert mod.broken_toc_anchors("## Café\n\n- [Café](#caf%C3%A9)\n") == []
+
+
 def test_heading_slug_matches_githubs_rendered_anchors():
     # Each pair is a heading and the id GitHub rendered for it on engineering-journal main (2026-12-11).
     cases = (
@@ -2178,7 +2226,8 @@ def test_heading_slug_matches_githubs_rendered_anchors():
 
 def test_skill_requires_a_jsonl_session_id_per_session_and_reports_the_new_verify_lines():
     flat = re.sub(r"\s+", " ", _read_doc(_SKILL))
-    for phrase in ("TOC_ANCHORS", "TOKEN_PROVENANCE", "TOKEN_PLACEHOLDER", "| JSONL session |"):
+    for phrase in ("TOC_ANCHORS", "TOKEN_SESSIONS", "TOKEN_PROVENANCE", "TOKEN_PLACEHOLDER", "| JSONL session |",
+                   "then run `verify` again", "and `VERIFY_REPORT` line from the error check", "_CWD="):
         assert phrase in flat, f"SKILL.md lost {phrase!r}"
 
 

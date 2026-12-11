@@ -735,18 +735,20 @@ usage, although the JSONL log had $2.95 to $4.56 per run. The career-playbook jo
 whole day's $630.65 across all projects to itself. Its TOC also pointed at eight anchors no heading
 produced. Neither the headings nor the fidelity measure catches these failures.
 
-**Decision.** `verify` prints three more lines. `TOC_ANCHORS` lists TOC entries whose anchor
+**Decision.** `verify` prints four more lines. `TOC_ANCHORS` lists TOC entries whose anchor
 matches none of the headings' GitHub slugs. `TOKEN_PROVENANCE` lists the sessions in
 `token-report.py`'s log that are dated to the compose date and ran in the project's folder (keyed on
-`cwd`), when Token Usage names them only in the raw report or not at all. `TOKEN_PLACEHOLDER` counts
+`cwd`), when Token Usage names them only in the raw report or not at all. `TOKEN_SESSIONS` gives how many logged
+sessions that is, or `unknown` when the log can't be read. `TOKEN_PLACEHOLDER` counts
 lines that report the stub placeholder as a figure. Section 7a's per-session table gains a
 `JSONL session` row, so a conforming journal names every id. None of these lines changes the exit
 code. Phase 2 fixes what they name, or carries each line into the PR body.
 
-**Calibration (ADR-144)**, in full in `docs/TESTING.md` item 100. The TOC check flags 84 of the 639
+**Calibration (ADR-144)**, in full in `docs/TESTING.md` item 100. The TOC check flags 84 of the 647
 journals on `main` that have a TOC, and GitHub's own rendering confirms all 84. Provenance separates
 the 2026-10-01 first composes (`missing`) from their repairs (`ok`). On the journals since
-2026-10-20 it fires on 95%, because the template asked for no ids until now.
+2026-10-20 it fires on 92 of the 97 that have logged sessions,
+because the template asked for no ids until now.
 
 **Why report only.** Provenance has two known-good references and a rule younger than every journal
 it measured. TOC anchors are precise, but a broken one costs a reader one click. A failure would cost

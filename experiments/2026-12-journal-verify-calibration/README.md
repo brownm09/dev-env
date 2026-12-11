@@ -17,10 +17,10 @@ for a local look; don't commit that output.
 
 | # | Check | Corpus | Result |
 |---|---|---|---|
-| 1 | `TOC_ANCHORS` | 639 composed journals with a TOC (861 in all) | 84 flagged (13%), in every month 2026-04 to 2026-12 |
-| 2 | `TOC_ANCHORS` against GitHub's rendering | the 84 flagged, plus 55 unflagged (every 10th) | 84/84 flagged really broken; 54/55 unflagged agree (the miss: a file with NUL bytes, which GitHub renders short) |
+| 1 | `TOC_ANCHORS` | 647 composed journals with a TOC (869 in all) | 84 flagged (13%), in every month 2026-04 to 2026-12 |
+| 2 | `TOC_ANCHORS` against GitHub's rendering | the 84 flagged, plus 56 unflagged (every 10th) | 84/84 flagged really broken; 56/56 unflagged agree |
 | 3 | `TOKEN_PROVENANCE` | 2026-10-01 dev-env and career-playbook, as first composed (engineering-journal #273 head) and as repaired (#274) | first composes `missing` (3/3 and 4/4 ids); repairs `ok` |
-| 4 | `TOKEN_PROVENANCE` | the 172 project journals dated from 2026-10-20 (this machine's log start), against ANGSTROM-B's log | `missing` 87, `ok` 4, no logged rows 81; `TOKEN_PLACEHOLDER` non-zero on 14 |
+| 4 | `TOKEN_PROVENANCE` | the 179 project journals dated from 2026-10-20 (this machine's log start), against ANGSTROM-B's log | `missing` 92, `ok` 5, no logged rows 82; `TOKEN_PLACEHOLDER` non-zero on 15 |
 
 Row 4's hits reflect a rule the Section 7a template did not state until this change, so the check
 reports and does not fail. Rows 1 and 2 support failing on precision; why it still only reports is

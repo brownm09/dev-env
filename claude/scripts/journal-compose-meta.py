@@ -96,6 +96,7 @@ import re
 import subprocess
 import sys
 import unicodedata
+import urllib.parse
 
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
 from _journal_schema import malformed_manifest_fields, missing_required_fields
@@ -691,12 +692,14 @@ def build_derived_stub(date, label, items):
     return "\n".join(lines) + "\n"
 
 
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_HEADING_LINE_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 _TOC_ENTRY_RE = re.compile(r"^\s*[-*]\s+\[[^\]]*\]\(#([^)\s]+)\)\s*$")
 _HTML_ANCHOR_RE = re.compile(r"""<a\s+(?:id|name)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _PLACEHOLDER_RE = re.compile(r"\binput=0\b")
-_REPORT_ROW_RE = re.compile(r"^\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|")
+# A token-report.py row, ``| YYYY-MM-DD | `id…` |``, also when a composer numbered the table.
+_REPORT_ROW_RE = re.compile(r"^\s*\|(?:\s*\d+\s*\|)?\s*\d{4}-\d{2}-\d{2}\s*\|")
 _SESSION_ID_RE = re.compile(r"(?<![0-9a-f])([0-9a-f]{8})(?:[0-9a-f-]{0,28})(?![0-9a-f])")
 
 # token-report.py's log (dev-env#1574); the variable lets the tests point verify at a fixture log.
@@ -705,15 +708,26 @@ DEFAULT_TOKEN_LOG = os.path.join(os.path.expanduser("~"), ".claude", "scratch", 
 
 
 def unfenced_lines(text):
-    """``text``'s lines outside fenced code blocks: a ``#`` line in a fence is not a heading."""
-    lines, fenced = [], False
+    """``text``'s lines outside fenced code blocks, per CommonMark: a fence closes only on the same
+    character, at least as long, with nothing after it; a backtick fence's info string has no backtick
+    (so a line opening with inline code is not a fence)."""
+    lines, fence = [], None
     for line in text.split("\n"):
-        if _FENCE_RE.match(line):
-            fenced = not fenced
-            continue
-        if not fenced:
+        match = _FENCE_RE.match(line)
+        if fence is None:
+            if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+                fence = match.group(1)
+                continue
             lines.append(line)
+        elif match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
+            fence = None
     return lines
+
+
+def heading_text(line):
+    """The text of an ATX heading line (closing ``#``s and up to three spaces of indent allowed), else None."""
+    match = _HEADING_LINE_RE.match(line)
+    return (match.group(2) or "").strip() if match else None
 
 
 def heading_slug(title):
@@ -734,10 +748,10 @@ def heading_anchors(text):
     anchors, seen = set(), {}
     for line in unfenced_lines(text):
         anchors.update(_HTML_ANCHOR_RE.findall(line))
-        match = _ANY_HEADING_RE.match(re.sub(r"^(?:\s*>)+\s?", "", line))   # a quoted heading gets one too
-        if not match:
+        title = heading_text(re.sub(r"^(?:\s*>)+\s?", "", line))   # a quoted heading gets one too
+        if title is None:
             continue
-        slug = heading_slug(match.group(1))
+        slug = heading_slug(title)
         count = seen.get(slug, 0)
         seen[slug] = count + 1
         anchors.add(slug if count == 0 else f"{slug}-{count}")
@@ -750,9 +764,17 @@ def broken_toc_anchors(text):
     broken = []
     for line in unfenced_lines(text):
         match = _TOC_ENTRY_RE.match(line)
-        if match and match.group(1) not in anchors and match.group(1).lower() not in anchors:
+        if not match:
+            continue
+        anchor = urllib.parse.unquote(match.group(1))   # a browser decodes #caf%C3%A9 before matching
+        if anchor not in anchors and anchor.lower() not in anchors:
             broken.append(match.group(1))
     return broken
+
+
+def has_toc(text):
+    """True when the journal has at least one TOC entry (the calibration harness counts these)."""
+    return any(_TOC_ENTRY_RE.match(line) for line in unfenced_lines(text))
 
 
 def token_section(text):
@@ -780,11 +802,16 @@ def cited_session_ids(text):
     """Short JSONL session ids the Token Usage section names outside token-report's own rows.
 
     The raw report lists every project's sessions, so an id that only appears there was copied, not
-    attributed (the 2026-10-01 dev-env journal named its three ids only in that table).
+    attributed (the 2026-10-01 dev-env journal named its three ids only in that table). Both its rows
+    and the whole subsection whose heading names ``token-report`` are skipped.
     """
-    cited = set()
+    cited, in_report = set(), False
     for line in token_section(text):
-        if not _REPORT_ROW_RE.match(line):
+        title = heading_text(line)
+        if title is not None:
+            in_report = "token-report" in title.lower()
+            continue
+        if not in_report and not _REPORT_ROW_RE.match(line):
             cited.update(_SESSION_ID_RE.findall(line.lower()))
     return cited
 
@@ -806,7 +833,8 @@ def project_session_ids(log_path, date, project):
     required to cite one. ``None`` when the log is unreadable, so the check reports it was not run.
     """
     try:
-        with open(log_path, encoding="utf-8") as handle:
+        # Never raise: this check only reports, and a crash here would fail the project (Phase 2).
+        with open(log_path, encoding="utf-8-sig", errors="replace") as handle:
             rows = handle.read().splitlines()
     except OSError:
         return None
@@ -814,7 +842,7 @@ def project_session_ids(log_path, date, project):
     for row in rows:
         try:
             session = json.loads(row)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(session, dict):
             continue

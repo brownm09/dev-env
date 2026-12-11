@@ -20,6 +20,7 @@ import json
 import os
 import re
 import subprocess
+import urllib.parse
 import sys
 from collections import Counter
 
@@ -47,7 +48,7 @@ def blobs(repo, ref, paths):
         size = int(out[pos:header_end].split()[2])
         body = out[header_end + 1 : header_end + 1 + size]
         pos = header_end + 1 + size + 1
-        texts[path] = body.decode("utf-8", errors="replace").lstrip(chr(0xFEFF)).replace("\r\n", "\n")
+        texts[path] = body.decode("utf-8", errors="replace").lstrip(chr(0xFEFF)).replace("\r\n", "\n").replace("\r", "\n")
     return texts
 
 
@@ -56,8 +57,10 @@ def github_anchors(path, ref_sha):
     proc = subprocess.run(
         ["gh", "api", f"repos/brownm09/engineering-journal/contents/{path}?ref={ref_sha}",
          "-H", "Accept: application/vnd.github.html"],
-        capture_output=True, check=True,
+        capture_output=True, check=False,
     )
+    if proc.returncode != 0:   # a rate limit or network error costs one journal, not the run
+        return None, None
     html = proc.stdout.decode("utf-8", errors="replace")
     headings = set(re.findall(r'<a id="user-content-([^"]+)" class="anchor"', html))
     return headings, set(re.findall(r'(?:id|name)="user-content-([^"]+)"', html))
@@ -71,18 +74,21 @@ def render_check(args, journals, texts):
     unflagged = 0
     for path in journals:
         text = texts[path]
-        if not any(jcm._TOC_ENTRY_RE.match(line) for line in jcm.unfenced_lines(text)):
+        if not jcm.has_toc(text):
             continue
         broken = jcm.broken_toc_anchors(text)
         if not broken:
             unflagged += 1
             if unflagged % args.render:
                 continue
+        kind = "flagged" if broken else "unflagged"
         truth, every_id = github_anchors(path, sha)
+        if truth is None:
+            counts[f"{kind}-render-error"] += 1
+            continue
         ours = jcm.heading_anchors(text) - {a for line in jcm.unfenced_lines(text) for a in jcm._HTML_ANCHOR_RE.findall(line)}
         toc = [m.group(1) for m in map(jcm._TOC_ENTRY_RE.match, jcm.unfenced_lines(text)) if m]
-        truly_broken = [a for a in toc if a not in every_id and a.lower() not in every_id]
-        kind = "flagged" if broken else "unflagged"
+        truly_broken = [a for a in toc if urllib.parse.unquote(a) not in every_id and urllib.parse.unquote(a).lower() not in every_id]
         counts[f"{kind}-journals"] += 1
         counts[f"{kind}-slugs-differ"] += ours != truth
         counts[f"{kind}-verdict-agrees"] += sorted(broken) == sorted(truly_broken)
@@ -109,18 +115,23 @@ def main():
     journals = sorted(n for n in names if JOURNAL_RE.fullmatch(n) and JOURNAL_RE.fullmatch(n).group(2) >= args.since)
     texts = blobs(args.repo, args.ref, journals)
 
-    with open(args.log, encoding="utf-8") as handle:
-        logged = sorted(
-            str(json.loads(row).get("first_turn_ts") or "")[:10] for row in handle if row.strip().startswith("{")
-        )
-    log_start = next((d for d in logged if d), "9999")
+    logged = []
+    with open(args.log, encoding="utf-8-sig", errors="replace") as handle:
+        for row in handle:
+            try:
+                session = json.loads(row)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(session, dict):
+                logged.append(str(session.get("first_turn_ts") or "")[:10])
+    log_start = min((d for d in logged if d), default="9999")
 
     toc = Counter()
     provenance = Counter()
     for path in journals:
         project, date = JOURNAL_RE.fullmatch(path).groups()
         text = texts[path]
-        if any(jcm._TOC_ENTRY_RE.match(line) for line in jcm.unfenced_lines(text)):
+        if jcm.has_toc(text):
             broken = jcm.broken_toc_anchors(text)
             toc[(date[:7], "with-toc")] += 1
             if broken:
