@@ -226,6 +226,134 @@ def test_merge_family_budgets_cover_gh_confirmation() -> str:
     return f"{len(names)} merge-family handlers have budgets of at least {_hookio.GH_CONFIRM_WORST_CASE_SECONDS}s"
 
 
+# --- dev-env#1179: UserPromptSubmit and Stop ---------------------------------------------
+
+UPS, STOP = "UserPromptSubmit", "Stop"
+
+
+def _ctx(text, event=UPS):
+    return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}})
+
+
+def test_parse_argv_event() -> str:
+    assert hd.parse_argv(["a.py"]) == ("PostToolUse", ["a.py"], [])
+    assert hd.parse_argv(["--event", UPS, "a.py"]) == (UPS, ["a.py"], [])
+    assert hd.parse_argv(["--event", STOP, "a.py"]) == (STOP, ["a.py"], [])
+    event, args, warnings = hd.parse_argv(["--event", "Bogus", "a.py"])
+    assert (event, args) == ("PostToolUse", ["a.py"]) and "unknown --event 'Bogus'" in warnings[0], warnings
+    return "no --event is PostToolUse; UserPromptSubmit and Stop are read; an unknown one is reported"
+
+
+def test_prompt_plain_stdout_joined() -> str:
+    out, err, code = hd.combine([_Run("a", 0, stdout="first\n"), _Run("b", 0, stdout="second")], [], UPS)
+    assert (err, code) == ("", 0), (err, code)
+    assert json.loads(out) == {"hookSpecificOutput": {"hookEventName": UPS, "additionalContext": "first\n\nsecond"}}, out
+    return "two handlers' plain stdout comes out joined as one additionalContext, exit 0"
+
+
+def test_prompt_additional_context_merged_and_carried() -> str:
+    runs = [_Run("a", 0, stdout=_ctx("ctx one")), _Run("b", 0, stdout=_ctx("ctx two"))]
+    out, err, code = hd.combine(runs, [], UPS)
+    body = json.loads(out)
+    assert code == 0 and body["hookSpecificOutput"]["additionalContext"] == "ctx one\n\nctx two", body
+    assert "systemMessage" not in body, body  # no "not carried" warning for hookSpecificOutput
+    return "two additionalContext JSON outputs become one additionalContext, with nothing reported as not carried"
+
+
+def test_prompt_system_message_and_block() -> str:
+    runs = [_Run("a", 0, stdout=json.dumps({"systemMessage": "toast"})), _Run("b", 0, stdout="ctx")]
+    body = json.loads(hd.combine(runs, [], UPS)[0])
+    assert body["systemMessage"] == "toast" and body["hookSpecificOutput"]["additionalContext"] == "ctx", body
+    out, err, code = hd.combine([_Run("a", 2, stderr="[a] not now"), _Run("b", 0, stdout="ctx")], [], UPS)
+    assert (out, err, code) == ("", "[a] not now\n", 2), (out, err, code)
+    return "a systemMessage is carried beside context; exit 2 blocks with its text, and a rejected prompt gets no context"
+
+
+def test_stop_blocks_never_lost() -> str:
+    runs = [
+        _Run("tile", 2, stderr="[tile] tile it"),
+        _Run("verdict", 0, stdout=json.dumps({"decision": "block", "reason": "[verdict] audit it"})),
+        _Run("crash", 1, stderr="Traceback\nValueError: x"),
+        _Run("quiet", 0, stdout="plain text a Stop hook never showed"),
+    ]
+    body = json.loads(hd.combine(runs, [], STOP)[0])
+    assert body["decision"] == "block" and body["reason"] == "[tile] tile it\n\n[verdict] audit it", body
+    assert "crash failed (exit 1): ValueError: x" in body["systemMessage"], body
+    assert "plain text" not in json.dumps(body), body
+    out, err, code = hd.combine(runs[:2], [], STOP)
+    assert (out, code) == ("", 2) and err == "[tile] tile it\n\n[verdict] audit it\n", (out, err, code)
+    return "every Stop block's text is kept: exit 2 alone, decision:block beside a warning; plain stdout stays unseen"
+
+
+def test_stop_advisory_only_and_crash_does_not_block() -> str:
+    runs = [_Run("a", 0, stdout=json.dumps({"systemMessage": "tokens logged"})), _Run("b", 1, stderr="boom")]
+    out, err, code = hd.combine(runs, [], STOP)
+    body = json.loads(out)
+    assert (err, code) == ("", 0) and "decision" not in body, body
+    assert body["systemMessage"] == "tokens logged\n\n[hook-dispatch] b failed (exit 1): boom", body
+    body = json.loads(hd.combine([_Run("a", 0, stdout=_ctx("run the tests", STOP))], [], STOP)[0])
+    assert body == {"hookSpecificOutput": {"hookEventName": STOP, "additionalContext": "run the tests"}}, body
+    return "advisories become one systemMessage at exit 0, a crash is a warning, a Stop additionalContext is carried"
+
+
+def test_context_over_cap_is_reported() -> str:
+    big = "x" * (hd.OUTPUT_CAP // 2 + 10)
+    body = json.loads(hd.combine([_Run("a", 0, stdout=big), _Run("b", 0, stdout=big)], [], UPS)[0])
+    assert "additionalContext is over Claude Code's 10000-character cap" in body["systemMessage"], body
+    body = json.loads(hd.combine([_Run("a", 0, stdout=big)], [], UPS)[0])
+    assert "systemMessage" not in body, body
+    return "merged context past the per-hook cap is reported to the user; under it, nothing is added"
+
+
+def test_post_tool_use_default_unchanged() -> str:
+    runs = [_Run("a", 0, stdout="plain"), _Run("b", 0, stdout=_ctx("ctx", "PostToolUse"))]
+    assert hd.combine(runs, []) == hd.combine(runs, [], "PostToolUse")
+    body = json.loads(hd.combine(runs, [])[0])
+    assert body == {"systemMessage": "[hook-dispatch] b output keys not carried: hookSpecificOutput"}, body
+    return "with no event the PostToolUse contract holds: plain stdout ignored, hookSpecificOutput reported"
+
+
+def _fire_event(event, handler_paths):
+    args = [sys.executable, str(LAUNCHER), str(DISPATCH), "--event", event] + [str(p) for p in handler_paths]
+    return subprocess.run(args, input=json.dumps({"session_id": "t", "prompt": "hi"}),
+                          capture_output=True, text=True, timeout=120)
+
+
+def test_end_to_end_prompt_argv_and_settings_rewrite() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        settings = Path(tmp) / "settings.json"
+        settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": ["the old wiring"]}}), encoding="utf-8")
+        rewriter = Path(tmp) / "rewriter.py"
+        rewriter.write_text(  # dev-env-sync rewrites settings.json mid-prompt (ADR-139)
+            "import json, pathlib\n"
+            f"pathlib.Path({str(settings)!r}).write_text(json.dumps({{'hooks': {{}}}}))\n"
+            "print('[rewriter] settings rewritten')\n", encoding="utf-8")
+        argv_reader = Path(tmp) / "argv-reader.py"
+        argv_reader.write_text(  # routine-findings.py runs its CLI when given any argument
+            "import sys, time\ntime.sleep(0.5)\nprint(f'[argv-reader] {len(sys.argv)} argv entries')\n",
+            encoding="utf-8")
+        late = Path(tmp) / "late.py"
+        late.write_text("import time\ntime.sleep(1)\nprint('[late] still ran')\n", encoding="utf-8")
+        proc = _fire_event(UPS, [rewriter, argv_reader, late])
+        rewritten = json.loads(settings.read_text(encoding="utf-8"))
+    assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
+    context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert rewritten == {"hooks": {}}, rewritten
+    assert context == "[rewriter] settings rewritten\n\n[argv-reader] 1 argv entries\n\n[late] still ran", context
+    return "after one handler rewrote settings, the others still ran from the argv read at start, each seeing a one-entry argv"
+
+
+def test_end_to_end_stop_block() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = _handlers(tmp, ["blocker.py", "crasher.py"])
+        proc = _fire_event(STOP, paths)
+    assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
+    body = json.loads(proc.stdout)
+    assert body["decision"] == "block" and body["reason"] == "[blocker] stop and look", body
+    assert "crasher failed (exit 1)" in body["systemMessage"], body
+    return "through the launcher, a Stop block survives beside a crashing handler's warning"
+
+
 def main() -> int:
     tests = [
         ("exit_code mapping", test_exit_code_mapping),
@@ -240,6 +368,16 @@ def main() -> int:
         ("end to end: one duration line per handler", test_end_to_end_one_duration_line_per_handler),
         ("end to end: budget drops a slow handler", test_end_to_end_budget_drops_slow_handler),
         ("merge-family budgets cover gh confirmation", test_merge_family_budgets_cover_gh_confirmation),
+        ("parse_argv: --event", test_parse_argv_event),
+        ("UserPromptSubmit: plain stdout joined", test_prompt_plain_stdout_joined),
+        ("UserPromptSubmit: additionalContext merged and carried", test_prompt_additional_context_merged_and_carried),
+        ("UserPromptSubmit: systemMessage and block", test_prompt_system_message_and_block),
+        ("Stop: blocks never lost", test_stop_blocks_never_lost),
+        ("Stop: advisories, crash, additionalContext", test_stop_advisory_only_and_crash_does_not_block),
+        ("context over the cap is reported", test_context_over_cap_is_reported),
+        ("PostToolUse default unchanged", test_post_tool_use_default_unchanged),
+        ("end to end: prompt argv and settings rewrite", test_end_to_end_prompt_argv_and_settings_rewrite),
+        ("end to end: Stop block", test_end_to_end_stop_block),
     ]
     failed = 0
     for name, fn in tests:

@@ -5240,6 +5240,18 @@ For a one-line navigational map of the older tests, see
     and exactly one duration line (the exit-time record does not double it), and a handler past a 1 s
     budget is dropped with a warning while the rest still report and the process does not wait for it.
 
+    Stage 2 (dev-env#1179) adds `--event`: `parse_argv` reads `UserPromptSubmit` and `Stop`, defaults
+    to PostToolUse and reports an unknown name. On UserPromptSubmit two handlers' plain stdout, or two
+    `additionalContext` outputs, become one `additionalContext` with nothing reported as not carried;
+    a `systemMessage` rides beside it; exit 2 blocks with its text and the others' context is dropped.
+    On Stop an exit-2 block and a JSON block keep both texts in the reason, a crash stays a warning,
+    plain stdout stays unseen and an `additionalContext` is carried. Joined context past the
+    10,000-character cap warns the user; with no event the PostToolUse output is unchanged. End to
+    end, one handler rewrites a settings file mid-run and the others still run from the argv read at
+    start, each seeing a one-entry `sys.argv` (without that trim, a mutant shows 6 entries and fails),
+    and a Stop block survives beside a crash. `test_settings_hook_wiring.py` checks each dispatcher's
+    `--event` matches the event it is wired to, and that UserPromptSubmit and Stop name theirs.
+
     Not covered here: the real handlers' behavior, which their own items cover; the dispatcher only
     runs them. The structural gates (items 61-63 and 68), item 2 and the liveness check (item 67) read
     every handler path in a dispatcher command (`_hook_wiring.scripts_from_command` and

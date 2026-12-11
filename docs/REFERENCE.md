@@ -476,6 +476,19 @@ too, and `startup_ms` is always null; compare the `hook-dispatch` row against th
 and `hook-liveness-check.py` read every handler path in the command. See
 [ADR-151](adr/151-in-process-hook-dispatcher.md), dev-env#851.
 
+**One process for the UserPromptSubmit and Stop hooks.** The 15 synchronous UserPromptSubmit hooks
+and the 7 Stop hooks are each wired as one command, `hook-dispatch.py --event <event> <handlers>`;
+`worktree-npm-install.py` stays its own `async` command, since the dispatcher holds the prompt until
+its handlers finish. `--event` selects how output combines: on UserPromptSubmit a handler's plain
+stdout and its `hookSpecificOutput.additionalContext` are joined into one `additionalContext`, and a
+block (which rejects the prompt) drops the others' context, as before; on Stop every blocking
+handler's text is kept in the joined `reason`, a crash is a warning that never blocks, and plain
+stdout stays unseen, as it always was there. Because Claude Code caps each hook's context at 10,000
+characters, the dispatcher warns the user when the joined context passes it (measured over 1,174
+prompts before the change: at most 5,955). Each handler sees a one-entry `sys.argv`, as it did as
+its own hook. Rollback is restoring the per-handler commands in `claude/settings.shared.json`
+([ADR-151 Amendment 1](adr/151-in-process-hook-dispatcher.md), dev-env#1179).
+
 > **Inert sessions:** every PostToolUse hook below can be **silently inert** in a session, while the
 > `UserPromptSubmit`, `PreToolUse`, and `Stop` hooks from the same `settings.json` still fire. This is
 > rare and has not been seen since 2026-10-14. It is an upstream Claude Code Desktop limitation, not a

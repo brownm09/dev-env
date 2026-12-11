@@ -156,8 +156,11 @@ _SCRIPT_TOKEN = re.escape(wiring.SCRIPTS_PREFIX) + r"[\w.-]+\.py"
 LAUNCHED_COMMAND_RE = re.compile(
     r"^pyw -3 " + re.escape(wiring.LAUNCHER_PATH) + " "
     + r"(?:(?!" + re.escape(wiring.SCRIPTS_PREFIX + wiring.DISPATCHER_NAME) + r"$)" + _SCRIPT_TOKEN
-    + r"|" + re.escape(wiring.SCRIPTS_PREFIX + wiring.DISPATCHER_NAME) + r"(?: " + _SCRIPT_TOKEN + r")+)$"
+    + r"|" + re.escape(wiring.SCRIPTS_PREFIX + wiring.DISPATCHER_NAME)
+    + r"(?: --event (?:UserPromptSubmit|Stop|PostToolUse))?(?: " + _SCRIPT_TOKEN + r")+)$"
 )
+# The event a dispatcher command combines for (dev-env#1179); none means PostToolUse.
+_DISPATCH_EVENT_RE = re.compile(r" --event (\S+)")
 
 
 def test_every_command_goes_through_launcher() -> str:
@@ -232,6 +235,12 @@ def dispatcher_problems(entry) -> list:
     repeats = sorted({h for h in handlers if handlers.count(h) > 1})
     if repeats:
         problems.append(f"repeated handlers {repeats}")
+    # With no --event it combines as PostToolUse, which also serves PostToolUseFailure (stage 1).
+    named = _DISPATCH_EVENT_RE.search(entry.command)
+    if named and named.group(1) != entry.event:
+        problems.append(f"combines output for {named.group(1)}, but is wired to {entry.event}")
+    if not named and entry.event in ("UserPromptSubmit", "Stop"):
+        problems.append(f"wired to {entry.event} without --event {entry.event}")
     for h in handlers:
         if (wiring.SCRIPTS_DIR / h).exists() and dispatch.budget_for(h[:-3]) < min_timeout(h):
             problems.append(f"{h}: dispatcher budget {dispatch.budget_for(h[:-3])}s < its floor {min_timeout(h)}s")
@@ -255,8 +264,8 @@ def test_dispatcher_commands_are_well_formed() -> str:
 
 def test_dispatcher_check_flags_known_bad() -> str:
     """Known-bad references, so the check above cannot pass vacuously."""
-    def entry(scripts, timeout=100):
-        return wiring.HookEntry("PostToolUse", "Bash", "", scripts[0], timeout, tuple(scripts))
+    def entry(scripts, timeout=100, event="PostToolUse", command=""):
+        return wiring.HookEntry(event, "Bash", command, scripts[0], timeout, tuple(scripts))
 
     d = wiring.DISPATCHER_NAME
     assert dispatcher_problems(entry([d, "usage-snapshot.py", "post-tool-use.py"])) == []
@@ -264,7 +273,17 @@ def test_dispatcher_check_flags_known_bad() -> str:
     assert dispatcher_problems(entry([d, d, "post-tool-use.py"])), "the dispatcher as its own handler"
     assert dispatcher_problems(entry([d, "post-tool-use.py", "post-tool-use.py"])), "a repeated handler"
     assert dispatcher_problems(entry([d, "usage-snapshot.py"], timeout=90)), "no start margin"
-    return "no handlers, self-dispatch, a repeat and a missing margin are all flagged; a good entry is not"
+    # dev-env#1179: the --event a dispatcher combines for must be the event it is wired to.
+    stop = [d, "token-tracker.py"]
+    assert dispatcher_problems(entry(stop, 40, "Stop", f"{d} --event Stop token-tracker.py")) == []
+    assert dispatcher_problems(entry(stop, 40, "Stop", f"{d} token-tracker.py")), "Stop wired with no --event"
+    assert dispatcher_problems(entry(stop, 40, "UserPromptSubmit", f"{d} --event Stop token-tracker.py")), \
+        "--event naming another event"
+    assert not LAUNCHED_COMMAND_RE.match(
+        f"pyw -3 {wiring.LAUNCHER_PATH} {wiring.SCRIPTS_PREFIX}{d} --event Bogus {wiring.SCRIPTS_PREFIX}a.py"
+    ), "an unknown --event"
+    return ("no handlers, self-dispatch, a repeat, a missing margin, a missing or wrong --event and an "
+            "unknown one are all flagged; good entries are not")
 
 
 # PreToolUse hooks exempt from the Bash/PowerShell mirror below. The mirror
