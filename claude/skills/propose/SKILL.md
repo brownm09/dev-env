@@ -320,16 +320,23 @@ Commit with an explicit pathspec — not a bare `git commit` — scoped to exact
 staged above. Step 6 checked out `main` and branched directly in the current working
 directory with no worktree isolation, so a bare commit here would sweep in anything else
 staged by a concurrent session in this checkout (see
-`docs/adr/056-per-session-sharding-journal-companion-files.md` → Addendum):
+`docs/adr/056-per-session-sharding-journal-companion-files.md` → Addendum).
 
-```bash
-git commit -m "$(cat <<'EOF'
+Write the commit message with the **Write tool** to
+`C:/Users/brown/.claude/scratch/propose-commit-msg-<slug>.txt` (never through a shell heredoc;
+global `claude/CLAUDE.md` → *Authoring File Content*):
+
+```text
 [docs] Propose: <title>
 
 Adds proposal doc and links GitHub issue #N.
+```
 
-EOF
-)" -- <config.proposals_dir>/YYYY-MM-DD-<slug>.md <config.roadmap_file, if staged above>
+Then commit from that file:
+
+```bash
+git commit -F C:/Users/brown/.claude/scratch/propose-commit-msg-<slug>.txt \
+  -- <config.proposals_dir>/YYYY-MM-DD-<slug>.md <config.roadmap_file, if staged above>
 git push -u origin docs/propose-<slug>
 ```
 
