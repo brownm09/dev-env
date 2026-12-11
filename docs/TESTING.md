@@ -977,6 +977,13 @@ For a one-line navigational map of the older tests, see
     at parser level only, because a regression that ignored `--repo-pat` or an empty `--repo-path` would
     go live on the real repo.
 
+    Also required when changing `claude/scripts/tests/_throwaway_repo.py` (with items 17 and 30, its
+    other users). It builds each default branch's repo once per process and copies it per test,
+    rewriting every file that names the template's folder and failing if one still does, so no copy can
+    act on the template. Building it fresh cost about 1.8 seconds and 12 git launches each time, and
+    the file builds about 30: this cut its run from 138 to about 70 seconds against the runner's
+    300-second limit ([dev-env#1415](https://github.com/brownm09/dev-env/issues/1415)).
+
     Also required when changing `claude/scripts/_default_branch.py`. In `--scan-dir` mode, a `git fetch`
     or `ls-remote` that raises `subprocess.TimeoutExpired`, and any other exception from one repo, must
     still reach the next repo, with the summary naming timed-out, failed and errored repos separately
