@@ -180,3 +180,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [175](175-tracked-counter-for-dev-env-1119-ordinal.md) | A Tracked Counter File Is the Source of the dev-env#1119 "Nth-plus" Ordinal | 2026-12-09 | Accepted | journal-compose, journal, conflict-recovery, scripts |
 | [177](177-hook-tests-run-on-main-and-report-a-red-main.md) | hook-tests Also Runs on Main, Reports a Red Main as One Issue, and Gates PRs as a Required Check | 2026-12-10 | Accepted | ci, github-actions, testing, gate, merge, branch-protection |
 | [178](178-two-machine-operation.md) | Two-Machine Operation: One Routine Host, Git and GitHub as the Only Shared State | 2026-12-10 | Accepted | routines, scheduled-tasks, machines, concurrency, journal, gate |
+| [179](179-workstream-manager-skill.md) | A Workstream Manager Skill Keeps Its State in One File and Queues Starts the App Refuses | 2026-12-12 | Accepted | skills, sessions, manager, tiles, compaction, claude-md |

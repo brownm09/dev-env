@@ -1,0 +1,249 @@
+---
+name: workstreams
+description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run]].
+argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run]]"
+allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__archive_session
+---
+
+A manager session starts child sessions, one per workstream, and stays with the user while they
+run. Without a shared protocol it rebuilds its picture after every compaction, reports status in a
+new shape each time, and asks before starting work the user already asked for
+([dev-env#1638](https://github.com/brownm09/dev-env/issues/1638),
+[dev-env#1640](https://github.com/brownm09/dev-env/issues/1640), [ADR-179](../../../docs/adr/179-workstream-manager-skill.md)).
+This skill fixes all three: **the file is the state, the report has one shape, and a requested
+start is never a question.**
+
+| # | Argument | What it does |
+|---|---|---|
+| 1 | `init <slug>` | Creates the workstream file (Step 1) from what the user asked for |
+| 2 | `status` (or none) | Prints the status report from the file (Step 4) |
+| 3 | `find <#N>` | Answers "is #N in any workstream?" from the files alone (Step 3) |
+| 4 | `sweep [--dry-run]` | Starts what's ready, routes what waits on the user, offers to archive (Step 6) |
+
+Once a session has run `init`, it follows Steps 2, 5 and 6 for the rest of its life, invoked or
+not. The session tools (`start_session`, `list_sessions`, `dismiss_task`, `archive_session`,
+`SendMessage`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
+one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
+machine's `~/.claude/workstreams/`.
+
+## Step 1 — The workstream file
+
+**Location:** `~/.claude/workstreams/<slug>.md` (Windows: `C:/Users/brown/.claude/workstreams/<slug>.md`),
+one file per manager, `<slug>` a short name such as `lifting-logbook`. It is machine-local: a
+manager runs on one machine, and the file is never committed (it holds session ids). Create the
+directory if it is missing. Put the path in every child's brief, so a fresh session, or this one
+after a compaction, finds it without a transcript.
+
+**Format.** Exactly these sections, in this order. Write every issue and PR as `<repo>#<N>` (the
+repo's short name: `lifting-logbook#1785`, `dev-env#1491`), never a bare `#N`, so one grep answers
+for every repo. Write session ids in full. Row numbers are permanent: a new stream is appended, a
+finished one keeps its number with state `done`.
+
+```markdown
+# Workstreams: lifting-logbook
+
+Manager: local_00000000-0000-0000-0000-000000000001 · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
+Repos: lifting-logbook = merickvaughn/lifting-logbook
+Standing requests (the user's words, dated):
+- 2026-12-11: "Start anything that's ready to be started and route me to any approvals."
+
+## Streams
+
+| # | Stream | State | Session | Open PR | Waiting on | Next | Issues |
+|---|---|---|---|---|---|---|---|
+| 1 | Dark mode, web | done | dark-mode-web (local_00000000-0000-0000-0000-000000000002) | none | nothing | none | lifting-logbook#1801 lifting-logbook#1803 |
+| 2 | Grouping | waiting on you | grouping (local_00000000-0000-0000-0000-000000000003) | lifting-logbook#1847 | your sign-off: https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 | lifting-logbook#1745 | lifting-logbook#1744 lifting-logbook#1745 lifting-logbook#1746 lifting-logbook#1736 lifting-logbook#1847 |
+| 3 | Body measurements | running | body-meas (local_00000000-0000-0000-0000-000000000004) | none | nothing | lifting-logbook#1866 | lifting-logbook#1853 lifting-logbook#1864 lifting-logbook#1865 lifting-logbook#1866 lifting-logbook#1867 |
+
+## Queue
+
+| # | Stream row | Title | Brief | After | Queued |
+|---|---|---|---|---|---|
+| 1 | 3 | Body measurements, part 2 | lifting-logbook#1866: build the measurement chart … (full brief, or the path of a file holding it) | PR lifting-logbook#1865 merged | 2026-12-12 15:31, event turn, start refused |
+
+## Not started
+
+| # | Stream | Issues | Why it waits | Brief |
+|---|---|---|---|---|
+| 1 | Diet and training phases | lifting-logbook#1560 lifting-logbook#1562 lifting-logbook#1563 | row 3 touches the same screens | none yet |
+
+## Log
+
+- 2026-12-12 15:40 row 2: PR lifting-logbook#1847 green; waiting on your sign-off.
+- 2026-12-12 15:31 queued row 3 part 2 (start refused in an event turn).
+```
+
+**State** is one of `running`, `waiting on you`, `waiting on CI`, `queued`, `held`, `blocked`,
+`done`; a stream with a session at work is `running` even when its next part is queued, and one
+whose session has stopped with its next item in the Queue is `queued`. **Session** is the stream's
+latest session, at work or stopped; when its next item starts in a new session, replace the cell
+and log the old id. Mark a session briefed to carry on to the stream's next item itself with
+`carries on` after its id, so a later reader knows its merge doesn't end it (Step 5). **Waiting on** names who and what, with a link when the user must act. **Next** is the
+first item the stream has not started, or `none`. **Issues** lists every issue and PR the stream
+covers, finished ones included. **After** is the condition a queued start waits for, or `none`: write it as a PR and its
+state (`PR lifting-logbook#1865 merged`), checked with `gh pr view <N> --repo <owner>/<name> --json
+state`, or as a session and its state, checked with `list_sessions`.
+The Queue and Not started rows hold the whole brief, or a path to a file holding it, because after
+a compaction nothing else will: the full `start_session` prompt, Step 5's lines included, so a
+queued start runs without another read. **Repos** maps each short repo name to its `owner/name`,
+for `gh` calls. A file written in an older shape is rewritten into this one at its next write. The Log is newest first, one line per change; trim lines older than
+a week. Bump `Updated` with the local time (`date +"%Y-%m-%d %H:%M"`) on every write.
+
+## Step 2 — When the file is written
+
+Write the file **before** replying, so nothing exists only in a reply that compaction will
+summarize away:
+
+1. After each child report (apply its row line, Step 5).
+2. After each start, including a queued start that ran.
+3. After each merge (the stream's `Open PR`, `State` and `Next`).
+4. When the user changes the order, adds, drops or holds a stream, or makes a standing request
+   (quote it, dated).
+5. Before an expected compaction: when `turn-count-hook.py` prints a context-growth warning or a
+   `[journal-stub]` nudge, and before any long tool output.
+6. After a compaction, **read the file first** and trust it over the summary.
+
+The manager is the only writer. Children report; they never edit the file, so two writers never
+race.
+
+## Step 3 — "Is #N in any workstream?"
+
+Answer whether it is in a stream from the files alone, with no transcript search. Run one grep:
+the repo-qualified form when the user names the repo, the bare form otherwise:
+
+```bash
+grep -n -E "lifting-logbook#1866([^0-9]|$)" C:/Users/brown/.claude/workstreams/*.md
+grep -n -E "#1866([^0-9]|$)" C:/Users/brown/.claude/workstreams/*.md
+```
+
+Worked example against the file in Step 1:
+
+- `#1866` matches Streams row 3 and Queue row 1: "Yes: row 3, Body measurements, running; its
+  part 2 is queued to start."
+- `#186` matches nothing, though `#1866` is in the file: the `([^0-9]|$)` boundary stops a prefix
+  match. Answer "No, it is in no workstream."
+- `#1562` matches Not started row 1: "Not started yet: Diet and training phases, waiting on row 3."
+- A bare `#N` matching more than one repo: list each match with its repo, and ask nothing.
+- A match only in the Log means the issue was in a stream once: say which stream and why it left,
+  and check the issue's own state (`gh issue view <N> --repo <owner>/<repo> --json state`, the
+  owner from the file's Repos line).
+- A match in another manager's file names that manager.
+
+A "no" is just the answer; add the issue to a stream only if the user asks.
+
+## Step 4 — The status report
+
+Every status answer ("Status?", "Workstream progress?") has this shape. First refresh: run
+`list_sessions {"linked": true}` and check each open PR's state, apply any change to the file
+(Step 2), then build the report from the file, never from memory. If any part of the refresh
+can't run, say which above the table ("PR states as of <Updated>:"). If this turn started queued items (Step 6), they are already
+running and show so.
+
+1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
+   row numbers: `# | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
+   session as `[Stream](#local_<full id>)` and each PR by its full URL. A wait on CI goes in the
+   table only.
+2. **Waiting on you**: a numbered list, one line per thing only the user can do (a sign-off, a
+   deploy approval, a decision, a session in `needs_input` or `failed`), each with its exact link
+   and what to do there. Write "Nothing." when empty.
+3. **Not started**: a numbered list (its own numbering, 1..N) of the Queue and the Not started
+   table, with why each waits.
+4. Only then, one line each when they apply: "Started: …" (queued items started this turn),
+   "Held: …", "Done: rows …".
+
+The Log is not part of the report. Rendered example from the Step 1 file:
+
+```markdown
+| # | Stream | State | Open PR | Waiting on | Next |
+|---|---|---|---|---|---|
+| 2 | [Grouping](#local_00000000-0000-0000-0000-000000000003) | waiting on you | https://github.com/merickvaughn/lifting-logbook/pull/1847 | your sign-off | lifting-logbook#1745 |
+| 3 | [Body measurements](#local_00000000-0000-0000-0000-000000000004) | running | none | nothing | lifting-logbook#1866 |
+
+**Waiting on you**
+1. Sign off lifting-logbook#1847 (Grouping): tick Approve merge on https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1
+
+**Not started**
+1. Body measurements, part 2: queued; starts at your next message once lifting-logbook#1865 has merged.
+2. Diet and training phases: waits on row 3, which touches the same screens.
+
+Done: row 1.
+```
+
+## Step 5 — Briefing children and reading their reports
+
+Every child's brief carries, besides its task:
+
+- the workstream file's path and its row number and stream name;
+- "End each report with one line: `Workstream row <n>: state=<state>; PR=<url or none>;
+  waiting=<who and what, with link, or nothing>; next=<repo>#<N> or none`."
+- the follow-on rule. The default is that the child stops when its item's PR merges and leaves
+  the stream's next item to the manager, which starts it as a new session (and replaces the
+  Session cell); say so when it is the other way, and mark the Session cell `carries on`.
+
+When a report arrives, apply its row line to the file (Step 2.1). Under the default rule, a report
+that its PR merged means the child has stopped, whatever `state=` says, so the stream's Next is
+ready to start (Step 6). A `carries on` child is still at work after a merge: queue nothing for
+its stream, and send it any hold. To tell a child something (a hold), use `SendMessage` with its session id. A report without the line is
+read for the same four facts; if one can't be told, check the PR or `list_sessions` rather than
+asking. When the manager writes a brief itself, it reads the issue first (`gh issue view`).
+
+## Step 6 — Starts the app refuses, and the sweep
+
+**A requested start is never a question.** When the user has asked for work to run (a direct
+request, or a standing request in the file), call `start_session` with `initiation: "user_asked"`.
+The desktop app refuses that call in a turn another session's message or an automated event began,
+unless the turn is a side-session event continuing the user's own turn and the work is in this
+project. A session can't always tell which case it is in, so always try the call; the refusal is
+the signal. When it refuses:
+
+1. Put the item in the Queue with its full brief, or update its row if it is already there, and
+   write the file.
+2. Say in one line, with no question: "Queued to start at your next message: <titles>." Don't
+   propose a card as well: the card would be a second copy, and asking is what this replaces. This
+   is the one case where work does wait on the user's next message: the app, not the session,
+   holds it.
+3. At the start of the user's next typed turn, whatever it asks, read it first for a hold, drop
+   or change of a queued item (sub-step 4 below). Then, if the Queue is not empty, check each After
+   condition (`list_sessions`, or the PR's state) and start every item that is ready and not held:
+   one `start_session` each with its brief as the prompt, in one message where they are
+   independent. Remove them from the Queue, write the file, then answer what the user wrote.
+4. An item the user's new message holds moves to Not started with its brief and the stream's state
+   becomes `held`; if the stream's child would start it itself, tell that child to hold. An item
+   the message drops or changes is removed or rewritten. A held stream starts again only when the
+   user says so; nothing else, the sweep included, starts it.
+
+A start in another folder can also be refused over Remote Control: start it in this session's own
+folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, or queue
+it for when the user is at the desktop. Work nobody asked for is still a card (`own_initiative`),
+not a queued start.
+
+The global *Don't ask* rule sends every session here, not only managers. A session with no
+workstream file keeps its queue in the "Queued to start at your next message" line (repeat it in
+each later reply until the user's next turn) and starts those items at the user's next turn the
+same way.
+
+**The sweep** (`/workstreams sweep`, or when the user asks to "start what's ready", "route me to
+approvals" or "archive what's done"). With `--dry-run`, do steps 1 to 4 and list what would be
+started and archived, acting on nothing.
+
+1. **Read the family:** `list_sessions {"linked": true}` and the workstream file. Note each
+   session's `state`, `prNumber` and `startedBy`.
+2. **Start what's ready:** every Queue item whose After condition holds, every stream whose session
+   is finished and whose Next is not blocked or held, and every unstarted card in the family that the
+   user's request covers. A card belongs to the session that proposed it, and that session can't
+   start it in a turn this manager's message begins, so start the card's work here from its brief
+   (its tile shard `sessions/<project>/tiles/<issue>.json` in engineering-journal, or its issue),
+   then message the owner to `dismiss_task` the card. Until the owner confirms the dismissal, list
+   the card under Waiting on you as "don't start: already running as [session]", so a click can't
+   start the work twice. Write the file.
+3. **Route what waits on the user:** every session in `needs_input` or `failed`, every PR waiting
+   on their sign-off or a deploy approval, every decision a child asked for, each with its link.
+   This is the status report's Waiting on you list.
+4. **Find what can be archived:** each descendant meeting all six archive criteria in the global
+   `CLAUDE.md` (*Session Summaries & Tile Tracking*: PRs merged, deployed, follow-ups filed, cards
+   started, journaled after the last merge, children likewise). Name each unmet criterion for the
+   others. The top session is never offered.
+5. **Archive with the user's agreement:** if the user's own words in this session asked to archive
+   finished descendants, that is the agreement: quote them and archive the eligible ones. Otherwise
+   ask once, one multi-select `AskUserQuestion` listing the eligible sessions, not one question each.
+6. **Report** in the Step 4 shape, followed by "Started: …" and "Archived: …" lines.
