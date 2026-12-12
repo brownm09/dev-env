@@ -2,7 +2,7 @@
 name: workstreams
 description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run]].
 argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run]]"
-allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__archive_session
+allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__archive_session
 ---
 
 A manager session starts child sessions, one per workstream, and stays with the user while they
@@ -21,8 +21,10 @@ start is never a question.**
 | 4 | `sweep [--dry-run]` | Starts what's ready, routes what waits on the user, offers to archive (Step 6) |
 
 Once a session has run `init`, it follows Steps 2, 5 and 6 for the rest of its life, invoked or
-not. The session tools (`start_session`, `list_sessions`, `dismiss_task`, `archive_session`) are
-usually deferred: load them once with `ToolSearch` (`select:` and the names, in one call).
+not. The session tools (`start_session`, `list_sessions`, `dismiss_task`, `archive_session`,
+`SendMessage`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
+one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
+machine's `~/.claude/workstreams/`.
 
 ## Step 1 — The workstream file
 
@@ -41,6 +43,7 @@ finished one keeps its number with state `done`.
 # Workstreams: lifting-logbook
 
 Manager: local_00000000-0000-0000-0000-000000000001 · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
+Repos: lifting-logbook = merickvaughn/lifting-logbook
 Standing requests (the user's words, dated):
 - 2026-12-11: "Start anything that's ready to be started and route me to any approvals."
 
@@ -77,7 +80,9 @@ old id. **Waiting on** names who and what, with a link when the user must act. *
 first item the stream has not started, or `none`. **Issues** lists every issue and PR the stream
 covers, finished ones included. **After** is the condition a queued start waits for, or `none`.
 The Queue and Not started rows hold the whole brief, or a path to a file holding it, because after
-a compaction nothing else will. The Log is newest first, one line per change; trim lines older than
+a compaction nothing else will: the full `start_session` prompt, Step 5's lines included, so a
+queued start runs without another read. **Repos** maps each short repo name to its `owner/name`,
+for `gh` calls. A file written in an older shape is rewritten into this one at its next write. The Log is newest first, one line per change; trim lines older than
 a week. Bump `Updated` with the local time (`date +"%Y-%m-%d %H:%M"`) on every write.
 
 ## Step 2 — When the file is written
@@ -99,8 +104,8 @@ race.
 
 ## Step 3 — "Is #N in any workstream?"
 
-Answer from the files alone, with no transcript search. Use the repo-qualified form when the user
-names the repo, the bare form otherwise:
+Answer whether it is in a stream from the files alone, with no transcript search. Run one grep:
+the repo-qualified form when the user names the repo, the bare form otherwise:
 
 ```bash
 grep -n -E "lifting-logbook#1866([^0-9]|$)" C:/Users/brown/.claude/workstreams/*.md
@@ -116,7 +121,8 @@ Worked example against the file in Step 1:
 - `#1562` matches Not started row 1: "Not started yet: Diet and training phases, waiting on row 3."
 - A bare `#N` matching more than one repo: list each match with its repo, and ask nothing.
 - A match only in the Log means the issue was in a stream once: say which stream and why it left,
-  and check the issue's own state (`gh issue view <N> --repo <owner>/<repo> --json state`).
+  and check the issue's own state (`gh issue view <N> --repo <owner>/<repo> --json state`, the
+  owner from the file's Repos line).
 - A match in another manager's file names that manager.
 
 A "no" is just the answer; add the issue to a stream only if the user asks.
@@ -125,8 +131,8 @@ A "no" is just the answer; add the issue to a stream only if the user asks.
 
 Every status answer ("Status?", "Workstream progress?") has this shape. First refresh: run
 `list_sessions {"linked": true}` and check each open PR's state, apply any change to the file
-(Step 2), then build the report from the file, never from memory. If the refresh can't run, say
-"As of <Updated>:" above the table. If this turn started queued items (Step 6), they are already
+(Step 2), then build the report from the file, never from memory. If any part of the refresh
+can't run, say which above the table ("PR states as of <Updated>:"). If this turn started queued items (Step 6), they are already
 running and show so.
 
 1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
@@ -166,10 +172,13 @@ Every child's brief carries, besides its task:
 - the workstream file's path and its row number and stream name;
 - "End each report with one line: `Workstream row <n>: state=<state>; PR=<url or none>;
   waiting=<who and what, with link, or nothing>; next=<repo>#<N> or none`."
-- the follow-on rule. The default is that the child reports and leaves the stream's next item to
-  the manager; say so when it is the other way.
+- the follow-on rule. The default is that the child stops when its item's PR merges and leaves
+  the stream's next item to the manager, which starts it as a new session (and replaces the
+  Session cell); say so when it is the other way.
 
-When a report arrives, apply its row line to the file (Step 2.1). A report without the line is
+When a report arrives, apply its row line to the file (Step 2.1). Under the default rule, a report
+that its PR merged means the child has stopped, whatever `state=` says, so the stream's Next is
+ready to start (Step 6). To tell a child something (a hold), use `SendMessage` with its session id. A report without the line is
 read for the same four facts; if one can't be told, check the PR or `list_sessions` rather than
 asking. When the manager writes a brief itself, it reads the issue first (`gh issue view`).
 
@@ -187,12 +196,15 @@ project. When it refuses:
    propose a card as well: the card would be a second copy, and asking is what this replaces. This
    is the one case where work does wait on the user's next message: the app, not the session,
    holds it.
-3. At the start of the user's next typed turn, whatever it says, start every queued item whose
-   After condition holds (one `start_session` each, in one message where they are independent),
-   remove them from the Queue, write the file, then answer what the user wrote.
-4. An item the user's new message holds moves to Not started with its brief, state `held`; if the
-   stream's child would start it itself, tell that child to hold. An item the message drops or
-   changes is removed or rewritten.
+3. At the start of the user's next typed turn, whatever it asks, read it first for a hold, drop
+   or change of a queued item (step 4). Then, if the Queue is not empty, check each After
+   condition (`list_sessions`, or the PR's state) and start every item that is ready and not held:
+   one `start_session` each with its brief as the prompt, in one message where they are
+   independent. Remove them from the Queue, write the file, then answer what the user wrote.
+4. An item the user's new message holds moves to Not started with its brief and the stream's state
+   becomes `held`; if the stream's child would start it itself, tell that child to hold. An item
+   the message drops or changes is removed or rewritten. A held stream starts again only when the
+   user says so; nothing else, the sweep included, starts it.
 
 A start in another folder can also be refused over Remote Control: start it in this session's own
 folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, or queue
@@ -211,7 +223,7 @@ started and archived, acting on nothing.
 1. **Read the family:** `list_sessions {"linked": true}` and the workstream file. Note each
    session's `state`, `prNumber` and `startedBy`.
 2. **Start what's ready:** every Queue item whose After condition holds, every stream whose session
-   is finished and whose Next is not blocked, and every unstarted card in the family that the
+   is finished and whose Next is not blocked or held, and every unstarted card in the family that the
    user's request covers. A card belongs to the session that proposed it, and that session can't
    start it in a turn this manager's message begins, so start the card's work here from its brief
    (its tile shard `sessions/<project>/tiles/<issue>.json` in engineering-journal, or its issue),
