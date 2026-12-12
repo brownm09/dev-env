@@ -347,19 +347,22 @@ def test_stale_canonical_recovery_decision_suffixed_branch_matches_today() -> st
 # silently reinstate the exact dev-env#866 blind spot with a green suite.
 
 
-def _run_main(cwd, session_id, scratch, rollover="ROLLOVER-MSG", resurrected=lambda: [], remote_ahead=False):
+def _run_main(cwd, session_id, scratch, rollover="ROLLOVER-MSG", resurrected=lambda: [], remote_ahead=False,
+              unmerged=("2026-07-01",), prs=None):
     """Drive main() with stubbed checks; return the emitted systemMessage ('' if silent)."""
     orig = {
         name: getattr(mod, name)
         for name in (
             "day_rollover_message", "stale_draft_artifacts", "unmerged_draft_branches",
             "late_commit_branches", "cleanup_stale_flags", "SCRATCH", "remote_today_not_in_head",
+            "open_journal_prs",
         )
     }
     mod.remote_today_not_in_head = lambda: remote_ahead
     mod.day_rollover_message = lambda: rollover
     mod.stale_draft_artifacts = lambda: ["/x/sessions/dev-env/2026-07-01_010101.stub.md"]
-    mod.unmerged_draft_branches = lambda: ["2026-07-01"]
+    mod.unmerged_draft_branches = lambda: None if unmerged is None else list(unmerged)
+    mod.open_journal_prs = lambda: prs
     mod.late_commit_branches = resurrected
     mod.cleanup_stale_flags = lambda: None
     mod.SCRATCH = scratch
@@ -384,13 +387,127 @@ WORKTREE_CWD = "C:/Users/brown/Git/lifting-logbook/.claude/worktrees/some-wt"
 MAIN_CWD = "C:/Users/brown/Git/dev-env"
 
 
-def test_main_worktree_session_gets_rollover_only() -> str:
+def test_main_worktree_session_gets_rollover_and_incomplete_journals() -> str:
     with tempfile.TemporaryDirectory() as tmp:
-        msg = _run_main(WORKTREE_CWD, "sid-wt", Path(tmp))
+        msg = _run_main(WORKTREE_CWD, "sid-wt", Path(tmp), resurrected=lambda: ["draft/2026-06-01"])
         assert "ROLLOVER-MSG" in msg, "the rollover check MUST fire in a worktree session"
         assert "Stale draft artifact" not in msg, "check 1 must stay suppressed in a worktree"
-        assert "no composed journal on main" not in msg, "check 2 must stay suppressed"
-    return "worktree session emits the rollover check and none of the canonical-housekeeping ones"
+        assert "Late commits" not in msg, "check 3 must stay suppressed in a worktree"
+        assert "Incomplete journals" in msg and "2026-07-01" in msg, \
+            f"a worktree session must hear which draft branches are uncomposed (dev-env#1571); got {msg!r}"
+        assert "/journal-compose 2026-07-01" in msg, msg
+    return "worktree session emits the rollover check and the incomplete-journals list, not checks 1 and 3"
+
+
+def test_main_worktree_lists_open_journal_prs() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        prs = ["#401 Compose 2026-07-02 (compose/2026-07-02)", "#402 Memory audit (chore/memory-audit)"]
+        msg = _run_main(WORKTREE_CWD, "sid-prs", Path(tmp), rollover=None, prs=prs)
+        assert msg.count("[journal-hook]") == 1, f"branches and PRs share one message; got {msg!r}"
+        for needle in ("2026-07-01", "#401 Compose 2026-07-02", "#402 Memory audit",
+                       "Tell the user once", "never compose, merge or ask on your own initiative", "brownm09/engineering-journal PR"):
+            assert needle in msg, f"message must carry {needle!r}; got {msg!r}"
+        only_prs = _run_main(WORKTREE_CWD, "sid-prs-only", Path(tmp), rollover=None, unmerged=(), prs=prs)
+        assert "#401" in only_prs and "/journal-compose" not in only_prs, \
+            f"with no uncomposed date there is no date to suggest; got {only_prs!r}"
+    return "open journal PRs are named in the same message as the uncomposed draft branches"
+
+
+def test_main_gh_failure_fails_open() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        silent = _run_main(WORKTREE_CWD, "sid-gh-fail", Path(tmp), rollover=None, unmerged=(), prs=None)
+        assert silent == "", f"a failed gh with no draft branches must print nothing; got {silent!r}"
+        branches = _run_main(WORKTREE_CWD, "sid-gh-fail-2", Path(tmp), rollover=None, prs=None)
+        assert "2026-07-01" in branches and "engineering-journal PR" not in branches, branches
+    return "a failed gh leaves the PRs out and still reports the draft branches"
+
+
+def test_main_incomplete_journals_told_once_per_session() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch, sid = Path(tmp), "sid-told"
+        first = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, prs=["#401 x (y)"])
+        assert "Incomplete journals" in first, first
+        # Age every sentinel past the recheck window: the told sentinel still holds.
+        old = time.time() - (mod.RECHECK_MINUTES + 5) * 60
+        for flag in scratch.glob("*.flag"):
+            os.utime(flag, (old, old))
+        second = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, prs=["#401 x (y)"])
+        assert second == "", f"the list is told once per session; got {second!r}"
+        quiet_sid = "sid-quiet-incomplete"
+        assert _run_main(WORKTREE_CWD, quiet_sid, scratch, rollover=None, unmerged=(), prs=[]) == ""
+        flag = scratch / f"journal_hook_incomplete_{quiet_sid}.flag"
+        os.utime(flag, (old, old))
+        later = _run_main(WORKTREE_CWD, quiet_sid, scratch, rollover=None, prs=[])
+        assert "2026-07-01" in later, \
+            f"a quiet run re-arms on age, so a day that becomes incomplete mid-session is caught; got {later!r}"
+    return "told once per session; a quiet run still re-checks after the recheck window"
+
+
+def _age_flags(scratch: Path) -> None:
+    old = time.time() - (mod.RECHECK_MINUTES + 5) * 60
+    for flag in scratch.glob("*.flag"):
+        os.utime(flag, (old, old))
+
+
+def test_main_partial_read_tells_the_rest_later_without_repeating() -> str:
+    """A source that failed to read must not be skipped for the session: the told-once
+    sentinel used to arm on whatever one source returned, so a failed gh hid the PRs (and a
+    failed ls-remote hid the branches) until the next session."""
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch, sid, prs = Path(tmp), "sid-partial", ["#401 x (y)"]
+        first = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, prs=None)
+        assert "2026-07-01" in first and "#401" not in first, first
+        _age_flags(scratch)
+        second = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, prs=prs)
+        assert "#401" in second, f"the PRs gh failed to read must be told once it reads; got {second!r}"
+        assert "2026-07-01" not in second, f"an item already told must not be repeated; got {second!r}"
+        _age_flags(scratch)
+        third = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, prs=prs)
+        assert third == "", f"both sources read and the list told: done for the session; got {third!r}"
+        sid2 = "sid-partial-branches"
+        first = _run_main(WORKTREE_CWD, sid2, scratch, rollover=None, unmerged=None, prs=prs)
+        assert "#401" in first and "no composed journal" not in first, first
+        _age_flags(scratch)
+        second = _run_main(WORKTREE_CWD, sid2, scratch, rollover=None, prs=prs)
+        assert "2026-07-01" in second and "#401" not in second, \
+            f"branches a failed ls-remote hid are told later, PRs not repeated; got {second!r}"
+    return "a source that failed is read again later; only items not yet told are told"
+
+
+def _open_journal_prs_with(run) -> list[str] | None:
+    orig_run, orig_started = mod.subprocess.run, mod.HOOK_STARTED
+    mod.subprocess.run, mod.HOOK_STARTED = run, time.monotonic()
+    try:
+        return mod.open_journal_prs()
+    finally:
+        mod.subprocess.run, mod.HOOK_STARTED = orig_run, orig_started
+
+
+def test_open_journal_prs_parses_and_fails_open() -> str:
+    calls = []
+
+    def listed(cmd, **kw):
+        calls.append(cmd)
+        out = json.dumps([
+            {"number": 12, "title": "Compose 2026-07-02", "headRefName": "compose/2026-07-02"},
+            {"number": 9, "title": "Retro", "headRefName": "retro/x"},
+        ])
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    got = _open_journal_prs_with(listed)
+    assert got == ["#9 Retro (retro/x)", "#12 Compose 2026-07-02 (compose/2026-07-02)"], got
+    assert len(calls) == 1 and calls[0][:3] == ["gh", "pr", "list"], calls
+    assert "brownm09/engineering-journal" in calls[0] and "open" in calls[0], calls
+
+    def failing(cmd, **kw):
+        raise subprocess.CalledProcessError(1, cmd, "", "HTTP 502")
+
+    def missing(cmd, **kw):
+        raise FileNotFoundError("gh")
+
+    assert _open_journal_prs_with(failing) is None
+    assert _open_journal_prs_with(missing) is None
+    return "one gh pr list call parses to sorted PR lines; a failing or missing gh yields None"
 
 
 def test_main_non_worktree_session_gets_everything() -> str:
@@ -432,7 +549,7 @@ def test_main_quiet_run_still_arms_the_sentinel() -> str:
     (measured 1.74s/prompt). Arming on a quiet run is the fix."""
     with tempfile.TemporaryDirectory() as tmp:
         scratch, sid = Path(tmp), "sid-quiet"
-        msg = _run_main(WORKTREE_CWD, sid, scratch, rollover=None)
+        msg = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, unmerged=())
         assert msg == "", "no findings -> no output"
         assert (scratch / f"journal_hook_rollover_{sid}.flag").exists(), \
             "a quiet run must still arm the sentinel, or every prompt respawns git"
@@ -443,12 +560,12 @@ def test_main_remote_ahead_advisory_prints_once_per_window() -> str:
     """Check 6 rides check 4's sentinel: it fires in a worktree session and prints once."""
     with tempfile.TemporaryDirectory() as tmp:
         scratch, sid = Path(tmp), "sid-remote-ahead"
-        first = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, remote_ahead=True)
+        first = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, remote_ahead=True, unmerged=())
         assert f"origin/draft/{mod.TODAY}" in first, first
         for needle in ("fetch", f"checkout draft/{mod.TODAY}", f"merge --ff-only origin/draft/{mod.TODAY}", "without --ff-only", "Never force-push"):
             assert needle in first, f"advisory must say {needle!r}; got {first!r}"
         assert first.count("[journal-hook]") == 1, first
-        second = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, remote_ahead=True)
+        second = _run_main(WORKTREE_CWD, sid, scratch, rollover=None, remote_ahead=True, unmerged=())
         assert second == "", f"the advisory must print once per sentinel window; got {second!r}"
     return "the remote-ahead advisory names the branch and the recovery, and prints once"
 
@@ -1001,7 +1118,12 @@ def main() -> int:
         ("summarize_by_project counts and sorts", test_summarize_by_project_counts_and_sorts),
         ("composed dates count only files directly in a project dir", test_composed_dates_count_only_files_directly_in_a_project_dir),
         ("composed project dates count only files directly in a project dir", test_composed_project_dates_count_only_files_directly_in_a_project_dir),
-        ("worktree session: rollover only", test_main_worktree_session_gets_rollover_only),
+        ("worktree session: rollover and incomplete journals, not checks 1 and 3", test_main_worktree_session_gets_rollover_and_incomplete_journals),
+        ("worktree session: open journal PRs listed in the same message", test_main_worktree_lists_open_journal_prs),
+        ("a failed gh fails open", test_main_gh_failure_fails_open),
+        ("incomplete journals told once per session; quiet runs re-check", test_main_incomplete_journals_told_once_per_session),
+        ("open_journal_prs parses one gh call and fails open", test_open_journal_prs_parses_and_fails_open),
+        ("a partial read tells the rest later without repeating", test_main_partial_read_tells_the_rest_later_without_repeating),
         ("main checkout: rollover plus checks 1-3", test_main_non_worktree_session_gets_everything),
         ("worktree emission does not suppress checks 1-3", test_main_worktree_emission_does_not_suppress_canonical_checks),
         ("rollover re-suppresses within the recheck window", test_main_rollover_resuppresses_within_the_recheck_window),

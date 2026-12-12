@@ -627,5 +627,26 @@ channel (exit 2 + stderr), sentinel scoping and in-flight-work caveat are unchan
 **The cost.** The reminder is longer, and the common outcome after a stub push is now "not yet
 archivable: day not composed", which adds a short reply at the end of most PR sessions.
 
+---
+
+## Amendment 7 (2026-12-11) — criterion 5 means the session updated its journal after the merge (dev-env#1620)
+
+**The problem.** Amendment 6 defined criterion 5 as "journal entry complete", checked through the
+manifest shard, the open-PR shards and the day's compose. A manager session used a looser version
+(the PR number appeared in a manifest or a composed journal) and archived 26 sessions whose own
+stubs had not been updated after their merges.
+
+**The decision.** The user's rule: a session counts as journaled only if the journal was updated in
+that session after the merge, and no other criterion counts. Criterion 5 in `claude/CLAUDE.md`,
+`docs/REFERENCE.md#detail-session-archive` and `archive_reminder_message()` now say that. A stub
+written at PR open, a PR number in a manifest shard, and a composed daily journal naming the PR do
+not count, and composing the day is no longer part of the criterion.
+
+**Alternative considered.** Keep the compose check alongside the new rule. Rejected: the user said
+not to rely on any other criteria, and a composed journal can contain a stub that predates the merge.
+
+**The cost.** A session that merged and did not update its stub is not archivable until it does.
+The 26 sessions already archived are left as they are.
+
 **References:** [dev-env#1516](https://github.com/brownm09/dev-env/issues/1516).
 `test_archive_message_names_the_six_archive_criteria` fails against the old text.

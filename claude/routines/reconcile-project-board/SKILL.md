@@ -1,6 +1,6 @@
 ---
 name: reconcile-project-board
-description: Add open issues missing from each configured repo's GitHub project board (across every repo under C:/Users/brown/Git with a .claude/hook-config.json) and surface any still missing a required field. Backstop for issues filed in background and SDK sessions where the add-hook is inert.
+description: Add open issues and PRs missing from each configured repo's GitHub project board (across every repo under C:/Users/brown/Git with a .claude/hook-config.json) and surface any still missing a required field. Backstop for issues filed in background and SDK sessions where the add-hook is inert.
 schedule: "0 6 * * *"
 ---
 
@@ -12,7 +12,7 @@ py -3 ~/.claude/scripts/routine-findings.py save --routine reconcile-project-boa
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output. `sync-routine-worktree` does this itself on its abort paths.
 
-Reconcile every configured repo's GitHub project board against its own open issues. Run fully
+Reconcile every configured repo's GitHub project board against its own open issues and PRs. Run fully
 autonomously — do not ask the user anything, and **never guess Impact or Why (or any other
 required field)**.
 
@@ -65,7 +65,7 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
    state file is missing or unreadable (`baseline=true` in the `RESULT:` line). To see every
    issue still flagged, add `--full`, which leaves the state file alone
    ([ADR-161](../../../docs/adr/161-maintenance-routines-report-what-changed.md)).
-2. Report the script output per repo: how many orphan issues were added (vs. attempted — a
+2. Report the script output per repo: how many orphan items (issues and PRs) were added (vs. attempted — a
    partial failure shows as `Added M/N ... (K failed)`), and the per-issue list it printed
    (the exact `gh project item-edit` commands for each, under its own `Repo: <name>` heading).
    Don't re-list issues it summarized as unchanged.

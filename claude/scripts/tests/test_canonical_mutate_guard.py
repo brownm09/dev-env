@@ -88,14 +88,19 @@ Usage:
 
 Exit 0 = all pass.
 """
+import atexit
 import importlib.util
 import json
 import os
 import re
 import shlex
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from _heartbeat_isolation import isolate_heartbeat
@@ -1311,6 +1316,12 @@ def main_unit() -> list:
 # Layer 2: end-to-end subprocess tests
 # --------------------------------------------------------------------------
 
+# A hang guard, not a speed bar. One hook run takes about 0.3 s idle and 6 s on average on a
+# machine at 100% CPU, with single runs past 30 s there (dev-env#1616).
+_HOOK_TIMEOUT = 120
+# The end-to-end cases run this many at a time (see main()).
+_WORKERS = 4
+
 
 def _run_hook(payload: dict, env_overrides: dict = None) -> subprocess.CompletedProcess:
     """Run the real hook over stdin. `env_overrides`, when given, merges onto
@@ -1327,15 +1338,58 @@ def _run_hook(payload: dict, env_overrides: dict = None) -> subprocess.Completed
         input=json.dumps(payload),
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=_HOOK_TIMEOUT,
         env=env,
     )
 
 
+_TEMPLATES: "dict[str, Path]" = {}
+_TEMPLATES_LOCK = threading.Lock()
+
+
+def _rmtree(path: Path) -> None:
+    def clear_readonly(func, p, _exc):  # git writes its object files read-only
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    hook = "onexc" if sys.version_info >= (3, 12) else "onerror"
+    shutil.rmtree(path, **{hook: clear_readonly})
+
+
+def _template(kind: str) -> Path:
+    """One built fixture repo per kind per process, removed at exit (dev-env#1616).
+
+    Building a repo is three git launches ("plain") or five ("committed"); under load each
+    costs about 2 s, and the end-to-end tests build about 40. Neither kind records its own
+    path anywhere in .git, so a plain copy is a complete repo in its new place.
+    """
+    with _TEMPLATES_LOCK:
+        if kind not in _TEMPLATES:
+            root = Path(tempfile.mkdtemp(prefix=f"cmg-template-{kind}-")).resolve()
+            atexit.register(_rmtree, root)
+            _build_throwaway_repo(root)
+            if kind == "committed":
+                subprocess.run(
+                    ["git", "-C", str(root), "commit", "--allow-empty", "-q", "-m", "init"],
+                    check=True, capture_output=True,
+                )
+                subprocess.run(["git", "-C", str(root), "branch", "-M", "main"], check=True, capture_output=True)
+            config = (root / ".git" / "config").read_text(encoding="utf-8")
+            if root.name in config:
+                raise AssertionError(f"template .git/config names its own folder, so a copy can't stand alone:\n{config}")
+            _TEMPLATES[kind] = root
+        return _TEMPLATES[kind]
+
+
 def _init_throwaway_repo(root: Path) -> None:
-    """Initialize a minimal real git repo at `root` so `git -C <root> rev-parse
-    --show-toplevel` resolves for real — the hook's canonical-root resolution
-    step needs an actual repo, not a bare temp dir.
+    """A minimal real git repo at `root` so `git -C <root> rev-parse --show-toplevel`
+    resolves for real — the hook's canonical-root resolution step needs an actual
+    repo, not a bare temp dir. Copied from a once-built template (dev-env#1616).
+    """
+    shutil.copytree(_template("plain"), root, dirs_exist_ok=True)
+
+
+def _build_throwaway_repo(root: Path) -> None:
+    """Initialize the template repo `_init_throwaway_repo` copies.
 
     `-c init.templateDir= -c core.hooksPath=` neutralizes any global template
     directory / hooks path the developer's machine has configured, so this
@@ -1824,7 +1878,7 @@ def test_main_failsopen_on_malformed_json() -> str:
         input="{not valid json",
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=_HOOK_TIMEOUT,
     )
     if proc.returncode != 0:
         raise AssertionError(f"expected exit 0 (fail open) on malformed JSON, got {proc.returncode}")
@@ -1843,7 +1897,7 @@ def test_main_failsopen_on_nondict_json() -> str:
             input=payload_str,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=_HOOK_TIMEOUT,
         )
         if proc.returncode != 0:
             raise AssertionError(
@@ -1954,7 +2008,7 @@ def test_main_empty_stdin_noop() -> str:
         input="",
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=_HOOK_TIMEOUT,
     )
     if proc.returncode != 0:
         raise AssertionError(f"expected exit 0 on empty stdin, got {proc.returncode}")
@@ -2274,12 +2328,7 @@ def _init_repo_with_live_worktree(canonical: Path, worktree_path: Path) -> None:
     the nested `.claude/worktrees/` intermediate directories on its own (also
     confirmed while debugging this); that was never the actual gap.
     """
-    _init_throwaway_repo(canonical)
-    subprocess.run(
-        ["git", "-C", str(canonical), "commit", "--allow-empty", "-q", "-m", "init"],
-        check=True, capture_output=True,
-    )
-    subprocess.run(["git", "-C", str(canonical), "branch", "-M", "main"], check=True, capture_output=True)
+    shutil.copytree(_template("committed"), canonical, dirs_exist_ok=True)
     subprocess.run(
         ["git", "-C", str(canonical), "worktree", "add", "-q", "-b", "worktree-live-branch", str(worktree_path)],
         check=True, capture_output=True,
@@ -2636,22 +2685,39 @@ def main_e2e() -> list:
     ]
 
 
+def _run_case(case) -> "tuple[bool, list]":
+    name, fn = case
+    try:
+        detail = fn()
+        return True, [f"PASS: {name}", f"      {detail}"]
+    except AssertionError as e:
+        return False, [f"FAIL: {name}"] + [f"      {line}" for line in str(e).splitlines()]
+    except Exception as e:  # noqa: BLE001
+        return False, [f"ERROR: {name}: {type(e).__name__}: {e}"]
+
+
+# Cases that swap module-wide state (cmg.subprocess.run is the real subprocess.run, and
+# cmg.sys.stderr the real sys.stderr), so they must not overlap a running case.
+_SERIAL_E2E = {test_main_wiring_shares_one_toplevel_resolution_for_cwd}
+
+
 def main() -> int:
-    tests = main_unit() + main_e2e()
+    """Unit cases run one at a time. The end-to-end cases each launch the hook and git
+    in their own temp dir, and on a loaded machine each launch waits seconds, so they
+    run on a thread pool and report in list order (dev-env#1616, as dev-env#1269 did)."""
+    unit = main_unit()
+    e2e = [c for c in main_e2e() if c[1] not in _SERIAL_E2E]
+    serial = [c for c in main_e2e() if c[1] in _SERIAL_E2E]
+    tests = unit + e2e + serial
+    results = [_run_case(c) for c in unit]
+    _template("plain"), _template("committed")  # built once, before the pool shares them
+    with ThreadPoolExecutor(_WORKERS) as pool:
+        results += list(pool.map(_run_case, e2e))
+    results += [_run_case(c) for c in serial]
     failed = 0
-    for name, fn in tests:
-        try:
-            detail = fn()
-            print(f"PASS: {name}")
-            print(f"      {detail}")
-        except AssertionError as e:
-            failed += 1
-            print(f"FAIL: {name}")
-            for line in str(e).splitlines():
-                print(f"      {line}")
-        except Exception as e:  # noqa: BLE001
-            failed += 1
-            print(f"ERROR: {name}: {type(e).__name__}: {e}")
+    for ok, lines in results:
+        failed += not ok
+        print("\n".join(lines))
     print()
     print(f"Tests: {len(tests) - failed} passed, 0 skipped, {failed} failed")
     return 1 if failed else 0

@@ -632,6 +632,21 @@ its stubs. Those measured values are the ones every later step and the PR body u
 `FIDELITY` that differs from the subagent's own as `FIDELITY_MISREPORTED <project> claimed <x>
 measured <y>` for the PR body.
 
+It also prints four lines that only report and never fail a project
+([#1574](https://github.com/brownm09/dev-env/issues/1574); calibration in dev-env
+`docs/TESTING.md` item 100):
+- `TOC_ANCHORS=ok|broken:<anchors>`: a TOC entry whose anchor matches no heading's GitHub slug
+  (lowercase, punctuation dropped, each space a hyphen: `## Session 2 — Fix` is `#session-2--fix`).
+- `TOKEN_SESSIONS=<n>|unknown`: how many sessions `token-report.py`'s log puts in this project's
+  folder on this date. It is context, not a finding: copy it only with a non-`ok` `TOKEN_PROVENANCE`.
+- `TOKEN_PROVENANCE=ok|missing:<ids>|unchecked:no-token-log`: those sessions that Token Usage never
+  names outside the raw report.
+- `TOKEN_PLACEHOLDER=<n>`: lines reporting a stub's `input=0` placeholder as a figure (`0` is ok).
+  Replace that session's figures with its JSONL row's, or the no-row line Section 7a describes.
+
+Fix what they name in the journal before Step 7 when it is quick, then run `verify` again. Otherwise
+copy each non-`ok` line into the PR body as `VERIFY_REPORT <project> <line>`.
+
 A project fails when its subagent did not return `STATUS=done` or `verify` exited non-zero. Stop
 and report which project(s) failed, and why (the missing sections, or the measured fidelity),
 before touching any README or running git commands. Do not proceed with a partial set: a missing
@@ -700,7 +715,7 @@ Open one PR covering all projects (Step 11). List each composed journal in the P
 the combined `RECONCILED_SHARDS` list from every project's Step 9.5, plus any `LOCK_TAKEOVER`
 reported in Phase 1 — a takeover means that project's subagent died and was re-spawned mid-run,
 which is worth recording alongside the shard list rather than dropping — plus every
-`FIDELITY_MISREPORTED` and `FIDELITY_SHORTFALL` line from the error check, plus Step 6.7's
+`FIDELITY_MISREPORTED`, `FIDELITY_SHORTFALL` and `VERIFY_REPORT` line from the error check, plus Step 6.7's
 `Meta journal:` status line with every `META_TRIGGER_REJECTED` line it printed.
 
 After completing Phase 2, skip to the end — do not re-run Steps 2–9 individually.
@@ -812,6 +827,7 @@ node -e "
     const t = s.tokens || {};
     console.log('S' + i + '_ID=' + (s.session_id||'').slice(0,8));
     console.log('S' + i + '_BRANCH=' + (s.git_branch||''));
+    console.log('S' + i + '_CWD=' + (s.cwd||''));
     console.log('S' + i + '_TURNS=' + (s.turn_count||0));
     console.log('S' + i + '_INP=' + (t.input_tokens||0));
     console.log('S' + i + '_OUT=' + (t.output_tokens||0));
@@ -995,7 +1011,18 @@ For each JSONL session row (matched to a draft slug where possible):
 | 5 | Cache write tokens | N |
 | 6 | Turns | N (+N subagent turns if applicable) |
 | 7 | Estimated cost | $N |
+| 8 | JSONL session | `<session-id[:8]>` |
 ```
+
+Name the JSONL session id in every per-session table: the raw report in 7b lists every project's
+sessions, so an id cited only there attributes nothing. The sessions that belong to this project
+are the rows whose `S<i>_CWD` is this project's folder under `C:\Users\brown\Git\` or one of its
+worktrees; `verify` checks exactly those. Never report a stub's `input=0 output=0`
+comment as a session's usage (a scheduled run cannot see its own, so it writes that placeholder);
+quote it in backticks if you mention it. A stub with no JSONL row for the date (a session resumed
+from an earlier day, or started late in the local evening, which `token-report.py` files under the
+UTC date of its first turn) gets a line saying so instead of a table
+([#1574](https://github.com/brownm09/dev-env/issues/1574)).
 
 If a JSONL row cannot be matched to a draft slug, label it with the short session ID
 and note: *"No corresponding draft session block — may be a scratch session or the
@@ -1221,7 +1248,9 @@ py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py verify "$WT" YYYY-M
 ```
 Exit 2 means a missing heading or a journal under 50%: fix or expand it and run it again. If it is
 still under 50% after one expansion that did not raise `LINE_COUNT`, continue and put
-`FIDELITY_SHORTFALL <project> <n/m>` in the Step 11 PR body.
+`FIDELITY_SHORTFALL <project> <n/m>` in the Step 11 PR body. Handle its four report-only lines
+(`TOC_ANCHORS`, `TOKEN_SESSIONS`, `TOKEN_PROVENANCE`, `TOKEN_PLACEHOLDER`) as Phase 2 says: fix and
+re-run `verify`, or put each non-`ok` line in the Step 11 PR body as `VERIFY_REPORT <project> <line>`.
 
 ## Step 6.7 — Meta journal pass (both modes; never prompts)
 
@@ -1902,13 +1931,14 @@ and `$WT`, so it can never be staged and survives the worktree's removal. Litera
   "meta_status_line": "<Step 6.7's Meta journal: line, with any META_TRIGGER_REJECTED lines>",
   "pr_head": null,
   "both_changed": null,
-  "tile_shard_kept": null
+  "tile_shard_kept": null,
+  "readme_notes": null
 }
 ```
 
 `composed_files` includes the meta journal when `META_JOURNAL` is set. Empty lists are `[]`, never
-omitted. Step 10.5 fills `pr_head` (and `both_changed` and `tile_shard_kept` on the conflict path) with the Edit tool once
-it knows them. Step 11 deletes the file after cleanup, and Step 0.6 deletes any left by an earlier
+omitted. Step 10.5 fills `both_changed`, `tile_shard_kept` and `readme_notes` (on the conflict path) as soon
+as the replay prints them, and `pr_head` after the push, with the Edit tool. Step 11 deletes the file after cleanup, and Step 0.6 deletes any left by an earlier
 run for the same date, so a later compose never picks up a stale one.
 
 **Before proceeding to Step 11**, run Step 10.5 to check whether the draft branch can be
@@ -2024,24 +2054,46 @@ git -C "$WT" push -u origin compose/YYYY-MM-DD
 git -C "$WT" push origin --delete "$SOURCE_BRANCH" || true
 ```
 
-The script prints seven `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
-`TILE_SHARD_KEPT`, `MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`, `SHARD_RESTORE_SKIPPED`. Carry
-`BOTH_CHANGED` and `TILE_SHARD_KEPT` forward the way `RECONCILED_SHARDS` already is; both go in
-the Step 11 PR body. `TILE_SHARD_KEPT` names each tile shard two sessions wrote for the same
-issue, where the later spawn was kept (ADR-118 Amendment 7).
+The script prints eight `KEY=value` lines — `REPLAY_SAFE`, `BOTH_CHANGED`, `AUTO_MERGED`,
+`TILE_SHARD_KEPT`, `README_RESOLVED`, `MANUAL_RECONCILE`, `SHARD_INTEGRITY_RESTORED`,
+`SHARD_RESTORE_SKIPPED` — plus a `README_NOTE:` line per conflicting README. Carry
+`BOTH_CHANGED`, `TILE_SHARD_KEPT` and the `README_NOTE` lines of the `README_RESOLVED` paths
+forward the way `RECONCILED_SHARDS` already is; all go in the Step 11 PR body. `TILE_SHARD_KEPT`
+names each tile shard two sessions wrote for the same issue, where the later spawn was kept
+(ADR-118 Amendment 7).
+
+`README_RESOLVED` lists the READMEs whose conflict had the bounded shape every compose now
+produces (dev-env#1598, ADR-104 Amendment 5; each is also on `BOTH_CHANGED`): both sides' Entries rows are merged, each row the
+draft added placed among `origin/main`'s by date (after the last row dated on or before it); and
+where both sides replaced the same one-day block (a folder README's day paragraph with the rest
+of its section, "Where to start" included, a top-level project's
+`**Recent**`/`**Open:**`/`**Next:**` bullets, or the start-here block), the side with the later
+date is kept whole. Its `README_NOTE` names each choice (one per region, separated by ` || `) and
+quotes, after `dropped:`, the text it left out. Check it is the right call: the
+later-dated side is the more current one only if each compose wrote that block from the state
+it saw, so if the earlier day's compose added something the later one lacks (an Open item, a
+"Where to start" pointer), read the kept block in `$WT`'s copy of the README and carry the missing text into it by hand
+before committing. Any other
+conflict in the file, equal dates, an edited or removed Entries row, a different row each side
+added for the same day, other text in the day's section that only the losing side changed, or
+an `origin/main` table not oldest first, is refused: the README stays on `MANUAL_RECONCILE` with a `README_NOTE` saying why
+(`not resolved (exit 3)` is the resolver's own refusal code; the replay itself then exits 2).
+A note reading `RESOLVER ERROR` means the resolver itself failed, not a refusal: reconcile that
+README by hand and file a dev-env issue against `_journal_readme_merge.py` with the note.
 
 **Exit-code rule — do not commit until this is 0.**
 
 - **`0`** — every path resolved mechanically. Proceed to step 3 above.
 - **`2`** — one or more paths in `MANUAL_RECONCILE` are ones `origin/main` *also* changed since
-  the merge base, and the 3-way merge could not resolve them. **Stop.** Those paths still hold
+  the merge base, and neither the 3-way merge nor, for a README, the date resolver could resolve
+  them (its `README_NOTE` says why). **Stop.** Those paths still hold
   `origin/main`'s content on disk (never a half-merged file, never conflict markers).
   Reconcile each by hand — read `origin/main`'s version, re-apply the day's composed additions
   *on top of it* rather than replacing it, `git -C "$WT" add` the result — and only then run
   step 3. In a README, "on top of it" means the day's Entries row is added to `origin/main`'s
   table, while the Progress Summary's day paragraph and "Where to start" line, and the
-  top-level `**Recent (YYYY-MM-DD):**`/`**Open:**`/`**Next:**` bullets, are **replaced** with
-  the day's, per Steps 7 and 8: never both versions side by side. This is the shape the
+  top-level `**Recent (YYYY-MM-DD):**`/`**Open:**`/`**Next:**` bullets and the start-here block,
+  are **replaced** with the day's (from the pre-compose draft tip, `$PREV`), per Steps 7 and 8: never both versions side by side. This is the shape the
   2026-07-21 compose hit: `origin/main` had advanced by the 2026-07-20 compose (engineering-journal [PR #181](https://github.com/brownm09/engineering-journal/pull/181)),
   which had edited the same 6 README sections, and a blind replay would have silently reverted
   the previous day's entry rows and Progress Summary updates
@@ -2058,9 +2110,12 @@ A non-empty `SHARD_RESTORE_SKIPPED` is not an error: those are open-PR shards `o
 deleted since the merge base — a concurrent session verified those PRs merged, so restoring
 them would resurrect stale records (ADR-119's shard-resurrection failure).
 
-Set `PR_HEAD=compose/YYYY-MM-DD`, and record it as the checkpoint's `pr_head`, with the replay's
-`BOTH_CHANGED` as `both_changed` and `TILE_SHARD_KEPT` as `tile_shard_kept`, using the Edit tool. Do this once step 3's push succeeds, not
-before: a set `pr_head` tells a post-compaction recovery the compose branch is published.
+As soon as the replay prints, record its `BOTH_CHANGED` as the checkpoint's `both_changed`,
+`TILE_SHARD_KEPT` as `tile_shard_kept` and the `README_NOTE` lines of the `README_RESOLVED` paths
+as `readme_notes` (a list; `[]` when no README was resolved, so a `null` after a compaction means
+not yet recorded), using the Edit tool, so Step 11's PR body still has them after a compaction. Then set `PR_HEAD=compose/YYYY-MM-DD` and record it as `pr_head` once step 3's push
+succeeds, not before: a set `pr_head` tells a post-compaction recovery the compose branch is
+published.
 
 **Caution (pre-existing, not introduced by this change):** step 4 above deletes the remote
 `$SOURCE_BRANCH` unconditionally. If a stub-writing session's worktree still holds that branch and
@@ -2122,7 +2177,7 @@ them from that SHA. In an unattended run the PR body is the only surface any of 
 
 Write the body with the **Write tool** to
 `C:/Users/brown/.claude/scratch/journal-compose-pr-body-YYYY-MM-DD.md`, then pass that path to
-`--body-file`. Never inline it as `--body "$(cat <<'EOF' ...)"`: a heredoc piped into `gh`'s prose
+`--body-file`. Never inline it in `--body` through a shell heredoc: a heredoc piped into `gh`'s prose
 argument is blocked by the shell-content write guard
 ([ADR-138](https://github.com/brownm09/dev-env/blob/main/docs/adr/138-shell-content-write-guard.md),
 [dev-env#1101](https://github.com/brownm09/dev-env/issues/1101)). The body's content:
@@ -2135,6 +2190,8 @@ Open-PR shards reconciled (verified merged/closed via gh before removal): <RECON
 Paths both branches changed (3-way merged or hand-reconciled, never overwritten): <BOTH_CHANGED or "none">.
 
 Tile shards written twice for one issue (later spawn kept): <TILE_SHARD_KEPT or "none">.
+
+READMEs resolved by date (each choice): <"none", or the README_NOTE lines for README_RESOLVED paths, without the `README_NOTE: ` prefix, one per line inside a ```text fence so quoted HTML comments and bold stay visible; then "Carried by hand: <what, into which README>" or "Carried by hand: nothing">.
 
 Meta journal: <composed: sessions/meta/YYYY-MM-DD-<slug>.md (N triggers accepted, M rejected) | none: no meta triggers (real meta stubs composed: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">) | FAILED — <reason>; triggers not captured: <list>; meta journal from the real stubs alone: <sessions/meta/YYYY-MM-DD-<slug>.md or "none">>.
 

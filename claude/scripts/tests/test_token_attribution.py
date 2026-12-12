@@ -630,6 +630,19 @@ def test_backfill_counts_a_repeated_message_id_once() -> str:
     return "backfill gives the last record's usage and turn_count 1 for three records of one message id"
 
 
+def test_backfill_last_turn_ts_survives_compaction_copies() -> str:
+    # dev-env#1566: /compact re-appends earlier records with their original
+    # timestamps, so the last assistant record by position can be an old one.
+    first = _assistant("m1", "2026-11-01T09:00:00.000Z", _usage(output=10))
+    last = _assistant("m2", "2026-11-01T11:00:00.000Z", _usage(output=20))
+    boundary = {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-11-01T12:00:00.000Z"}
+    with tempfile.TemporaryDirectory() as d:
+        summary = bf.process_transcript(_write(Path(d) / "s.jsonl", [first, last, first, boundary]))
+    assert summary["last_turn_ts"] == "2026-11-01T11:00:00.000Z", summary["last_turn_ts"]
+    assert summary["turn_count"] == 2, summary["turn_count"]
+    return "a re-appended copy does not move backfill's last_turn_ts back"
+
+
 def test_read_subagents_counts_a_repeated_message_id_once() -> str:
     with tempfile.TemporaryDirectory() as d:
         main = Path(d) / "s.jsonl"

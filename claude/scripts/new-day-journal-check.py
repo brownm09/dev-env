@@ -38,11 +38,12 @@ Six checks:
    to it, never force-pushing over it. Reads the last fetch's remote-tracking ref, so
    no network call.
 
-Checks 4, 5 and 6 are the only ones that also run in Claude-managed worktree
-sessions: those write stubs into the canonical via `git -C`, so they are
-exactly who needs the warning (and who benefits from the auto-recovery),
-whereas checks 1-3 concern the canonical's own housekeeping and would be
-noise there.
+Checks 2, 4, 5 and 6 also run in Claude-managed worktree sessions: those write
+stubs into the canonical via `git -C`, so they are exactly who needs the warning
+(and who benefits from the auto-recovery). Check 2 reports, together with the open
+engineering-journal PRs, as one "incomplete journals" message that tells every
+session each item once (dev-env#1571). Checks 1 and 3 concern the canonical's own housekeeping
+and stay out of worktree sessions.
 
 Exit 0 always — never block the user's prompt (advisory hook, fails open).
 Stdout is injected as context Claude sees before processing the user's message.
@@ -247,8 +248,9 @@ def remote_draft_refs() -> tuple[dict[str, str], dict[str, str]]:
     return tips, reconciled
 
 
-def remote_draft_dates() -> set[str]:
-    """Return YYYY-MM-DD date strings for all remote draft/* branches."""
+def remote_draft_dates() -> set[str] | None:
+    """Return YYYY-MM-DD date strings for all remote draft/* branches; None when the remote
+    could not be read, so a caller can tell a failed read from no branches (dev-env#1571)."""
     try:
         # Parse through branch_date so a suffixed branch (draft/2026-05-09-late,
         # draft/2026-07-03-lifting-logbook-late — 6 of 33 live branches) yields its
@@ -257,17 +259,20 @@ def remote_draft_dates() -> set[str]:
         # branch was reported as unmerged forever. (dev-env#873 review)
         return {parsed for branch in remote_draft_refs()[0] if (parsed := branch_date(branch))}
     except Exception:
-        return set()
+        return None
 
 
-def unmerged_draft_branches() -> list[str]:
-    """Return remote draft/* branch names not yet merged into origin/main.
+def unmerged_draft_branches() -> list[str] | None:
+    """Return remote draft/* branch names not yet merged into origin/main; None when the
+    remote could not be read.
 
     Uses composed_dates_on_main() as the merge signal — squash merges don't
     leave branch commits in main's ancestry, making git branch --merged
     unreliable. A composed journal file on main is the authoritative indicator.
     """
     remote_dates = remote_draft_dates()
+    if remote_dates is None:
+        return None
     if not remote_dates:
         return []
     merged = composed_dates_on_main()
@@ -277,6 +282,47 @@ def unmerged_draft_branches() -> list[str]:
     return sorted(
         [d for d in remote_dates if d != TODAY and d not in merged],
         reverse=True,
+    )
+
+
+def open_journal_prs() -> list[str] | None:
+    """Open engineering-journal PRs as `#N title (head)` strings; None when `gh` fails, so the
+    caller can leave them out rather than claim there are none (dev-env#1571)."""
+    try:
+        result = subprocess.run(
+            ["gh", "pr", "list", "--repo", "brownm09/engineering-journal", "--state", "open",
+             "--json", "number,title,headRefName"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=min(10, seconds_left()),
+            check=True,
+        )
+        prs = json.loads(result.stdout)
+        return [f"#{pr['number']} {pr['title']} ({pr['headRefName']})"
+                for pr in sorted(prs, key=lambda pr: pr["number"])]
+    except Exception:
+        return None
+
+
+def format_incomplete_journals(unmerged: list[str], prs: list[str] | None) -> str | None:
+    """The incomplete-journals advisory, worded after claude/CLAUDE.md's "Flag incomplete
+    journals" rule (dev-env#1153), or None when there is nothing to name. Pure."""
+    parts = []
+    if unmerged:
+        parts.append(
+            f"draft branch(es) with no composed journal on main: {', '.join(unmerged)} "
+            f"(each never composed, or composed but never merged via a PR)"
+        )
+    if prs:
+        parts.append(f"open brownm09/engineering-journal PR(s): {'; '.join(prs)}")
+    if not parts:
+        return None
+    suggest = f" Suggest /journal-compose {unmerged[0]} (and any other date listed) in a dedicated session;" \
+        f" it skips any project already composed for that date." if unmerged else ""
+    return (
+        f"[journal-hook] Incomplete journals: {'; '.join(parts)}. Tell the user once at the "
+        f"next pause, naming each.{suggest} Then carry on: never compose, merge or ask on your own initiative; a user who asks you to merge decides."
     )
 
 
@@ -867,6 +913,22 @@ def touch_flag(path: Path) -> None:
         pass
 
 
+def read_lines(path: Path) -> list[str]:
+    try:
+        return path.read_text(encoding="utf-8").splitlines()
+    except Exception:
+        return []
+
+
+def write_lines(path: Path, lines: list[str]) -> None:
+    """Rewrite a sentinel with `lines`; writing it also re-arms its age."""
+    try:
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def main() -> None:
     _hookutil.record_heartbeat("new-day-journal-check")
     raw = ""
@@ -877,7 +939,7 @@ def main() -> None:
     hook_data = json.loads(raw) if raw else {}
     session_id = hook_data.get("session_id", "")
 
-    # Checks 1-3 stay suppressed in Claude-managed worktree sessions — they concern the
+    # Checks 1 and 3 stay suppressed in Claude-managed worktree sessions — they concern the
     # canonical's own housekeeping and are only actionable from a main-checkout session.
     # Check 4 (day rollover) is NOT suppressed: worktree sessions write journal stubs into
     # the canonical via `git -C` just like any other session, so they are exactly who needs
@@ -921,6 +983,29 @@ def main() -> None:
         if rollover_flag is not None:
             touch_flag(rollover_flag)
 
+    # Check 2 plus open journal PRs (dev-env#1571): every session, worktree or not, hears once
+    # which journals are incomplete. `incomplete_flag` holds the items already told, one per
+    # line, and its age re-arms the check like the other sentinels, so a quiet run, or one
+    # where a source failed to read, tries again later and tells only what is new. Once both
+    # sources have read cleanly and something was told, `done_flag` ends the check for the
+    # session, so the list is not re-read every RECHECK_MINUTES.
+    incomplete_flag = SCRATCH / f"journal_hook_incomplete_{session_id}.flag" if session_id else None
+    done_flag = SCRATCH / f"journal_hook_incomplete_done_{session_id}.flag" if session_id else None
+    if incomplete_flag is None or not (done_flag.exists() or flag_fresh(incomplete_flag)):
+        told = set(read_lines(incomplete_flag)) if incomplete_flag is not None else set()
+        unmerged = unmerged_draft_branches()
+        prs = open_journal_prs()
+        new_dates = [d for d in unmerged or [] if d not in told]
+        new_prs = [p for p in prs or [] if p not in told]
+        incomplete = format_incomplete_journals(new_dates, new_prs)
+        if incomplete:
+            messages.append(incomplete)
+        if incomplete_flag is not None:
+            told |= set(new_dates) | set(new_prs)
+            write_lines(incomplete_flag, sorted(told))
+            if told and unmerged is not None and prs is not None:
+                touch_flag(done_flag)
+
     if in_worktree:
         emit(messages)
         sys.exit(0)
@@ -940,20 +1025,6 @@ def main() -> None:
             f"the engineering journal draft from {artifact_date} was never composed. "
             f"Mention this to the user at a natural pause and suggest running /journal-compose "
             f"in a dedicated session. Do not defer or interrupt the user's current request."
-        )
-
-    unmerged = unmerged_draft_branches()
-    if unmerged:
-        dates_str = ", ".join(unmerged)
-        # Wording tracks the predicate exactly: unmerged_draft_branches() returns dates with
-        # NO composed file on main, which covers two states the old text conflated (it
-        # asserted "these branches have composed journal files", the opposite of the filter).
-        # /journal-compose handles both — it skips a project already composed for that date.
-        messages.append(
-            f"[journal-hook] Draft branch(es) with no composed journal on main: {dates_str}\n"
-            f"Each was either never composed, or composed but never merged via a PR.\n"
-            f"Suggest running /journal-compose {unmerged[0]} (and any others listed) in a "
-            f"dedicated session; it skips any project already composed for that date."
         )
 
     late = late_commit_branches()

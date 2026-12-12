@@ -86,9 +86,11 @@ For a one-line navigational map of the older tests, see
    bash claude/scripts/tests/test-get-project-item.sh
    ```
 
-7. **shellcheck gate** — recommended when changing any shell script. Blocking at `--severity=error`
-   (the tree is error-clean as of 2026-06-07); pre-existing warnings/info are printed advisorily and
-   not gated. SKIPs (exit 0) with an install hint when `shellcheck` is absent — it is not installed by
+7. **shellcheck gate** — recommended when changing any shell script. Blocking at `--severity=warning`,
+   plus the info-level SC2086 (unquoted expansion), on which the tree is clean as of 2026-12-11,
+   shellcheck 0.11.0 (dev-env#1606). A finding that is wrong for its line is disabled there with a
+   `# shellcheck disable=SCnnnn  # <reason>` comment. The rest of info, mostly SC2015 `A && B || C`
+   idioms in tests, is printed advisorily and not gated. SKIPs (exit 0) with an install hint when `shellcheck` is absent — it is not installed by
    default here and `choco install shellcheck` needs an elevated shell, so set `SHELLCHECK_BIN` to a
    [portable binary](https://github.com/koalaman/shellcheck/releases) to run it locally. It skips on
    the Windows CI job too, but runs on every PR in the Linux job (`Cloud bootstrap tests (linux)`,
@@ -1167,13 +1169,16 @@ For a one-line navigational map of the older tests, see
     never asks for the 101-point `fieldValues` connection, dev-env#1246), `normalize_board_node` (a raw GraphQL
     node reads through every helper the same as a `gh project item-list` item, including unset fields, draft and
     unreadable content, and PRs), `required_field_problems` (a field type the query doesn't read is reported by
-    name and type, in words that don't trip the scope-error abort; so is GitHub's own error for a name it doesn't know), `board_issue_numbers` (ignores PRs / cross-repo / number-less items),
+    name and type, in words that don't trip the scope-error abort; so is GitHub's own error for a name it doesn't know), `board_issue_numbers` (counts issues and PRs, ignores cross-repo / number-less items),
+    `open_list_commands` (the open-item fetch lists PRs as well as issues, so a PR the add-hook missed is an
+    orphan, [dev-env#883](https://github.com/brownm09/dev-env/issues/883); a `--scan-dir` run adds an orphan
+    PR by its URL and leaves a boarded one alone),
     the `compute_orphans` set difference (open issues minus board issues — the #434/#435/#436 case),
     `item_missing_fields` / `board_items_missing_fields` (a field is missing unless it holds a non-empty
-    value; only OPEN same-repo issues are surfaced), `looks_like_scope_error`, and `render_report` —
+    value; only OPEN same-repo issues and PRs are surfaced), `looks_like_scope_error`, and `render_report` —
     including the **no-guessing contract** (it emits `gh project item-edit` commands but never assigns a
     field value), the dry-run wording, and the machine-readable `RESULT:` line the routine reads. The `gh`
-    boundary (`fetch_open_issues` / `fetch_board_items` / `add_to_project`) is not mocked (repo convention) —
+    boundary (`fetch_open_issues_and_prs` / `fetch_board_items` / `add_to_project`) is not mocked (repo convention) —
     it is exercised by the `--dry-run` integration run in the PR
     ([ADR-068](adr/068-reconcile-project-board-orphan-issues.md)).
 
@@ -1313,6 +1318,16 @@ For a one-line navigational map of the older tests, see
     its `--`. It then runs the three commands for real on a throwaway repo with one staged edit, one
     unstaged edit and a third file standing for another session's: both edits must reach the worktree,
     and afterwards only the third file may still show as changed in the canonical checkout.
+
+    Run time under load (dev-env#1616): on a machine at 100% CPU the file used to take 273 to 525 s,
+    over `run-hook-tests.py`'s 300 s per-file limit, because it ran about 166 process launches one after
+    another and each waited 2 to 6 s for the CPU. Two changes fix that. Each fixture repo is built once per
+    run and copied for each test: a "plain" repo (`git init` plus user config) and a "committed" one (one
+    empty commit on `main`). Neither records its own path in `.git`, and `_template` checks that. Second,
+    the end-to-end cases run four at a time on a thread pool and report in list order. The one in-process
+    case, which swaps `sys.stderr`, runs alone afterwards, and the unit cases that swap `subprocess.run`
+    run alone before the pool starts. A new case that swaps module-wide state belongs in `_SERIAL_E2E`.
+    Each hook run's timeout is 120 s, as a hang guard: single runs went past 30 s at 100% CPU.
 
     ```bash
     py -3 claude/scripts/tests/test_canonical_mutate_guard.py
@@ -1503,7 +1518,7 @@ For a one-line navigational map of the older tests, see
     Bash harvest, other tools and missing `tool_input` yielding nothing). `collect_problems` is
     exercised against real `tempfile.TemporaryDirectory()` fixtures (its only impure surface is the
     filesystem, matching `test_hookutil.py`) including the size-cap skip. `main()`'s stdin plumbing is
-    not covered (pure-helper convention). The token-harvest regexes are deliberately **not**
+    covered once, by the duplicate-tile test below. The token-harvest regexes are deliberately **not**
     `_hookio.scan_top_level`-anchored — this hook validates on-disk data, not command intent, so a
     path merely mentioned inside a heredoc/quoted argument/subshell is harmless to check — which also
     means item 39's AST gate does not apply to this file's `re.findall` calls (confirmed: they are not
@@ -1571,6 +1586,24 @@ For a one-line navigational map of the older tests, see
     actually `stub`/`task_id`-shaped. `test_format_advisory_documents_stub_and_task_id_rules` (updated
     to pass a `stub`/`task_id`-shaped input, since the paragraph it checks for is now conditional)
     confirms the guidance text itself.
+
+    **Duplicate tile shards** (dev-env#1554, [ADR-118](adr/118-tile-persistence-shards.md)
+    Amendment 9) are tested against real git, not offline: a throwaway bare origin, built once per
+    run, with `tiles/5.json` and `open-prs/5.json` on `main` and, pushed only after the journal clone
+    is made, a `draft/2026-12-09` branch carrying `tiles/7.json` (git 2.28 or later, for
+    `init -b`). The tests pin: a draft shard found only through the hook's own fetch (the ref is
+    deleted first); a `main` shard reported once with every ref sharing its blob; an absent shard
+    and an `open-prs` path silent; only a `type: "create"` result checked (`update`, `{}` and `None`
+    are silent); a draft merged into `main` and a draft deleted on origin not reported
+    (`--no-merged` and `--prune`); a hung fetch (`uploadpack` sleeps 60 s) waited on for
+    `FETCH_WAIT_S`, not killed, with the lookup answered from refs already fetched; no git at all
+    for a path outside the journal checkout; no advisory when git can't run or times out; and
+    `main()` once end to end (exit 2, stderr), with `isolate_heartbeat()` keeping item 106 green.
+    The red checks run at fix time were removing `--prune`, `--no-merged` or the journal-root
+    guard, each of which fails its test. These tests patch the journal root and raise the time
+    budget through `_patched`; the fixture's `git` calls pass `-c core.hooksPath=<nonexistent>` so
+    the machine's global pre-push hook does not run inside it. The file takes about a minute on a
+    loaded Windows machine.
 
     ```bash
     py -3 claude/scripts/tests/test_journal_shard_write_advisory.py
@@ -3096,6 +3129,14 @@ For a one-line navigational map of the older tests, see
     forced to skip, then asserts `classify_result` still reads the output as a pass. A per-case skip
     in that file must not print `SKIP:`, or the runner labels the whole file skipped.
 
+    Four cases pin the summary wording (dev-env#1617): no `Suite:` line, a `Summary (counts are
+    test files ...; the time is the whole run's; ...)` label right above a `Tests:` line that fully matches the PR-body shape
+    `Tests: N passed, N skipped, N failed (N.Ns)`; one retry wording, `[retried 2x]`, on the
+    file's line and in `Retried:`; a retried file's time over all its attempts, labelled
+    `all 3 attempts` (three 1 s attempts report at least 3 s); and the two kinds of skip named
+    apart, `on the runner's skip list` and `not runnable here: SKIP: ...`, with the `SKIP:` line
+    chosen as the reason even when the test printed something first.
+
     ```bash
     py -3 claude/scripts/tests/test_run_hook_tests.py
     ```
@@ -3124,7 +3165,11 @@ For a one-line navigational map of the older tests, see
     resilience case: a file of only invalid UTF-8 bytes degrades to the zero/None defaults instead of
     raising, so a corrupted subagent or session transcript no longer crashes `main()` before it can
     record anything (dev-env#804 — these two functions had no prior test coverage; kept to a smoke test
-    plus the new behavior rather than backfilling exhaustive pre-existing-behavior coverage). A `/review`
+    plus the new behavior rather than backfilling exhaustive pre-existing-behavior coverage).
+    `aggregate_session` also takes `last_turn_ts` as the newest assistant timestamp, not the last by
+    file position: `/compact` re-appends earlier records with their original timestamps, and a fixture
+    of two turns, a copy of the first and a `compact_boundary` pins the later turn's timestamp and a
+    turn count of 2 (dev-env#1566). A `/review`
     finding on PR #808 found the two functions had each pasted an identical try/except-around-open()+
     for-loop scaffold; both now consume the shared `_iter_file_lines_safely` generator instead, exercised
     only indirectly through these same two functions' tests (it has no behavior of its own beyond what
@@ -3801,7 +3846,7 @@ For a one-line navigational map of the older tests, see
     py -3 claude/scripts/tests/test_reconcile_pending_tiles.py
     ```
 
-81. **new-day-journal-check day-rollover + stale-canonical-recovery test** — required when changing `claude/scripts/new-day-journal-check.py` (ADR-119, amended for dev-env#911). Pins the pure helpers behind check 4 (day rollover): `branch_date` (parses `draft/<date>`, including the documented `-recovery` and other suffixed forms that exist on the remote today; returns None for `main`, feature branches, and malformed/unpadded dates, so no false rollover fires) and `mismatched_stub_paths` (deliberately one-sided — only a stub dated *after* the branch is the rollover failure; older-dated stubs are branch-lineage artifacts already covered by `stale_draft_artifacts`/`unmerged_draft_branches`, and including them buried the 6 real hits under 27 unrelated ones on the first live run). Also pins that non-convention filenames — the ones compose's own glob would not match either — are ignored, and that a branch on its own date reports nothing. The git-reading helpers (`canonical_current_branch`, `branch_stub_paths`) and `day_rollover_message` are subprocess boundaries, left untested per this repo's fixture-only convention. The dirty-canonical caution is also pinned to name the 24-hour stale test and the clean fix, so it cannot go back to contradicting the rule (ADR-119 Amendment 2). `composed_dates_on_main` and `composed_project_dates_on_main` are pinned, with `subprocess.run` stubbed, to count only a journal directly in `sessions/<project>/`, so a report, retro or memory audit never marks its date composed (dev-env#1206, dev-env#1209). Check 3 runs against a real bare origin and clone with only the merged-PR lookup faked: a kept branch with no commits after its day's last merged PR is not flagged and one with them is, a later merge moves the cutoff, `main`'s own commits on a branch cut later are not late, a suffixed branch is reported by its full name, a tip at its `reconciled/<branch>` tag is silent until a newer commit lands, a late commit with only an open-PR shard is not flagged, a late parent under an older-dated child is found, a branch name with shell characters is never reported, and a day with no PR at either head, today's branch, an uncomposed day and a failed lookup report nothing, with the failure logged. A spent time budget stops the check. The tests share one process but not the hook's import-time clock: the file's `main()` spends that clock before running anything, so a test reading it fails on every run, and the fixture helper gives each check its own and raises on any failure the check would log, so a spent budget can't turn a finding into `[]` or pass a test expecting `[]` (dev-env#1288). The warning is pinned to name who acts and to give a command per branch (dev-env#1262). Check 6 (remote-ahead, dev-env#1111) runs `remote_today_not_in_head` against a real bare origin and two clones, one per machine: the other clone's pushed `draft/<today>` tip missing from HEAD gives the advisory, merging that tip clears it, a remote branch for another day only gives none, and once today is composed on `origin/main` the stale remote-tracking ref the squash-merge leaves behind gives none. A `main()` test pins that the advisory names the branch, the fetch / checkout / `merge --ff-only` recovery, the plain-merge fallback when the fast-forward fails on divergence, and the no-force-push rule, and prints once per sentinel window. This item and item 111 also cover `_journal_late.py`.
+81. **new-day-journal-check day-rollover + stale-canonical-recovery test** — required when changing `claude/scripts/new-day-journal-check.py` (ADR-119, amended for dev-env#911). Pins the pure helpers behind check 4 (day rollover): `branch_date` (parses `draft/<date>`, including the documented `-recovery` and other suffixed forms that exist on the remote today; returns None for `main`, feature branches, and malformed/unpadded dates, so no false rollover fires) and `mismatched_stub_paths` (deliberately one-sided — only a stub dated *after* the branch is the rollover failure; older-dated stubs are branch-lineage artifacts already covered by `stale_draft_artifacts`/`unmerged_draft_branches`, and including them buried the 6 real hits under 27 unrelated ones on the first live run). Also pins that non-convention filenames — the ones compose's own glob would not match either — are ignored, and that a branch on its own date reports nothing. The git-reading helpers (`canonical_current_branch`, `branch_stub_paths`) and `day_rollover_message` are subprocess boundaries, left untested per this repo's fixture-only convention. The dirty-canonical caution is also pinned to name the 24-hour stale test and the clean fix, so it cannot go back to contradicting the rule (ADR-119 Amendment 2). `composed_dates_on_main` and `composed_project_dates_on_main` are pinned, with `subprocess.run` stubbed, to count only a journal directly in `sessions/<project>/`, so a report, retro or memory audit never marks its date composed (dev-env#1206, dev-env#1209). Check 3 runs against a real bare origin and clone with only the merged-PR lookup faked: a kept branch with no commits after its day's last merged PR is not flagged and one with them is, a later merge moves the cutoff, `main`'s own commits on a branch cut later are not late, a suffixed branch is reported by its full name, a tip at its `reconciled/<branch>` tag is silent until a newer commit lands, a late commit with only an open-PR shard is not flagged, a late parent under an older-dated child is found, a branch name with shell characters is never reported, and a day with no PR at either head, today's branch, an uncomposed day and a failed lookup report nothing, with the failure logged. A spent time budget stops the check. The tests share one process but not the hook's import-time clock: the file's `main()` spends that clock before running anything, so a test reading it fails on every run, and the fixture helper gives each check its own and raises on any failure the check would log, so a spent budget can't turn a finding into `[]` or pass a test expecting `[]` (dev-env#1288). The warning is pinned to name who acts and to give a command per branch (dev-env#1262). Check 6 (remote-ahead, dev-env#1111) runs `remote_today_not_in_head` against a real bare origin and two clones, one per machine: the other clone's pushed `draft/<today>` tip missing from HEAD gives the advisory, merging that tip clears it, a remote branch for another day only gives none, and once today is composed on `origin/main` the stale remote-tracking ref the squash-merge leaves behind gives none. A `main()` test pins that the advisory names the branch, the fetch / checkout / `merge --ff-only` recovery, the plain-merge fallback when the fast-forward fails on divergence, and the no-force-push rule, and prints once per sentinel window. Check 2 and the open engineering-journal PRs (dev-env#1571) are pinned through `main()`: a worktree session gets the incomplete-journals message (draft dates, a `/journal-compose <date>` suggestion, and no check 1 or 3 output), the open PRs share that one message, a failed `gh` leaves the PRs out and prints nothing when there are no draft branches either, the message is told once per session even past the recheck window, a quiet run re-checks after it, and a partial read (a failed `gh` or a failed `ls-remote`) is read again later, telling only the items not yet told, then stops once both sources have read. `open_journal_prs` is pinned, with `subprocess.run` stubbed, to make one `gh pr list` call, sort its lines by PR number, and return None when `gh` fails or is missing. This item and item 111 also cover `_journal_late.py`.
 
     Check 5 (stale-canonical self-healing, ADR-119 Amendment 1) gets the same pure-function treatment for `stale_canonical_recovery_decision` (named `_decision`, not `format_*` like its sibling `format_day_rollover`, since a non-None return here also authorizes the checkout, not just advisory text — a PR #912 review finding) — silent on today's branch, a non-draft branch, any dirty tree regardless of idle time, under-threshold idle, and unknown idle time; fires only when clean AND idle >= `STALE_CANONICAL_IDLE_MINUTES` (15); a regression pin asserts dirty short-circuits before idle_minutes is even consulted. Unlike every other check in this file, check 5's action is a REAL `git checkout main`, not just advisory text, so it ALSO gets five real-repo end-to-end tests — the one deliberate departure from this item's "subprocess boundaries are left untested" convention, justified because only a real repo can prove the single most important safety property: a dirty tree is never actually checked out. These drive the real `stale_canonical_recovery_message()` against a disposable throwaway git repo (borrowing the init-a-real-repo fixture technique from `test_journal_canonical_guard.py`'s `_init_throwaway_repo`, backdating commits via `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE` instead of sleeping) and assert on the repo's actual branch afterward: today's branch is never touched even when artificially idle; a dirty stale branch is never checked out (and the uncommitted change itself survives untouched); a recently-committed (<15min) stale branch is left alone; **a branch with an ancient tip commit but JUST checked out is left alone** (the PR #912 review regression pin — see `canonical_head_idle_minutes`'s docstring for why idle time is measured from HEAD's own reflog, not the branch's tip-commit time); and a clean, sufficiently idle stale branch is actually restored to `main`. The test runner's per-test exception handling was widened from `except AssertionError` to also catch generic `Exception` (matching `test_journal_canonical_guard.py`'s pattern) so an unexpected real-git-subprocess failure in one of these fixtures reports as a single clean `ERROR:` line instead of aborting the rest of the suite.
 
@@ -3829,6 +3874,8 @@ For a one-line navigational map of the older tests, see
     **Fixture D** pins the caller's pathspecs rather than the script's logic ([ADR-104](adr/104-journal-compose-conflict-recovery-diff-and-replay.md) Amendment 2, dev-env#1109). It reads both Step 10.5 replay calls out of `claude/skills/journal-compose/SKILL.md`, asserts it found exactly two (so an extraction that matches nothing fails instead of passing vacuously), and runs the real script with each call's pathspecs. The fixture is the 2026-10-12 incident shape: the draft composes one project and, under a project with **no stubs**, adds a tile shard and deletes a closed tile's shard and a merged PR's shard. All three must be replayed, because Step 10.5 deletes the draft branch afterward. Against the pre-fix SKILL.md, which listed only the composed projects, this fixture failed 9 assertions.
 
     **Fixture E** pins the tile-shard add/add rule ([ADR-118](adr/118-tile-persistence-shards.md) Amendment 7, dev-env#1093), from the 2026-09-04 incident shape: two sessions each added `tiles/<N>.json` for one issue. With the draft's spawn later, the draft's shard is kept; with main's later, main's is; the run exits 0, `TILE_SHARD_KEPT` names both choices and a NOTE asks for them in the PR body. A non-tile add/add in the same fixture still exits 2. Against the script before the rule, it failed 6 assertions (both tile paths went to `MANUAL_RECONCILE`, exit 2).
+
+    **Fixture F** pins the README date resolver ([ADR-104](adr/104-journal-compose-conflict-recovery-diff-and-replay.md) Amendment 5, dev-env#1598). Both sides compose a different day into a bounded-format folder README and a root README with one project section. F1 (draft older) and F2 (draft newer) must exit 0, list both READMEs in `README_RESOLVED`, keep the later day's paragraph, "Where to start" and project bullets, hold every Entries row from both sides in date order, and print a `README_NOTE` naming each choice and the dropped text, with no carriage return in it. F3 (the same day on both sides) must exit 2 with the note "same date". Fixture B's overlapping README adds 4d (`README_RESOLVED` stays `none` when a README is not in the bounded format) and 4e (its `README_NOTE` says the resolver refused it, exit 3). The resolver's own shapes, including every refusal, are unit-tested in `test_journal_readme_merge.py`.
 
     Deliberate scope gap: the caller-side contract (that Step 10.5 actually stops on exit 2 before committing) is prose in the skill, not code, so it is unenforced here — the same limit ADR-104 already accepted for bash embedded in a markdown skill.
 
@@ -4756,6 +4803,51 @@ For a one-line navigational map of the older tests, see
     `FIDELITY_SHORTFALL` / `FIDELITY_MISREPORTED` lines, and the Phase 1 template its
     `STATUS=no-progress`.
 
+    **`verify`'s two report-only checks** (dev-env#1574, ADR-082's 2026-12-11 addendum). Neither
+    changes the exit code. Calibration harness:
+    `py -3 experiments/2026-12-journal-verify-calibration/calibrate.py --render 10`, which prints
+    counts only because engineering-journal is private.
+    - **`TOC_ANCHORS`**: a TOC entry (a list item that is only `[text](#anchor)`) whose anchor
+      matches no heading's GitHub slug, no `-N` repeat and no `<a id|name>`. Headings and fences
+      follow CommonMark as GitHub renders it: up to three spaces of indent, closing `#`s, a fence
+      closed only by the same character at least as long, and a percent-encoded anchor decoded
+      before matching. Corpus:
+      every composed journal on engineering-journal `main` at 2026-12-11, 647 with a TOC (of 869).
+      It flags 84 (13%), spread over every month from 2026-04 to 2026-12, so no window on `main` is
+      free of them. Ground truth is GitHub's own rendering of each file (`Accept:
+      application/vnd.github.html`): **84/84 flagged journals are really broken there** (no false
+      positives), and 56/56 unflagged journals (every 10th) agree. Known-bad cases are the 2026-10-01
+      career-playbook first compose (eight TOC entries whose text had been rewritten) and entries
+      such as `#session-1` for a `Session 1 — …` heading. The slug cases in
+      `test_heading_slug_matches_githubs_rendered_anchors` are taken from that rendering: emphasis
+      markup outside code spans renders away (`__file__` becomes `file`), and a space before `--`
+      gives three hyphens.
+    - **`TOKEN_PROVENANCE` / `TOKEN_PLACEHOLDER`**: sessions in `token-sessions.jsonl` whose first
+      turn falls on the date (UTC, as `token-report.py` buckets them) and whose `cwd` is under
+      `Git/<project>` (worktrees included) must each be named by short id in Token Usage, outside the
+      raw report's rows (`| YYYY-MM-DD |`, numbered or not) and outside a subsection whose heading
+      names `token-report`. A stub with no row for the date requires nothing. `TOKEN_SESSIONS` is
+      that count, or `unknown` when the log is missing; an unreadable or hostile log (bad bytes,
+      non-object rows, deep nesting) degrades to `unchecked`, never a crash. The project is the
+      folder after `Git` in `cwd`, which matches `token-report.py --project` for a project's own
+      clone and worktrees. **Scope gap:** a session run in a sibling clone or a folder outside
+      `Git/` counts for no project, so the check can't see it.
+      `TOKEN_PLACEHOLDER` counts lines with an `input=0` outside backticks. Known-bad: the 2026-10-01
+      dev-env and career-playbook journals as first composed (engineering-journal #273's head),
+      `missing` 3/3 and 4/4. Known-good: the same two journals as repaired (#274), `ok`. Both are
+      reproduced as fixtures in `test_issue_1574_*`, since the real journals are private and the
+      2026-10-01 log rows are on another machine. On `main`'s journals from 2026-10-20 (this
+      machine's log start) it reports `missing` on 92, `ok` on 5 and no rows on 82, and
+      `TOKEN_PLACEHOLDER` is non-zero on 15. These hits are
+      real, because the Section 7a template named no session id until this change, so this check
+      measures conformance to a new rule. The log is per machine, so a compose sees only that
+      machine's sessions.
+    - **Why neither fails a compose.** `TOKEN_PROVENANCE` has two known-good references and fires on
+      92 of the 97 recent journals that have logged sessions (95%), which is too thin to fail a scheduled run. `TOC_ANCHORS` is precise, but
+      a broken anchor is a navigation defect that the coordinator fixes in one edit. Failing a
+      project on it would cost a re-spawn round on about one journal in eight. Phase 2 has the
+      coordinator fix what each line names, or copy it into the PR body as `VERIFY_REPORT`.
+
     **Drift gates** (extraction asserted non-empty before anything is compared): the eleven heading
     regexes equal both `chk()` copies in `SKILL.md`; the seven trigger slugs equal the skill's
     `**Trigger slugs**` line **and** the copy inlined in the Phase 1 template (a subagent acts on its
@@ -5070,7 +5162,7 @@ For a one-line navigational map of the older tests, see
     ([ADR-150](adr/150-context-growth-journal-stub-trigger.md), dev-env#1160).
 
     The hook nudges Claude to update the session's journal stub the first time cumulative context
-    growth reaches each band, and warns with `[session-size]` on the same growth figure. Twenty-three
+    growth reaches each band, and warns with `[session-size]` on the same growth figure. Twenty-four
     cases, all against fixture transcripts in a temp directory with the module's `SCRATCH` swapped out,
     so no case touches the real `~/.claude/scratch`:
 
@@ -5081,7 +5173,11 @@ For a one-line navigational map of the older tests, see
       turn reset the current size to 0 and the next real turn added the whole context back as
       growth, which the `/review` of PR #1164 found in 38 of 192 local transcripts. A record with
       a non-integer usage field (`null`, a string) is skipped rather than raised, since one bad
-      record would otherwise silence every warning for the rest of the session.
+      record would otherwise silence every warning for the rest of the session. A record whose uuid
+      was already seen is skipped: `/compact` re-appends earlier turns, same uuids, before its
+      `compact_boundary`, and counting them made the replaced context read as current and added
+      its rises to growth twice (dev-env#1566, [ADR-150 Amendment 2](adr/150-context-growth-journal-stub-trigger.md)).
+      The fixture is turns, copies of two of them, the boundary, the summary, then a later turn.
     - **The size warning keys on growth, not absolute size** ([ADR-150 Amendment 1](adr/150-context-growth-journal-stub-trigger.md#amendment-1-2026-11-06--the-size-warning-also-keys-on-growth),
       dev-env#1217). A 167k start with no growth is silent and writes no state file. It fires at the
       first threshold and each step, naming the growth and the current size. A jump over several
@@ -5217,6 +5313,22 @@ For a one-line navigational map of the older tests, see
     a toast combine, an uncaught error is reported and fails open, each handler gets its own heartbeat
     and exactly one duration line (the exit-time record does not double it), and a handler past a 1 s
     budget is dropped with a warning while the rest still report and the process does not wait for it.
+
+    Stage 2 (dev-env#1179) adds `--event`: `parse_argv` reads `UserPromptSubmit` and `Stop`, defaults
+    to PostToolUse and reports any other name, an explicit `PostToolUse` included. On UserPromptSubmit
+    two handlers' plain stdout, or two `additionalContext` outputs, become one `additionalContext` with
+    nothing reported as not carried; a `systemMessage` rides beside it; exit 2 blocks with its text and
+    the others' context is dropped. On Stop an exit-2 block and a JSON block keep both texts in the
+    reason, a crash stays a warning, plain stdout stays unseen and `hookSpecificOutput` is reported as
+    not carried, never sent beside a block. On every event exit 2 with empty stderr, and
+    `decision: "block"` with an empty reason, still block. A joined `additionalContext` or
+    `systemMessage` past the 10,000-character cap warns the user; with no event the PostToolUse output
+    is unchanged. End to end, each handler sees a one-entry `sys.argv` (without that trim, a mutant
+    shows 6 entries and fails), and the others still run after one rewrites a settings file mid-run,
+    which fails only for a dispatcher that re-reads its handler list after start. A Stop block
+    survives beside a crash, and a gate that blocks just past its own 1 s budget while a sibling is
+    still awaited still blocks (with the old budget check on ended handlers, that case fails). `test_settings_hook_wiring.py` checks each dispatcher's
+    `--event` matches the event it is wired to, and that UserPromptSubmit and Stop name theirs.
 
     Not covered here: the real handlers' behavior, which their own items cover; the dispatcher only
     runs them. The structural gates (items 61-63 and 68), item 2 and the liveness check (item 67) read
@@ -5472,7 +5584,9 @@ For a one-line navigational map of the older tests, see
      Sentinel text in prompts, tool inputs, tool results and the model field is checked absent from the
      markdown and JSON output. The command line runs through `main()` with a fixture root, covering the
      inclusive `--until`, `--project`, and the flag combinations it rejects. Session tables mark unpriced
-     rows, and `backfill-tokens.py`'s `process_transcript` records `model_unpriced`. The empty-extraction
+     rows, and `backfill-tokens.py`'s `process_transcript` records `model_unpriced` and takes
+     `last_turn_ts` as the newest assistant timestamp, so a record `/compact` re-appended with its
+     original timestamp does not move it back (dev-env#1566). The empty-extraction
      check asserts tables rendered before it checks their `#` columns. Deliberately not covered: whether
      the bands, `CHARS_PER_TOKEN` and `PREFIX_LOST_RATIO` are the right values. They only sort spend into
      rows, and no check acts on them. `_count_turns_from_jsonl` and `read_subagents` count a repeated

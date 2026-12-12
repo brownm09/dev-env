@@ -129,7 +129,11 @@ def aggregate_session(transcript_path: Path) -> dict:
             if ts:
                 if first_ts is None:
                     first_ts = ts
-                last_ts = ts
+                # The newest, not the last by position: /compact re-appends earlier
+                # records with their original timestamps (dev-env#1566). Claude Code
+                # writes one ISO-8601 UTC form, so the strings compare in time order.
+                if last_ts is None or ts > last_ts:
+                    last_ts = ts
         if cwd is None and record.get("cwd"):
             cwd = record["cwd"]
         if git_branch is None and record.get("gitBranch"):

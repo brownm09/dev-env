@@ -6,8 +6,12 @@ Exercises every pure helper offline (no stdin plumbing, no real `~/Git/engineeri
 checkout — `isfile` is injected wherever the helper touches disk, except `collect_problems`,
 which is exercised against real `tempfile.TemporaryDirectory()` fixtures per the repo's
 established convention for hooks whose impure surface is filesystem-only, e.g.
-`test_hookutil.py` / `test_prune_merged_worktrees.py`). `main()`'s stdin plumbing is not
-covered (pure-helper convention, matches every other test_*.py in this directory).
+`test_hookutil.py` / `test_prune_merged_worktrees.py`).
+
+The duplicate-tile check (dev-env#1554) is the exception: its tests run real git against a
+throwaway bare origin built once per run (git >= 2.28), patch the journal root and time
+budget through `_patched`, and drive `main()` once end to end with `isolate_heartbeat()`
+keeping the real heartbeat ledger clean. See the section header further down.
 
 Cases pinned — see the module docstring of journal-shard-write-advisory.py for why the
 Bash token harvest is a raw regex scan rather than `_hookio.scan_top_level`-anchored (it
@@ -21,6 +25,11 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+
+from _heartbeat_isolation import isolate_heartbeat
+
+isolate_heartbeat()  # test_main_prints_duplicate_advisory_and_exits_2 runs the real main()
 
 import importlib.util
 from pathlib import Path
@@ -792,6 +801,268 @@ def test_format_advisory_pre_existing_data_caveat_gated_on_relevance():
     relevant = format_advisory([("x/tiles/1.json", ["task_id: present but deliberately not stored"])])
     assert "PRE-EXISTING data" in relevant
     assert "dev-env#1064" in relevant
+
+
+# ---------------------------------------------------------------------------
+# Duplicate tile shard across branches (dev-env#1554, ADR-118 Amendment 9)
+#
+# Real git, offline: a bare "origin", a seed clone that pushes main (tiles/5.json and
+# open-prs/5.json) and, AFTER the journal clone is made, a draft branch carrying
+# tiles/7.json. So the draft shard is visible only if the hook's own fetch runs -- the case
+# it exists for. Needs git >= 2.28 (`init -b`).
+# ---------------------------------------------------------------------------
+
+import atexit
+import contextlib
+import io
+import subprocess
+import time
+
+# core.hooksPath points nowhere so the machine's global pre-push/commit hooks don't run.
+_GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+           "-c", "core.hooksPath=no-such-hooks-dir"]
+_FIXTURE = {}
+_DRAFT = "draft/2026-12-09"
+
+
+def _g(cwd, *args):
+    subprocess.run(["git", *_GIT_ID, *args], cwd=cwd, check=True, capture_output=True)
+
+
+def _tile(issue, spawned, title):
+    return json.dumps({"issue": issue, "url": f"https://github.com/o/r/issues/{issue}",
+                       "title": title, "tldr": "t", "prompt": "p",
+                       "cwd": "C:/Users/x/Git/r", "spawned": spawned})
+
+
+@contextlib.contextmanager
+def _patched(obj, **attrs):
+    """Set attributes on ``obj`` for the duration, restoring them afterwards."""
+    saved = {k: getattr(obj, k) for k in attrs}
+    for k, v in attrs.items():
+        setattr(obj, k, v)
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            setattr(obj, k, v)
+
+
+def _build_journal_fixture(tmp):
+    origin = os.path.join(tmp, "origin.git")
+    seed = os.path.join(tmp, "seed")
+    journal = os.path.join(tmp, "engineering-journal")
+    _g(tmp, "init", "--bare", "-b", "main", origin)
+    _g(tmp, "clone", "-q", origin, seed)
+    base = os.path.join(seed, "sessions", "dev-env")
+    os.makedirs(os.path.join(base, "tiles"))
+    os.makedirs(os.path.join(base, "open-prs"))
+    Path(base, "tiles", "5.json").write_text(_tile(5, "2026-12-01", "main tile"), encoding="utf-8")
+    Path(base, "open-prs", "5.json").write_text('{"pr":5}', encoding="utf-8")
+    _g(seed, "add", "-A")
+    _g(seed, "commit", "-q", "-m", "main")
+    _g(seed, "push", "-q", "origin", "main")
+    _g(tmp, "clone", "-q", origin, journal)  # before the draft exists
+    _g(seed, "checkout", "-q", "-b", _DRAFT)
+    # Non-ASCII title: the advisory must still be cp1252-printable.
+    Path(base, "tiles", "7.json").write_text(
+        _tile(7, "2026-12-09", "draft tile \N{EM DASH} older"), encoding="utf-8")
+    _g(seed, "add", "-A")
+    _g(seed, "commit", "-q", "-m", "draft")
+    _g(seed, "push", "-q", "origin", _DRAFT)
+    return {"tmp": tmp, "origin": origin, "seed": seed, "journal": journal}
+
+
+@contextlib.contextmanager
+def _journal_fixture():
+    """Built once and shared (each git call can take seconds on a loaded machine). Inside,
+    the temp clone counts as the journal checkout and the time budget is raised: these
+    tests pin the lookup's logic; `test_slow_fetch_is_left_running_and_cached_refs_used`
+    pins the real budget."""
+    if "fx" not in _FIXTURE:
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(tmp.cleanup)
+        _FIXTURE["fx"] = _build_journal_fixture(tmp.name)
+    fx = _FIXTURE["fx"]
+    with _patched(mod, JOURNAL_FALLBACK=Path(fx["journal"]),
+                  TOTAL_BUDGET_S=300.0, FETCH_WAIT_S=120.0):
+        yield fx["journal"]
+
+
+def _tile_path(journal, n, kind="tiles"):
+    return os.path.join(journal, "sessions", "dev-env", kind, f"{n}.json").replace("\\", "/")
+
+
+def _drop_ref(journal, ref):
+    subprocess.run(["git", "-C", journal, "update-ref", "-d", ref], capture_output=True)
+
+
+def test_tile_repo_and_relpath_splits_at_sessions():
+    root, rel = mod.tile_repo_and_relpath(
+        "C:/Users/b/Git/engineering-journal/.claude/worktrees/x/sessions/dev-env/tiles/9.json")
+    assert root == "C:/Users/b/Git/engineering-journal/.claude/worktrees/x"
+    assert rel == "sessions/dev-env/tiles/9.json"
+    assert mod.tile_repo_and_relpath("C:/other/sessions/dev-env/tiles/9.json") is None
+
+
+def test_is_journal_checkout_only_canonical_and_its_worktrees():
+    with _patched(mod, JOURNAL_FALLBACK=Path("C:/Users/b/Git/engineering-journal")):
+        assert mod.is_journal_checkout("C:/Users/b/Git/engineering-journal")
+        assert mod.is_journal_checkout("c:\\Users\\b\\Git\\engineering-journal")
+        assert mod.is_journal_checkout(
+            "C:/Users/b/Git/engineering-journal/.claude/worktrees/x")
+        assert not mod.is_journal_checkout("C:/Users/b/Downloads/engineering-journal")
+        assert not mod.is_journal_checkout("C:/Users/b/Git/engineering-journal-old")
+
+
+def test_parse_cat_file_batch_mixed():
+    out = b"abc blob 3\nxyz\nref:p missing\ndef blob 2\nhi\n"
+    found = mod.parse_cat_file_batch(out, ["a", "b", "c"])
+    assert found == {"a": ("abc", b"xyz"), "c": ("def", b"hi")}
+
+
+def test_duplicate_on_draft_branch_found_via_fetch():
+    with _journal_fixture() as journal:
+        # Only the hook's own fetch can make the draft shard visible.
+        _drop_ref(journal, f"refs/remotes/origin/{_DRAFT}")
+        msg = mod.duplicate_tile_check(
+            "Write", {"file_path": _tile_path(journal, 7)}, {"type": "create"})
+        assert msg is not None, f"expected an advisory for a shard on origin/{_DRAFT}"
+        assert f"origin/{_DRAFT}" in msg
+        assert "2026-12-09" in msg and "draft tile" in msg
+        msg.encode("cp1252")  # must not raise
+        assert '"draft tile - older"' in msg, msg  # em dash shown plainly, not as an escape
+
+
+def test_duplicate_advisory_names_shared_blob_once_and_says_how_to_dismiss():
+    msg = mod.format_duplicate_advisory("x/tiles/1.json", [
+        (["origin/main", "origin/draft/2026-12-10"], "2026-11-30", "Old"),
+        (["origin/draft/2026-12-09"], "2026-12-09", "New")])
+    assert "one shard, on origin/main and origin/draft/2026-12-10" in msg
+    assert "-- on origin/draft/2026-12-09" in msg
+    assert "dismiss_task" in msg and "not yours to dismiss" in msg
+    assert "no shard needs deleting" in msg
+
+
+def test_duplicate_on_origin_main_found():
+    with _journal_fixture() as journal:
+        existing = mod.find_existing_tile_shards(_tile_path(journal, 5))
+        # The draft branch was cut from main, so it carries the same blob: one entry,
+        # both refs, not two entries.
+        assert len(existing) == 1, existing
+        assert existing[0][0] == ["origin/main", f"origin/{_DRAFT}"]
+        assert existing[0][1] == "2026-12-01"
+
+
+def test_absent_shard_gives_no_advisory():
+    with _journal_fixture() as journal:
+        assert mod.find_existing_tile_shards(_tile_path(journal, 8)) == []
+        assert mod.duplicate_tile_check(
+            "Write", {"file_path": _tile_path(journal, 8)}, {"type": "create"}) is None
+
+
+def test_only_a_create_result_runs_the_check():
+    with _journal_fixture() as journal:
+        path = _tile_path(journal, 7)
+        assert mod.duplicate_tile_check("Write", {"file_path": path}, {"type": "create"})
+        assert mod.duplicate_tile_check("Write", {"file_path": path}, {"type": "update"}) is None
+        assert mod.duplicate_tile_check("Write", {"file_path": path}, {}) is None
+        assert mod.duplicate_tile_check("Write", {"file_path": path}, None) is None
+
+
+def test_edit_and_non_tile_paths_skip_check():
+    with _journal_fixture() as journal:
+        create = {"type": "create"}
+        assert mod.duplicate_tile_check("Edit", {"file_path": _tile_path(journal, 7)}, create) is None
+        # open-prs/5.json exists on origin/main, so only the tile-kind gate keeps this silent.
+        open_pr = _tile_path(journal, 5, kind="open-prs")
+        assert mod.duplicate_tile_check("Write", {"file_path": open_pr}, create) is None
+
+
+def test_merged_and_deleted_drafts_are_not_reported():
+    with _journal_fixture() as journal:
+        fx = _FIXTURE["fx"]
+        # A draft merged into main is superseded by main.
+        _g(fx["seed"], "checkout", "-q", "-b", "draft/2026-12-01", "main")
+        _g(fx["seed"], "push", "-q", "origin", "draft/2026-12-01")
+        existing = mod.find_existing_tile_shards(_tile_path(journal, 5))
+        assert existing[0][0] == ["origin/main", f"origin/{_DRAFT}"], existing
+        # A draft deleted on origin after it was fetched is pruned, not reported.
+        _g(fx["seed"], "push", "-q", "origin", "--delete", _DRAFT)
+        try:
+            assert mod.find_existing_tile_shards(_tile_path(journal, 7)) == []
+        finally:
+            _g(fx["seed"], "push", "-q", "origin", _DRAFT)
+            _g(fx["seed"], "push", "-q", "origin", "--delete", "draft/2026-12-01")
+
+
+def test_slow_fetch_is_left_running_and_cached_refs_used():
+    """At the real budget, a fetch that hangs is waited on for FETCH_WAIT_S, not killed,
+    and the lookup still answers from refs already fetched."""
+    with _journal_fixture() as journal:
+        assert mod.find_existing_tile_shards(_tile_path(journal, 7))  # draft ref fetched
+        origin = _FIXTURE["fx"]["origin"]
+        subprocess.run(["git", "-C", journal, "config", "remote.origin.uploadpack",
+                        "sleep 60; git-upload-pack"], check=True, capture_output=True)
+        try:
+            with _patched(mod, FETCH_WAIT_S=2.0, TOTAL_BUDGET_S=60.0):
+                start = time.monotonic()
+                existing = mod.find_existing_tile_shards(_tile_path(journal, 7))
+                elapsed = time.monotonic() - start
+        finally:
+            subprocess.run(["git", "-C", journal, "config", "--unset",
+                            "remote.origin.uploadpack"], capture_output=True)
+        assert existing and existing[0][0] == [f"origin/{_DRAFT}"], existing
+        # Waited about FETCH_WAIT_S, not the 60 s the hung fetch takes.
+        assert elapsed < 45, f"lookup took {elapsed:.1f}s; the fetch wait is not bounded"
+        assert origin  # fixture sanity
+
+
+def test_path_outside_the_journal_checkout_runs_no_git():
+    calls = []
+    with _patched(mod, _git=lambda *a, **k: calls.append(a),
+                  _start_fetch=lambda *a, **k: calls.append(a)):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "engineering-journal", "sessions", "x", "tiles", "7.json")
+            assert mod.find_existing_tile_shards(p) is None
+            assert mod.duplicate_tile_check("Write", {"file_path": p}, {"type": "create"}) is None
+    assert calls == [], "git must not run outside the journal checkout"
+
+
+def test_fails_open_when_git_cannot_run():
+    with _journal_fixture() as journal:
+        with _patched(mod, _git=lambda *a, **k: None, _start_fetch=lambda *a, **k: None):
+            assert mod.find_existing_tile_shards(_tile_path(journal, 7)) is None
+
+
+def test_fails_open_when_git_times_out():
+    def timeout(*a, **k):
+        raise subprocess.TimeoutExpired(cmd="git", timeout=k.get("timeout", 0))
+
+    with _journal_fixture() as journal:
+        with _patched(mod.subprocess, run=timeout):
+            assert mod.find_existing_tile_shards(_tile_path(journal, 7)) is None
+
+
+def test_main_prints_duplicate_advisory_and_exits_2():
+    with _journal_fixture() as journal:
+        path = _tile_path(journal, 7)
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(_tile(7, "2026-12-11", "new tile"), encoding="utf-8")
+        payload = json.dumps({"tool_name": "Write", "tool_input": {"file_path": path},
+                              "tool_response": {"type": "create"}, "cwd": journal})
+        err = io.StringIO()
+        try:
+            with _patched(sys, stdin=io.StringIO(payload)), contextlib.redirect_stderr(err):
+                try:
+                    mod.main()
+                    code = 0
+                except SystemExit as e:
+                    code = e.code
+        finally:
+            os.remove(path)
+        assert code == 2, f"exit {code}, stderr: {err.getvalue()}"
+        assert f"origin/{_DRAFT}" in err.getvalue()
 
 
 # ---------------------------------------------------------------------------

@@ -195,3 +195,33 @@ ever reports: exit 0 on stdout. The constants aren't configurable, because nothi
 - **Last turn minus first turn.** A compaction would silence the warning until the session climbed back
   to its old peak, and it would be a second growth figure for the same pass to compute. Rejected for
   the reasons Decision 2 gives.
+
+## Amendment 2 (2026-12-11) — a compaction's re-appended records are counted once
+
+**Context.** `/compact` can re-append earlier records to the end of the transcript, with their
+original uuids and timestamps, just before its `compact_boundary` record; the summary that follows the
+boundary has a new uuid. The forward pass in Decision 2 read the re-appended copies as more turns, so
+the current size became the size the compaction replaced, and each rise inside the copied block was
+added to growth a second time
+([dev-env#1566](https://github.com/brownm09/dev-env/issues/1566); the same mechanism broke
+`idle-refresher.py` in [dev-env#1125](https://github.com/brownm09/dev-env/issues/1125), see
+[ADR-095](095-session-boundary-summaries-and-idle-refresher.md) Amendment 2).
+
+**Decision.** The pass skips a record whose uuid it has already seen. The original turns come first in
+the file, so the copies are the ones dropped and the order of the real turns is unchanged. A record
+without a uuid is counted as before.
+
+**Measurement.** A replay over the 1,455 top-level `~/.claude/projects/*/*.jsonl` transcripts on this
+machine with at least one assistant turn, on 2026-12-11. The 1,074 with no compaction give identical
+figures, and none of them repeats a uuid. Of the 381 with a compaction, 9 have re-appended assistant
+records and change: growth falls in all 9 (by 183,666 to 831,310 tokens) and the current size in 1, the
+transcript #1566 was filed from, whose last records were the copied block (927,886 to 262,631).
+
+**Alternatives considered.**
+
+- **Drop the records between the last uuid-repeat run and the `compact_boundary`.** Rejected: it
+  depends on the copies sitting right before the boundary, which a later Claude Code may not keep, and
+  a uuid is what identifies the record either way.
+- **Skip a record whose timestamp is earlier than the newest seen.** Rejected: resumed and copied
+  transcripts already carry out-of-order timestamps (ADR-095 Amendment 2's calibration found such
+  records), so it would drop real turns.
