@@ -40,3 +40,16 @@ This work started from [an article on Portal and the shunt plugin](https://engin
 - **Rollback is cheap, but order matters.** While the seed is in the shared file, the sync writes a removed key back on the next prompt, so removing a key by hand or restoring an older backup doesn't stick. To turn a setting off without a revert, keep the key present: run `/autocompact auto`, and set `env` to `{}`. To undo it for good, revert the seed first, then remove both keys from `~/.claude/settings.json`. The sync never removes them itself.
 - **Sessions already over 400k may compact when the setting lands.** Claude Code reloads most settings edits in running sessions ([settings](https://code.claude.com/docs/en/settings#when-edits-take-effect)), so a session mid-task may compact on its next turn. The probe's 14 days start after that first day.
 - **A seed reaches an existing machine only if the key is absent.** The sync writes `autoCompactWindow` and `env` to this machine with its normal backup, but not a changed `model`, which needs a one-time edit.
+
+## Amendment 1 (2026-12-12) — a session started with `start_session` runs on Opus
+
+**Context.** Decision 3 left the main-session model to the Code tab picker. Sessions now start other sessions with `start_session`, and those are main sessions too. The user asked three times, in two manager sessions between 2026-12-09 and 12-11, for every descendant session to run on Opus. The instruction lived only in each manager's briefs, so descendants got it unevenly, and `## Model Selection`'s "default to Sonnet" pointed the other way ([dev-env#1639](https://github.com/brownm09/dev-env/issues/1639)).
+
+**Decision.** A session started with `start_session` runs on Opus, and its brief tells it to do the same for any session it starts. The parent checks the child's model with `get_session` right after starting it; if it isn't Opus, the parent switches it with `set_session_model` and says so in its report. `start_session`'s `model` parameter can only lower the model and omitting it inherits the caller's, so an Opus parent gets an Opus child by leaving it out. Decision 2 (subagents default to Sonnet) is unchanged.
+
+**Alternatives rejected.**
+- **Pass `model` on every `start_session` call.** It can't raise the model above the caller's, so a Sonnet parent couldn't start an Opus child this way.
+- **A hook that forces the model.** No hook event reliably sees `start_session`'s arguments, and it would be a gate with no calibration corpus (ADR-144).
+- **Leave it to inheritance alone.** A session that was itself started on another model passes that model on, which is the uneven result the user reported.
+
+**Consequences.** Started sessions use Opus rates, drawn from the subscription's plan limit. Revert by removing the sentence from `## Model Selection`.
