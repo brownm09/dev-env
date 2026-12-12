@@ -354,7 +354,7 @@ Route tasks to the least powerful model that can handle them reliably:
 | Standard dev: feature implementation, debugging | Sonnet |
 | Complex: architectural decisions, novel problems, multi-file reasoning, writing test code, `/review` skill | Opus |
 
-Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handles correctly on the first try.
+Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handles correctly on the first try. **A session started with `start_session` runs on Opus,** and its brief says the same for any session it starts; if it doesn't report Opus at start, switch it with `set_session_model` and say so in your report. [Detail](../docs/REFERENCE.md#detail-model-selection)
 
 ---
 
@@ -464,7 +464,7 @@ Whenever directing the user to view, test, run, or consume any resource, or nami
 
 - **Local files, scripts, and logs** — provide the absolute path or the exact invocation string. Never say "run the script" without the full path, or "see the log" without the file path.
 - **Every web resource you mention gets its full URL, visible**: PRs, issues, Drive files, libraries, products, organizations, docs. Write the raw URL, or make the link text the URL; never hide it behind a title, which may not work over Remote Control. [Detail](../docs/REFERENCE.md#detail-user-references)
-- **Give the steps for any work needing the user's hands, even a named follow-up or blocker:** in order, commands in code blocks, each step linking the exact page where they act (not a landing page), with an image where the screen isn't obvious: the job awaiting their deploy approval, not the run list. [Detail](../docs/REFERENCE.md#detail-user-references)
+- **Give the steps for any work needing the user's hands, even a named follow-up or blocker:** in order, commands in code blocks, each step linking the exact page where they act (not a landing page), with an image where the screen isn't obvious: the job awaiting their deploy approval, not the run list. **First check whether this machine can run it** (the CLI installed and signed in: `gcloud auth list`, `gh auth status`): if so, run it, asking first for a production or hard-to-reverse change, and say "can't" only after the check, naming what failed. [Detail](../docs/REFERENCE.md#detail-user-references)
 - **Name the machine for a step that only takes effect on one** (credentials, registry, profile files, installs, Task Scheduler, a local server), from `hostname`: "on ANGSTROM-B". If it has no effect, first ask which machine they used. Over SSH (`SSH_CONNECTION` set), have them run the login in an SSH shell there, as the session can't read its desktop's credentials, and say this may store the token as plain text. For a local page, drive the Chrome `list_connected_browsers` marks `onThisComputer`. [Detail](../docs/REFERENCE.md#detail-user-references)
 
 No "see the file" without the path. No "check the PR" or "see the issue" without the URL, in the message and in any question dialog or recap box. When your own action hands the user a step (an invitation sent, an approval requested), the line reporting it gives the filled-in link, never a `<placeholder>` URL, and the account to act as: the user doesn't see tool output.
