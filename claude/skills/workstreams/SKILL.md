@@ -77,7 +77,8 @@ Standing requests (the user's words, dated):
 `done`; a stream with a session at work is `running` even when its next part is queued, and one
 whose session has stopped with its next item in the Queue is `queued`. **Session** is the stream's
 latest session, at work or stopped; when its next item starts in a new session, replace the cell
-and log the old id. **Waiting on** names who and what, with a link when the user must act. **Next** is the
+and log the old id. Mark a session briefed to carry on to the stream's next item itself with
+`carries on` after its id, so a later reader knows its merge doesn't end it (Step 5). **Waiting on** names who and what, with a link when the user must act. **Next** is the
 first item the stream has not started, or `none`. **Issues** lists every issue and PR the stream
 covers, finished ones included. **After** is the condition a queued start waits for, or `none`: write it as a PR and its
 state (`PR lifting-logbook#1865 merged`), checked with `gh pr view <N> --repo <owner>/<name> --json
@@ -177,11 +178,12 @@ Every child's brief carries, besides its task:
   waiting=<who and what, with link, or nothing>; next=<repo>#<N> or none`."
 - the follow-on rule. The default is that the child stops when its item's PR merges and leaves
   the stream's next item to the manager, which starts it as a new session (and replaces the
-  Session cell); say so when it is the other way.
+  Session cell); say so when it is the other way, and mark the Session cell `carries on`.
 
 When a report arrives, apply its row line to the file (Step 2.1). Under the default rule, a report
 that its PR merged means the child has stopped, whatever `state=` says, so the stream's Next is
-ready to start (Step 6). To tell a child something (a hold), use `SendMessage` with its session id. A report without the line is
+ready to start (Step 6). A `carries on` child is still at work after a merge: queue nothing for
+its stream, and send it any hold. To tell a child something (a hold), use `SendMessage` with its session id. A report without the line is
 read for the same four facts; if one can't be told, check the PR or `list_sessions` rather than
 asking. When the manager writes a brief itself, it reads the issue first (`gh issue view`).
 
