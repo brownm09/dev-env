@@ -212,3 +212,30 @@ direct dependency has nothing in range to re-resolve to.
 
 Layers 1 to 4 and the first addendum detect, prevent and respond to drift and float. This addendum
 removes a chronic offender at its source.
+
+## Amendment 3 (2026-12-07) — the Layer-3 guard runs the repo's pinned npm, not PATH's
+
+**Problem.** The pre-push guard ran whichever `npm` was first on `PATH`. Here that is npm 11.6.2
+(Node 24, no nvm), while repos pin Node 20/22 (npm 10.x). npm 11 rewrites a CI-green lockfile
+(hundreds of `"peer": true` and dedupe lines), so pushes CI accepts were blocked, and the suggested
+fix would have committed npm 11's churn (dev-env#1200, a dozen occurrences).
+
+**Decision.**
+
+1. The guard resolves the repo's npm: `packageManager: npm@X` in the root `package.json`; else the
+   npm bundled with the `.nvmrc` Node (`PATH` npm when `node` on `PATH` already matches `.nvmrc`,
+   otherwise looked up in `https://nodejs.org/dist/index.json`). When it differs from `PATH` npm,
+   the check runs `npx --yes npm@X install --package-lock-only --ignore-scripts`.
+2. Genuine drift under the pinned npm still blocks.
+3. When no pin can be determined, `PATH` npm is used as before, and every block or skip message
+   names the npm that ran ("Checked with ..."), so a version mismatch cannot read as real drift.
+   An unpinned block says it may be churn and tells the user to rerun with the npm CI uses before
+   committing, rather than "run npm install", which would commit `PATH` npm's churn. A skip gives
+   the command to check by hand once the npm can run.
+4. The package.json-touched range is `merge-base(origin/main, local)..local` for an existing remote
+   branch, so a rebase or a merge of `main` no longer attributes other PRs' `package.json` edits to
+   the branch.
+
+**Consequences.** The first check with a new pinned version downloads npm through `npx`; a failure
+(offline) skips the check with a warning, as other tooling failures do. A repo with neither
+`packageManager` nor a resolvable `.nvmrc` keeps the old behavior plus the named version.

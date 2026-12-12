@@ -38,11 +38,11 @@ make_fixture() {
     git config user.email t@t.test
     git config user.name test
     git config commit.gpgsign false
-    printf '{\n  "name": "fix",\n  "version": "1.0.0",\n  "dependencies": { "left-pad": "^1.0.0" }\n}\n' > package.json
+    printf '{\n  "name": "fix",\n  "version": "1.0.0",%s\n  "dependencies": { "left-pad": "^1.0.0" }\n}\n' "${FIXTURE_PM:-}" > package.json
     printf '{\n  "name": "fix",\n  "lockfileVersion": 3,\n  "packages": {}\n}\n' > package-lock.json
     git add -A && git commit -qm c1
     # C2 changes package.json so the push range trips PKG_TOUCHED.
-    printf '{\n  "name": "fix",\n  "version": "1.0.0",\n  "dependencies": { "left-pad": "^1.1.0" }\n}\n' > package.json
+    printf '{\n  "name": "fix",\n  "version": "1.0.0",%s\n  "dependencies": { "left-pad": "^1.1.0" }\n}\n' "${FIXTURE_PM:-}" > package.json
     git add -A && git commit -qm c2
   ) >/dev/null 2>&1 || return 1
   local c1 c2
@@ -67,6 +67,19 @@ case "${TEST_NPM_MODE:-pass}" in
 esac
 NPM
   chmod +x "$bindir/npm"
+  # `npm --version` reports $TEST_NPM_VERSION; npx stands for the pinned npm and behaves per
+  # $TEST_NPX_MODE, logging its args to $TEST_NPX_LOG.
+  sed -i 's|^case "\${TEST_NPM_MODE|[ "$1" = "--version" ] \&\& { echo "${TEST_NPM_VERSION:-}"; exit 0; }\ncase "${TEST_NPM_MODE|' "$bindir/npm"
+  cat > "$bindir/npx" <<'NPX'
+#!/bin/bash
+echo "$*" >> "${TEST_NPX_LOG:-/dev/null}"
+case "${TEST_NPX_MODE:-pass}" in
+  drift) printf '\n{"_drift":true}\n' >> package-lock.json; exit 0 ;;
+  fail)  exit 1 ;;
+  *)     exit 0 ;;
+esac
+NPX
+  chmod +x "$bindir/npx"
   echo "$bindir"
 }
 
@@ -273,6 +286,98 @@ echo "[12] draft-named branch outside the journal repo, behind origin/main -> wa
 run_behind_main_push draft/2020-01-02 https://example.test/other-repo.git
 [ "$RC" = "0" ] && ok "exit 0 (warning does not block)" || bad "expected exit 0, got $RC"
 echo "$HOOK_ERR" | grep -q "$WARNING" && ok "merge-base warning printed" || bad "merge-base warning missing"
+
+# --- Scenarios 13-15: the guard runs the repo's pinned npm, not PATH's (dev-env#1200) ---
+# Fixture pins npm@10.2.4 via packageManager; PATH npm is 11.6.2 and would drift on any lockfile.
+# Args: npx_mode. Sets RC, HOOK_ERR and NPX_LOG.
+run_pinned_push() {
+  local repo c1 c2 bin
+  read -r repo c1 c2 <<<"$(FIXTURE_PM=' "packageManager": "npm@10.2.4",' make_fixture)"
+  bin=$(make_stub_npm "$repo")
+  (
+    cd "$repo" || exit 99
+    echo "refs/heads/main $c2 refs/heads/main $c1" | \
+      PATH="$bin:$PATH" TEST_NPM_MODE=drift TEST_NPM_VERSION=11.6.2 TEST_NPX_MODE="$1" \
+      TEST_NPX_LOG="$repo/.npx-log" bash "$HOOK" origin "file://$repo" >/dev/null 2>"$repo/.hook-stderr"
+  )
+  RC=$?
+  HOOK_ERR=$(cat "$repo/.hook-stderr" 2>/dev/null)
+  NPX_LOG=$(cat "$repo/.npx-log" 2>/dev/null)
+  rm -rf "$repo" "$(dirname "$bin")"
+}
+
+echo "[13] pinned npm leaves lockfile alone while PATH npm 11 would drift -> PASS"
+run_pinned_push pass
+[ "$RC" = "0" ] && ok "exit 0 (not blocked by PATH npm's churn)" || bad "expected exit 0, got $RC: $HOOK_ERR"
+echo "$NPX_LOG" | grep -q "npm@10.2.4 install --package-lock-only" && ok "ran npm@10.2.4" || bad "pinned npm not run: $NPX_LOG"
+
+echo "[14] real drift under the pinned npm -> BLOCK, message names the npm"
+run_pinned_push drift
+[ "$RC" = "1" ] && ok "exit 1 (push blocked)" || bad "expected exit 1, got $RC"
+echo "$HOOK_ERR" | grep -q "npm 10.2.4 (pinned by the repo; PATH has 11.6.2)" && ok "block names the npm used" || bad "npm version missing: $HOOK_ERR"
+echo "$HOOK_ERR" | grep -q "Fix: run 'npx --yes npm@10.2.4 install'" && ok "fix line names the pinned npm" || bad "fix line: $HOOK_ERR"
+
+echo "[15] no pin determinable -> PATH npm used and the block names it"
+read -r REPO C1 C2 <<<"$(make_fixture)"
+BIN=$(make_stub_npm "$REPO")
+ERR=$(cd "$REPO" && echo "refs/heads/main $C2 refs/heads/main $C1" | \
+  PATH="$BIN:$PATH" TEST_NPM_MODE=drift TEST_NPM_VERSION=11.6.2 bash "$HOOK" origin "file://$REPO" 2>&1 >/dev/null)
+echo "$ERR" | grep -q "PATH npm 11.6.2 (repo's pinned npm could not be determined)" && ok "block names PATH npm" || bad "message: $ERR"
+echo "$ERR" | grep -q "may be churn from PATH's npm" && ok "unpinned block warns it may be churn" || bad "message: $ERR"
+echo "$ERR" | grep -q "Fix: run 'npm install'" && bad "unpinned block still says plain npm install: $ERR" || ok "unpinned Fix line doesn't send PATH npm"
+rm -rf "$REPO" "$(dirname "$BIN")"
+
+echo "[16] package.json change that is already in origin/main (rebase/merge of main) -> guard not triggered"
+read -r REPO C1 C2 <<<"$(make_fixture)"
+git -C "$REPO" update-ref refs/remotes/origin/main "$C2"
+BIN=$(make_stub_npm "$REPO")
+RC=$(run_hook "$REPO" "$C1" "$C2" "$BIN:$PATH" drift)
+[ "$RC" = "0" ] && ok "exit 0 (main's package.json change not attributed to the branch)" || bad "expected exit 0, got $RC"
+rm -rf "$REPO" "$(dirname "$BIN")"
+
+# --- Scenarios 17-18: the pin comes from .nvmrc (no packageManager) ---
+# Stub `node` reports $TEST_NODE_VERSION; stub `curl` serves a fixed nodejs.org dist index, so the
+# lookup runs offline. Args: node_version npm_mode npx_mode. Sets RC, HOOK_ERR and NPX_LOG.
+run_nvmrc_push() {
+  local repo c1 c2 bin
+  read -r repo c1 c2 <<<"$(make_fixture)"
+  printf 'v20.11.1\n' > "$repo/.nvmrc"
+  bin=$(make_stub_npm "$repo")
+  printf '#!/bin/bash\necho "${TEST_NODE_VERSION:-}"\n' > "$bin/node"
+  cat > "$bin/curl" <<'CURL'
+#!/bin/bash
+printf '[{"version":"v22.1.0","date":"2024-05-02","files":["win-x64-zip"],"npm":"10.7.0"},{"version":"v20.11.1","date":"2024-02-14","files":["win-x64-zip"],"npm":"10.2.4"},{"version":"v20.11.0","date":"2024-01-09","files":["win-x64-zip"],"npm":"10.2.3"}]\n'
+CURL
+  chmod +x "$bin/node" "$bin/curl"
+  (
+    cd "$repo" || exit 99
+    echo "refs/heads/main $c2 refs/heads/main $c1" | \
+      PATH="$bin:$PATH" TEST_NODE_VERSION="$1" TEST_NPM_MODE="$2" TEST_NPM_VERSION=11.6.2 \
+      TEST_NPX_MODE="$3" TEST_NPX_LOG="$repo/.npx-log" \
+      bash "$HOOK" origin "file://$repo" >/dev/null 2>"$repo/.hook-stderr"
+  )
+  RC=$?
+  HOOK_ERR=$(cat "$repo/.hook-stderr" 2>/dev/null)
+  NPX_LOG=$(cat "$repo/.npx-log" 2>/dev/null)
+  rm -rf "$repo" "$(dirname "$bin")"
+}
+
+echo "[17] .nvmrc Node differs from PATH node -> npm bundled with it, from the dist index"
+run_nvmrc_push v24.0.0 drift pass
+[ "$RC" = "0" ] && ok "exit 0 (PATH npm 11 not used)" || bad "expected exit 0, got $RC: $HOOK_ERR"
+echo "$NPX_LOG" | grep -q "npm@10.2.4 install --package-lock-only" && ok "ran npm@10.2.4 from the index" || bad "index npm not run: $NPX_LOG"
+
+echo "[18] .nvmrc Node matches PATH node -> PATH npm, named as pinned"
+run_nvmrc_push v20.11.1 drift pass
+[ "$RC" = "1" ] && ok "exit 1 (drift under PATH npm, the pinned one, blocks)" || bad "expected exit 1, got $RC"
+[ -z "$NPX_LOG" ] && ok "npx not used" || bad "npx ran: $NPX_LOG"
+echo "$HOOK_ERR" | grep -q "npm 11.6.2 (pinned by the repo)" && ok "block names PATH npm as pinned" || bad "message: $HOOK_ERR"
+
+echo "[19] pinned npm cannot run (offline) -> SKIP, warning gives the hand check"
+run_pinned_push fail
+[ "$RC" = "0" ] && ok "exit 0 (skip does not block)" || bad "expected exit 0, got $RC"
+echo "$HOOK_ERR" | grep -q "check skipped: npm 10.2.4 (pinned by the repo; PATH has 11.6.2) exited 1" && ok "skip names the npm" || bad "message: $HOOK_ERR"
+echo "$HOOK_ERR" | grep -q "To check by hand once it can run: 'npx --yes npm@10.2.4 install --package-lock-only" && ok "skip gives the hand check" || bad "message: $HOOK_ERR"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

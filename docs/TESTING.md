@@ -39,7 +39,15 @@ For a one-line navigational map of the older tests, see
    when the day merged from `draft/<D>` or `compose/<D>`, allows it when neither merged, and queries
    both heads (dev-env#1205). It also asserts the merge-base warning stays quiet on an
    engineering-journal `draft/YYYY-MM-DD` push behind `origin/main` and still fires, from the same
-   fixture, on a non-draft journal branch and on a draft-named branch in another repo (dev-env#1272):
+   fixture, on a non-draft journal branch and on a draft-named branch in another repo (dev-env#1272).
+   Scenarios 13-16 (dev-env#1200) pin that the drift guard runs the repo's `packageManager` npm (a stub
+   `npx`) rather than PATH npm 11, still blocks real drift under the pinned npm, names the npm in the
+   block message and its Fix line (also when no pin is determinable), and ignores a `package.json`
+   change already in `origin/main`. Scenarios 17-18 pin the `.nvmrc` route offline, with stub `node`
+   and `curl`: a `.nvmrc` Node that differs from PATH's takes its bundled npm from the nodejs.org dist
+   index, and one that matches uses PATH npm without `npx`. Scenario 15 also asserts an unpinned block
+   says it may be PATH npm's churn instead of sending the user to plain `npm install`, and scenario 19
+   that a skip (the pinned npm can't run) names the npm and gives the command to check by hand:
 
    ```bash
    bash claude/hooks/tests/test-pre-push-lockfile.sh
