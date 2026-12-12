@@ -1308,7 +1308,16 @@ For a one-line navigational map of the older tests, see
     asserts the redirect note is there, and that a redirected `commit` (which names no branch) gets
     `<new-branch>` and no "leave out the -b" clause. `test_branch_hint_names_only_a_branch_the_command_creates`
     pins `_branch_hint` on nine commands, so a `git -C <path>` redirect is never read as
-    `switch -C <branch>`.
+    `switch -C <branch>`. `test_blocked_commit_says_how_to_carry_edits_over` (dev-env#1538) asserts that a
+    blocked `commit`, ambient and through `-C`, says how to carry the session's own uncommitted edits into
+    the new worktree (`diff --binary HEAD --output=<patch>`, `apply` in the worktree, then
+    `checkout HEAD --` on those paths) and to leave alone edits it didn't make, and that a blocked
+    `checkout -b` says neither. It runs each carry-over command from the message, plus its
+    `status --short` and `rm --cached` hints, through the real hook from the canonical checkout and
+    expects exit 0, so the remedy can't name a command the guard blocks; it goes red if the restore loses
+    its `--`. It then runs the three commands for real on a throwaway repo with one staged edit, one
+    unstaged edit and a third file standing for another session's: both edits must reach the worktree,
+    and afterwards only the third file may still show as changed in the canonical checkout.
 
     Run time under load (dev-env#1616): on a machine at 100% CPU the file used to take 273 to 525 s,
     over `run-hook-tests.py`'s 300 s per-file limit, because it ran about 166 process launches one after

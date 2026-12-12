@@ -1421,9 +1421,46 @@ unchanged.
 
 A gap the testers found and this amendment leaves open: a blocked `commit` gives no way to carry the
 session's uncommitted edits from the canonical checkout into the new worktree. That is
-[dev-env#1538](https://github.com/brownm09/dev-env/issues/1538).
+[dev-env#1538](https://github.com/brownm09/dev-env/issues/1538), closed by Amendment 8.
 
 Tests: `test_main_blocks_mutating_command_from_canonical_root` and
 `test_main_blocks_redirect_into_other_canonical_from_canonical_cwd` assert the new wording, and
 `test_branch_hint_names_only_a_branch_the_command_creates` pins `_branch_hint()` on nine commands
 (`docs/TESTING.md` item 33).
+
+## Amendment 8 (2026-12-11) — a blocked commit's remedy says how to carry the session's edits over (dev-env#1538)
+
+A session whose `commit` is blocked has the edits it meant to commit sitting uncommitted in the
+canonical checkout. The Amendment 7 remedy, a worktree cut from `origin/main`, doesn't contain them,
+and both usability testers for dev-env#1505 stopped there. For a blocked `commit` only (ambient or
+through `-C`), `_emit_block()` now adds three commands under remedy 1, each one the guard allows:
+`git -C <root> diff --binary HEAD --output=<patch> -- <your-paths>`, `git -C <worktree> apply
+<patch>`, and `git -C <root> checkout HEAD -- <your-paths>`, which the classifier treats as a file
+restore. Both ends use `HEAD`, not the index, so edits the session already staged are carried and
+leave nothing staged behind in the shared index. git writes the patch itself, to an absolute path
+under `~/.claude/scratch/` expanded when the message is built: a shell `>` re-encodes the patch in
+Windows PowerShell 5.1, which also passes `~` to git unexpanded. The restore runs only after the
+apply succeeds, and a failed apply is retried with `--3way` (the worktree shares the checkout's
+object store, so the patch's base blobs are there). New files stay out of `<your-paths>`: the
+session copies each one over and deletes it here, unstaging it first with `rm --cached` if it was
+staged (the guard checks only git commands). Any changed file the session didn't edit is left
+alone, with `status --short` to list them. The hook can't tell whose edits are whose, so the
+message names both cases rather than guessing. Other blocked verbs leave nothing uncommitted to
+carry, so their message is unchanged.
+
+Alternatives rejected:
+
+- **`git stash` in the canonical checkout, then `stash apply` in the worktree.** `stash push` changes
+  the checkout's working tree for every session using it, and sweeps in other sessions' edits unless
+  each path is named. The stash stack is also shared across worktrees, so another session's `pop` can
+  take the entry.
+- **Committing in the canonical checkout on a temporary branch, then cherry-picking it.** That is the
+  HEAD move the guard exists to block.
+- **Telling the session to use the override.** The override is for a checkout no other session is
+  using; the remedy has to work when one is.
+
+Test: `test_blocked_commit_says_how_to_carry_edits_over` asserts the new sentences for a blocked
+commit (ambient and through `-C`), their absence for a blocked `checkout -b`, and runs each command
+the message gives through the real hook from the canonical checkout, expecting exit 0. It then runs
+the carry-over for real with a staged edit, an unstaged edit and another session's edit, and checks
+that only the last is left changed in the canonical checkout (`docs/TESTING.md` item 33).

@@ -1100,6 +1100,26 @@ def _emit_block(matched: str, root: str, redirected: bool = False) -> None:
         if redirected else "")
     leave_out = (" Leave out the -b/-c that created the branch: the worktree add already did."
                  if branch != "<new-branch>" else "")
+    _dirs, tokens = _parse_git_prefix(_git_rest_tokens(matched) or [])
+    # git writes the patch itself (--output) to an absolute path: a shell `>` re-encodes it in
+    # Windows PowerShell 5.1, which also leaves `~` unexpanded.
+    patch = os.path.expanduser("~/.claude/scratch/<name>.patch").replace("\\", "/")
+    carry_over = (
+        f"     The edits you meant to commit are uncommitted in this checkout, so the new worktree "
+        f"doesn't have them. Before committing there, move only the files you edited, staged or "
+        f"not (this guard allows each of these commands):\n"
+        f"     git -C {root} diff --binary HEAD --output={patch} -- <your-paths>\n"
+        f"     git -C {path} apply {patch}\n"
+        f"     git -C {root} checkout HEAD -- <your-paths>\n"
+        f"     Run the last command only after the apply succeeds. If the apply fails, your edits "
+        f"are still here: retry it with `apply --3way`. Leave new files (untracked, or staged as "
+        f"added) out of <your-paths>, and for each one: copy it into the worktree; if you staged "
+        f"it, unstage it here with `git -C {root} rm --cached -- <file>` (allowed too); then "
+        f"delete it here (a plain copy or delete isn't a git command, so the guard doesn't check "
+        f"it). Leave alone any changed file you "
+        f"didn't edit (git -C {root} status --short lists them all): another session may be "
+        f"working on it.\n"
+        if tokens and tokens[0].lower() == "commit" else "")
     reason = (
         f"[canonical-mutate-guard] BLOCKED: this command did not run, and nothing in the "
         f"checkout changed. Running it again unchanged is blocked again. It mutates local git "
@@ -1119,6 +1139,7 @@ def _emit_block(matched: str, root: str, redirected: bool = False) -> None:
         f"     git -C {root} worktree add {path} -b {branch} origin/main\n"
         f"     Then run the command in that worktree, giving it and each later command "
         f"`git -C {path}`.{leave_out}\n"
+        f"{carry_over}"
         f"  2. If you've confirmed no other session is active in this checkout (ask the user if "
         f"you can't tell), override:\n"
         f"     ALLOW_CANONICAL_MUTATE=1 {matched}"
