@@ -40,3 +40,15 @@ This work started from [an article on Portal and the shunt plugin](https://engin
 - **Rollback is cheap, but order matters.** While the seed is in the shared file, the sync writes a removed key back on the next prompt, so removing a key by hand or restoring an older backup doesn't stick. To turn a setting off without a revert, keep the key present: run `/autocompact auto`, and set `env` to `{}`. To undo it for good, revert the seed first, then remove both keys from `~/.claude/settings.json`. The sync never removes them itself.
 - **Sessions already over 400k may compact when the setting lands.** Claude Code reloads most settings edits in running sessions ([settings](https://code.claude.com/docs/en/settings#when-edits-take-effect)), so a session mid-task may compact on its next turn. The probe's 14 days start after that first day.
 - **A seed reaches an existing machine only if the key is absent.** The sync writes `autoCompactWindow` and `env` to this machine with its normal backup, but not a changed `model`, which needs a one-time edit.
+
+## Amendment 1 (2026-12-12) — started sessions and mixed tasks go to Opus
+
+**Context.** Decision 3 left the main-session model to [dev-env#1266](https://github.com/brownm09/dev-env/issues/1266), which was shelved with the main session staying on Opus 5.5. It said nothing about sessions one session starts for another with `start_session`, and `## Model Selection` didn't say how to route a task that spans rows. A session was then started on Sonnet for a task that included new test code and `/review` ([dev-env#1642](https://github.com/brownm09/dev-env/issues/1642)), and the user had asked three times that every descendant session run on Opus ([dev-env#1639](https://github.com/brownm09/dev-env/issues/1639)).
+
+**Decision.** A task goes to its most demanding row as a whole, so one that writes test code or runs `/review` goes to Opus. A session started with `start_session` runs on Opus: the starting session leaves `model` unset, which inherits its own model, and the brief passes the rule on. When the app doesn't apply it at start, the starting session switches the child with `set_session_model` and says so. Decision 2 is unchanged: subagents still default to Sonnet, and a call names Opus when the work needs it.
+
+**Alternatives rejected.**
+- **A started session follows the most demanding row its task touches.** Rejected: that is the judgement that picked Sonnet for #1642's task, and the user asked for Opus outright.
+- **A new table row for started sessions.** Rejected: it is a rule about applying the table, not a kind of task, and the row would cost more bytes in a capped file.
+
+**Consequences.** Started sessions and mixed tasks use more of the plan limit. A starting session can still pass a cheaper `model` when the user asks for one. Undo by reverting the paragraph in `## Model Selection` and this amendment.
