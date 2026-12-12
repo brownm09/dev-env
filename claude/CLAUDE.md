@@ -354,7 +354,7 @@ Route tasks to the least powerful model that can handle them reliably:
 | Standard dev: feature implementation, debugging | Sonnet |
 | Complex: architectural decisions, novel problems, multi-file reasoning, writing test code, `/review` skill | Opus |
 
-Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handles correctly on the first try. **A session started with `start_session` runs on Opus,** and its brief says the same for any session it starts; if it doesn't report Opus at start, switch it with `set_session_model` and say so in your report. [Detail](../docs/REFERENCE.md#detail-model-selection)
+Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handles correctly on the first try. **Every session started with `start_session` runs on Opus, whatever its task,** and its brief says the same for any session it starts; if `get_session` doesn't show Opus right after the start, switch it with `set_session_model` and say so in your report ([ADR-156 Amendment 1](../docs/adr/156-compact-early-and-default-subagents-to-sonnet.md)). [Detail](../docs/REFERENCE.md#detail-model-selection)
 
 ---
 
