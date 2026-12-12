@@ -59,7 +59,7 @@ Standing requests (the user's words, dated):
 
 | # | Stream row | Title | Brief | After | Queued |
 |---|---|---|---|---|---|
-| 1 | 3 | Body measurements, part 2 | lifting-logbook#1866: build the measurement chart … (full brief, or the path of a file holding it) | lifting-logbook#1865 merged | 2026-12-12 15:31, event turn, start refused |
+| 1 | 3 | Body measurements, part 2 | lifting-logbook#1866: build the measurement chart … (full brief, or the path of a file holding it) | PR lifting-logbook#1865 merged | 2026-12-12 15:31, event turn, start refused |
 
 ## Not started
 
@@ -74,11 +74,14 @@ Standing requests (the user's words, dated):
 ```
 
 **State** is one of `running`, `waiting on you`, `waiting on CI`, `queued`, `held`, `blocked`,
-`done`; a stream with a session at work is `running` even when its next part is queued. **Session**
-is the stream's current session; when a stream moves to a new session, replace the cell and log the
-old id. **Waiting on** names who and what, with a link when the user must act. **Next** is the
+`done`; a stream with a session at work is `running` even when its next part is queued, and one
+whose session has stopped with its next item in the Queue is `queued`. **Session** is the stream's
+latest session, at work or stopped; when its next item starts in a new session, replace the cell
+and log the old id. **Waiting on** names who and what, with a link when the user must act. **Next** is the
 first item the stream has not started, or `none`. **Issues** lists every issue and PR the stream
-covers, finished ones included. **After** is the condition a queued start waits for, or `none`.
+covers, finished ones included. **After** is the condition a queued start waits for, or `none`: write it as a PR and its
+state (`PR lifting-logbook#1865 merged`), checked with `gh pr view <N> --repo <owner>/<name> --json
+state`, or as a session and its state, checked with `list_sessions`.
 The Queue and Not started rows hold the whole brief, or a path to a file holding it, because after
 a compaction nothing else will: the full `start_session` prompt, Step 5's lines included, so a
 queued start runs without another read. **Repos** maps each short repo name to its `owner/name`,
@@ -188,7 +191,8 @@ asking. When the manager writes a brief itself, it reads the issue first (`gh is
 request, or a standing request in the file), call `start_session` with `initiation: "user_asked"`.
 The desktop app refuses that call in a turn another session's message or an automated event began,
 unless the turn is a side-session event continuing the user's own turn and the work is in this
-project. When it refuses:
+project. A session can't always tell which case it is in, so always try the call; the refusal is
+the signal. When it refuses:
 
 1. Put the item in the Queue with its full brief, or update its row if it is already there, and
    write the file.
@@ -197,7 +201,7 @@ project. When it refuses:
    is the one case where work does wait on the user's next message: the app, not the session,
    holds it.
 3. At the start of the user's next typed turn, whatever it asks, read it first for a hold, drop
-   or change of a queued item (step 4). Then, if the Queue is not empty, check each After
+   or change of a queued item (sub-step 4 below). Then, if the Queue is not empty, check each After
    condition (`list_sessions`, or the PR's state) and start every item that is ready and not held:
    one `start_session` each with its brief as the prompt, in one message where they are
    independent. Remove them from the Queue, write the file, then answer what the user wrote.
