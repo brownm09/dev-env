@@ -73,6 +73,9 @@ _spec.loader.exec_module(mod)
 
 import _journal_schema  # noqa: E402
 
+# verify reads token-report.py's log; no test may depend on this machine's real one (dev-env#1574).
+os.environ[mod.TOKEN_LOG_ENV] = os.path.join(tempfile.gettempdir(), "journal-compose-meta-tests-no-token-log.jsonl")
+
 _REPO = os.path.abspath(os.path.join(_SCRIPTS, "..", ".."))
 _SKILL = os.path.join(_REPO, "claude", "skills", "journal-compose", "SKILL.md")
 _ROUTINE = os.path.join(_REPO, "claude", "routines", "daily-journal-compose", "SKILL.md")
@@ -2017,6 +2020,222 @@ def test_skill_phase_2_measures_with_verify_and_never_resends_a_twice_failed_sub
         assert phrase in flat, f"Phase 2 lost {phrase!r}"
     template = _section(skill, r"^### Phase 1 — Parallel compose")
     assert template and "STATUS=no-progress" in re.sub(r"\s+", " ", template)
+
+
+# ---------------------------------------------------------------------------
+# verify: token provenance and TOC anchors (dev-env#1574). Report only (see docs/TESTING.md item 100).
+# ---------------------------------------------------------------------------
+
+# The 2026-10-01 sessions, with each one's cwd, as token-report.py logged them. The career-playbook
+# ones ran in worktrees; one engineering-journal session belongs to neither project; a dev-env
+# session whose first turn is on 2026-10-02 (UTC) has no row for the date and is never required.
+DEV_IDS = ("418415e8", "dc5a1cf6", "27167b61")
+CP_IDS = ("c02ba733", "0689c51e", "fd27560a", "33fd0683")
+LOG_ROWS = (
+    [(i, r"C:\Users\brown\Git\dev-env", f"{DATE}T08:06:00Z") for i in DEV_IDS]
+    + [(i, rf"C:\Users\brown\Git\career-playbook\.claude\worktrees\wt-{n}", f"{DATE}T15:5{n}:00Z") for n, i in enumerate(CP_IDS)]
+    + [("2a85e0e0", r"C:\Users\brown\Git\engineering-journal\.claude\worktrees\great-bell-d3b386", f"{DATE}T11:04:00Z"),
+       ("9b9b9b9b", r"C:\Users\brown\Git\dev-env", "2026-10-02T03:35:00Z")]
+)
+CP_JOURNAL = f"sessions/career-playbook/{DATE}-interview-prep.md"
+
+# token-report.py's markdown rows: every project's sessions, ids followed by an ellipsis.
+RAW_REPORT = "\n".join(
+    ["| Date | Session | Branch | Turns | Est. Cost |", "|------|---------|--------|------:|----------:|"]
+    + [f"| {DATE} | `{i}…` | main | 30 | $3.5036 |" for i, _cwd, _ts in LOG_ROWS[:-1]]
+)
+
+
+def _token_log(root, rows=LOG_ROWS):
+    path = os.path.join(root, "token-sessions.jsonl")
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        for short, cwd, first in rows:
+            handle.write(json.dumps({"session_id": f"{short}-0000-4000-8000-000000000000", "cwd": cwd,
+                                     "first_turn_ts": first}) + "\n")
+    return path
+
+
+def _with_token_usage(token_usage, session_extra=""):
+    """``composed_journal`` with its Token Usage body replaced, plus text in the session section."""
+    text = composed_journal(extra=session_extra)
+    return text.replace("## Token Usage\n\nNot applicable.\n", f"## Token Usage\n\n{token_usage}\n")
+
+
+# The dev-env journal as first composed (engineering-journal #273's head): each session reports the
+# stub's placeholder as its figure, 7a is all zeros, and the ids appear only in the raw report.
+DEV_FIRST = _with_token_usage(
+    "### 7a — Per-session breakdown\n\n| Session | Turns | Input | Output | Cost |\n|---|---|---|---|---|\n"
+    "| Session 1 (prune-stale-worktrees) | 1 | 0 | 0 | $0.00 |\n\n### 7b — All sessions\n\n```\n"
+    + RAW_REPORT + "\n```\n",
+    "\n**Token usage:** input=0, output=0, cost ≈ $0\n",
+)
+# As repaired (#274): each session names its JSONL id and quotes the placeholder as one.
+DEV_REPAIRED = _with_token_usage(
+    "### 7a — Per-session breakdown\n\n| Session | JSONL session | Turns | Cost |\n|---|---|---|---|\n"
+    + "".join(f"| Session {n} | `{i}` | 45 | $4.5580 |\n" for n, i in enumerate(DEV_IDS, 1))
+    + "\nThe stubs' own token comments (`input=0 output=0 cost≈$0`) are placeholders.\n\n### 7b — All sessions\n\n```\n"
+    + RAW_REPORT + "\n```\n",
+    "\n**Token usage (JSONL `418415e8`):** 45 turns, $4.5580. The stub recorded `input=0 output=0 cost≈$0`.\n",
+)
+# The career-playbook journal as first composed: an all-projects total attributed to one project.
+CP_FIRST = _with_token_usage(
+    "**Per-session breakdown:**\n- Sessions 1-4 (interview-journal): 234 turns, $48.21\n\n"
+    "**All 2026-10-01 (8 sessions):**\n- **Estimated total cost: $630.65**\n"
+)
+# As repaired: one table per session with a row, and stubs with no row for the date said so.
+CP_REPAIRED = _with_token_usage(
+    "".join(f"### Session {n}\n\n| | Value |\n|---|---|\n| JSONL session | `{i}` |\n| Estimated cost (JSONL) | $67.1438 |\n\n"
+            for n, i in enumerate(CP_IDS, 1))
+    + "### Session 5\n\nNo JSONL row dated 2026-10-01: this resumed a 2026-09-30 session.\n\n"
+    "#### All sessions (from token-report.py)\n\n" + RAW_REPORT + "\n"
+)
+
+
+def _verify_with_log(root, log, journal=DEV_JOURNAL, project="dev-env"):
+    old = os.environ.get("JOURNAL_COMPOSE_TOKEN_LOG")
+    os.environ["JOURNAL_COMPOSE_TOKEN_LOG"] = log
+    try:
+        return _verify(root, journal=journal, project=project)
+    finally:
+        if old is None:
+            del os.environ["JOURNAL_COMPOSE_TOKEN_LOG"]
+        else:
+            os.environ["JOURNAL_COMPOSE_TOKEN_LOG"] = old
+
+
+def test_issue_1574_token_provenance_flags_both_first_composed_journals_and_passes_their_repairs():
+    with worktree() as root:
+        log = _token_log(root)
+        _write(root, f"sessions/career-playbook/{DATE}_090000.stub.md", CP_STUB)
+        cases = (
+            (DEV_FIRST, DEV_JOURNAL, "dev-env", "missing:" + ",".join(sorted(DEV_IDS)), "1"),
+            (DEV_REPAIRED, DEV_JOURNAL, "dev-env", "ok", "0"),
+            (CP_FIRST, CP_JOURNAL, "career-playbook", "missing:" + ",".join(sorted(CP_IDS)), "0"),
+            (CP_REPAIRED, CP_JOURNAL, "career-playbook", "ok", "0"),
+        )
+        for text, journal, project, provenance, placeholders in cases:
+            _write(root, journal, text)
+            rc, values, err = _verify_with_log(root, log, journal=journal, project=project)
+            assert values["TOKEN_PROVENANCE"] == provenance, (project, values)
+            assert values["TOKEN_PLACEHOLDER"] == placeholders, (project, values)
+            # Report only: an uncited session never fails a compose (the calibration does not support it).
+            assert rc == 0 and values["VERIFY"] == "ok", err
+        # Keyed on cwd: three dev-env rows dated 2026-10-01, not the 2026-10-02 one nor another project's.
+        assert values["TOKEN_SESSIONS"] == "4"
+        _write(root, DEV_JOURNAL, DEV_FIRST)
+        assert _verify_with_log(root, log)[1]["TOKEN_SESSIONS"] == "3"
+
+
+def test_token_provenance_ignores_ids_only_in_the_raw_report_and_reports_a_missing_log():
+    with worktree() as root:
+        log = _token_log(root)
+        only_raw = _with_token_usage("#### All sessions (from token-report.py)\n\n" + RAW_REPORT + "\n")
+        _write(root, DEV_JOURNAL, only_raw)
+        assert _verify_with_log(root, log)[1]["TOKEN_PROVENANCE"].startswith("missing:")
+        # Section 7a titles an unmatched session by its id: a heading naming an id cites it.
+        by_heading = _with_token_usage(
+            "".join(f"### Session {i} — {sid}\n\n" for i, sid in enumerate(DEV_IDS, 1))
+            + "#### All sessions (from token-report.py)\n\n" + RAW_REPORT + "\n"
+        )
+        _write(root, DEV_JOURNAL, by_heading)
+        assert _verify_with_log(root, log)[1]["TOKEN_PROVENANCE"] == "ok"
+        # A day with no row for the project requires nothing: every stub may lack a row.
+        values = _verify_with_log(root, _token_log(root, rows=LOG_ROWS[3:]))[1]
+        assert values["TOKEN_SESSIONS"] == "0" and values["TOKEN_PROVENANCE"] == "ok"
+        values = _verify_with_log(root, os.path.join(root, "no-such-log.jsonl"))[1]
+        assert values["TOKEN_PROVENANCE"] == "unchecked:no-token-log" and values["TOKEN_SESSIONS"] == "unknown"
+
+
+def test_toc_anchor_check_flags_an_entry_with_no_heading_and_follows_githubs_slugs():
+    with worktree() as root:
+        _write(root, DEV_JOURNAL, composed_journal())
+        assert _verify(root)[1]["TOC_ANCHORS"] == "ok"
+        # The 2026-10-01 career-playbook shape: the TOC text was rewritten, so its anchor names no heading.
+        extra = (
+            "\n## Session 2 — Check 58: Assessment `Template` Gate (PR #1966)\n\n### Notes\n\n### Notes\n"
+            "\n```\n## Session 9 — fenced, not a heading\n```\n"
+        )
+        toc = (
+            "- [Opening Brief](#opening-brief)\n"
+            "  - [Check 58](#session-2--check-58-assessment-template-gate-pr-1966)\n"
+            "  - [Notes again](#notes-1)\n"
+            "- [Bad](#session-2--check-58--assessment-template-gate)\n"
+            "- [Fenced](#session-9--fenced-not-a-heading)\n"
+        )
+        text = composed_journal(extra=extra).replace("- [Opening Brief](#opening-brief)\n", toc)
+        _write(root, DEV_JOURNAL, text)
+        rc, values, _err = _verify(root)
+        assert values["TOC_ANCHORS"] == "broken:session-2--check-58--assessment-template-gate,session-9--fenced-not-a-heading"
+        assert rc == 0 and values["VERIFY"] == "ok"
+
+
+def test_token_provenance_skips_a_numbered_report_and_the_real_renderers_rows():
+    # Review of PR #1635: four journals on main number the pasted report, and each row then counted.
+    numbered = "\n".join(f"| {n} | {DATE} | `{i}…` | main | 30 |" for n, i in enumerate(DEV_IDS, 1))
+    assert mod.cited_session_ids(_with_token_usage(numbered)) == set()
+    # The whole subsection under a heading naming token-report is skipped, prose included.
+    section = "#### All sessions (from token-report.py)\n\nRows 1-3 (`418415e8`, `dc5a1cf6`) are dev-env's.\n"
+    assert mod.cited_session_ids(_with_token_usage(section)) == set()
+    assert mod.cited_session_ids(_with_token_usage(section + "\n### Combined\n\n| `27167b61` |\n")) == {"27167b61"}
+    # token-report.py's own renderer, not a hand-written copy of its shape.
+    spec = importlib.util.spec_from_file_location("token_report", os.path.join(_SCRIPTS, "token-report.py"))
+    token_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(token_report)
+    rows = [{"session_id": f"{i}-0000-4000-8000-000000000000", "git_branch": "main", "first_turn_ts": f"{DATE}T08:06:00Z",
+             "turn_count": 3, "tokens": {"input_tokens": 1, "output_tokens": 1}} for i in DEV_IDS]
+    rendered = token_report.render_markdown(rows)
+    assert all(i in rendered for i in DEV_IDS), "the renderer no longer prints short ids: the fixture is stale"
+    assert mod.cited_session_ids(_with_token_usage("Raw report:\n\n" + rendered)) == set()
+
+
+def test_an_undecodable_or_hostile_token_log_never_crashes_verify():
+    with worktree() as root:
+        _write(root, DEV_JOURNAL, DEV_REPAIRED)
+        log = os.path.join(root, "bad-log.jsonl")
+        good = json.dumps({"session_id": f"{DEV_IDS[0]}-0000", "cwd": r"C:\Users\brown\Git\dev-env", "first_turn_ts": f"{DATE}T08:00:00Z"})
+        with open(log, "wb") as handle:   # a BOM, a byte that is not UTF-8, and a row nested past the recursion limit
+            handle.write(b"\xef\xbb\xbf" + good.encode() + b"\n\xff\xfe garbage\n" + b"[" * 100000 + b"\n")
+        rc, values, err = _verify_with_log(root, log)
+        assert rc == 0 and values["VERIFY"] == "ok", err
+        assert values["TOKEN_SESSIONS"] == "1" and values["TOKEN_PROVENANCE"] == "ok"
+
+
+def test_fences_and_headings_follow_commonmark_as_github_renders_them():
+    text = (
+        "~~~\n```\n## InsideTilde\n~~~\n## AfterTilde\n"
+        "````\n```\n## InsideFour\n````\n"
+        "```foo``` inline code, not a fence\n## AfterInline\n"
+        "## Closed ##\n   ## Indented\n"
+        "```python\n## InFence\n```\n"
+    )
+    anchors = mod.heading_anchors(text)
+    assert {"aftertilde", "afterinline", "closed", "indented"} <= anchors
+    assert not {"insidetilde", "insidefour", "infence"} & anchors
+    assert mod.broken_toc_anchors("## Café\n\n- [Café](#caf%C3%A9)\n") == []
+
+
+def test_heading_slug_matches_githubs_rendered_anchors():
+    # Each pair is a heading and the id GitHub rendered for it on engineering-journal main (2026-12-11).
+    cases = (
+        ("Session 1 — Check 58: Assessment Template Gate (PR #1966)", "session-1--check-58-assessment-template-gate-pr-1966"),
+        ("Session 9 — Anchor letter_metrics resource paths to __file__ (#603, PR #605)",
+         "session-9--anchor-letter_metrics-resource-paths-to-file-603-pr-605"),
+        ("Session 6 — `verify_calibration.sh --create` for missing derived sets",
+         "session-6--verify_calibrationsh---create-for-missing-derived-sets"),
+        ("7b — All sessions (from token-report.py)", "7b--all-sessions-from-token-reportpy"),
+        ("**Bold** and [a link](https://example.com)", "bold-and-a-link"),
+    )
+    for title, slug in cases:
+        assert mod.heading_slug(title) == slug, title
+    assert "root-causes-found" in mod.heading_anchors("> ### Root causes found\n")
+    assert "notes-1" in mod.heading_anchors("## Notes\n## Notes\n")
+
+
+def test_skill_requires_a_jsonl_session_id_per_session_and_reports_the_new_verify_lines():
+    flat = re.sub(r"\s+", " ", _read_doc(_SKILL))
+    for phrase in ("TOC_ANCHORS", "TOKEN_SESSIONS", "TOKEN_PROVENANCE", "TOKEN_PLACEHOLDER", "| JSONL session |",
+                   "then run `verify` again", "and `VERIFY_REPORT` line from the error check", "_CWD="):
+        assert phrase in flat, f"SKILL.md lost {phrase!r}"
 
 
 def _worktree_entry_gaps(skill):
