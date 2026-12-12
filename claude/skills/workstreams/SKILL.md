@@ -40,7 +40,7 @@ finished one keeps its number with state `done`.
 ```markdown
 # Workstreams: lifting-logbook
 
-Manager: local_76b19377-4665-45c8-bb73-1b4565e687a5 · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
+Manager: local_00000000-0000-0000-0000-000000000001 · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
 Standing requests (the user's words, dated):
 - 2026-12-11: "Start anything that's ready to be started and route me to any approvals."
 
@@ -48,9 +48,9 @@ Standing requests (the user's words, dated):
 
 | # | Stream | State | Session | Open PR | Waiting on | Next | Issues |
 |---|---|---|---|---|---|---|---|
-| 1 | Dark mode, web | done | dark-mode-web (local_0b8adf38-4c51-40be-aa66-67d18bbd54ed) | none | nothing | none | lifting-logbook#1801 lifting-logbook#1803 |
-| 2 | Grouping | waiting on you | grouping (local_18067b4f-f00b-402e-a0b5-61df8b2fc533) | lifting-logbook#1847 | your sign-off: https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 | lifting-logbook#1745 | lifting-logbook#1744 lifting-logbook#1745 lifting-logbook#1746 lifting-logbook#1736 lifting-logbook#1847 |
-| 3 | Body measurements | running | body-meas (local_161b1170-e1a9-48de-9d45-4a47a38b8323) | none | nothing | lifting-logbook#1866 | lifting-logbook#1853 lifting-logbook#1864 lifting-logbook#1865 lifting-logbook#1866 lifting-logbook#1867 |
+| 1 | Dark mode, web | done | dark-mode-web (local_00000000-0000-0000-0000-000000000002) | none | nothing | none | lifting-logbook#1801 lifting-logbook#1803 |
+| 2 | Grouping | waiting on you | grouping (local_00000000-0000-0000-0000-000000000003) | lifting-logbook#1847 | your sign-off: https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 | lifting-logbook#1745 | lifting-logbook#1744 lifting-logbook#1745 lifting-logbook#1746 lifting-logbook#1736 lifting-logbook#1847 |
+| 3 | Body measurements | running | body-meas (local_00000000-0000-0000-0000-000000000004) | none | nothing | lifting-logbook#1866 | lifting-logbook#1853 lifting-logbook#1864 lifting-logbook#1865 lifting-logbook#1866 lifting-logbook#1867 |
 
 ## Queue
 
@@ -146,8 +146,8 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 ```markdown
 | # | Stream | State | Open PR | Waiting on | Next |
 |---|---|---|---|---|---|
-| 2 | [Grouping](#local_18067b4f-f00b-402e-a0b5-61df8b2fc533) | waiting on you | https://github.com/merickvaughn/lifting-logbook/pull/1847 | your sign-off | lifting-logbook#1745 |
-| 3 | [Body measurements](#local_161b1170-e1a9-48de-9d45-4a47a38b8323) | running | none | nothing | lifting-logbook#1866 |
+| 2 | [Grouping](#local_00000000-0000-0000-0000-000000000003) | waiting on you | https://github.com/merickvaughn/lifting-logbook/pull/1847 | your sign-off | lifting-logbook#1745 |
+| 3 | [Body measurements](#local_00000000-0000-0000-0000-000000000004) | running | none | nothing | lifting-logbook#1866 |
 
 **Waiting on you**
 1. Sign off lifting-logbook#1847 (Grouping): tick Approve merge on https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1
@@ -199,6 +199,11 @@ folder (the file's `Folder`) with a brief that runs `git worktree add` for the o
 it for when the user is at the desktop. Work nobody asked for is still a card (`own_initiative`),
 not a queued start.
 
+The global *Don't ask* rule sends every session here, not only managers. A session with no
+workstream file keeps its queue in the "Queued to start at your next message" line (repeat it in
+each later reply until the user's next turn) and starts those items at the user's next turn the
+same way.
+
 **The sweep** (`/workstreams sweep`, or when the user asks to "start what's ready", "route me to
 approvals" or "archive what's done"). With `--dry-run`, do steps 1 to 4 and list what would be
 started and archived, acting on nothing.
@@ -210,7 +215,9 @@ started and archived, acting on nothing.
    user's request covers. A card belongs to the session that proposed it, and that session can't
    start it in a turn this manager's message begins, so start the card's work here from its brief
    (its tile shard `sessions/<project>/tiles/<issue>.json` in engineering-journal, or its issue),
-   then message the owner to `dismiss_task` the card. Write the file.
+   then message the owner to `dismiss_task` the card. Until the owner confirms the dismissal, list
+   the card under Waiting on you as "don't start: already running as [session]", so a click can't
+   start the work twice. Write the file.
 3. **Route what waits on the user:** every session in `needs_input` or `failed`, every PR waiting
    on their sign-off or a deploy approval, every decision a child asked for, each with its link.
    This is the status report's Waiting on you list.
