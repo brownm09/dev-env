@@ -1310,6 +1310,16 @@ For a one-line navigational map of the older tests, see
     pins `_branch_hint` on nine commands, so a `git -C <path>` redirect is never read as
     `switch -C <branch>`.
 
+    Run time under load (dev-env#1616): on a machine at 100% CPU the file used to take 273 to 525 s,
+    over `run-hook-tests.py`'s 300 s per-file limit, because it ran about 166 process launches one after
+    another and each waited 2 to 6 s for the CPU. Two changes fix that. Each fixture repo is built once per
+    run and copied for each test: a "plain" repo (`git init` plus user config) and a "committed" one (one
+    empty commit on `main`). Neither records its own path in `.git`, and `_template` checks that. Second,
+    the end-to-end cases run four at a time on a thread pool and report in list order. The one in-process
+    case, which swaps `sys.stderr`, runs alone afterwards, and the unit cases that swap `subprocess.run`
+    run alone before the pool starts. A new case that swaps module-wide state belongs in `_SERIAL_E2E`.
+    Each hook run's timeout is 120 s, as a hang guard: single runs went past 30 s at 100% CPU.
+
     ```bash
     py -3 claude/scripts/tests/test_canonical_mutate_guard.py
     ```
