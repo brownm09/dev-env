@@ -25,10 +25,10 @@ guard plus a per-session sentinel), then exits 0.
 Detection (no `gh` calls, no `project` scope — purely the transcript the Stop
 payload points at):
 
-  fire  ==  zero transcript `attachment` records carry
-            `attachment.hookEvent == "PostToolUse"`
-            AND a dev-env (project #3) board action is present whose call either
-            is marked `is_error`, or started after the session's
+  fire  ==  a dev-env (project #3) board action is present whose call either
+            is marked `is_error` (whatever the rest of the session shows), or,
+            when zero transcript `attachment` records carry
+            `attachment.hookEvent == "PostToolUse"`, started after the session's
             `bash_state_<session-id>.json` was last written (or there is no file).
 
 The harness writes an `attachment` record whenever a hook produces output; a
@@ -46,17 +46,21 @@ False-positive guards:
     whose output carries a `github.com/brownm09/dev-env/(issues|pull)/N` URL (a
     guaranteed post-tool-use.py exit-2 in a healthy session), or a `gh pr merge`
     for a dev-env PR with no hard-merge-failure in its output.
-  * Because **any** PostToolUse attachment all session ⇒ stay silent, the
-    legitimate different-repo / no-config silent-skip paths (ADR-049) can never
-    trip it: in a healthy session at least one PostToolUse hook leaves a record.
+  * Because **any** PostToolUse attachment all session ⇒ stay silent for calls
+    that did not error (dev-env#1349), the legitimate different-repo / no-config
+    silent-skip paths (ADR-049) can never trip it: in a healthy session at least
+    one PostToolUse hook leaves a record. Only an `is_error` call is judged
+    despite an attachment, because PostToolUse never runs for one.
   * gh's "Squashed and merged" success marker is *not* preserved in the
     transcript (it goes to stderr), so merge detection keys off the command +
     dev-env PR scope + absence of a hard-merge-failure, treating the issue-#275
     worktree cleanup-failure tail as a successful merge.
 
-Fires at most once per session; once it has advised or confirmed the session is
-healthy (any PostToolUse attachment present), a scratch sentinel short-circuits the
-transcript re-scan on later Stops. The advisory blocks once (exit 2 + stderr); the
+Fires at most once per session; once it has advised, a scratch sentinel
+short-circuits the transcript re-scan on later Stops. A session with nothing to
+advise is re-scanned at every Stop, attachment or not (dev-env#1349); a cheap
+byte scan for a create or merge command skips the full parse when the transcript
+has none. The advisory blocks once (exit 2 + stderr); the
 `stop_hook_active` loop guard prevents a re-block on the immediate continuation, and
 `mark_resolved` runs *after* the stderr emission so a failed delivery leaves the
 session unresolved to retry on the next Stop (dev-env#629). Every other path exits 0.
@@ -83,6 +87,7 @@ import sys
 # suite — the same module-attribute-indirection the tests rely on (ADR-073).
 from _hookutil import iter_bash_calls, iter_bash_call_details, load_records, _result_text  # noqa: F401
 from datetime import datetime
+from pathlib import Path
 
 # mask_prose_flag_values (dev-env#634, ADR-050 Amendment 17) masks
 # --subject/--body decoys before the dev-env PR-URL check -- see
@@ -307,7 +312,9 @@ def should_emit(records: list[dict], bash_state_mtime: float | None = None) -> l
     """Return the dev-env board actions whose PostToolUse automation may be
     missing, else None.
 
-    Any PostToolUse attachment short-circuits to None, as before. Otherwise a
+    A PostToolUse attachment proves dispatch for the calls that succeeded, but not
+    for a call marked ``is_error``: PostToolUse never runs for one (dev-env#1349), so
+    with an attachment present only errored calls are considered. Otherwise a
     detected action is kept when (dev-env#1331):
       * its call is marked ``is_error``: PostToolUse never runs for a failed call,
         so a create that printed its URL inside a chain that exited non-zero
@@ -317,10 +324,11 @@ def should_emit(records: list[dict], bash_state_mtime: float | None = None) -> l
     A successful call followed by a `bash_state` write means the hooks ran and
     stayed silent, which is what most past firings were.
     """
-    if posttooluse_attachment_present(records):
-        return None
+    attached = posttooluse_attachment_present(records)
     actions: list[dict] = []
     for command, output, cwd, is_error, started in iter_bash_call_details(records):
+        if attached and not is_error:
+            continue
         found = detect_board_actions([(command, output, cwd)])
         if not found:
             continue
@@ -342,8 +350,8 @@ def format_advisory(actions: list[dict]) -> str:
     # ASCII (`->`, `-`, no emoji) keeps the sanitizer a no-op here.
     labels = "\n".join(f"    - {a['action']}: {a['label']}" for a in actions)
     return (
-        "[posttooluse-inert] No PostToolUse hook output was recorded this session, so "
-        "GitHub Project #3 automation may have been skipped (ADR-053).\n"
+        "[posttooluse-inert] No PostToolUse hook output was recorded after the call(s) "
+        "below, so GitHub Project #3 automation may have been skipped (ADR-053).\n"
         "  Board-relevant gh command(s) ran with no PostToolUse output:\n"
         f"{labels}\n"
         "  Possibly missing: board add (create) / Done-move + usage snapshot (merge).\n"
@@ -357,6 +365,25 @@ def format_advisory(actions: list[dict]) -> str:
 
 
 # --- I/O (thin, untested per the pure-helper convention) -----------------------
+
+# Drops the `gh` prefix and tolerates `gh.exe`, flags before the verb, any case, and
+# JSON-escaped whitespace, so it is a superset of what detection recognizes.
+_BOARD_COMMAND_MARKER = re.compile(
+    rb"(?i)(?:pr|issue)(?:\s|\\[tnr])+create\b|pr(?:\s|\\[tnr])+merge\b|/merge\b"
+)
+
+
+def _has_board_command_marker(tpath) -> bool:
+    """True when the raw transcript mentions a create or merge command.
+
+    A superset of what `detect_board_actions` recognizes, so it never hides a
+    real action. Fails open: an unreadable file returns True.
+    """
+    try:
+        return _BOARD_COMMAND_MARKER.search(Path(tpath).read_bytes()) is not None
+    except Exception:
+        return True
+
 
 def mark_resolved(session_id: str) -> None:
     """Record that this session needs no further checking on later Stops."""
@@ -395,6 +422,11 @@ def main() -> None:
 
     tpath = _hookutil.resolve_transcript(data.get("transcript_path") or "", session_id)
     if tpath is None:
+        sys.exit(0)
+
+    # Cheap pre-filter: the full JSON parse is paid at every Stop, so skip it when
+    # the raw bytes carry no create or merge command at all (dev-env#1349 review).
+    if not _has_board_command_marker(tpath):
         sys.exit(0)
 
     try:
@@ -443,12 +475,9 @@ def main() -> None:
         # next fresh (stop_hook_active=false) Stop; only a session that ends
         # immediately after such a continuation loses it — a narrow window, and still
         # strictly better than the pre-migration always-invisible exit-0 print.
-    elif posttooluse_attachment_present(records):
-        # PostToolUse dispatch works this session (a session-level property; ADR-053),
-        # so it can never be inert — resolve it so later Stops skip the full re-scan.
-        # A session with no board action *and* no PostToolUse attachment stays
-        # unresolved, so a board action later in the session is still caught.
-        mark_resolved(session_id)
+    # No resolve-on-attachment here: a PostToolUse attachment no longer proves the
+    # session clean, because a failed create/merge later in it still skipped its hooks
+    # (dev-env#1349). A session with no firing stays unresolved and is re-scanned.
     sys.exit(0)
 
 

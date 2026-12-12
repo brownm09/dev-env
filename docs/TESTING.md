@@ -644,8 +644,9 @@ For a one-line navigational map of the older tests, see
     non-dev-env cwd, that `_devenv_merge_pr`'s `--repo`/`-R` flag check resolves both forms identically
     (`-R` shorthand added in dev-env#616), that its bare positional-number match ignores a decoy number
     inside a `--subject`/`--body` value while a real number still resolves alongside one (dev-env#650,
-    ADR-050 Amendment 19), that `should_emit` stays silent whenever any PostToolUse
-    attachment is present (the healthy session), and that the advisory is ASCII/cp1252-encodable so it
+    ADR-050 Amendment 19), that `should_emit` stays silent for successful calls whenever any PostToolUse
+    attachment is present (the healthy session), but still fires for a create or merge inside an `is_error` call
+    (dev-env#1349; `main()` no longer marks a session resolved on an attachment, with an e2e test), and that the advisory is ASCII/cp1252-encodable so it
     can't vanish under Claude Code's
     cp1252-piped hook stdout ([ADR-053](adr/053-posttooluse-hooks-inert-in-background-sessions.md),
     [ADR-055](adr/055-reliable-event-inert-posttooluse-advisory.md)). Also exercises `_devenv_merge_pr`'s
