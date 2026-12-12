@@ -355,6 +355,7 @@ Route tasks to the least powerful model that can handle them reliably:
 | Complex: architectural decisions, novel problems, multi-file reasoning, writing test code, `/review` skill | Opus |
 
 Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handles correctly on the first try.
+**A task goes to its most demanding row as a whole:** one that writes test code or runs `/review` is Opus even when most of it is feature work. A session started with `start_session` runs on Opus (leave `model` unset), and its brief says the same for any session it starts; if the app doesn't apply Opus at start, switch it with `set_session_model` and say so in your report. [Detail](../docs/REFERENCE.md#detail-model-selection)
 
 ---
 
