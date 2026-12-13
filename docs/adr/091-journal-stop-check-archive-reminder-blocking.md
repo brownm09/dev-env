@@ -663,4 +663,4 @@ The 26 sessions already archived are left as they are.
 
 **The cost.** Each request spends a turn of the session asked, on the subscription. A coordinator that reads only the files on disk can ask a session whose stub was composed away, so the detail section says to check history first.
 
-**Also fixed.** Amendment 7's stub-time command counted a compose's deletion of the stub as a later update, so a stub written only at PR open could pass criterion 5. It now passes `--diff-filter=AM`.
+**Also fixed.** Amendment 7's stub-time command counted a compose's deletion of the stub as a later update, so a stub written only at PR open could pass criterion 5. It now passes `--diff-filter=AM`. It also passes `--reflog`: composing deletes the draft branch, so `--all` alone found none of a composed day's stubs. The reflog is local and expires, so a composed stub can still be missed on another machine or after about 30 days.
