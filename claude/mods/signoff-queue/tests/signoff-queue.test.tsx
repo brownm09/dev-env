@@ -498,6 +498,9 @@ for (const surface of SURFACES) {
     expect(await ui.find({ type: 'Text', text: '  $ switchyard answer esc-12 run-anyway' })).toBeDefined()
     const issue = 'https://github.com/brownm09/lifting-logbook/issues/31'
     expect((await ui.find({ type: 'Link', text: issue }))?.props.href).toBe(issue)
+    // Each URL says what it is: a PR and its issue are listed together.
+    expect(await ui.find({ type: 'Text', text: 'Pull request: ' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Issue: ' })).toBeDefined()
     expect(await ui.find({ key: 'approve' })).toBeUndefined()
     // Back to the sign-offs, where the PR is as it was; the script was only ever asked to list.
     await ui.press({ key: 'back-signoff' })

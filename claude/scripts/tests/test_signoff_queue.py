@@ -1140,7 +1140,7 @@ class SwitchyardWaits(unittest.TestCase):
         # Not a sign-off: absent from the sign-off items, and named a merge wait wherever it shows.
         self.assertNotIn(WORKER_PR, [it["url"] for it in out["items"]])
         _, text = run_main_sy(["--list"], switchyard_world(), FakeSwitchyard())
-        self.assertRegex(text, r"\n\s+\d+  Merge wait, brownm09/lifting-logbook#40: Lint fix\n\s+.*\n\s+"
+        self.assertRegex(text, r"\n\s+\d+  Merge wait, brownm09/lifting-logbook#40: Lint fix\n\s+.*\n\s+Pull request: "
                          + re.escape(WORKER_PR))
         self.assertNotIn("sign-off", text.split("Switchyard waits on you")[1].split("$")[0].lower())
 
@@ -1169,13 +1169,15 @@ class SwitchyardWaits(unittest.TestCase):
         _, text = run_main_sy(["--list"], switchyard_world(), FakeSwitchyard())
         section = text.split("Switchyard waits on you")[1]
         for line in (QUESTION, "Options: retry, run-anyway", "$ switchyard answer esc-12 retry",
-                     "$ switchyard answer esc-12 run-anyway", WORKER_PR,
-                     "https://github.com/brownm09/lifting-logbook/issues/31"):
+                     "$ switchyard answer esc-12 run-anyway", f"Pull request: {WORKER_PR}",
+                     "Issue: https://github.com/brownm09/lifting-logbook/issues/31"):
             self.assertIn(line, section)
 
     def test_capacity_and_plan_waits_name_their_commands(self):
         _, out = run_main_sy(["--json"], switchyard_world(), FakeSwitchyard())
         cap = entries_of(out, "capacity")[0]
+        # Switchyard's internal option names (`approve_fallback`) would contradict the commands.
+        self.assertEqual(cap["options"], [])
         self.assertTrue(cap["commands"][0].startswith(f"switchyard approve-fallback {RUN}   # spends money"))
         self.assertEqual(cap["commands"][1], f"switchyard wait {RUN}   # spends nothing")
         plan = entries_of(out, "plan")[0]
@@ -1255,7 +1257,10 @@ class SwitchyardWaits(unittest.TestCase):
         self.assertNotIn("<script>", page)
         self.assertIn("&lt;script&gt;", page)
         self.assertIn("switchyard answer esc-12 retry", page)
-        self.assertIn(f'href="{WORKER_PR}"', page)
+        self.assertIn(f'Pull request: <a href="{WORKER_PR}"', page)
+        self.assertIn('Issue: <a href="https://github.com/brownm09/lifting-logbook/issues/31"', page)
+        # The directions are in the page, not the sticky header, which would cover a phone's screen.
+        self.assertIn("This page runs no Switchyard command", page.split("</header>")[1])
         self.assertIn("This page runs no Switchyard command", page)
         self.assertNotIn("<form", page)  # nothing on it acts
         n = len(waits["entries"])

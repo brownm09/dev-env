@@ -280,6 +280,11 @@ def shell_arg(text):
     return text if BARE_ARG_RE.fullmatch(text) else '"' + text.replace('"', '\\"') + '"'
 
 
+def url_label(url):
+    """What a wait's URL is, said beside it: a PR and an issue can both be listed (dev-env#1656)."""
+    return "Pull request" if "/pull/" in url else "Issue" if "/issues/" in url else "Link"
+
+
 def issue_url(item_id):
     m = ITEM_ISSUE_RE.fullmatch(item_id or "")
     return f"https://github.com/{m.group(1)}/issues/{m.group(2)}" if m else ""
@@ -333,7 +338,10 @@ def escalation_entry(sy, run, esc, kind="escalation"):
         cmds = answer_commands(esc)
     return {"kind": kind, "run": run, "id": esc.get("id") or "", "item": item,
             "title": f"run {run}" + (f", item {item}" if item else ""), "question": message,
-            "options": list(esc.get("options") or []), "commands": cmds, "urls": urls,
+            # A capacity wait's options are Switchyard's internal names (`approve_fallback`); its two
+            # commands, each saying what it spends, are the options the user has.
+            "options": [] if kind == "capacity" else list(esc.get("options") or []),
+            "commands": cmds, "urls": urls,
             "note": " ".join(notes)}
 
 
@@ -375,8 +383,8 @@ def switchyard_entries(sy):
         entries.append(escalation_entry(sy, run, esc))
     for esc in status.get("closed_in_other_runs") or []:
         entries.append(escalation_entry(sy, esc.get("run") or "", esc))
-    return entries, ("Switchyard's status covers its latest run, " + run +
-                     ", and other runs' closed PRs only.") if run else ""
+    return entries, (f"Questions from older Switchyard runs still in progress are not listed: its status "
+                     f"covers only its latest run, {run}, and closed PRs of other runs.") if run else ""
 
 
 def build_waits(gh, sy, owners, repos, skip, log=lambda msg: None):
@@ -406,7 +414,7 @@ def waits_text(waits):
             lines.append(f"     {w['question']}")
         if w["options"]:
             lines.append(f"     Options: {', '.join(w['options'])}")
-        lines += [f"     {u}" for u in w["urls"]]
+        lines += [f"     {url_label(u)}: {u}" for u in w["urls"]]
         lines += [f"     $ {c}" for c in w["commands"]]
         if w["note"]:
             lines.append(f"     ({w['note']})")
@@ -843,7 +851,7 @@ def waits_html(waits):
             parts.append(f"<p>{_e(w['question'])}</p>")
         if w["options"]:
             parts.append(f"<p>Options: {_e(', '.join(w['options']))}</p>")
-        parts += [f"<p>{_link(u, u)}</p>" for u in w["urls"]]
+        parts += [f"<p>{_e(url_label(u))}: {_link(u, u)}</p>" for u in w["urls"]]
         if w["commands"]:
             parts.append(f"<pre>{_e(chr(10).join(w['commands']))}</pre>")
         if w["note"]:
@@ -857,10 +865,11 @@ def waits_html(waits):
 
 
 def render_waits(q):
-    header = (_nav(q, "switchyard") + "<h1>Switchyard waits on you</h1>"
-              '<p class="what">Not sign-offs: answer each in a terminal with the command shown, or '
-              'review and merge the PR on GitHub. This page runs no Switchyard command.</p>')
-    return _page("Switchyard waits", header, waits_html(q.waits))
+    # The directions sit in the page, not the sticky header, which would cover a phone's screen.
+    intro = ('<p class="what">Not sign-offs: answer each in a terminal with the command shown, or '
+             'review and merge the PR on GitHub. This page runs no Switchyard command.</p>')
+    return _page("Switchyard waits", _nav(q, "switchyard") + "<h1>Switchyard waits on you</h1>",
+                 intro + waits_html(q.waits))
 
 
 RESTART_TEXT = ("To see what still waits, run the queue again from a terminal: "

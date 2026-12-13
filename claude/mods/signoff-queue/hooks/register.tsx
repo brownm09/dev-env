@@ -45,6 +45,8 @@ type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem
 const WAIT_KIND: Record<SwitchyardWait['kind'], string> = {
   merge: 'Merge wait', escalation: 'Escalation', capacity: 'Capacity', plan: 'Plan approval',
 }
+/** What a wait's URL is, as `url_label` in signoff-queue.py says it: a PR and an issue can both be listed. */
+const urlLabel = (u: string) => (u.includes('/pull/') ? 'Pull request' : u.includes('/issues/') ? 'Issue' : 'Link')
 const waitCount = (s: Snapshot | null) => s?.switchyard?.entries.length ?? 0
 /** A build from the script's `--json` reply. */
 const built = (at: number, out: Reply): Snapshot => ({ at, items: out.items ?? [], ...(out.switchyard ? { switchyard: out.switchyard } : {}) })
@@ -416,7 +418,12 @@ export const register: Register = on => {
               <Text bold>{n + 1}. {WAIT_KIND[w.kind]}: {w.title}</Text>
               {w.question && <Text>{w.question}</Text>}
               {w.options.length > 0 && <Text>Options: {w.options.join(', ')}</Text>}
-              {w.urls.map((u, k) => <Link key={`url-${n}-${k}`} href={u} label={u} />)}
+              {w.urls.map((u, k) => (
+                <Box key={`url-${n}-${k}`}>
+                  <Text>{urlLabel(u)}: </Text>
+                  <Link href={u} label={u} />
+                </Box>
+              ))}
               {w.commands.map((c, k) => <Text key={`cmd-${n}-${k}`}>  $ {c}</Text>)}
               {w.note && <Text dimColor>{w.note}</Text>}
             </Box>
