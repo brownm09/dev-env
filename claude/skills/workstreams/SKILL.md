@@ -143,9 +143,14 @@ running and show so.
    row numbers: `# | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
    session as `[Stream](#local_<full id>)` and each PR by its full URL. A wait on CI goes in the
    table only.
-2. **Waiting on you**: a numbered list, one line per thing only the user can do (a sign-off, a
-   deploy approval, a decision, a session in `needs_input` or `failed`), each with its exact link
-   and what to do there. Write "Nothing." when empty.
+2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a
+   deploy approval, a decision, a session in `needs_input` or `failed`, a Switchyard approval or
+   escalation), each with its exact link and what to do there: the session as
+   `[Stream](#local_<full id>)`, a PR by its full URL, a Switchyard escalation by its filled-in
+   `switchyard answer` command. A pending question is copied verbatim with its options (read it
+   with `get_session`, or the child's last report), so the user can decide from the report and
+   answer in the session (global *User-Actionable References*; dev-env#1650). Write "Nothing."
+   when empty.
 3. **Not started**: a numbered list (its own numbering, 1..N) of the Queue and the Not started
    table, with why each waits.
 4. Only then, one line each when they apply: "Started: …" (queued items started this turn),
@@ -167,6 +172,14 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 2. Diet and training phases: waits on row 3, which touches the same screens.
 
 Done: row 1.
+```
+
+Had row 3's session stopped on a question instead, its *Waiting on you* entry would read:
+
+```markdown
+2. Answer [Body measurements](#local_00000000-0000-0000-0000-000000000004), which asks: "Store
+   body-fat estimates as a percentage or as kilograms?" Options: Percentage (Recommended), which
+   matches the scale's readout; Kilograms, which matches the weight log.
 ```
 
 ## Step 5 — Briefing children and reading their reports

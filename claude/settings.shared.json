@@ -317,7 +317,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/hook-dispatch.py --event Stop C:/Users/brown/.claude/scripts/token-tracker.py C:/Users/brown/.claude/scripts/journal-stop-check.py C:/Users/brown/.claude/scripts/posttooluse-inert-advisory.py C:/Users/brown/.claude/scripts/stop-tile-enumeration-gate.py C:/Users/brown/.claude/scripts/stop-journal-stub-checkpoint.py C:/Users/brown/.claude/scripts/stop-experiment-verdict-gate.py C:/Users/brown/.claude/scripts/awake-blocker.py",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/hook-dispatch.py --event Stop C:/Users/brown/.claude/scripts/token-tracker.py C:/Users/brown/.claude/scripts/journal-stop-check.py C:/Users/brown/.claude/scripts/posttooluse-inert-advisory.py C:/Users/brown/.claude/scripts/stop-tile-enumeration-gate.py C:/Users/brown/.claude/scripts/stop-journal-stub-checkpoint.py C:/Users/brown/.claude/scripts/stop-experiment-verdict-gate.py C:/Users/brown/.claude/scripts/stop-waiting-link-check.py C:/Users/brown/.claude/scripts/awake-blocker.py",
             "timeout": 40
           }
         ]

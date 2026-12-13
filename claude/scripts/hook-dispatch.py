@@ -100,6 +100,7 @@ BUDGET_SECONDS = {
     "stop-tile-enumeration-gate": 10,
     "stop-journal-stub-checkpoint": 10,
     "stop-experiment-verdict-gate": 10,
+    "stop-waiting-link-check": 10,
 }
 
 # The events this combines output for (dev-env#1179). PostToolUse is the default.
