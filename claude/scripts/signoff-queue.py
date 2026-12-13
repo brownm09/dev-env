@@ -59,6 +59,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -262,12 +263,15 @@ class SwitchyardError(RuntimeError):
 
 def _kill_tree(p):
     """Stop `p` and its children. On Windows `switchyard` is npm's `.cmd` shim, whose `node` child
-    outlives a plain kill and keeps the output pipes open, so waiting on them would hang."""
-    if os.name == "nt":
-        try:
+    outlives a plain kill and keeps the output pipes open, so waiting on them would hang; elsewhere
+    `p` leads its own process group (see run_switchyard)."""
+    try:
+        if os.name == "nt":
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
     try:
         p.kill()
         p.communicate(timeout=5)
@@ -289,7 +293,8 @@ def run_switchyard(args):
     if not exe:
         raise SwitchyardError(NO_SWITCHYARD)
     try:
-        p = subprocess.Popen([exe, *args, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p = subprocess.Popen([exe, *args, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=os.name != "nt")
     except OSError as exc:
         raise SwitchyardError(f"`switchyard {args[0]}` did not start: {exc}") from exc
     try:

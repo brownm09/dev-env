@@ -1404,14 +1404,15 @@ class SwitchyardReadOnly(unittest.TestCase):
                  (FakePopen(b"not json"), "failed: not json"),
                  (FakePopen(hang=True), f"did not finish in {sq.SWITCHYARD_TIMEOUT} s"))
         for proc, expect in cases:
-            # `run` is only `taskkill`, mocked so no real process with the fake's pid is touched.
+            # `taskkill` and `killpg` are mocked so no real process with the fake's pid is touched.
             with mock.patch.object(sq.shutil, "which", return_value="switchyard"), \
                     mock.patch.object(sq.subprocess, "Popen", return_value=proc), \
-                    mock.patch.object(sq.subprocess, "run") as taskkill:
+                    mock.patch.object(sq.subprocess, "run") as taskkill, \
+                    mock.patch.object(sq.os, "killpg", create=True) as killpg:
                 with self.assertRaises(sq.SwitchyardError) as ctx:
                     REAL_RUN_SWITCHYARD(["status"])
                 self.assertIn(expect, str(ctx.exception))
-                self.assertEqual(taskkill.called, proc.hang and os.name == "nt")
+                self.assertEqual(taskkill.called or killpg.called, proc.hang)
         self.assertEqual((cases[0][0].killed, cases[-1][0].killed), (False, True))
         with mock.patch.object(sq.shutil, "which", return_value="switchyard"), \
                 mock.patch.object(sq.subprocess, "Popen", return_value=FakePopen(printed, code=1)):
@@ -1427,7 +1428,9 @@ class SwitchyardReadOnly(unittest.TestCase):
         # shim would leave the child holding the output pipes, and the queue waiting on them.
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        sleeper = f'"{sys.executable}" -c "import time; time.sleep(60)"'
+        pid_file = os.path.join(tmp, "child.pid").replace("\\", "/")
+        sleeper = (f'"{sys.executable}" -c "import os, time; '
+                   f"open('{pid_file}', 'w').write(str(os.getpid())); time.sleep(60)\"")
         if os.name == "nt":
             path = os.path.join(tmp, "switchyard.cmd")
             body = f"@echo off\r\n{sleeper}\r\n"
@@ -1443,6 +1446,22 @@ class SwitchyardReadOnly(unittest.TestCase):
             with self.assertRaisesRegex(sq.SwitchyardError, "did not finish in 2 s"):
                 REAL_RUN_SWITCHYARD(["status"])
         self.assertLess(time.monotonic() - start, 15)
+        with open(pid_file, encoding="utf-8") as f:
+            child = int(f.read())
+        self.assertFalse(_alive(child), f"the shim's child {child} outlived the timeout")
+
+
+def _alive(pid):
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True).stdout
+        return str(pid).encode() in out
+    for _ in range(20):  # a killed child is gone once its parent, or init, reaps it
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        time.sleep(0.1)
+    return True
 
 
 class FakePopen:
