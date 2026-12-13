@@ -156,6 +156,11 @@ def main() -> None:
     data = load_hook_input()
     if data is None:
         sys.exit(0)
+    # A Stop re-fired after another gate blocked scans the same turn again; skip it so the
+    # calibration corpus (dev-env#1651) holds each flag once. Text added in that continuation
+    # goes unscanned, an accepted gap.
+    if data.get("stop_hook_active"):
+        sys.exit(0)
     session_id = data.get("session_id") or ""
     tpath = _hookutil.resolve_transcript(data.get("transcript_path") or "", session_id)
     if tpath is None:

@@ -165,6 +165,14 @@ def test_e2e_flag_writes_ledger_and_exits_0():
         assert len(lines) == 1 and row["session_id"] == SID and row["surface"] == "text", lines
 
 
+def test_e2e_refired_stop_writes_nothing():
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = _transcript(tmp, [_user("s"), _text("The child session needs your answer.")])
+        payload = {"session_id": SID, "transcript_path": str(tp), "stop_hook_active": True}
+        r = _run(json.dumps(payload), Path(tmp) / "l")
+        assert r.returncode == 0 and not (Path(tmp) / "l").exists(), r
+
+
 def test_e2e_linked_writes_nothing():
     with tempfile.TemporaryDirectory() as tmp:
         tp = _transcript(tmp, [_user("s"), _text("[X](#local_0123abcd-0000) needs your answer.")])

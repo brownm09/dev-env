@@ -146,8 +146,8 @@ running and show so.
 2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a
    deploy approval, a decision, a session in `needs_input` or `failed`, a Switchyard approval or
    escalation), each with its exact link and what to do there: the session as
-   `[Stream](#local_<full id>)`, a PR by its full URL, a Switchyard escalation by its filled-in
-   `switchyard answer` command. A pending question is copied verbatim with its options (read it
+   `[Stream](#local_<full id>)`, a PR by its full URL, a Switchyard escalation by its
+   `switchyard answer` command with the ids filled in, one command per option the user can pick. A pending question is copied verbatim with its options (read it
    with `get_session`, or the child's last report), so the user can decide from the report and
    answer in the session (global *User-Actionable References*; dev-env#1650). Write "Nothing."
    when empty.
