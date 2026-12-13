@@ -485,6 +485,12 @@ def build_waits(gh, sy, owners, repos, skip, log=lambda msg: None):
         more, note = [], (f"Switchyard's escalations and plan approvals are not listed: its status "
                           f"had an unexpected shape ({type(exc).__name__}: {flat(exc)})")
     entries += more
+    # A worker PR is open while its gate's question waits too: it isn't ready to merge yet.
+    asked = {link["url"] for w in more for link in w["links"]}
+    for w in entries:
+        if w["kind"] == "merge" and w["links"][0]["url"] in asked:
+            w["question"] = ("Switchyard opened this PR and has a question about it, listed below: "
+                             "answer that first, then review it and merge or close it.")
     if note:
         notes.append(note)
     for n in notes:
@@ -710,7 +716,7 @@ def _nav(q, current):
         links.append(f"<strong>{_e(label)}</strong>" if i == current
                      else f'<a href="/{q.token}/item/{i}">{_e(label)}</a>')
     sy_label = f"Switchyard waits ({len(q.waits['entries'])})"
-    sy_link = (f"<strong>{_e(sy_label)}</strong>" if current == "switchyard"
+    sy_link = (f"<strong>{_e(sy_label)} (current)</strong>" if current == "switchyard"
                else f'<a href="/{q.token}/switchyard">{_e(sy_label)}</a>')
     return f'<nav aria-label="Sign-off queue">Sign-off queue: {" ".join(links)} · {sy_link}</nav>'
 

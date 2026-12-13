@@ -1150,7 +1150,12 @@ class SwitchyardWaits(unittest.TestCase):
         self.assertEqual([w["links"] for w in merges], [[{"label": "Pull request", "url": WORKER_PR}]])
         self.assertEqual(merges[0]["label"], "Merge wait")
         self.assertEqual(merges[0]["title"], "brownm09/lifting-logbook#40: Lint fix")
-        self.assertIn("review it, then merge or close it", merges[0]["question"])
+        # Its gate's question is open too (esc-12 names PR 40), so it isn't called ready to merge.
+        self.assertIn("has a question about it, listed below: answer that first", merges[0]["question"])
+        self.assertNotIn("gate passed", merges[0]["question"])
+        _, alone = run_main_sy(["--json"], switchyard_world(), FakeSwitchyard(error=sq.NO_SWITCHYARD))
+        self.assertEqual(entries_of(alone, "merge")[0]["question"],
+                         "Switchyard opened this PR and its gate passed it: review it, then merge or close it.")
         # Not a sign-off: absent from the sign-off items, and named a merge wait wherever it shows.
         self.assertNotIn(WORKER_PR, [it["url"] for it in out["items"]])
         _, text = run_main_sy(["--list"], switchyard_world(), FakeSwitchyard())
@@ -1337,6 +1342,8 @@ class SwitchyardWaits(unittest.TestCase):
         self.assertIn("This page runs no Switchyard command", page.split("</header>")[1])
         self.assertIn("This page runs no Switchyard command", page)
         self.assertNotIn("<form", page)  # nothing on it acts
+        # The view marks itself current in words, as a sign-off screen does.
+        self.assertIn(f"<strong>Switchyard waits ({len(waits['entries'])}) (current)</strong>", page)
         n = len(waits["entries"])
         self.assertIn(f'<a href="/s3cret/switchyard">Switchyard waits ({n})</a>', sq.render_item(q, 0))
         for i in range(len(items)):
