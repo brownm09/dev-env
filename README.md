@@ -172,7 +172,7 @@ claude plugin install signoff-queue@dev-env-mods
 
 | Mod | Purpose |
 |---|---|
-| `signoff-queue` | The design sign-off queue beside the chat: a row above the prompt counting the PRs waiting for your sign-off, and `/signoff-queue` for a pane showing each readout with Approve merge, Request changes and Hold, written through `signoff-queue.py` ([dev-env#1477](https://github.com/brownm09/dev-env/issues/1477), ADR-170 Amendment 2) |
+| `signoff-queue` | The design sign-off queue beside the chat: a row above the prompt counting the PRs waiting for your sign-off, and `/signoff-queue` for a pane showing each readout with Approve merge, Request changes and Hold, written through `signoff-queue.py` ([dev-env#1477](https://github.com/brownm09/dev-env/issues/1477), ADR-170 Amendment 2); also counts Switchyard's waits on you and lists them, with the commands to answer them, on a view that runs nothing ([dev-env#1656](https://github.com/brownm09/dev-env/issues/1656)) |
 
 ## Adding new configs
 

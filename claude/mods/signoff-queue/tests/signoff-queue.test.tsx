@@ -10,7 +10,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import type { QueueItem } from '../types'
+import type { QueueItem, Switchyard } from '../types'
 
 const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
 const NEWER = '0f0e0d0c0b0a09080706050403020100ffeeddcc'
@@ -52,8 +52,9 @@ type Run = { argv: readonly string[]; stdin?: string }
 const printed = (stdout: string, exitCode: number) =>
   ({ exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
 
-/** The fake script: `--json` lists `items`; the action modes answer from `act` (default: success). */
-function fakeScript(on: On, items: QueueItem[], act?: (run: Run) => object) {
+/** The fake script: `--json` lists `items` (and Switchyard's waits, when given); the action modes
+ * answer from `act` (default: success). */
+function fakeScript(on: On, items: QueueItem[], act?: (run: Run) => object, switchyard?: Switchyard) {
   const runs: Run[] = []
   on('session.info', () => ({ value: { platform: 'windows' } as never }))
   on('process.run', (_, e) => {
@@ -61,7 +62,7 @@ function fakeScript(on: On, items: QueueItem[], act?: (run: Run) => object) {
     runs.push(run)
     const a = e.argv
     let reply: object
-    if (a.includes('--json')) reply = { ok: true, items }
+    if (a.includes('--json')) reply = { ok: true, items, ...(switchyard ? { switchyard } : {}) }
     else if (act) reply = act(run)
     else if (a.includes('--approve')) {
       const it = items.find(x => `${x.repo}#${x.number}` === a[a.indexOf('--approve') + 1])
@@ -348,7 +349,7 @@ test('an empty request is not posted', async ($, on) => {
 
 test('sessions share one build: a fresh one in the store is used, not rebuilt', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  mock.store(on, { 'snapshot-1': { at: 1_000_000 - 60_000, items: THREE.slice(0, 1) } })
+  mock.store(on, { 'snapshot-3': { at: 1_000_000 - 60_000, items: THREE.slice(0, 1) } })
   const runs = fakeScript(on, THREE)
   await start($, on)
   await clock.settle()
@@ -443,6 +444,84 @@ test('a session nobody sees reads nothing and starts no timer', async ($, on) =>
   await start($, on, false)
   await clock.advance(30 * 60 * 1000)
   expect(runs.length).toBe(0)
+})
+
+// dev-env#1656: Switchyard's waits on the user, shown and never acted on.
+
+const WORKER_PR = 'https://github.com/brownm09/lifting-logbook/pull/40'
+const WAITS: Switchyard = {
+  note: '',
+  entries: [
+    { kind: 'merge', label: 'Merge wait', title: 'brownm09/lifting-logbook#40: Lint fix',
+      question: 'Switchyard opened this PR and its gate passed it: review it, then merge or close it.',
+      options: [], commands: [], links: [{ label: 'Pull request', url: WORKER_PR }], note: '' },
+    { kind: 'escalation', label: 'Escalation', title: 'run run-7, item brownm09/lifting-logbook#31',
+      question: 'The gate failed on lint. Check again, or skip that check? **not markdown**', options: ['retry', 'run-anyway'],
+      commands: ['switchyard answer esc-12 retry', 'switchyard answer esc-12 run-anyway'],
+      links: [{ label: 'Pull request', url: WORKER_PR },
+        { label: 'Issue', url: 'https://github.com/brownm09/lifting-logbook/issues/31' }], note: '' },
+  ],
+}
+
+for (const [label, items, text] of [
+  ['with a sign-off', THREE.slice(0, 1), 'Sign-off: 1 PR waits for you · Switchyard: 2 waits '],
+  ['alone', [], 'Switchyard: 2 waits '],
+] as const) {
+  test(`the row above the prompt counts Switchyard waits apart from sign-offs (${label})`, async ($, on) => {
+    mock.clock(on)
+    mock.store(on)
+    fakeScript(on, [...items], undefined, WAITS)
+    await start($, on)
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await band.find({ type: 'Text', text: /Switchyard/ }))?.text).toBe(text)
+    expect(await band.find({ key: 'open' })).toBeDefined()
+    await band.unmount()
+  })
+}
+
+for (const surface of SURFACES) {
+  test(`Switchyard waits show their question, options, commands and URLs, and nothing acts (${surface})`, async ($, on) => {
+    mock.clock(on)
+    mock.store(on)
+    const runs = fakeScript(on, THREE.slice(0, 1), undefined, WAITS)
+    await start($, on)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ type: 'Text', text: /^Switchyard also waits/ }))?.text).toContain('2 times (not sign-offs)')
+    await ui.press({ key: 'switchyard' })
+    expect(await ui.find({ type: 'Text', text: '1. Merge wait: brownm09/lifting-logbook#40: Lint fix' })).toBeDefined()
+    expect((await ui.find({ type: 'Link', text: WORKER_PR }))?.props.href).toBe(WORKER_PR)
+    expect(await ui.find({ type: 'Text', text: '2. Escalation: run run-7, item brownm09/lifting-logbook#31' })).toBeDefined()
+    // The question is plain text: it comes from a worker or an issue.
+    expect(await ui.find({ type: 'Text', text: WAITS.entries[1]?.question })).toBeDefined()
+    expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: 'Options: retry, run-anyway' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '  $ switchyard answer esc-12 retry' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '  $ switchyard answer esc-12 run-anyway' })).toBeDefined()
+    const issue = 'https://github.com/brownm09/lifting-logbook/issues/31'
+    expect((await ui.find({ type: 'Link', text: issue }))?.props.href).toBe(issue)
+    // Each URL says what it is: a PR and its issue are listed together.
+    expect(await ui.find({ type: 'Text', text: 'Pull request: ' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Issue: ' })).toBeDefined()
+    expect(await ui.find({ key: 'approve' })).toBeUndefined()
+    // Back to the sign-offs, where the PR is as it was; the script was only ever asked to list.
+    await ui.press({ key: 'back-signoff' })
+    expect((await ui.find({ type: 'Text', text: /1 of 1/ }))?.text).toContain('1 of 1')
+    expect(runs.every(r => r.argv.includes('--json'))).toBe(true)
+    await ui.unmount()
+  })
+}
+
+test('when Switchyard could not be read, the pane says why', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  const note = 'switchyard is not on PATH, so its escalations and plan approvals are not listed.'
+  fakeScript(on, [], undefined, { entries: [], note })
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Nothing awaits your sign-off.' })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^Switchyard: / }))?.text).toBe(`Switchyard: ${note}`)
+  expect(await ui.find({ key: 'switchyard' })).toBeUndefined()
+  await ui.unmount()
 })
 
 test('a queue that cannot be built says why and offers Refresh', async ($, on) => {
