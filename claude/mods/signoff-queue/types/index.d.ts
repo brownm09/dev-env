@@ -20,9 +20,27 @@ export type QueueItem = {
   readout: Readout | null
 }
 
+/** One of Switchyard's waits on the user, as `signoff-queue.py`'s `build_waits` writes it
+ * (dev-env#1656): shown only, since Switchyard is answered from a terminal. */
+export type SwitchyardWait = {
+  kind: 'merge' | 'escalation' | 'capacity' | 'plan'
+  run: string
+  id: string
+  item: string
+  title: string
+  question: string
+  options: string[]
+  commands: string[]
+  urls: string[]
+  note: string
+}
+
+/** Switchyard's waits, and `note`: why any are missing (empty when none are). */
+export type Switchyard = { entries: SwitchyardWait[]; note: string }
+
 /** The queue as last built, shared across sessions through `$.store`. `at`: when it was built;
  * `claimedAt`: when a session claimed its rebuild, so others wait for it. */
-export type Snapshot = { at: number; items: QueueItem[]; error?: string; claimedAt?: number }
+export type Snapshot = { at: number; items: QueueItem[]; switchyard?: Switchyard; error?: string; claimedAt?: number }
 
 /** What one answer wrote, for the line after it and the summary; `text`, the change request posted,
  * shown when the PR is reopened (dev-env#1501). */
@@ -31,7 +49,14 @@ export type Answer = { name: string; decision: string; notes: string[]; link: st
 /** The pane's passing state: an answer being written (`busy`), the pane's own rebuild (`reading`),
  * the line saying what the last action did, and `open`, the answered PR the user went back to (its
  * `repo#number@head`), drawn instead of the next unanswered one (dev-env#1501). */
-export type View = { busy: string; reading: boolean; flash: { text: string; isError: boolean } | null; open?: string | null }
+export type View = {
+  busy: string
+  reading: boolean
+  flash: { text: string; isError: boolean } | null
+  open?: string | null
+  /** Drawing Switchyard's waits instead of a PR (dev-env#1656). */
+  switchyard?: boolean
+}
 
 declare module 'claude-code' {
   interface PluginState {

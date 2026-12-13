@@ -36,6 +36,13 @@ What each action writes, as `/signoff` Step 6 does:
   Hold            writes nothing.
 A PR with no readout for its head commit can only be skipped: `/signoff <url>` posts one.
 
+Switchyard's waits on the user are listed too (dev-env#1656), shown and never acted on: open PRs
+opened by its worker account `brownm09-switchyard` (merge waits, found on GitHub), and from
+`switchyard status --json` its open escalations, a capacity wait and a plan awaiting approval, each
+with its question, options, URLs and the commands to paste. The queue runs only Switchyard's read
+commands (`status`, `item`, `plan`); when `switchyard` is missing or fails, the sign-off entries
+still build and the Switchyard section says why. `--json` carries them under `switchyard`.
+
 The page can write to GitHub with the user's `gh` token, so it is guarded against other web pages
 driving it: it listens on 127.0.0.1 only, every URL carries a per-run secret, a request whose Host is
 not the loopback address (DNS rebinding) or a POST from another Origin is refused, it runs no
@@ -50,6 +57,7 @@ import html
 import json
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -220,6 +228,196 @@ def build_queue(gh, owners, repos, log=lambda msg: None):
 
 
 # ---------------------------------------------------------------------------------------------
+# Switchyard's waits on the user (dev-env#1656)
+#
+# Shown, never acted on: each entry carries its question, its options, the commands to paste and
+# its URLs, and the queue runs only Switchyard's read commands. Answering or approving spends the
+# user's decision, and `approve-fallback` their money (https://github.com/brownm09/switchyard).
+
+SWITCHYARD_LOGIN = "brownm09-switchyard"  # Switchyard's worker account, which opens its PRs
+SWITCHYARD_READS = ("status", "item", "plan")  # the only subcommands the queue may run
+SWITCHYARD_CLIP = 200  # Switchyard clips an escalation's message to this many characters
+WAIT_KINDS = {"merge": "Merge wait", "escalation": "Escalation", "capacity": "Capacity",
+              "plan": "Plan approval"}
+ITEM_ISSUE_RE = re.compile(r"([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)#([0-9]{1,10})")
+BARE_ARG_RE = re.compile(r"[\w./:@#-]+")
+NO_SWITCHYARD = "switchyard is not on PATH. To list them, run `npm link` in your switchyard clone."
+
+
+class SwitchyardError(RuntimeError):
+    pass
+
+
+def run_switchyard(args):
+    """Run a read-only `switchyard <args> --json` and return its JSON. Refuses any other subcommand
+    before running anything. Raises SwitchyardError, carrying Switchyard's own message when it
+    printed one."""
+    if not args or args[0] not in SWITCHYARD_READS:
+        raise SwitchyardError(f"the queue only reads Switchyard; refused `switchyard {' '.join(args[:1])}`")
+    exe = shutil.which("switchyard")
+    if not exe:
+        raise SwitchyardError(NO_SWITCHYARD)
+    try:
+        r = subprocess.run([exe, *args, "--json"], capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SwitchyardError(f"`switchyard {args[0]}` did not finish: {exc}") from exc
+    out = r.stdout.decode("utf-8", "replace")
+    try:
+        data = json.loads(out) if out.strip() else None
+    except ValueError:
+        data = None
+    if isinstance(data, dict) and data.get("error"):
+        raise SwitchyardError(f"{data['error']}: {data.get('message') or ''}".rstrip(": "))
+    if r.returncode != 0 or not isinstance(data, dict):
+        why = r.stderr.decode("utf-8", "replace").strip() or out.strip() or f"exit code {r.returncode}"
+        raise SwitchyardError(f"`switchyard {args[0]}` failed: {why[-300:]}")
+    return data
+
+
+def shell_arg(text):
+    """An argument as the user pastes it: bare when safe, else double-quoted."""
+    text = str(text)
+    return text if BARE_ARG_RE.fullmatch(text) else '"' + text.replace('"', '\\"') + '"'
+
+
+def issue_url(item_id):
+    m = ITEM_ISSUE_RE.fullmatch(item_id or "")
+    return f"https://github.com/{m.group(1)}/issues/{m.group(2)}" if m else ""
+
+
+def merge_waits(gh, owners, repos, skip):
+    """Open PRs opened by Switchyard's worker account: its gate passed them, so they wait for the
+    user's review and merge. A PR in `skip` (already in the sign-off list) isn't listed twice."""
+    found = {}
+    for scope in [["--owner", o] for o in owners] + [["--repo", r] for r in repos]:
+        for row in gh(["search", "prs", *scope, "--author", SWITCHYARD_LOGIN, "--state", "open",
+                       "--limit", str(SEARCH_LIMIT), "--json", SEARCH_FIELDS]) or []:
+            if row["url"] not in skip:
+                found[row["url"]] = row
+    rows = sorted(found.values(), key=lambda r: (r["repository"]["nameWithOwner"].lower(), r["number"]))
+    return [{"kind": "merge", "run": "", "id": "", "item": "",
+             "title": f"{r['repository']['nameWithOwner']}#{r['number']}: {r.get('title') or ''}",
+             "question": "Switchyard opened this PR and its gate passed it: review it, then merge or close it.",
+             "options": [], "commands": [], "urls": [r["url"]], "note": ""} for r in rows]
+
+
+def answer_commands(esc):
+    cmds = []
+    for opt in esc.get("options") or []:
+        note = ' --note "<why>"' if opt == "other" else ""
+        cmds.append(f"switchyard answer {shell_arg(esc['id'])} {shell_arg(opt)}{note}")
+    return cmds or [f'switchyard answer {shell_arg(esc["id"])} "<your answer>"']
+
+
+def escalation_entry(sy, run, esc, kind="escalation"):
+    item = esc.get("item") or ""
+    urls, notes = [], []
+    if item:
+        try:
+            pr = (sy(["item", item, "--run", run]) or {}).get("pr_url")
+            if pr:
+                urls.append(pr)
+        except SwitchyardError as exc:
+            notes.append(f"its PR could not be read: {exc}")
+    if issue_url(item):
+        urls.append(issue_url(item))
+    message = esc.get("message") or ""
+    if len(message) >= SWITCHYARD_CLIP and message.endswith("\N{HORIZONTAL ELLIPSIS}"):
+        notes.append(f"Switchyard clipped the question; the full text: "
+                     f"`switchyard events --run {shell_arg(run)} --type escalated --raw`")
+    if kind == "capacity":
+        cmds = [f"switchyard approve-fallback {shell_arg(run)}   # spends money; run it in your own "
+                "terminal, which asks you to type the run id",
+                f"switchyard wait {shell_arg(run)}   # spends nothing"]
+    else:
+        cmds = answer_commands(esc)
+    return {"kind": kind, "run": run, "id": esc.get("id") or "", "item": item,
+            "title": f"run {run}" + (f", item {item}" if item else ""), "question": message,
+            "options": list(esc.get("options") or []), "commands": cmds, "urls": urls,
+            "note": " ".join(notes)}
+
+
+def plan_entry(sy, run):
+    try:
+        plan = sy(["plan", run]) or {}
+    except SwitchyardError as exc:
+        return {"kind": "plan", "run": run, "id": "", "item": "", "title": f"run {run}",
+                "question": "This run's plan waits for your approval.", "options": [],
+                "commands": [f"switchyard plan {shell_arg(run)}"], "urls": [],
+                "note": f"its plan could not be read: {exc}"}
+    items = [it for lane in plan.get("lanes") or [] for it in lane.get("items") or []]
+    return {"kind": "plan", "run": run, "id": "", "item": "", "title": f"run {run}",
+            "question": (f"This run's plan waits for your approval: {len(items)} item"
+                         f"{'' if len(items) == 1 else 's'}. Read all of it first."),
+            "options": [], "urls": [u for u in (issue_url(it.get("id")) for it in items) if u],
+            "commands": [f"switchyard plan {shell_arg(run)} --raw",
+                         f"switchyard approve {shell_arg(run)} --plan-hash {shell_arg(plan.get('plan_hash') or '')}"],
+            "note": ""}
+
+
+def switchyard_entries(sy):
+    """(entries, note) from Switchyard's status of its latest run: open escalations (also those of
+    other runs' closed PRs), a capacity wait, and a plan waiting for approval."""
+    try:
+        status = sy(["status"])
+    except SwitchyardError as exc:
+        if str(exc).startswith("no_run"):
+            return [], ""
+        return [], f"Switchyard's escalations and plan approvals are not listed: {exc}"
+    run = status.get("run") or ""
+    entries = []
+    if status.get("status") == "awaiting_approval":
+        entries.append(plan_entry(sy, run))
+    pending = (status.get("billing") or {}).get("pending_capacity_escalation")
+    if pending:
+        entries.append(escalation_entry(sy, run, pending, "capacity"))
+    for esc in status.get("escalations") or []:
+        entries.append(escalation_entry(sy, run, esc))
+    for esc in status.get("closed_in_other_runs") or []:
+        entries.append(escalation_entry(sy, esc.get("run") or "", esc))
+    return entries, ("Switchyard's status covers its latest run, " + run +
+                     ", and other runs' closed PRs only.") if run else ""
+
+
+def build_waits(gh, sy, owners, repos, skip, log=lambda msg: None):
+    """Switchyard's waits on the user: {"entries": [...], "note": why any are missing}. Never raises,
+    so the sign-off queue builds whatever Switchyard does."""
+    notes = []
+    try:
+        entries = merge_waits(gh, owners, repos, skip)
+    except READ_ERRORS as exc:
+        entries = []
+        notes.append(f"Switchyard's merge waits are not listed: the GitHub search failed: {exc}")
+    more, note = switchyard_entries(sy)
+    entries += more
+    if note:
+        notes.append(note)
+    for n in notes:
+        log(n)
+    return {"entries": entries, "note": " ".join(notes)}
+
+
+def waits_text(waits):
+    """The Switchyard section of `--list`, and of the terminal when nothing awaits sign-off."""
+    lines = [f"\nSwitchyard waits on you ({len(waits['entries'])}):"]
+    for i, w in enumerate(waits["entries"], 1):
+        lines.append(f"{i:>3}  {WAIT_KINDS[w['kind']]}, {w['title']}")
+        if w["question"]:
+            lines.append(f"     {w['question']}")
+        if w["options"]:
+            lines.append(f"     Options: {', '.join(w['options'])}")
+        lines += [f"     {u}" for u in w["urls"]]
+        lines += [f"     $ {c}" for c in w["commands"]]
+        if w["note"]:
+            lines.append(f"     ({w['note']})")
+    if not waits["entries"]:
+        lines.append("     None.")
+    if waits["note"]:
+        lines.append(f"     Note: {waits['note']}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------------
 # Actions
 
 
@@ -320,8 +518,9 @@ UNWRITTEN = ("Held", "Skipped")
 
 
 class Queue:
-    def __init__(self, gh, viewer, items, token=None):
+    def __init__(self, gh, viewer, items, token=None, waits=None):
         self.gh, self.viewer, self.items = gh, viewer, items
+        self.waits = waits or {"entries": [], "note": ""}  # Switchyard's, shown only (dev-env#1656)
         self.token = token or secrets.token_urlsafe(24)
         self.done = {}  # index -> (decision, notes, link)
         self.words = {}  # index -> the change request posted, shown when the PR is reopened
@@ -414,7 +613,10 @@ def _nav(q, current):
         label = f"{i + 1}. {it['repo'].split('/')[-1]}#{it['number']} ({mark})"
         links.append(f"<strong>{_e(label)}</strong>" if i == current
                      else f'<a href="/{q.token}/item/{i}">{_e(label)}</a>')
-    return f'<nav aria-label="Sign-off queue">Sign-off queue: {" ".join(links)}</nav>'
+    sy_label = f"Switchyard waits ({len(q.waits['entries'])})"
+    sy_link = (f"<strong>{_e(sy_label)}</strong>" if current == "switchyard"
+               else f'<a href="/{q.token}/switchyard">{_e(sy_label)}</a>')
+    return f'<nav aria-label="Sign-off queue">Sign-off queue: {" ".join(links)} · {sy_link}</nav>'
 
 
 def _flash(q, i):
@@ -615,8 +817,12 @@ def render_summary(q):
                    else _link(link, "; ".join(notes) or "open"))
         rows.append(f"<tr><td>{i + 1}</td><td>{_link(it['url'], name)}</td><td>{_e(it['title'])}</td>"
                     f"<td>{_e(decision)}</td><td>{written}</td></tr>")
+    n_sy = len(q.waits["entries"])
+    sy_line = (f'<p>Switchyard also waits on you for {n_sy} thing{"" if n_sy == 1 else "s"}: '
+               f'<a href="/{q.token}/switchyard">see what, and the commands to answer them</a>.</p>'
+               if n_sy else "")
     header = (_nav(q, None) + _flash(q, None) + "<h1>Sign-off queue: done</h1>"
-              f'<p>{_e(tally(q.done, len(q.items)))}</p>'
+              f'<p>{_e(tally(q.done, len(q.items)))}</p>' + sy_line +
               f'<form method="post" action="/{q.token}/quit" class="actions"><div class="act">'
               '<button name="action" value="quit" aria-describedby="what-quit" accesskey="q">Stop the queue'
               '</button><span class="what" id="what-quit">What your answers wrote is already on GitHub; '
@@ -624,6 +830,36 @@ def render_summary(q):
     main = ('<table><caption>What was recorded</caption><thead><tr><th>#</th><th>PR</th><th>Title</th>'
             f'<th>Answer</th><th>Written</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
     return _page("Sign-off queue: done", header, main)
+
+
+def waits_html(waits):
+    """Switchyard's waits as a list: each one's kind, question, options, URLs and the commands to
+    paste. Nothing here acts: Switchyard is answered from a terminal (dev-env#1656)."""
+    rows = []
+    for i, w in enumerate(waits["entries"], 1):
+        parts = [f"<h2>{i}. {_e(WAIT_KINDS[w['kind']])}: {_e(w['title'])}</h2>"]
+        if w["question"]:
+            parts.append(f"<p>{_e(w['question'])}</p>")
+        if w["options"]:
+            parts.append(f"<p>Options: {_e(', '.join(w['options']))}</p>")
+        parts += [f"<p>{_link(u, u)}</p>" for u in w["urls"]]
+        if w["commands"]:
+            parts.append(f"<pre>{_e(chr(10).join(w['commands']))}</pre>")
+        if w["note"]:
+            parts.append(f'<p class="help">{_e(w["note"])}</p>')
+        rows.append(f"<section>{''.join(parts)}</section>")
+    if not rows:
+        rows.append("<p>Nothing from Switchyard waits on you.</p>")
+    if waits["note"]:
+        rows.append(f'<p class="help">Note: {_e(waits["note"])}</p>')
+    return "".join(rows)
+
+
+def render_waits(q):
+    header = (_nav(q, "switchyard") + "<h1>Switchyard waits on you</h1>"
+              '<p class="what">Not sign-offs: answer each in a terminal with the command shown, or '
+              'review and merge the PR on GitHub. This page runs no Switchyard command.</p>')
+    return _page("Switchyard waits", header, waits_html(q.waits))
 
 
 RESTART_TEXT = ("To see what still waits, run the queue again from a terminal: "
@@ -687,6 +923,8 @@ def make_handler(q):
                 if not rest:
                     i = q.next_index()
                     page = render_item(q, i) if i is not None else render_summary(q)
+                elif rest == ["switchyard"]:
+                    page = render_waits(q)
                 else:
                     i = self._index(rest)
                     page = None if i is None else render_item(q, i)
@@ -805,7 +1043,7 @@ def table(items):
     return "\n".join(lines)
 
 
-def main(argv=None, gh=run_gh):
+def main(argv=None, gh=run_gh, sy=None):
     ap = argparse.ArgumentParser(description="Read and approve design sign-off readouts in succession.")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="print the queue and exit")
@@ -865,16 +1103,20 @@ def main(argv=None, gh=run_gh):
         if args.json:
             reply({"ok": False, "error": str(exc)})
         return 1
+    waits = build_waits(gh, sy or run_switchyard, DEFAULT_OWNERS, DEFAULT_REPOS,
+                        {it["url"] for it in items}, log)
     if args.json:
-        reply({"ok": True, "items": [as_json(it) for it in items]})
+        reply({"ok": True, "items": [as_json(it) for it in items], "switchyard": waits})
         return 0
     if not items:
         print("Nothing awaits your sign-off.")
+        print(waits_text(waits))
         return 0
     print(table(items))
+    print(waits_text(waits))
     if args.list:
         return 0
-    q = Queue(gh, viewer, items)
+    q = Queue(gh, viewer, items, waits=waits)
     server, url = start_server(q)
     threading.Thread(target=_idle_watch, args=(q, server, IDLE_SECONDS), daemon=True).start()
     print(f"\nSign-off queue: {url}\nStops after {IDLE_SECONDS // 60} idle minutes, from the page, or Ctrl+C.")

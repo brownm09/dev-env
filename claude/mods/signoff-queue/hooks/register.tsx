@@ -6,16 +6,21 @@
 // `claude/scripts/signoff-queue.py --json` prints and calls that script's `--approve` and
 // `--request-changes` modes, the same code the queue's page runs, so the mod, the page and the
 // merge gate read and write approvals one way. It writes only when the user presses a button.
+//
+// Switchyard's waits on the user (dev-env#1656) are drawn too, on a view of their own: each one's
+// question, options, URLs and the commands to paste. Nothing there acts: Switchyard is answered
+// from a terminal, and `approve-fallback` spends money.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Answer, QueueItem, Snapshot, View } from '../types'
+import type { Answer, QueueItem, Snapshot, Switchyard, SwitchyardWait, View } from '../types'
 
 const PANE = 'signoff-queue'
 const TITLE = 'Sign-off queue'
 // The shared build, named by its shape: sessions not yet reloaded after a change read only their own.
-const STORE_KEY = 'snapshot-1'
-// Each build spends 6 of GitHub's 30 searches a minute, so sessions share one build in `$.store`,
+// `-2` added Switchyard's waits, which a session still on `-1` would drop when it shares a build.
+const STORE_KEY = 'snapshot-2'
+// Each build spends 8 of GitHub's 30 searches a minute, so sessions share one build in `$.store`,
 // read it every minute (a local file), and rebuild unasked only when it is older than STALE_MS.
 const STALE_MS = 10 * 60 * 1000
 const POLL_MS = 60 * 1000
@@ -29,13 +34,20 @@ const PENDING_LABEL = 'signoff-pending'
 // `latest`: the newest build this session has seen, for the row above the prompt. `snapshot`: the
 // build the pane draws, which changes only when the pane opens, on Refresh, or after the user's own
 // answer, never under the user's finger from a background read.
-const latest = atom({ plugin: 'signoff-queue', key: 'latest' } as const, null, { shape: 'snapshot-1' })
-const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-1' })
+const latest = atom({ plugin: 'signoff-queue', key: 'latest' } as const, null, { shape: 'snapshot-2' })
+const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-2' })
 const answers = atom({ plugin: 'signoff-queue', key: 'answers' } as const, {}, { shape: 'answers-1' })
 const IDLE: View = { busy: '', reading: false, flash: null }
 const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE, { shape: 'view-1' })
 
-type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem[]; item?: QueueItem | null } & Partial<Answer>
+type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem[]; item?: QueueItem | null; switchyard?: Switchyard } & Partial<Answer>
+
+const WAIT_KIND: Record<SwitchyardWait['kind'], string> = {
+  merge: 'Merge wait', escalation: 'Escalation', capacity: 'Capacity', plan: 'Plan approval',
+}
+const waitCount = (s: Snapshot | null) => s?.switchyard?.entries.length ?? 0
+/** A build from the script's `--json` reply. */
+const built = (at: number, out: Reply): Snapshot => ({ at, items: out.items ?? [], ...(out.switchyard ? { switchyard: out.switchyard } : {}) })
 
 const nameOf = (it: QueueItem) => `${it.repo}#${it.number}`
 // An answer holds for the commit it was given on; a new commit puts the PR back in the queue.
@@ -71,12 +83,13 @@ async function run($: EngineInterface, args: string[], timeoutMs: number, stdin?
 /** The shared build as stored, or null when unset or not in this version's shape. */
 function asSnapshot(value: unknown): Snapshot | null {
   if (typeof value !== 'object' || value === null) return null
-  const { at, items, error, claimedAt } = value as Record<string, unknown>
+  const { at, items, switchyard, error, claimedAt } = value as Record<string, unknown>
   if (typeof at !== 'number' || !Array.isArray(items)) return null
   // The items are this mod's own writes of the script's `--json` items, under a key named by shape.
   return {
     at,
     items: items as QueueItem[],
+    ...(typeof switchyard === 'object' && switchyard !== null ? { switchyard: switchyard as Switchyard } : {}),
     ...(typeof error === 'string' ? { error } : {}),
     ...(typeof claimedAt === 'number' ? { claimedAt } : {}),
   }
@@ -130,7 +143,11 @@ async function poll($: EngineInterface): Promise<void> {
   const building = shared?.claimedAt !== undefined && now - shared.claimedAt < BUILD_MS
   if ((shared && now - shared.at < STALE_MS) || building) return
   // The claim keeps `at`, so the data still reads as stale, and blocks other builds for BUILD_MS.
-  const claim = await $.store.set(STORE_KEY, { at: shared?.at ?? 0, items: shared?.items ?? [], claimedAt: now }, { ifVersion: held.version })
+  const claim = await $.store.set(
+    STORE_KEY,
+    { at: shared?.at ?? 0, items: shared?.items ?? [], ...(shared?.switchyard ? { switchyard: shared.switchyard } : {}), claimedAt: now },
+    { ifVersion: held.version },
+  )
   if (!claim.isSet) return
   const out = await run($, ['--json'], BUILD_MS)
   if (!out.ok) {
@@ -142,9 +159,9 @@ async function poll($: EngineInterface): Promise<void> {
     await update($, snapshot, cur => cur ?? { at: now, items: [], error: out.error })
     return
   }
-  const built: Snapshot = { at: now, items: out.items ?? [] }
-  await share($, built, claim.version)
-  await adopt($, built)
+  const fresh = built(now, out)
+  await share($, fresh, claim.version)
+  await adopt($, fresh)
 }
 
 function pollInBackground($: EngineInterface): void {
@@ -165,11 +182,12 @@ async function refreshPane($: EngineInterface, maxAgeMs: number): Promise<void> 
     } else {
       const out = await run($, ['--json'], BUILD_MS)
       if (out.ok) {
-        shown = { at: now, items: out.items ?? [] }
+        shown = built(now, out)
         await share($, shown, held.version)
       } else {
         log($, out.error ?? 'the queue could not be read')
-        shown = { at: now, items: (await read($, snapshot))?.items ?? shared?.items ?? [], error: out.error }
+        const prev = (await read($, snapshot)) ?? shared
+        shown = { at: now, items: prev?.items ?? [], ...(prev?.switchyard ? { switchyard: prev.switchyard } : {}), error: out.error }
       }
     }
     if (!shown.error) await update($, latest, () => shown)
@@ -319,13 +337,16 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const snap = await read($, latest)
     const count = snap?.items.filter(it => it.waiting).length ?? 0
-    if (e.props.hasSurvey || count === 0) return next(e)
+    const sy = waitCount(snap)
+    if (e.props.hasSurvey || count + sy === 0) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
+    const parts = [
+      ...(count ? [`Sign-off: ${count} PR${count === 1 ? ' waits' : 's wait'} for you`] : []),
+      ...(sy ? [`Switchyard: ${sy} wait${sy === 1 ? '' : 's'}`] : []),
+    ]
     return (
       <Box>
-        <Text>
-          Sign-off: {count} PR{count === 1 ? ' waits' : 's wait'} for you{' '}
-        </Text>
+        <Text>{parts.join(' · ')} </Text>
         <Button key="open" label="Open the queue" onPress={() => openPane($)} />
       </Box>
     )
@@ -336,12 +357,14 @@ export const register: Register = on => {
     const snap = await read($, snapshot)
     const newest = await read($, latest)
     const done = await read($, answers)
-    const { busy, reading, flash, open } = await read($, view)
+    const { busy, reading, flash, open, switchyard: showWaits } = await read($, view)
     const items = snap?.items ?? []
     const waiting = items.filter(it => it.waiting).length
+    const waits = snap?.switchyard
+    const nWaits = waitCount(snap)
 
     if (e.props.placement === 'widget') {
-      return <Text>{snap ? `Sign-off: ${waiting} waiting` : 'Sign-off: reading...'}</Text>
+      return <Text>{snap ? `Sign-off: ${waiting} waiting${nWaits ? ` · Switchyard: ${nWaits}` : ''}` : 'Sign-off: reading...'}</Text>
     }
 
     // The PR the user went back to, while it is still in the build drawn; else the next unanswered one.
@@ -365,12 +388,47 @@ export const register: Register = on => {
         {flash && <Text color={flash.isError ? 'red' : 'green'}>{flash.text}</Text>}
         {snap?.error && <Text color="red">The queue could not be read: {snap.error}</Text>}
         {snap && newest && newest.at > snap.at && <Text dimColor>The queue has been read again since this was drawn: press Refresh to see it.</Text>}
+        {!showWaits && nWaits > 0 && (
+          <Box>
+            <Text>Switchyard also waits on you {nWaits === 1 ? 'once' : `${nWaits} times`} (not sign-offs) </Text>
+            <Button key="switchyard" label="Show Switchyard waits" hotkey="w" onPress={() => setView($, { switchyard: true, flash: null })} />
+          </Box>
+        )}
+        {!showWaits && nWaits === 0 && waits?.note && <Text dimColor>Switchyard: {waits.note}</Text>}
       </Box>
     )
     const refreshButton = <Button key="refresh" label="Refresh" hotkey="r" dimColor onPress={() => refreshPaneInBackground($, 0)} />
 
     if (!snap) {
       return <Box flexDirection="column">{head}<Text>Reading the queue from GitHub...</Text></Box>
+    }
+
+    // Switchyard's waits: text and links only. Its question comes from a worker or an issue, so it
+    // is drawn as plain text, never Markdown.
+    if (showWaits) {
+      return (
+        <Box flexDirection="column">
+          {head}
+          <Text bold>Switchyard waits on you</Text>
+          <Text>Not sign-offs: answer each in a terminal with a command below, or review and merge the PR on GitHub. This pane runs no Switchyard command.</Text>
+          {(waits?.entries ?? []).map((w, n) => (
+            <Box key={`wait-${n}`} flexDirection="column">
+              <Text bold>{n + 1}. {WAIT_KIND[w.kind]}: {w.title}</Text>
+              {w.question && <Text>{w.question}</Text>}
+              {w.options.length > 0 && <Text>Options: {w.options.join(', ')}</Text>}
+              {w.urls.map((u, k) => <Link key={`url-${n}-${k}`} href={u} label={u} />)}
+              {w.commands.map((c, k) => <Text key={`cmd-${n}-${k}`}>  $ {c}</Text>)}
+              {w.note && <Text dimColor>{w.note}</Text>}
+            </Box>
+          ))}
+          {nWaits === 0 && <Text>Nothing from Switchyard waits on you.</Text>}
+          {waits?.note && <Text dimColor>Note: {waits.note}</Text>}
+          <Box>
+            <Button key="back-signoff" label="Back to the sign-offs" hotkey="q" variant="primary" onPress={() => setView($, { switchyard: false, flash: null })} />
+            {refreshButton}
+          </Box>
+        </Box>
+      )
     }
 
     if (!it) {
