@@ -255,7 +255,8 @@ started and archived, acting on nothing.
 4. **Find what can be archived:** each descendant meeting all six archive criteria in the global
    `CLAUDE.md` (*Session Summaries & Tile Tracking*: PRs merged, deployed, follow-ups filed, cards
    started, journaled after the last merge, children likewise). Name each unmet criterion for the
-   others. The top session is never offered.
+   others. The top session is never offered. A descendant with no stub of its own after its merge
+   is asked to write one, without asking the user first (global `CLAUDE.md`; not on `--dry-run`).
 5. **Archive with the user's agreement:** if the user's own words in this session asked to archive
    finished descendants, that is the agreement: quote them and archive the eligible ones. Otherwise
    ask once, one multi-select `AskUserQuestion` listing the eligible sessions, not one question each.

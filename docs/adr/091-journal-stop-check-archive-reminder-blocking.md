@@ -650,3 +650,15 @@ The 26 sessions already archived are left as they are.
 
 **References:** [dev-env#1516](https://github.com/brownm09/dev-env/issues/1516).
 `test_archive_message_names_the_six_archive_criteria` fails against the old text.
+
+---
+
+## Amendment 8 (2026-12-13): a coordinating session asks for a missing stub without asking the user (dev-env#1658)
+
+**The problem.** A manager session found five sessions unjournaled under Amendment 7 and asked the user whether to ask them for their stubs. The answer was yes, and the user made it standing: "Always ask them as a global rule for sessions like this that coordinate other work."
+
+**The decision.** A session coordinating other sessions messages one that has no stub of its own after its PR merged, without asking the user first. It is a rule in `claude/CLAUDE.md`, with the history check in `docs/REFERENCE.md#detail-session-archive` and the step in the `/workstreams` sweep. Archiving still needs the user's explicit agreement (Amendment 3).
+
+**Alternative considered.** Have `archive_reminder_message()` say it too. Rejected: that reminder speaks to the session that just pushed a stub, not to a coordinator.
+
+**The cost.** Each request spends a turn of the session asked, on the subscription. A coordinator that reads only the files on disk can ask a session whose stub was composed away, so the detail section says to check history first.
