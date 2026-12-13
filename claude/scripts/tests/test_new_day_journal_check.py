@@ -46,16 +46,21 @@ Usage:
 Exit 0 = all pass.
 """
 
+import atexit
 import contextlib
 import importlib.util
 import io
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from _heartbeat_isolation import isolate_heartbeat
@@ -355,9 +360,11 @@ def _run_main(cwd, session_id, scratch, rollover="ROLLOVER-MSG", resurrected=lam
         for name in (
             "day_rollover_message", "stale_draft_artifacts", "unmerged_draft_branches",
             "late_commit_branches", "cleanup_stale_flags", "SCRATCH", "remote_today_not_in_head",
-            "open_journal_prs",
+            "open_journal_prs", "stale_canonical_recovery_message",
         )
     }
+    # The real check reads, and can check out, the real journal canonical (dev-env#1644).
+    mod.stale_canonical_recovery_message = lambda: None
     mod.remote_today_not_in_head = lambda: remote_ahead
     mod.day_rollover_message = lambda: rollover
     mod.stale_draft_artifacts = lambda: ["/x/sessions/dev-env/2026-07-01_010101.stub.md"]
@@ -575,24 +582,23 @@ REMOTE_TODAY = "2099-02-02"
 
 
 def _two_clones(tmp: str) -> tuple[Path, Path]:
+    """A copy of `_build_two_clones`' repos in `tmp`; returns the two clones (dev-env#1644)."""
+    _from_template(_build_two_clones, Path(tmp))
+    return Path(tmp) / "a", Path(tmp) / "b"
+
+
+def _build_two_clones(tmp: Path) -> None:
     """A bare origin with one commit on main, and two clones of it (two machines)."""
-    origin = Path(tmp) / "origin.git"
+    origin = tmp / "origin.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, capture_output=True)
-    clones = []
-    for name in ("a", "b"):
-        clone = Path(tmp) / name
-        subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, capture_output=True)
-        _run_git(clone, "config", "user.email", "test@example.com")
-        _run_git(clone, "config", "user.name", "Test")
-        _run_git(clone, "config", "core.hooksPath", str(Path(tmp) / "no-hooks"))
-        clones.append(clone)
-    a, b = clones
+    a, b = tmp / "a", tmp / "b"
+    for clone in (a, b):
+        _clone_of(origin, clone)
     _run_git(a, "checkout", "-q", "-b", "main")
     _run_git(a, "commit", "-q", "--allow-empty", "-m", "init")
     _run_git(a, "push", "-q", "origin", "main")
     _run_git(b, "fetch", "-q", "origin")
     _run_git(b, "checkout", "-q", "main")
-    return a, b
 
 
 def _stub_commit(clone: Path, stem: str) -> None:
@@ -603,14 +609,15 @@ def _stub_commit(clone: Path, stem: str) -> None:
 
 
 def _remote_ahead_against(clone: Path) -> bool:
-    orig = (mod.JOURNAL_REPO, mod.TODAY)
-    mod.JOURNAL_REPO, mod.TODAY = clone, REMOTE_TODAY
-    mod.composed_dates_on_main.cache_clear()  # memoized per process; each fixture is a new repo
-    try:
-        return mod.remote_today_not_in_head()
-    finally:
-        mod.JOURNAL_REPO, mod.TODAY = orig
-        mod.composed_dates_on_main.cache_clear()
+    with _MOD_LOCK:
+        orig = (mod.JOURNAL_REPO, mod.TODAY)
+        mod.JOURNAL_REPO, mod.TODAY = clone, REMOTE_TODAY
+        mod.composed_dates_on_main.cache_clear()  # memoized per process; each fixture is a new repo
+        try:
+            return mod.remote_today_not_in_head()
+        finally:
+            mod.JOURNAL_REPO, mod.TODAY = orig
+            mod.composed_dates_on_main.cache_clear()
 
 
 def test_remote_ahead_true_when_remote_tip_not_in_head() -> str:
@@ -697,7 +704,48 @@ def _run_git(root: Path, *args: str, env: dict | None = None) -> subprocess.Comp
     )
 
 
+_TEMPLATES: dict = {}
+_TEMPLATES_LOCK = threading.Lock()
+# Held while a test points the hook's module globals (JOURNAL_REPO, TODAY, ...) at its own
+# fixture, so the real-repo tests can build their fixtures at the same time (see main()).
+_MOD_LOCK = threading.Lock()
+# How many real-repo tests run at a time.
+_WORKERS = 4
+
+
+def _rmtree(path: Path) -> None:
+    def clear_readonly(func, p, _exc):  # git writes its object files read-only
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    hook = "onexc" if sys.version_info >= (3, 12) else "onerror"
+    shutil.rmtree(path, **{hook: clear_readonly})
+
+
+def _from_template(builder, dest: Path) -> None:
+    """Copy into `dest` the repos `builder` makes, built once per process (dev-env#1644).
+
+    Each git launch costs about 0.1 s idle and seconds under load, and the real-repo tests
+    here built the same fixture about 25 times over. Every builder names its remote and hooks
+    path relative to the clone, so a copy is complete in its new place.
+    """
+    with _TEMPLATES_LOCK:
+        if builder not in _TEMPLATES:
+            root = Path(tempfile.mkdtemp(prefix="ndjc-template-")).resolve()
+            atexit.register(_rmtree, root)
+            builder(root)
+            for config in root.glob("**/config"):
+                if root.name in config.read_text(encoding="utf-8"):
+                    raise AssertionError(f"{config} names its own folder, so a copy can't stand alone")
+            _TEMPLATES[builder] = root
+    shutil.copytree(_TEMPLATES[builder], dest, dirs_exist_ok=True)
+
+
 def _init_canonical_fixture(root: Path) -> None:
+    """A copy of `_build_canonical_fixture`'s repo at `root` (dev-env#1644)."""
+    _from_template(_build_canonical_fixture, root)
+
+
+def _build_canonical_fixture(root: Path) -> None:
     """Minimal real git repo at `root`, branch `main`, one empty commit. Mirrors
     test_journal_canonical_guard.py's `_init_throwaway_repo` fixture helper exactly (same
     target repo family, same convention) -- `-c init.templateDir= -c core.hooksPath=`
@@ -743,12 +791,13 @@ def _stale_recovery_against(root: Path):
     """Call the real stale_canonical_recovery_message() with mod.JOURNAL_REPO/mod.TODAY
     patched to this fixture, restoring both afterward regardless of outcome -- same
     direct-module-attribute-patching style _run_main() above already uses for mod.SCRATCH."""
-    orig_repo, orig_today = mod.JOURNAL_REPO, mod.TODAY
-    mod.JOURNAL_REPO, mod.TODAY = root, FAKE_TODAY
-    try:
-        return mod.stale_canonical_recovery_message()
-    finally:
-        mod.JOURNAL_REPO, mod.TODAY = orig_repo, orig_today
+    with _MOD_LOCK:
+        orig_repo, orig_today = mod.JOURNAL_REPO, mod.TODAY
+        mod.JOURNAL_REPO, mod.TODAY = root, FAKE_TODAY
+        try:
+            return mod.stale_canonical_recovery_message()
+        finally:
+            mod.JOURNAL_REPO, mod.TODAY = orig_repo, orig_today
 
 
 # --- Check 3: late commits on a composed day's branch (dev-env#1262) -----------------------
@@ -759,21 +808,34 @@ LATE_BEFORE = "2098-01-02T11:00:00+00:00"
 LATE_AFTER = "2098-01-02T13:00:00+00:00"
 
 
-def _late_fixture(tmp: str) -> Path:
-    """A clone whose origin has `main` with composed journals for 2098-01-01..04."""
-    origin, clone = Path(tmp) / "origin.git", Path(tmp) / "clone"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, capture_output=True)
+def _clone_of(origin: Path, clone: Path) -> None:
+    """Clone `origin` with its remote and hooks path named relative to the clone, so a copy
+    of both folders is still a working pair (dev-env#1644). Git runs here, and in the hook,
+    from the clone's own top folder, where `../origin.git` resolves."""
     subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, capture_output=True)
+    _run_git(clone, "config", "remote.origin.url", f"../{origin.name}")
     _run_git(clone, "config", "user.email", "test@example.com")
     _run_git(clone, "config", "user.name", "Test")
-    _run_git(clone, "config", "core.hooksPath", str(Path(tmp) / "no-hooks"))
+    _run_git(clone, "config", "core.hooksPath", "../no-hooks")
+
+
+def _late_fixture(tmp: str) -> Path:
+    """A copy of `_build_late_fixture`'s pair in `tmp`; returns the clone (dev-env#1644)."""
+    _from_template(_build_late_fixture, Path(tmp))
+    return Path(tmp) / "clone"
+
+
+def _build_late_fixture(tmp: Path) -> None:
+    """A clone whose origin has `main` with composed journals for 2098-01-01..04."""
+    origin, clone = tmp / "origin.git", tmp / "clone"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, capture_output=True)
+    _clone_of(origin, clone)
     _run_git(clone, "checkout", "-q", "-b", "main")
     (clone / "sessions" / "p").mkdir(parents=True)
     for day in ("01", "02", "03", "04"):
         (clone / "sessions" / "p" / f"2098-01-{day}-journal.md").write_text("composed\n", encoding="utf-8")
     _late_commit(clone, "compose", LATE_BEFORE)
     _run_git(clone, "push", "-q", "origin", "main")
-    return clone
 
 
 def _late_commit(clone: Path, message: str, when: str) -> None:
@@ -808,23 +870,24 @@ def _resurrected_against(clone: Path, merged: dict[str, str], started: float | N
     """
     _run_git(clone, "fetch", "-q", "origin")
     failures: list[str] = []
-    orig = (mod.JOURNAL_REPO, mod.TODAY, mod.last_merged_at, mod.HOOK_STARTED, mod.note_late_check_failure)
-    mod.JOURNAL_REPO, mod.TODAY = clone, "2098-01-04"
-    mod.last_merged_at = lambda dates: {d: at for d, at in merged.items() if d in dates}
-    mod.note_late_check_failure = failures.append
-    mod.composed_dates_on_main.cache_clear()
-    mod.remote_draft_refs.cache_clear()
-    mod.HOOK_STARTED = time.monotonic() if started is None else started
-    try:
-        found = mod.late_commit_branches()
-        assert not failures, f"the check failed instead of running: {failures}"
-        # This lookup swallows its own errors, so a failure here never reaches `failures`.
-        assert mod.composed_dates_on_main(), "the check read no composed days from the fixture"
-        return found
-    finally:
-        mod.JOURNAL_REPO, mod.TODAY, mod.last_merged_at, mod.HOOK_STARTED, mod.note_late_check_failure = orig
+    with _MOD_LOCK:  # the clock starts once the lock is held, so waiting spends none of it
+        orig = (mod.JOURNAL_REPO, mod.TODAY, mod.last_merged_at, mod.HOOK_STARTED, mod.note_late_check_failure)
+        mod.JOURNAL_REPO, mod.TODAY = clone, "2098-01-04"
+        mod.last_merged_at = lambda dates: {d: at for d, at in merged.items() if d in dates}
+        mod.note_late_check_failure = failures.append
         mod.composed_dates_on_main.cache_clear()
         mod.remote_draft_refs.cache_clear()
+        mod.HOOK_STARTED = time.monotonic() if started is None else started
+        try:
+            found = mod.late_commit_branches()
+            assert not failures, f"the check failed instead of running: {failures}"
+            # This lookup swallows its own errors, so a failure here never reaches `failures`.
+            assert mod.composed_dates_on_main(), "the check read no composed days from the fixture"
+            return found
+        finally:
+            mod.JOURNAL_REPO, mod.TODAY, mod.last_merged_at, mod.HOOK_STARTED, mod.note_late_check_failure = orig
+            mod.composed_dates_on_main.cache_clear()
+            mod.remote_draft_refs.cache_clear()
 
 
 def test_late_commits_kept_branch_without_them_is_not_flagged() -> str:
@@ -919,24 +982,25 @@ def test_late_commits_failed_lookup_reports_nothing_and_logs_it() -> str:
         clone = _late_fixture(tmp)
         _late_branch(clone, "draft/2098-01-02", LATE_AFTER)
         _run_git(clone, "fetch", "-q", "origin")
-        orig = (mod.JOURNAL_REPO, mod.last_merged_at, mod.SCRATCH, mod.HOOK_STARTED)
-        mod.JOURNAL_REPO, mod.SCRATCH = clone, Path(tmp) / "scratch"
-        mod.HOOK_STARTED = time.monotonic()
 
         def boom(_dates):
             raise subprocess.CalledProcessError(1, "gh")
 
-        mod.last_merged_at = boom
-        mod.composed_dates_on_main.cache_clear()
-        mod.remote_draft_refs.cache_clear()
-        try:
-            assert mod.late_commit_branches() == []
-            log = (Path(tmp) / "scratch" / "journal_hook_late_check_failures.log").read_text(encoding="utf-8")
-            assert "CalledProcessError" in log, log
-        finally:
-            mod.JOURNAL_REPO, mod.last_merged_at, mod.SCRATCH, mod.HOOK_STARTED = orig
+        with _MOD_LOCK:
+            orig = (mod.JOURNAL_REPO, mod.last_merged_at, mod.SCRATCH, mod.HOOK_STARTED)
+            mod.JOURNAL_REPO, mod.SCRATCH = clone, Path(tmp) / "scratch"
+            mod.HOOK_STARTED = time.monotonic()
+            mod.last_merged_at = boom
             mod.composed_dates_on_main.cache_clear()
             mod.remote_draft_refs.cache_clear()
+            try:
+                assert mod.late_commit_branches() == []
+                log = (Path(tmp) / "scratch" / "journal_hook_late_check_failures.log").read_text(encoding="utf-8")
+                assert "CalledProcessError" in log, log
+            finally:
+                mod.JOURNAL_REPO, mod.last_merged_at, mod.SCRATCH, mod.HOOK_STARTED = orig
+                mod.composed_dates_on_main.cache_clear()
+                mod.remote_draft_refs.cache_clear()
     return "a failed PR lookup stays silent, leaves a line in the log, and doesn't raise out of the hook"
 
 
@@ -1160,26 +1224,64 @@ def main() -> int:
     # A test reading the hook's import-time clock would pass or fail by how long earlier tests
     # took (dev-env#1288). Spent from the start, it fails on every run instead.
     mod.HOOK_STARTED = time.monotonic() - mod.HOOK_BUDGET_SECONDS
+    # The real-repo tests spend nearly all their time launching git, each launch waiting
+    # seconds on a loaded machine, so they run on a pool after every other test has finished:
+    # some of those swap module-wide state (subprocess.run, stdin, stdout) that a pooled test
+    # would see. Results print in list order (dev-env#1644, as dev-env#1616 did).
+    serial = [case for case in tests if case[1] not in _REAL_REPO]
+    pooled = [case for case in tests if case[1] in _REAL_REPO]
+    assert len(pooled) == len(_REAL_REPO), "a _REAL_REPO test is missing from the list"
+    results = {case[1]: _run_case(case) for case in serial}
+    with ThreadPoolExecutor(_WORKERS) as pool:
+        results.update(zip((case[1] for case in pooled), pool.map(_run_case, pooled)))
     failed = 0
-    for name, fn in tests:
-        try:
-            detail = fn()
-            print(f"PASS: {name}")
-            print(f"      {detail}")
-        except AssertionError as exc:
-            failed += 1
-            print(f"FAIL: {name}")
-            print(f"      {exc}")
-        except Exception as exc:  # noqa: BLE001 -- the real-repo tests spawn git subprocesses
-            # (check=True) that can raise CalledProcessError on unexpected fixture failure;
-            # without this, an uncaught non-AssertionError exception would abort main()'s
-            # loop entirely (killing every subsequent test) instead of reporting one clean
-            # FAIL line, matching test_journal_canonical_guard.py's more defensive pattern
-            # for the same real-subprocess-fixture test style.
-            failed += 1
-            print(f"ERROR: {name}: {type(exc).__name__}: {exc}")
+    for _name, fn in tests:
+        ok, lines = results[fn]
+        failed += not ok
+        print("\n".join(lines))
     print(f"\nTests: {len(tests) - failed} passed, 0 skipped, {failed} failed")
     return 1 if failed else 0
+
+
+def _run_case(case) -> tuple[bool, list[str]]:
+    name, fn = case
+    try:
+        return True, [f"PASS: {name}", f"      {fn()}"]
+    except AssertionError as exc:
+        return False, [f"FAIL: {name}", f"      {exc}"]
+    except Exception as exc:  # noqa: BLE001 -- the real-repo tests spawn git subprocesses
+        # (check=True) that can raise CalledProcessError on unexpected fixture failure;
+        # without this, an uncaught non-AssertionError exception would abort main()'s
+        # loop entirely (killing every subsequent test) instead of reporting one clean
+        # FAIL line, matching test_journal_canonical_guard.py's more defensive pattern
+        # for the same real-subprocess-fixture test style.
+        return False, [f"ERROR: {name}: {type(exc).__name__}: {exc}"]
+
+
+# Each builds its own repos in its own temp folder, and holds _MOD_LOCK while it points the
+# hook's module globals at them, so these may run at the same time as each other.
+_REAL_REPO = {
+    test_remote_ahead_true_when_remote_tip_not_in_head,
+    test_remote_ahead_false_after_merging_the_remote_tip,
+    test_remote_ahead_false_without_a_remote_branch_for_today,
+    test_remote_ahead_false_once_today_is_composed_on_main,
+    test_late_commits_kept_branch_without_them_is_not_flagged,
+    test_late_commits_cutoff_is_the_days_last_merge,
+    test_late_commits_main_history_on_a_later_cut_is_not_late,
+    test_late_commits_suffixed_branch_is_named_in_full,
+    test_late_commits_already_reconciled_are_not_flagged,
+    test_late_commits_uncomposed_today_and_no_pr_are_not_flagged,
+    test_late_commits_failed_lookup_reports_nothing_and_logs_it,
+    test_late_commits_without_session_content_are_not_flagged,
+    test_late_commits_with_an_older_child_are_still_found,
+    test_late_commits_branch_with_shell_characters_is_never_reported,
+    test_late_commits_spent_budget_fails_the_helper,
+    test_stale_recovery_noop_on_todays_branch,
+    test_stale_recovery_noop_when_dirty,
+    test_stale_recovery_noop_when_recently_committed,
+    test_stale_recovery_noop_when_just_checked_out,
+    test_stale_recovery_restores_when_clean_and_idle,
+}
 
 
 if __name__ == "__main__":
