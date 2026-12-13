@@ -1349,8 +1349,11 @@ def demo():
         g.add_pr(repo, n, YES, title=title, state="merged" if n == 12 else "open",
                  labels=[gate.PENDING_LABEL] if n == 12 else [])
         g.comment(repo, n, readout(HEAD), rendered=DEMO_HTML.format(title=title, sha7=HEAD[:7]))
+    g.add_pr("brownm09/lifting-logbook", 40, "Closes #31.", title="Lint fix", author=sq.SWITCHYARD_LOGIN)
     viewer, items = build(g)
-    q = sq.Queue(g, viewer, items)
+    waits = sq.build_waits(g, FakeSwitchyard(), ["brownm09"], ["merickvaughn/lifting-logbook"],
+                           {it["url"] for it in items})
+    q = sq.Queue(g, viewer, items, waits=waits)
     server, url = sq.start_server(q)
     print(f"Demo queue (fixture data, nothing is written to GitHub): {url}", flush=True)
     server.serve_forever()
