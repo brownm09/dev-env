@@ -449,8 +449,8 @@ def switchyard_entries(sy):
         entries.append(escalation_entry(sy, run, esc))
     for esc in status.get("closed_in_other_runs") or []:
         entries.append(escalation_entry(sy, str(esc.get("run") or ""), esc))
-    return entries, (f"Questions from older Switchyard runs still in progress are not listed: its status "
-                     f"covers only its latest run, {flat(run)}, and closed PRs of other runs.") if run else ""
+    return entries, (f"Questions from older Switchyard runs still in progress are not listed: Switchyard "
+                     f"reports only its latest run, {flat(run)}, and the closed PRs of other runs.") if run else ""
 
 
 def budgeted(sy):
