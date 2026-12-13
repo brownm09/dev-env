@@ -589,6 +589,7 @@ textarea{width:min(28rem,70vw);height:2.4rem;font:inherit;resize:vertical}
 main{padding:1rem 1.2rem;max-width:60rem}
 table{border-collapse:collapse} td,th{border:1px solid var(--line);padding:.3rem .6rem;text-align:left}
 pre{white-space:pre-wrap;overflow-x:auto} img{max-width:100%}
+section{overflow-wrap:anywhere}
 """
 
 
