@@ -349,7 +349,7 @@ test('an empty request is not posted', async ($, on) => {
 
 test('sessions share one build: a fresh one in the store is used, not rebuilt', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  mock.store(on, { 'snapshot-2': { at: 1_000_000 - 60_000, items: THREE.slice(0, 1) } })
+  mock.store(on, { 'snapshot-3': { at: 1_000_000 - 60_000, items: THREE.slice(0, 1) } })
   const runs = fakeScript(on, THREE)
   await start($, on)
   await clock.settle()
@@ -452,13 +452,14 @@ const WORKER_PR = 'https://github.com/brownm09/lifting-logbook/pull/40'
 const WAITS: Switchyard = {
   note: '',
   entries: [
-    { kind: 'merge', run: '', id: '', item: '', title: 'brownm09/lifting-logbook#40: Lint fix',
+    { kind: 'merge', label: 'Merge wait', title: 'brownm09/lifting-logbook#40: Lint fix',
       question: 'Switchyard opened this PR and its gate passed it: review it, then merge or close it.',
-      options: [], commands: [], urls: [WORKER_PR], note: '' },
-    { kind: 'escalation', run: 'run-7', id: 'esc-12', item: 'brownm09/lifting-logbook#31', title: 'run run-7, item brownm09/lifting-logbook#31',
+      options: [], commands: [], links: [{ label: 'Pull request', url: WORKER_PR }], note: '' },
+    { kind: 'escalation', label: 'Escalation', title: 'run run-7, item brownm09/lifting-logbook#31',
       question: 'The gate failed on lint. Check again, or skip that check? **not markdown**', options: ['retry', 'run-anyway'],
       commands: ['switchyard answer esc-12 retry', 'switchyard answer esc-12 run-anyway'],
-      urls: [WORKER_PR, 'https://github.com/brownm09/lifting-logbook/issues/31'], note: '' },
+      links: [{ label: 'Pull request', url: WORKER_PR },
+        { label: 'Issue', url: 'https://github.com/brownm09/lifting-logbook/issues/31' }], note: '' },
   ],
 }
 

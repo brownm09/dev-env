@@ -21,19 +21,21 @@ export type QueueItem = {
 }
 
 /** One of Switchyard's waits on the user, as `signoff-queue.py`'s `build_waits` writes it
- * (dev-env#1656): shown only, since Switchyard is answered from a terminal. */
+ * (dev-env#1656): shown only, since Switchyard is answered from a terminal. `label` says what kind
+ * of wait it is and each link what its URL is, in the script's words, so the two never differ. */
 export type SwitchyardWait = {
   kind: 'merge' | 'escalation' | 'capacity' | 'plan'
-  run: string
-  id: string
-  item: string
+  label: string
   title: string
   question: string
   options: string[]
   commands: string[]
-  urls: string[]
+  links: SwitchyardLink[]
   note: string
 }
+
+/** A wait's URL and what it is: "Pull request", "Issue" or "Link". */
+export type SwitchyardLink = { label: string; url: string }
 
 /** Switchyard's waits, and `note`: why any are missing (empty when none are). */
 export type Switchyard = { entries: SwitchyardWait[]; note: string }

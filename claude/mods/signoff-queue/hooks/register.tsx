@@ -13,13 +13,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Answer, QueueItem, Snapshot, Switchyard, SwitchyardWait, View } from '../types'
+import type { Answer, QueueItem, Snapshot, Switchyard, View } from '../types'
 
 const PANE = 'signoff-queue'
 const TITLE = 'Sign-off queue'
 // The shared build, named by its shape: sessions not yet reloaded after a change read only their own.
-// `-2` added Switchyard's waits, which a session still on `-1` would drop when it shares a build.
-const STORE_KEY = 'snapshot-2'
+// `-2` added Switchyard's waits, which a session still on `-1` would drop when it shares a build;
+// `-3` gave each wait its label and labelled links, which a `-2` build lacks.
+const STORE_KEY = 'snapshot-3'
 // Each build spends 8 of GitHub's 30 searches a minute, so sessions share one build in `$.store`,
 // read it every minute (a local file), and rebuild unasked only when it is older than STALE_MS.
 const STALE_MS = 10 * 60 * 1000
@@ -34,19 +35,14 @@ const PENDING_LABEL = 'signoff-pending'
 // `latest`: the newest build this session has seen, for the row above the prompt. `snapshot`: the
 // build the pane draws, which changes only when the pane opens, on Refresh, or after the user's own
 // answer, never under the user's finger from a background read.
-const latest = atom({ plugin: 'signoff-queue', key: 'latest' } as const, null, { shape: 'snapshot-2' })
-const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-2' })
+const latest = atom({ plugin: 'signoff-queue', key: 'latest' } as const, null, { shape: 'snapshot-3' })
+const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-3' })
 const answers = atom({ plugin: 'signoff-queue', key: 'answers' } as const, {}, { shape: 'answers-1' })
 const IDLE: View = { busy: '', reading: false, flash: null }
 const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE, { shape: 'view-1' })
 
 type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem[]; item?: QueueItem | null; switchyard?: Switchyard } & Partial<Answer>
 
-const WAIT_KIND: Record<SwitchyardWait['kind'], string> = {
-  merge: 'Merge wait', escalation: 'Escalation', capacity: 'Capacity', plan: 'Plan approval',
-}
-/** What a wait's URL is, as `url_label` in signoff-queue.py says it: a PR and an issue can both be listed. */
-const urlLabel = (u: string) => (u.includes('/pull/') ? 'Pull request' : u.includes('/issues/') ? 'Issue' : 'Link')
 const waitCount = (s: Snapshot | null) => s?.switchyard?.entries.length ?? 0
 /** A build from the script's `--json` reply. */
 const built = (at: number, out: Reply): Snapshot => ({ at, items: out.items ?? [], ...(out.switchyard ? { switchyard: out.switchyard } : {}) })
@@ -415,13 +411,13 @@ export const register: Register = on => {
           <Text>Not sign-offs: answer each in a terminal with a command below, or review and merge the PR on GitHub. This pane runs no Switchyard command.</Text>
           {(waits?.entries ?? []).map((w, n) => (
             <Box key={`wait-${n}`} flexDirection="column">
-              <Text bold>{n + 1}. {WAIT_KIND[w.kind]}: {w.title}</Text>
+              <Text bold>{n + 1}. {w.label}: {w.title}</Text>
               {w.question && <Text>{w.question}</Text>}
               {w.options.length > 0 && <Text>Options: {w.options.join(', ')}</Text>}
-              {w.urls.map((u, k) => (
+              {w.links.map((l, k) => (
                 <Box key={`url-${n}-${k}`}>
-                  <Text>{urlLabel(u)}: </Text>
-                  <Link href={u} label={u} />
+                  <Text>{l.label}: </Text>
+                  <Link href={l.url} label={l.url} />
                 </Box>
               ))}
               {w.commands.map((c, k) => <Text key={`cmd-${n}-${k}`}>  $ {c}</Text>)}
