@@ -1066,20 +1066,22 @@ CONTROL = ("answer", "approve", "approve-fallback", "wait", "pause", "resume", "
 
 
 def status_payload(run_status="running"):
-    """`switchyard status --json` for a run with one open gate question, a capacity wait, and an
-    unanswered closed PR from an older run, as Switchyard's `Operations.status` shapes it."""
+    """`switchyard waits --json` with one open gate question and a capacity wait in RUN, an unanswered
+    closed PR from OTHER_RUN, and, when `run_status` is awaiting_approval, a plan in RUN."""
     return {
-        "as_of": "2026-12-13T10:00:00Z", "as_of_seq": 90, "run": RUN, "status": run_status,
-        "billing": {"source": "subscription", "pending_capacity_escalation": {
-            "id": "esc-cap", "kind": "capacity", "item": None,
-            "message": "The subscription limit was reached. Fall back to the API, within the run's cap?",
-            "options": ["approve_fallback", "wait"]}},
-        "escalations": [{"id": "esc-12", "kind": "question", "item": "brownm09/lifting-logbook#31",
-                         "message": QUESTION, "options": ["retry", "run-anyway"]}],
-        "closed_in_other_runs": [{"run": OTHER_RUN, "id": "esc-closed-3", "kind": "question",
-                                  "item": "brownm09/dev-env#77",
-                                  "message": "closed without merging: https://github.com/brownm09/dev-env/pull/78. Why?",
-                                  "options": ["unclear spec", "wrong approach", "other"]}],
+        "plans": [{"run": RUN, "plan_hash": PLAN_HASH, "items": 2, "created_at": "2026-12-13T09:00:00Z"}]
+        if run_status == "awaiting_approval" else [],
+        "escalations": [
+            {"run": RUN, "run_status": run_status, "id": "esc-12", "kind": "question",
+             "item": "brownm09/lifting-logbook#31", "message": QUESTION, "options": ["retry", "run-anyway"]},
+            {"run": RUN, "run_status": run_status, "id": "esc-cap", "kind": "capacity", "item": None,
+             "message": "The subscription limit was reached. Fall back to the API, within the run's cap?",
+             "options": ["approve_fallback", "wait"], "raised_at": "2026-12-13T09:30:00Z"},
+            {"run": OTHER_RUN, "run_status": "running", "id": "esc-closed-3", "kind": "question",
+             "item": "brownm09/dev-env#77",
+             "message": "closed without merging: https://github.com/brownm09/dev-env/pull/78. Why?",
+             "options": ["unclear spec", "wrong approach", "other"]}],
+        "escalations_total": 3,
     }
 
 
@@ -1089,7 +1091,7 @@ class FakeSwitchyard:
     def __init__(self, status=None, error=None, plan_error=None, code="", pr_url=WORKER_PR):
         self.status = status if status is not None else status_payload("awaiting_approval")
         self.error, self.plan_error, self.code, self.pr_url = error, plan_error, code, pr_url
-        self.calls = []
+        self.calls, self.page = [], 100
 
     def __call__(self, args):
         self.calls.append(list(args))
@@ -1097,8 +1099,9 @@ class FakeSwitchyard:
             raise AssertionError(f"the queue ran a Switchyard control command: {args}")
         if self.error:
             raise sq.SwitchyardError(self.error, self.code)
-        if args[0] == "status":
-            return self.status
+        if args[0] == "waits":  # pages of at most PAGE escalations, as `--offset` asks for them
+            offset = int(args[args.index("--offset") + 1]) if "--offset" in args else 0
+            return {**self.status, "escalations": self.status["escalations"][offset:offset + self.page]}
         if args[0] == "item":
             item = args[1]
             return {"run": args[args.index("--run") + 1], "id": item,
@@ -1211,8 +1214,8 @@ class SwitchyardWaits(unittest.TestCase):
 
     def test_unexpected_status_shape_leaves_the_rest_and_says_why(self):
         _, plain = run_main_sy(["--json"], switchyard_world(), FakeSwitchyard(error=sq.NO_SWITCHYARD))
-        for broken in ({"escalations": ["not an object"]}, {"billing": "none"},
-                       {"closed_in_other_runs": [None]}, {"escalations": 5}):
+        for broken in ({"escalations": ["not an object"]}, {"escalations": [None]},
+                       {"plans": [None]}, {"escalations": 5}):
             code, out = run_main_sy(["--json"], switchyard_world(), FakeSwitchyard(status={**status_payload(), **broken}))
             self.assertEqual(code, 0, broken)
             self.assertEqual(out["items"], plain["items"], broken)  # the sign-offs are untouched
@@ -1236,7 +1239,7 @@ class SwitchyardWaits(unittest.TestCase):
             _, out = run_main_sy(["--json"], switchyard_world(), sy)
         self.assertEqual(sy.calls, [])
         self.assertEqual([w["kind"] for w in out["switchyard"]["entries"]], ["merge"])
-        self.assertIn("Switchyard took over -1 s, so `switchyard status` was skipped", out["switchyard"]["note"])
+        self.assertIn("Switchyard took over -1 s, so `switchyard waits` was skipped", out["switchyard"]["note"])
 
     def test_list_prints_the_escalation_in_full(self):
         _, text = run_main_sy(["--list"], switchyard_world(), FakeSwitchyard())
@@ -1264,6 +1267,22 @@ class SwitchyardWaits(unittest.TestCase):
         self.assertEqual(entries_of(out, "plan"), [])
         self.assertNotIn("plan", [c[0] for c in sy.calls])
 
+    def test_every_runs_waits_are_read_with_waits_paged_and_no_older_run_note(self):
+        sy = FakeSwitchyard(status=status_payload("awaiting_approval"))
+        sy.page = 1  # one escalation a page: the queue must follow --offset until a page is empty
+        _, out = run_main_sy(["--json"], switchyard_world(), sy)
+        self.assertEqual([c[0] for c in sy.calls if c[0] in ("waits", "status")], ["waits"] * 3)
+        self.assertEqual([c for c in sy.calls if c[0] == "waits"][1:],
+                         [["waits", "--offset", "1"], ["waits", "--offset", "2"]])
+        self.assertEqual(out["switchyard"]["note"], "")
+        self.assertEqual({w["title"].split(",")[0] for w in out["switchyard"]["entries"] if w["kind"] != "merge"},
+                         {f"run {RUN}", f"run {OTHER_RUN}"})
+        self.assertEqual(len([w for w in out["switchyard"]["entries"] if w["kind"] != "merge"]), 4)
+        cap = entries_of(out, "capacity")[0]
+        self.assertEqual(cap["commands"][1], f"switchyard wait {RUN}   # spends nothing")
+        self.assertEqual(entries_of(out, "plan")[0]["commands"][1],
+                         f"switchyard approve {RUN} --plan-hash {PLAN_HASH}")
+
     def test_clipped_question_says_where_the_full_text_is(self):
         status = status_payload()
         status["escalations"][0]["message"] = "x" * (sq.SWITCHYARD_CLIP - 1) + "\N{HORIZONTAL ELLIPSIS}"
@@ -1274,7 +1293,7 @@ class SwitchyardWaits(unittest.TestCase):
     def test_missing_or_failing_switchyard_leaves_the_rest_and_says_why(self):
         _, plain = run_main(["--json"], world())
         for why, expect in ((sq.NO_SWITCHYARD, "not on PATH"),
-                            ("`switchyard status` failed: database is locked", "database is locked")):
+                            ("`switchyard waits` failed: database is locked", "database is locked")):
             _, out = run_main_sy(["--json"], switchyard_world(), FakeSwitchyard(error=why))
             # The sign-off entries are what they are without Switchyard, plus the worker's sign-off PR.
             self.assertEqual([it for it in out["items"] if not it["url"].endswith("/41")], plain["items"])
@@ -1373,14 +1392,14 @@ class SwitchyardReadOnly(unittest.TestCase):
             if argv[1] in CONTROL:
                 raise AssertionError(f"the queue ran `switchyard {argv[1]}`")
             self.assertEqual(argv[-1], "--json")
-            out = {"status": status, "item": json.dumps({"pr_url": WORKER_PR}).encode("utf-8"),
+            out = {"waits": status, "item": json.dumps({"pr_url": WORKER_PR}).encode("utf-8"),
                    "plan": json.dumps({"plan_hash": PLAN_HASH, "lanes": []}).encode("utf-8")}[argv[1]]
             return FakePopen(out)
         with mock.patch.object(sq.shutil, "which", return_value="C:/bin/switchyard.cmd"), \
                 mock.patch.object(sq.subprocess, "Popen", side_effect=fake_popen):
             code, out = run_main_sy(["--json"], switchyard_world(), REAL_RUN_SWITCHYARD)
         self.assertEqual(code, 0)
-        self.assertEqual({a[1] for a in started}, {"status", "item", "plan"})
+        self.assertEqual({a[1] for a in started}, {"waits", "item", "plan"})
         self.assertEqual(len(out["switchyard"]["entries"]), 5)
 
     def test_run_switchyard_refuses_control_commands_before_starting_anything(self):
@@ -1417,18 +1436,18 @@ class SwitchyardReadOnly(unittest.TestCase):
                     mock.patch.object(sq.subprocess, "run") as taskkill, \
                     mock.patch.object(sq.os, "killpg", create=True) as killpg:
                 with self.assertRaises(sq.SwitchyardError) as ctx:
-                    REAL_RUN_SWITCHYARD(["status"])
+                    REAL_RUN_SWITCHYARD(["waits"])
                 self.assertIn(expect, str(ctx.exception))
                 self.assertEqual(taskkill.called or killpg.called, proc.hang)
         self.assertEqual((cases[0][0].killed, cases[-1][0].killed), (False, True))
         with mock.patch.object(sq.shutil, "which", return_value="switchyard"), \
                 mock.patch.object(sq.subprocess, "Popen", return_value=FakePopen(printed, code=1)):
             with self.assertRaises(sq.SwitchyardError) as ctx:
-                REAL_RUN_SWITCHYARD(["status"])
+                REAL_RUN_SWITCHYARD(["waits"])
             self.assertEqual(ctx.exception.code, "no_run")
         with mock.patch.object(sq.shutil, "which", return_value=None):
             with self.assertRaisesRegex(sq.SwitchyardError, "not on PATH"):
-                REAL_RUN_SWITCHYARD(["status"])
+                REAL_RUN_SWITCHYARD(["waits"])
 
     def test_a_hung_switchyard_is_stopped_with_its_children(self):
         # A real shim whose child sleeps, as npm's `switchyard.cmd` starts `node`: killing only the
@@ -1451,7 +1470,7 @@ class SwitchyardReadOnly(unittest.TestCase):
         with mock.patch.object(sq.shutil, "which", return_value=path), \
                 mock.patch.object(sq, "SWITCHYARD_TIMEOUT", 2):
             with self.assertRaisesRegex(sq.SwitchyardError, "did not finish in 2 s"):
-                REAL_RUN_SWITCHYARD(["status"])
+                REAL_RUN_SWITCHYARD(["waits"])
         self.assertLess(time.monotonic() - start, 15)
         with open(pid_file, encoding="utf-8") as f:
             child = int(f.read())
