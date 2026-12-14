@@ -6,10 +6,10 @@ schedule: "0 8 * * *"
 # CST (Nov–Mar): 0 9 * * *   → 3:00 AM local
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-nightly-research-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-nightly-research-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine nightly-research --file C:/Users/brown/.claude/scratch/routine-finding-nightly-research-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine nightly-research --file ~/.claude/scratch/routine-finding-nightly-research-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output. `sync-routine-worktree` does this itself on its abort paths.
@@ -38,9 +38,9 @@ Research pending topics from the queue file. Run fully autonomously — never ca
 
 ```bash
 RUN_DATE=$(date +%Y-%m-%d)
-QUEUE_FILE="C:/Users/brown/Git/research-notes/research-queue.md"
-NOTES_DIR="C:/Users/brown/Git/research-notes/notes/${RUN_DATE}"
-SCRATCH="C:/Users/brown/.claude/scratch"
+QUEUE_FILE="$HOME/Git/research-notes/research-queue.md"
+NOTES_DIR="$HOME/Git/research-notes/notes/${RUN_DATE}"
+SCRATCH="$HOME/.claude/scratch"
 mkdir -p "$NOTES_DIR"
 START_TS=$(date +%s)
 BUDGET_SECS=18000   # 5 hours = 18,000 seconds
@@ -198,7 +198,7 @@ The topic will be annotated in the queue at Step 3 (kept in Pending for manual r
 Write a Node.js update script to scratch and execute it. (`jq` is not available in this environment — use `node -e`.) Use this deterministic path, with the literal run date substituted for `<RUN_DATE>` — shell variables from Step 0 are not defined in later Bash calls, and the cleanup below has to name the file again:
 
 ```
-C:/Users/brown/.claude/scratch/nightly-research-update-<RUN_DATE>.js
+~/.claude/scratch/nightly-research-update-<RUN_DATE>.js
 ```
 
 The script must:
@@ -217,12 +217,12 @@ The script must:
 
 Run it:
 ```bash
-node "C:/Users/brown/.claude/scratch/nightly-research-update-<RUN_DATE>.js"
+node "$HOME/.claude/scratch/nightly-research-update-<RUN_DATE>.js"
 ```
 
 Then delete it as its **own** Bash call — never chained onto `node`: only a command that does nothing but delete scratch files is auto-approved (ADR-147), and an unattended routine stalls on any prompt:
 ```bash
-rm -f "C:/Users/brown/.claude/scratch/nightly-research-update-<RUN_DATE>.js"
+rm -f "$HOME/.claude/scratch/nightly-research-update-<RUN_DATE>.js"
 ```
 
 ---
@@ -232,7 +232,7 @@ rm -f "C:/Users/brown/.claude/scratch/nightly-research-update-<RUN_DATE>.js"
 Before committing, check whether any note files were actually written. If `notes/${RUN_DATE}/` is empty (all topics failed), skip the `git add notes/` step — git does not track empty directories and the commit would fail with "nothing to commit."
 
 ```bash
-cd C:/Users/brown/Git/research-notes
+cd ~/Git/research-notes
 
 # Stage notes only if any were written
 NOTES_STAGED=""
@@ -277,16 +277,16 @@ If zero topics were completed: "nightly-research: 0 topics completed on <RUN_DAT
 Clean up any residual scratch files from this run (the update script is already deleted in Step 3, but this catches anything left by an interrupted run). Use the literal path — `$SCRATCH` from Step 0 is not defined in this shell:
 
 ```bash
-rm -f C:/Users/brown/.claude/scratch/nightly-research-update-*.js
+rm -f ~/.claude/scratch/nightly-research-update-*.js
 ```
 
 ---
 
 ## Constraints
 
-- **Queue file:** `C:/Users/brown/Git/research-notes/research-queue.md`
-- **Notes dir:** `C:/Users/brown/Git/research-notes/notes/YYYY-MM-DD/`
-- **Scratch dir:** `C:/Users/brown/.claude/scratch/` — all temp files go here; never use `/tmp/`
+- **Queue file:** `~/Git/research-notes/research-queue.md`
+- **Notes dir:** `~/Git/research-notes/notes/YYYY-MM-DD/`
+- **Scratch dir:** `~/.claude/scratch/` — all temp files go here; never use `/tmp/`
 - **No `jq`** — use `node -e` for all JSON and string manipulation
 - **No subagent spawns** — `WebSearch` and `WebFetch` run directly in the main agent
 - **No user interaction** — never call `AskUserQuestion`; run fully autonomously

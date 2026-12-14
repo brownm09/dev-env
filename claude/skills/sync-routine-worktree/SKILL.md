@@ -13,7 +13,7 @@ This skill is invoked **by other routines**, not directly by users. It is a buil
 
 | Name | Required | Description | Example |
 |---|---|---|---|
-| `REPO` | yes | Absolute path to the target repo whose working tree must be synced. | `C:/Users/brown/Git/career-playbook` |
+| `REPO` | yes | Absolute path to the target repo whose working tree must be synced. | `~/Git/career-playbook` |
 | `VERIFY_FILE` | no | Repo-relative path that must exist after sync. Used as a sanity check that the file the routine intends to read is present on `origin/main`. | `.claude/skills/batch-cover-letters/SKILL.md` |
 | `PREFIX` | yes | Short string used to namespace push notifications so the user can tell which routine emitted the abort signal. | `nightly-cover-letters` |
 
@@ -25,10 +25,10 @@ If `VERIFY_FILE` is omitted, skip the post-sync existence check.
 
 Every abort path below sends a push notification using the `PushNotification` tool, with `message` = the message string shown in the step and `status` = `proactive`. The notification is the user's only signal that an autonomous run aborted, so it must fire on every ABORT path before the skill returns.
 
-A scheduled run usually has no Remote Control connection, so the push often isn't delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)). Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-${PREFIX}-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+A scheduled run usually has no Remote Control connection, so the push often isn't delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)). Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-${PREFIX}-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine "${PREFIX}" --file "C:/Users/brown/.claude/scratch/routine-finding-${PREFIX}-<HHMMSS>.txt"
+py -3 ~/.claude/scripts/routine-findings.py save --routine "${PREFIX}" --file "$HOME/.claude/scratch/routine-finding-${PREFIX}-<HHMMSS>.txt"
 ```
 
 It saves the finding for the next interactive session unless the push was handed off. If the command fails for any reason, put its error and the push text in the run's final output.
@@ -110,7 +110,7 @@ See `docs/adr/013-sync-routine-worktree-skill.md` for the full rationale.
 
 This skill syncs a repo's working tree to `origin/main`. It does **not** handle:
 
-- **The shared engineering-journal checkout (`C:/Users/brown/Git/engineering-journal`). Never pass it as `REPO`:** concurrent sessions commit stubs there, and step 4's rebase or reset would act on their branch. Fetch read-only and work through a disposable detached worktree instead ([ADR-082](../../../docs/adr/082-journal-compose-worktree-isolation.md), dev-env#657).
+- **The shared engineering-journal checkout (`~/Git/engineering-journal`). Never pass it as `REPO`:** concurrent sessions commit stubs there, and step 4's rebase or reset would act on their branch. Fetch read-only and work through a disposable detached worktree instead ([ADR-082](../../../docs/adr/082-journal-compose-worktree-isolation.md), dev-env#657).
 - Draft-branch workflows (e.g., journal-compose's `draft/YYYY-MM-DD` branch). Those are routine-specific and stay in the routine itself.
 - Multi-repo coordination. If a routine reads from two repos, it invokes this skill twice with different `REPO` values.
 - Pushing or merging anything. This is a read-only sync of the working tree.

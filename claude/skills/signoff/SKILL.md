@@ -193,7 +193,7 @@ themes or GIF still missing.
 ## Step 3 — Post the readout
 
 One comment, so the PR alone holds everything the user needs. Write it with the Write tool to a
-file in `C:/Users/brown/.claude/scratch/`, then `gh pr comment "<PR_URL>" --body-file <path>`:
+file in `~/.claude/scratch/`, then `gh pr comment "<PR_URL>" --body-file <path>`:
 
 ```
 ## Sign-off readout for `<HEAD7>`
@@ -325,9 +325,9 @@ Everything else is attended, and continues to Step 5. In particular:
   Write and Read tools on a scratch file, not a shell one-liner:
 
   ```bash
-  gh api repos/<owner>/<repo>/issues/comments/<id> --jq .body > C:/Users/brown/.claude/scratch/readout_<id>.md
+  gh api repos/<owner>/<repo>/issues/comments/<id> --jq .body > ~/.claude/scratch/readout_<id>.md
   # Edit the file: tick the Approve merge box only.
-  gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@C:/Users/brown/.claude/scratch/readout_<id>.md --jq .html_url
+  gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@$HOME/.claude/scratch/readout_<id>.md --jq .html_url
   ```
 
   Re-read the comment and confirm the box is ticked. If the PR carries `signoff-pending` (an

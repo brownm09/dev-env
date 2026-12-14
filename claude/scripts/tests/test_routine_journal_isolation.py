@@ -28,8 +28,10 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROUTINES = os.path.normpath(os.path.join(HERE, "..", "..", "routines"))
-SHARED = "C:/Users/brown/Git/engineering-journal"
-SCRATCH = "C:/Users/brown/.claude/scratch"
+# The routines write home paths as `~/...` unquoted and `$HOME/...` inside quotes (dev-env#1587).
+SHARED_FORMS = ("$HOME/Git/engineering-journal", "~/Git/engineering-journal")
+SCRATCH_FORMS = ("$HOME/.claude/scratch", "~/.claude/scratch")
+SHARED = SHARED_FORMS[0]
 DATE = "2026-11-14"
 PRIOR = "2026-10-31"
 NEWER = "2026-11-07"
@@ -395,7 +397,7 @@ class Routine:
         markers = {
             "fetch": "fetch --prune origin",
             "create": "worktree add --detach",
-            "clear": f"rm -f {SCRATCH}/{prefix}-",
+            "clear": f"rm -f {SCRATCH_FORMS[1]}/{prefix}-",
             "readme": f"{folder}/README.md",
             "publish": 'push origin "HEAD:refs/heads/',
             "pr": "gh pr create",
@@ -450,10 +452,14 @@ class EndToEnd(unittest.TestCase):
                 fh.write(text)
 
     def _fill(self, block):
-        text = block.replace(SHARED, _posix(self.shared)).replace(SCRATCH, _posix(self.scratch))
+        text = block
+        for form in SHARED_FORMS:
+            text = text.replace(form, _posix(self.shared))
+        for form in SCRATCH_FORMS:
+            text = text.replace(form, _posix(self.scratch))
         text = text.replace("YYYY-MM-DD", DATE)
-        self.assertNotIn(SHARED, text, "the real checkout path survived substitution")
-        self.assertNotIn(SCRATCH, text, "the real scratch path survived substitution")
+        for form in SHARED_FORMS + SCRATCH_FORMS + ("C:/Users/brown",):
+            self.assertNotIn(form, text, "a real home path survived substitution")
         return text
 
     def _bash(self, block):

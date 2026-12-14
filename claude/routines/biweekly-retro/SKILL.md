@@ -7,10 +7,10 @@ schedule: "0 9 * * 0"
 # (runs only on EVEN ISO week numbers → every other Sunday).
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-biweekly-retro-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-biweekly-retro-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine biweekly-retro --file C:/Users/brown/.claude/scratch/routine-finding-biweekly-retro-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine biweekly-retro --file ~/.claude/scratch/routine-finding-biweekly-retro-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output.
@@ -52,11 +52,11 @@ user on 2026-06-09 (see dev-env#343).
 ## Step 0 — Fetch the engineering-journal repo (read-only)
 
 ```bash
-git -C C:/Users/brown/Git/engineering-journal fetch --prune origin
+git -C ~/Git/engineering-journal fetch --prune origin
 ```
 
 If the fetch fails, push-notify `biweekly-retro: git fetch failed — check
-C:/Users/brown/Git/engineering-journal` and exit cleanly: do not commit, do not open a PR, do not
+~/Git/engineering-journal` and exit cleanly: do not commit, do not open a PR, do not
 create an issue. `--prune` drops remote-tracking refs for deleted branches (it touches nothing
 else), so Step 5.3 never continues a report branch whose PR already merged.
 
@@ -90,8 +90,8 @@ nudging one cycle by a week. This is acceptable for a retrospective.)
 ## Step 1 — Define the analysis window and create the disposable worktree
 
 ```bash
-EJ="C:/Users/brown/Git/engineering-journal"
-SCRATCH="C:/Users/brown/.claude/scratch"
+EJ="$HOME/Git/engineering-journal"
+SCRATCH="$HOME/.claude/scratch"
 RUN_DATE=YYYY-MM-DD
 WT="$EJ/.claude/worktrees/retro-${RUN_DATE}"
 WINDOW_START=$(date -d "${RUN_DATE} -28 days" +%Y-%m-%d)   # trailing 4 weeks, inclusive
@@ -141,7 +141,7 @@ Enumerate every project directory under `${WT}/sessions/` (each subdirectory is 
 2. Collect composed journal files whose leading `YYYY-MM-DD` falls within the window:
 
 ```bash
-EJ="C:/Users/brown/Git/engineering-journal"
+EJ="$HOME/Git/engineering-journal"
 RUN_DATE=YYYY-MM-DD
 WT="$EJ/.claude/worktrees/retro-${RUN_DATE}"
 WINDOW_START=$(date -d "${RUN_DATE} -28 days" +%Y-%m-%d)
@@ -196,7 +196,7 @@ seen: this run then starts from the retro before it, and may list a closure that
 The same applies to §3's trend baseline in Step 4.
 
 ```bash
-PREVIOUS_RETRO=$(git -C C:/Users/brown/Git/engineering-journal ls-tree --name-only origin/main sessions/meta/retro/ | sed 's#.*/##' | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}-retro\.md$' | sort | tail -1 | cut -c1-10)
+PREVIOUS_RETRO=$(git -C ~/Git/engineering-journal ls-tree --name-only origin/main sessions/meta/retro/ | sed 's#.*/##' | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}-retro\.md$' | sort | tail -1 | cut -c1-10)
 CLOSED_SINCE=${PREVIOUS_RETRO:-$(date -d "28 days ago" +%Y-%m-%d)}
 py -3 ~/.claude/scripts/deferred-followup-sweep.py --closed-since "$CLOSED_SINCE" \
   --repo brownm09/dev-env --repo brownm09/career-playbook --repo merickvaughn/lifting-logbook \
@@ -241,7 +241,7 @@ in the meta-observations, not an exhaustive log.
 ## Step 5 — Write and PR the committed report
 
 Write both files with the Write tool into the staging folder
-`C:/Users/brown/.claude/scratch/retro-${RUN_DATE}/` (`$STAGE` below), never into `$WT`, and Step
+`~/.claude/scratch/retro-${RUN_DATE}/` (`$STAGE` below), never into `$WT`, and Step
 5.3 copies them across (a heredoc is blocked, [ADR-138](../../../docs/adr/138-shell-content-write-guard.md)).
 The staging folder is kept for crash recovery, not because Write is refused: the draft outlives the
 worktree, so a failed run recovers from it, and Step 1 can force-remove a crashed run's worktree
@@ -253,11 +253,11 @@ does: [dev-env#1119](https://github.com/brownm09/dev-env/issues/1119).)
    to overwrite a file this session has not read), then check whether the one-time README is missing:
 
 ```bash
-rm -f C:/Users/brown/.claude/scratch/retro-YYYY-MM-DD/*.md
+rm -f ~/.claude/scratch/retro-YYYY-MM-DD/*.md
 ```
 
 ```bash
-ls C:/Users/brown/Git/engineering-journal/.claude/worktrees/retro-YYYY-MM-DD/sessions/meta/retro/README.md   # absent -> write it to $STAGE with the Write tool, below
+ls ~/Git/engineering-journal/.claude/worktrees/retro-YYYY-MM-DD/sessions/meta/retro/README.md   # absent -> write it to $STAGE with the Write tool, below
 ```
 
 If that `ls` reports the file is missing, write `${STAGE}/README.md` with this content:
@@ -282,10 +282,10 @@ the **correct repo** for each finding (cross-cutting → dev-env).
 
 ```bash
 set -e
-EJ="C:/Users/brown/Git/engineering-journal"
+EJ="$HOME/Git/engineering-journal"
 RUN_DATE=YYYY-MM-DD
 WT="$EJ/.claude/worktrees/retro-${RUN_DATE}"
-STAGE="C:/Users/brown/.claude/scratch/retro-${RUN_DATE}"
+STAGE="$HOME/.claude/scratch/retro-${RUN_DATE}"
 BRANCH="retro/${RUN_DATE}"
 # A same-day re-run continues the branch an earlier run pushed, so the push still fast-forwards.
 if git -C "$EJ" show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
@@ -314,7 +314,7 @@ gh pr create --repo brownm09/engineering-journal \
 5. Remove the worktree, whether or not steps 3 and 4 succeeded:
 
 ```bash
-EJ="C:/Users/brown/Git/engineering-journal"
+EJ="$HOME/Git/engineering-journal"
 RUN_DATE=YYYY-MM-DD
 WT="$EJ/.claude/worktrees/retro-${RUN_DATE}"
 git -C "$EJ" worktree remove --force "$WT" || { rm -rf "$WT"; git -C "$EJ" worktree prune; }
@@ -354,7 +354,7 @@ non-retro issue when the digest names that issue number (link it instead of re-f
 has zero genuinely-new findings this run, **file nothing** for it.
 
 **For each repo with new findings**, write the issue body with the **Write tool** to
-`C:/Users/brown/.claude/scratch/biweekly-retro-issue-body-<repo>-YYYY-MM-DD.md` (the real repo name
+`~/.claude/scratch/biweekly-retro-issue-body-<repo>-YYYY-MM-DD.md` (the real repo name
 and run date, written out: the Write tool expands no shell variables). Never author it in the shell
 through a heredoc: finding text with a `$` or backtick would be expanded or mangled (global
 `claude/CLAUDE.md` → *Authoring File Content*; dev-env#1551). The body:
@@ -374,7 +374,7 @@ Then ensure the label exists and file the consolidated issue from that file:
 
 ```bash
 RUN_DATE=YYYY-MM-DD
-BODY_FILE="C:/Users/brown/.claude/scratch/biweekly-retro-issue-body-${R}-${RUN_DATE}.md"
+BODY_FILE="$HOME/.claude/scratch/biweekly-retro-issue-body-${R}-${RUN_DATE}.md"
 gh label create retro-action --repo "brownm09/${R}" --color 5319e7 \
   --description "Action item surfaced by a biweekly-retro run" 2>/dev/null || true
 gh issue create --repo "brownm09/${R}" --label retro-action \
@@ -430,14 +430,14 @@ Clean up any scratch files this run created, except the `$STAGE` draft if Step 5
 
 ## Constraints
 
-- **Engineering-journal repo:** `C:/Users/brown/Git/engineering-journal`; sessions root `sessions/`,
+- **Engineering-journal repo:** `~/Git/engineering-journal`; sessions root `sessions/`,
   one subdirectory per project. **Shared checkout: fetch into it and register worktrees only.** Read
   and commit in `$WT` (ADR-082, dev-env#657, dev-env#346).
 - **Window:** trailing 28 days, inclusive of `RUN_DATE`.
 - **Cadence:** weekly Sunday trigger, even-ISO-week parity gate → biweekly.
 - **Never** commit to `main`; open a PR. **Never** auto-merge (ADR-031). **Never** call
   `AskUserQuestion`.
-- **Scratch dir:** `C:/Users/brown/.claude/scratch/` — all temp files; never `/tmp/`.
+- **Scratch dir:** `~/.claude/scratch/` — all temp files; never `/tmp/`.
 - **No `jq`** — use `node -e` if JSON parsing is needed.
 - **Platform:** Windows 11, Git Bash syntax.
 - This routine reads many journals and writes a reasoned synthesis — favor careful, opinionated

@@ -6,10 +6,10 @@ schedule: "0 9 * * 1"
 # Weekly, every week — NO parity gate (unlike biweekly-retro, which gates to even ISO weeks).
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-weekly-memory-audit-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-weekly-memory-audit-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine weekly-memory-audit --file C:/Users/brown/.claude/scratch/routine-finding-weekly-memory-audit-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine weekly-memory-audit --file ~/.claude/scratch/routine-finding-weekly-memory-audit-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output.
@@ -57,11 +57,11 @@ were chosen by the user on 2026-06-30 (see dev-env#439, child of dev-env#363).
 ## Step 0 — Fetch the engineering-journal repo (read-only)
 
 ```bash
-git -C C:/Users/brown/Git/engineering-journal fetch --prune origin
+git -C ~/Git/engineering-journal fetch --prune origin
 ```
 
 If the fetch fails, push-notify `weekly-memory-audit: git fetch failed — check
-C:/Users/brown/Git/engineering-journal` and exit cleanly: do not commit, do not open a PR, do not
+~/Git/engineering-journal` and exit cleanly: do not commit, do not open a PR, do not
 create an issue. `--prune` drops remote-tracking refs for deleted branches (it touches nothing
 else), so Step 5.3 never continues a report branch whose PR already merged.
 
@@ -83,8 +83,8 @@ origin/main:<path>` in Step 2), so no working-tree sync is needed for them. The 
 
 ```bash
 RUN_DATE=$(date +%Y-%m-%d)
-SCRATCH="C:/Users/brown/.claude/scratch"
-PROJECTS="C:/Users/brown/.claude/projects"
+SCRATCH="$HOME/.claude/scratch"
+PROJECTS="$HOME/.claude/projects"
 mkdir -p "$SCRATCH"
 DIRS="$SCRATCH/memaudit_dirs_${RUN_DATE}.txt"
 : > "$DIRS"
@@ -112,7 +112,7 @@ sequential post-loop script:
 ```bash
 # projdir e.g. "C--Users-brown-Git-lifting-logbook"
 base="${projdir#C--Users-brown-Git-}"     # -> "lifting-logbook"
-wt="C:/Users/brown/Git/${base}"           # working tree (may not exist)
+wt="$HOME/Git/${base}"           # working tree (may not exist)
 slug=""                                    # GitHub "owner/repo", empty if no remote
 if [ -d "$wt" ]; then
   url=$(git -C "$wt" remote get-url origin 2>/dev/null || true)
@@ -312,7 +312,7 @@ The draft is written first and the worktree created only to publish it, so every
 here on leaves a draft to recover.
 
 1. Write both files with the Write tool into the staging folder
-   `C:/Users/brown/.claude/scratch/memory-audit-${RUN_DATE}/` (`$STAGE` below), never into a worktree,
+   `~/.claude/scratch/memory-audit-${RUN_DATE}/` (`$STAGE` below), never into a worktree,
    and Step 5.4 copies them across (a heredoc is blocked,
    [ADR-138](../../../docs/adr/138-shell-content-write-guard.md)). The staging folder is kept for crash
    recovery, not because Write is refused: the draft exists before the worktree and outlives it, so a
@@ -325,11 +325,11 @@ here on leaves a draft to recover.
    from `origin/main` (a read of the fetched ref; nothing is checked out):
 
 ```bash
-rm -f C:/Users/brown/.claude/scratch/memory-audit-YYYY-MM-DD/*.md
+rm -f ~/.claude/scratch/memory-audit-YYYY-MM-DD/*.md
 ```
 
 ```bash
-git -C C:/Users/brown/Git/engineering-journal cat-file -e refs/remotes/origin/main:sessions/meta/memory-audit/README.md   # non-zero -> write it to $STAGE with the Write tool, below
+git -C ~/Git/engineering-journal cat-file -e refs/remotes/origin/main:sessions/meta/memory-audit/README.md   # non-zero -> write it to $STAGE with the Write tool, below
 ```
 
 If that command exits non-zero, write `${STAGE}/README.md` with this content:
@@ -378,7 +378,7 @@ are reported here only. See ADR-069, ADR-038, ADR-048.
    the top of any later block that uses them.
 
 ```bash
-EJ="C:/Users/brown/Git/engineering-journal"
+EJ="$HOME/Git/engineering-journal"
 RUN_DATE=YYYY-MM-DD
 WT="$EJ/.claude/worktrees/memory-audit-${RUN_DATE}"
 # Remove what a crashed run left: only this routine names worktrees memory-audit-<date>, and one
@@ -410,10 +410,10 @@ git -C "$EJ" worktree add --detach "$WT" "$START"
 
 ```bash
 set -e
-EJ="C:/Users/brown/Git/engineering-journal"
+EJ="$HOME/Git/engineering-journal"
 RUN_DATE=YYYY-MM-DD
 WT="$EJ/.claude/worktrees/memory-audit-${RUN_DATE}"
-STAGE="C:/Users/brown/.claude/scratch/memory-audit-${RUN_DATE}"
+STAGE="$HOME/.claude/scratch/memory-audit-${RUN_DATE}"
 BRANCH="memory-audit/${RUN_DATE}"
 mkdir -p "$WT/sessions/meta/memory-audit"
 cp "$STAGE"/*.md "$WT/sessions/meta/memory-audit/"
@@ -438,7 +438,7 @@ gh pr create --repo brownm09/engineering-journal \
 6. Remove the worktree, whether or not steps 4 and 5 succeeded:
 
 ```bash
-EJ="C:/Users/brown/Git/engineering-journal"
+EJ="$HOME/Git/engineering-journal"
 RUN_DATE=YYYY-MM-DD
 WT="$EJ/.claude/worktrees/memory-audit-${RUN_DATE}"
 git -C "$EJ" worktree remove --force "$WT" || { rm -rf "$WT"; git -C "$EJ" worktree prune; }
@@ -469,9 +469,9 @@ Clean up any scratch files this run created, except the `$STAGE` draft if Step 5
 - **Read-only on memory.** The routine **never** edits or deletes a memory file or `MEMORY.md`.
   Deletion and in-place fixes stay human-in-the-loop via the interactive `/memory-audit` skill. An
   unattended cron must not mutate the user's memory.
-- **Memory stores:** `C:/Users/brown/.claude/projects/*/memory/`; exclude `*--claude-worktrees-*`
+- **Memory stores:** `~/.claude/projects/*/memory/`; exclude `*--claude-worktrees-*`
   project dirs.
-- **Engineering-journal repo:** `C:/Users/brown/Git/engineering-journal`; report path
+- **Engineering-journal repo:** `~/Git/engineering-journal`; report path
   `sessions/meta/memory-audit/YYYY-MM-DD-audit.md`. **Shared checkout: fetch into it and register
   worktrees only.** Commit in `$WT` (ADR-082, dev-env#657).
 - **One run at a time, on one machine.** Nothing locks Step 5: a second run the same day would
@@ -481,7 +481,7 @@ Clean up any scratch files this run created, except the `$STAGE` draft if Step 5
 - **One promote issue per never-ported durable**, labelled `memory-audit`, deduped by the
   project-qualified `memory-slug`. **Never** call `AskUserQuestion`.
 - **Never** commit to `main`; open a PR. **Never** auto-merge (ADR-031).
-- **Scratch dir:** `C:/Users/brown/.claude/scratch/` — all temp files; never `/tmp/`.
+- **Scratch dir:** `~/.claude/scratch/` — all temp files; never `/tmp/`.
 - **No `jq`** — use `node -e` for JSON parsing.
 - **Platform:** Windows 11, Git Bash syntax.
 - **App-open caveat:** scheduled tasks run while the Claude app is open; if it was closed when the

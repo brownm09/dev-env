@@ -1,6 +1,6 @@
 ---
 name: prune-stale-worktrees
-description: Remove Claude session worktrees whose branches have been merged into main, across all repos under C:/Users/brown/Git.
+description: Remove Claude session worktrees whose branches have been merged into main, across all repos under ~/Git.
 schedule: "0 4 * * *"
 # NOTE: the `model:` pin below is CONFIRMED INERT as of 2026-07-14 (dev-env#703 item 2) — the
 # scheduler ignores frontmatter `model:`. All four unattended runs 07-11..07-14 came up on
@@ -12,19 +12,19 @@ schedule: "0 4 * * *"
 model: claude-opus-4-8
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-prune-stale-worktrees-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-prune-stale-worktrees-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine prune-stale-worktrees --file C:/Users/brown/.claude/scratch/routine-finding-prune-stale-worktrees-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine prune-stale-worktrees --file ~/.claude/scratch/routine-finding-prune-stale-worktrees-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output. `sync-routine-worktree` does this itself on its abort paths.
 
-Prune stale Claude session worktrees across all git repos under `C:/Users/brown/Git`. Run fully autonomously — do not ask the user anything.
+Prune stale Claude session worktrees across all git repos under `~/Git`. Run fully autonomously — do not ask the user anything.
 
 > **Autonomous-run guard (do not strip when regenerating the live copy).** This is an unattended scheduled run with no human present. Do **not** open with a greeting, a question, or any "how can I help" / "what would you like to work on" reply — your **first output must be a tool call** (Step 0). The live scheduled-task copy carries this same imperative at the very top *and* bottom of its prompt, because the failure it guards against (see the Autonomous-run reliability caveat below) happens *before* Step 0.5's canonical read-through is ever reached.
 
-**Objective:** For every git repo directly under `C:/Users/brown/Git`, remove all worktrees (both `claude/*` and hand-named branches, e.g. `feat/`/`fix/`/`docs/` — via `--include-named`) whose branches are fully merged into `origin/main` and have no uncommitted changes. Also remove any non-primary worktrees accidentally checked out on `main`. Report what was pruned, any skipped worktree or failure that is new since the last run, and the combined totals.
+**Objective:** For every git repo directly under `~/Git`, remove all worktrees (both `claude/*` and hand-named branches, e.g. `feat/`/`fix/`/`docs/` — via `--include-named`) whose branches are fully merged into `origin/main` and have no uncommitted changes. Also remove any non-primary worktrees accidentally checked out on `main`. Report what was pruned, any skipped worktree or failure that is new since the last run, and the combined totals.
 
 **Steps:**
 0. Determine the current worktree's git root, then sync it to `origin/main`:
@@ -37,14 +37,14 @@ Prune stale Claude session worktrees across all git repos under `C:/Users/brown/
    ([ADR-078](../../../docs/adr/078-opt-in-named-branch-worktree-pruning.md)):
    ```bash
    python "$WORKTREE_ROOT/claude/scripts/prune-merged-worktrees.py" \
-     --scan-dir C:/Users/brown/Git --include-named
+     --scan-dir ~/Git --include-named
    ```
    It lists only the skipped worktrees and fetch failures that are new or changed since its last run, and prints the full report when its state file is missing or unreadable (`baseline=true` in the `RESULT:` line). To see the whole list, add `--full`, which leaves the state file alone ([ADR-161](../../../docs/adr/161-maintenance-routines-report-what-changed.md)).
 2. Report what the script printed: what was pruned, each newly skipped worktree with its reason, and the totals. Don't reconstruct or re-list anything it left out as unchanged.
 3. If the script exited non-zero or printed no `RESULT:` line (an unreadable scan directory, a crash, a timeout), send a push notification with its last lines, do **not** run step 4, and stop. Otherwise read the final `RESULT:` line (`repos_scanned=N pruned=P skipped=S fetch_failed=F dry_run=... new_skipped=K no_longer_skipped=L new_fetch_failed=J new_remote_failed=R baseline=...`) and send a push notification **only for changed findings**: when `new_skipped`, `new_fetch_failed` or `new_remote_failed` is greater than 0, listing only the newly skipped worktrees and the repos whose fetch or GitHub remote newly failed, as the script printed them. When all three are 0, send no notification, however large `skipped` or `fetch_failed` are, because those totals repeat what was already reported.
 4. Once the notification is sent, or none was needed, commit this run's findings so the next run compares against them:
    ```bash
-   python "$WORKTREE_ROOT/claude/scripts/_last_run.py" commit C:/Users/brown/.claude/scratch/last-run/prune-merged-worktrees.json
+   python "$WORKTREE_ROOT/claude/scripts/_last_run.py" commit ~/.claude/scratch/last-run/prune-merged-worktrees.json
    ```
    A push that wasn't delivered but was saved by `routine-findings.py save` (above) counts as handled. Skip this step only when the finding reached neither: the next run then reports the same changes again.
 
@@ -56,7 +56,7 @@ Prune stale Claude session worktrees across all git repos under `C:/Users/brown/
 - Never remove the current session's worktree, regardless of branch name
 - With `--include-named`, a hand-named branch is held to the exact same merged/dirty/liveness bar as a `claude/*` branch — no looser check is applied (ADR-078)
 - Never remove a worktree with an active Claude session — transcript activity within 24h. This routine runs out-of-process and cannot see other sessions via cwd, so the script's transcript-mtime guard is what protects them (ADR-051). A session whose transcript is under another folder is covered by a second guard on the worktree's own git state, over the same 24h (ADR-051 Amendment 1)
-- Temp files (if needed) go to `C:/Users/brown/.claude/scratch/`
+- Temp files (if needed) go to `~/.claude/scratch/`
 
 ---
 

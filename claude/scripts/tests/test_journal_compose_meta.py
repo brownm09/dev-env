@@ -1738,8 +1738,8 @@ def compose_day(projects):
 def _fill(block, day, projects):
     """Turn a skill block into a runnable script: the helper under test, this fixture's paths."""
     wt = day["wt"].replace("\\", "/")
-    text = block.replace("C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD", wt)
-    text = text.replace("C:/Users/brown/.claude/scripts/journal-compose-meta.py", mod_posix_path())
+    text = block.replace("~/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD", wt)
+    text = text.replace("~/.claude/scripts/journal-compose-meta.py", mod_posix_path())
     text = re.sub(r"^\s*\.\.\. \\\n", "", text, flags=re.MULTILINE)  # the "..." placeholder continuation line
     for placeholder, value in (("<slug-a>", "slug-a"), ("<slug-b>", "slug-a"), ("<slug>", "slug-a"),
                                ("<meta-slug>", "real-only"), ("<project>", projects[0])):
@@ -1751,8 +1751,8 @@ def _fill(block, day, projects):
     # Every substitution must have taken effect. If the skill rewords its `WT=` line or the helper path,
     # the block would otherwise run against the REAL engineering-journal checkout or the INSTALLED helper
     # and still look like a pass (fourth review, non-blocking 2).
-    assert "C:/Users/brown/Git/engineering-journal" not in text, "a WT= path was not substituted"
-    assert "C:/Users/brown/.claude/scripts" not in text, "a helper path was not substituted"
+    assert "/Git/engineering-journal" not in text, "a WT= path was not substituted"
+    assert "/.claude/scripts" not in text, "a helper path was not substituted"
     if "journal-compose-meta.py" in block:
         assert mod_posix_path() in text, "the block must run the helper under test"
     assert f"WT={wt}" in text, "WT is not the fixture's worktree"

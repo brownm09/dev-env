@@ -23,12 +23,12 @@ start is never a question.**
 Once a session has run `init`, it follows Steps 2, 5 and 6 for the rest of its life, invoked or
 not. The session tools (`start_session`, `list_sessions`, `dismiss_task`, `archive_session`,
 `SendMessage`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
-one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
+one call). The examples use `~/.claude/workstreams/`; on another machine, use that
 machine's `~/.claude/workstreams/`.
 
 ## Step 1 — The workstream file
 
-**Location:** `~/.claude/workstreams/<slug>.md` (Windows: `C:/Users/brown/.claude/workstreams/<slug>.md`),
+**Location:** `~/.claude/workstreams/<slug>.md` (Windows: `~/.claude/workstreams/<slug>.md`),
 one file per manager, `<slug>` a short name such as `lifting-logbook`. It is machine-local: a
 manager runs on one machine, and the file is never committed (it holds session ids). Create the
 directory if it is missing. Put the path in every child's brief, so a fresh session, or this one
@@ -42,7 +42,7 @@ finished one keeps its number with state `done`.
 ```markdown
 # Workstreams: lifting-logbook
 
-Manager: local_00000000-0000-0000-0000-000000000001 · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
+Manager: local_00000000-0000-0000-0000-000000000001 · Folder: ~/Git/lifting-logbook · Updated: 2026-12-12 15:40
 Repos: lifting-logbook = merickvaughn/lifting-logbook
 Standing requests (the user's words, dated):
 - 2026-12-11: "Start anything that's ready to be started and route me to any approvals."
@@ -112,8 +112,8 @@ Answer whether it is in a stream from the files alone, with no transcript search
 the repo-qualified form when the user names the repo, the bare form otherwise:
 
 ```bash
-grep -n -E "lifting-logbook#1866([^0-9]|$)" C:/Users/brown/.claude/workstreams/*.md
-grep -n -E "#1866([^0-9]|$)" C:/Users/brown/.claude/workstreams/*.md
+grep -n -E "lifting-logbook#1866([^0-9]|$)" ~/.claude/workstreams/*.md
+grep -n -E "#1866([^0-9]|$)" ~/.claude/workstreams/*.md
 ```
 
 Worked example against the file in Step 1:

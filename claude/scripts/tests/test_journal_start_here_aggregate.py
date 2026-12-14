@@ -82,7 +82,7 @@ def test_skill_invokes_the_committed_script_and_a_body_file():
     # boundary, which the global "Authoring File Content" rule sends through a Write-authored file.
     text = SKILL.read_text(encoding="utf-8")
     assert "scripts/journal-start-here-aggregate.js" in text
-    assert "--body-file \"C:/Users/brown/.claude/scratch/journal-compose-pr-body-" in text
+    assert "--body-file \"$HOME/.claude/scratch/journal-compose-pr-body-" in text
     heredoc_bodies = [b for b in _bash_blocks(text) if re.search(r"--body\s+\"\$\(cat\s*<<", b)]
     assert not heredoc_bodies, "a heredoc PR body is back in a skill bash block"
 

@@ -7,10 +7,10 @@ schedule: "0 22 * * 0"
 # 21:00 retro-chain-backstop, so the two never read the tile store at the same moment.
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-prune-closed-tile-shards-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-prune-closed-tile-shards-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine prune-closed-tile-shards --file C:/Users/brown/.claude/scratch/routine-finding-prune-closed-tile-shards-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine prune-closed-tile-shards --file ~/.claude/scratch/routine-finding-prune-closed-tile-shards-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output.
@@ -53,8 +53,8 @@ with an earlier one.
 
 ```bash
 set -e
-EJ="C:/Users/brown/Git/engineering-journal"
-LOCK="C:/Users/brown/.claude/scratch/tile-prune.lock"
+EJ="$HOME/Git/engineering-journal"
+LOCK="$HOME/.claude/scratch/tile-prune.lock"
 if ! mkdir "$LOCK"; then
   # A lock older than 3 hours is a crashed run's: take it over.
   if [ -n "$(find "$LOCK" -maxdepth 0 -mmin -180)" ]; then echo "LOCKED by another run"; exit 3; fi
@@ -75,7 +75,7 @@ for OLD in "$EJ"/.claude/worktrees/tile-prune-*; do
   fi
 done
 # A PR an earlier run couldn't merge is superseded: this run recomputes the deletions from main.
-STALE="C:/Users/brown/.claude/scratch/tile-prune-stale-${RUN_ID}.txt"
+STALE="$HOME/.claude/scratch/tile-prune-stale-${RUN_ID}.txt"
 gh pr list --repo brownm09/engineering-journal --state open --json number,headRefName \
   --jq '.[] | select(.headRefName | startswith("tile-prune/")) | .number' > "$STALE"
 while read -r OLD_PR; do
@@ -104,8 +104,8 @@ the foreground with the Bash tool's longest timeout (`timeout: 600000`, 10 minut
 
 ```bash
 RUN_ID=YYYY-MM-DD-HHMMSS
-WT="C:/Users/brown/Git/engineering-journal/.claude/worktrees/tile-prune-${RUN_ID}"
-OUT="C:/Users/brown/.claude/scratch/tile-prune-${RUN_ID}.txt"
+WT="$HOME/Git/engineering-journal/.claude/worktrees/tile-prune-${RUN_ID}"
+OUT="$HOME/.claude/scratch/tile-prune-${RUN_ID}.txt"
 py -3 ~/.claude/scripts/prune-closed-tile-shards.py --journal "$WT" --apply > "$OUT" 2>&1
 RC=$?
 tail -2 "$OUT"
@@ -122,7 +122,7 @@ last lines, run Step 4, and stop. With `pruned=0`, skip to Step 4.
 ```bash
 set -e
 RUN_ID=YYYY-MM-DD-HHMMSS
-WT="C:/Users/brown/Git/engineering-journal/.claude/worktrees/tile-prune-${RUN_ID}"
+WT="$HOME/Git/engineering-journal/.claude/worktrees/tile-prune-${RUN_ID}"
 BRANCH="tile-prune/${RUN_ID}"
 git -C "$WT" add -A -- sessions
 git -C "$WT" diff --cached --quiet && { echo "nothing staged"; exit 0; }
@@ -160,21 +160,21 @@ Always run this, whatever happened above, except after `LOCKED by another run`:
 
 ```bash
 RUN_ID=YYYY-MM-DD-HHMMSS
-EJ="C:/Users/brown/Git/engineering-journal"
+EJ="$HOME/Git/engineering-journal"
 WT="$EJ/.claude/worktrees/tile-prune-${RUN_ID}"
 git -C "$EJ" worktree remove --force "$WT" || { rm -rf "$WT"; git -C "$EJ" worktree prune; }
-rm -rf "C:/Users/brown/.claude/scratch/tile-prune.lock"
+rm -rf "$HOME/.claude/scratch/tile-prune.lock"
 ```
 
 Push-notify one line: `prune-closed-tile-shards: pruned N, open N, unverified N of N` plus the PR
 URL when there was one, any `CLOSED_STALE_PR` or `STALE_PR_CLOSE_FAILED` numbers from Step 1, and, when `unverified` is above
 0, the `REASONS` line (counts per reason, so a long-standing failure can't hide a new one). The
-`UNVERIFIED` lines themselves are in `C:/Users/brown/.claude/scratch/tile-prune-<RUN_ID>.txt`.
+`UNVERIFIED` lines themselves are in `~/.claude/scratch/tile-prune-<RUN_ID>.txt`.
 
 ---
 
 **Live copy.** The scheduled task's prompt reads this file at run time
-(`C:/Users/brown/Git/dev-env/claude/routines/prune-closed-tile-shards/SKILL.md`) and follows it when
+(`~/Git/dev-env/claude/routines/prune-closed-tile-shards/SKILL.md`) and follows it when
 present, falling back to an embedded copy only when it can't be read (dev-env#344).
 
 **Restorable live-copy imperative.** Paste the **top** block as the live prompt's first line and the

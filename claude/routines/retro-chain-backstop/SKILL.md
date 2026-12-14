@@ -11,10 +11,10 @@ schedule: "0 21 * * *"
 # cost either slot would carry.
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-retro-chain-backstop-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-retro-chain-backstop-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine retro-chain-backstop --file C:/Users/brown/.claude/scratch/routine-finding-retro-chain-backstop-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine retro-chain-backstop --file ~/.claude/scratch/routine-finding-retro-chain-backstop-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output. `sync-routine-worktree` does this itself on its abort paths.
@@ -70,8 +70,8 @@ next biweekly run notices. This routine is the daily backstop that catches it sa
    freshness problem elsewhere in this repo:
 
    ```bash
-   git -C C:/Users/brown/Git/engineering-journal fetch origin --quiet
-   git -C C:/Users/brown/Git/engineering-journal merge --ff-only --quiet '@{upstream}'
+   git -C ~/Git/engineering-journal fetch origin --quiet
+   git -C ~/Git/engineering-journal merge --ff-only --quiet '@{upstream}'
    ```
 
    Merge `@{upstream}` (the current branch's remote-tracking ref), not `git pull --ff-only`: `pull`
@@ -111,7 +111,7 @@ next biweekly run notices. This routine is the daily backstop that catches it sa
   -- not duplicated here.
 - **Never** call `AskUserQuestion`. An `AMBIGUOUS` classification is reported, never resolved
   unilaterally.
-- Temp files (if needed) go to `C:/Users/brown/.claude/scratch/`.
+- Temp files (if needed) go to `~/.claude/scratch/`.
 - No `jq` -- use `node -e` for JSON parsing.
 - Platform: Windows 11, Git Bash syntax.
 - **App-open caveat:** scheduled tasks run while the Claude app is open; if it was closed when the
