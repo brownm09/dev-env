@@ -91,6 +91,13 @@ def foreground_process() -> "str | None":
     """Full image path of the process that owns the foreground window, or None if unreadable."""
     try:
         user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        # Declare the handle types: ctypes' default int return would truncate a 64-bit handle.
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.GetWindowThreadProcessId.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong))
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.QueryFullProcessImageNameW.argtypes = (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p,
+                                                        ctypes.POINTER(ctypes.c_ulong))
+        kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
         pid = ctypes.c_ulong(0)
         user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
         handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
