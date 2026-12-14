@@ -7,7 +7,15 @@ failure in its own log; `show` and `remove` return (ok, error text).
 
 A toast shown with a `tag` replaces the previous toast with the same tag and group, so a repeated
 reminder doesn't stack, and `remove` clears it from the notification history once it's answered.
+
+While a Remote Desktop window is in front, `show` holds the toast: it shows nothing and returns
+(False, "held: ..."), which both callers already retry, so it appears once the user switches away
+(dev-env#1679). While Windows says notifications aren't wanted (`SHQueryUserNotificationState`:
+a full-screen app, presentation mode, quiet time), a reminder is shown as an ordinary toast, so
+Do Not Disturb sends it to the notification center instead of letting it through. Either check
+that fails shows the toast as before.
 """
+import ctypes
 import os
 import re
 import subprocess
@@ -73,14 +81,76 @@ def toast_xml(title: str, body: str, launch: "str | None" = None,
     return "".join(parts)
 
 
+# Remote Desktop clients: Remote Desktop Connection, and the Remote Desktop / Windows App client.
+REMOTE_DESKTOP_CLIENTS = ("mstsc.exe", "msrdc.exe")
+QUNS_ACCEPTS_NOTIFICATIONS = 5
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def foreground_process() -> "str | None":
+    """Full image path of the process that owns the foreground window, or None if unreadable."""
+    try:
+        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        pid = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
+        handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        if not handle:
+            return None
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = ctypes.c_ulong(len(buf))
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return None
+            return buf.value
+        finally:
+            kernel32.CloseHandle(handle)
+    except (AttributeError, OSError):  # Not Windows, or the call itself failed.
+        return None
+
+
+def held(foreground=foreground_process) -> "str | None":
+    """Why a toast should wait now, or None to show it."""
+    path = foreground()
+    name = os.path.basename(path or "").lower()
+    if name in REMOTE_DESKTOP_CLIENTS:
+        return f"held: Remote Desktop window in front ({name})"
+    return None
+
+
+def notification_state() -> "int | None":
+    """SHQueryUserNotificationState's QUNS value, or None if it can't be read."""
+    try:
+        state = ctypes.c_int(0)
+        if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) != 0:
+            return None
+        return state.value
+    except (AttributeError, OSError):
+        return None
+
+
+def _quiet(xml: str) -> str:
+    """The same toast without the reminder scenario and the Dismiss button it adds."""
+    xml = xml.replace(" scenario=\"reminder\"", "", 1)
+    xml = xml.replace("<action content=\"Dismiss\" activationType=\"system\" arguments=\"dismiss\"/>", "", 1)
+    return xml.replace("<actions></actions>", "")
+
+
 def _powershell(script, env, runner):
     code, _, err = runner(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                           env=dict(os.environ, TOAST_APP_ID=APP_ID, **env), timeout=30)
     return code == 0, err.strip()[:300]
 
 
-def show(xml: str, tag: str = "", group: str = "", runner=_run) -> "tuple[bool, str]":
-    """Show a toast; with a tag, replace the previous toast that has the same tag and group."""
+def show(xml: str, tag: str = "", group: str = "", runner=_run,
+         hold=held, state=notification_state) -> "tuple[bool, str]":
+    """Show a toast; with a tag, replace the previous toast that has the same tag and group.
+    Returns (False, "held: ...") without showing it while a Remote Desktop window is in front."""
+    reason = hold()
+    if reason:
+        return False, reason
+    current = state()
+    if current is not None and current != QUNS_ACCEPTS_NOTIFICATIONS:
+        xml = _quiet(xml)
     return _powershell(_SHOW_SCRIPT, {"TOAST_XML": xml, "TOAST_TAG": tag, "TOAST_GROUP": group}, runner)
 
 
