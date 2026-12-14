@@ -230,9 +230,10 @@ echo "$GH_LOG" | grep -qx compose/2020-01-02 && ok "looked up compose head" || b
 
 # --- Scenarios 9-12: merge-base warning scope (dev-env#1272) ---
 # Push a branch from a fixture whose origin/main has moved past the branch's base.
-# Args: branch origin_url. Sets RC and HOOK_ERR to the hook's stderr.
+# Args: branch (or a full refs/... ref) origin_url. Sets RC and HOOK_ERR to the hook's stderr.
 run_behind_main_push() {
-  local repo c1 c2 bin moved
+  local repo c1 c2 bin moved ref="$1"
+  case "$ref" in refs/*) ;; *) ref="refs/heads/$ref" ;; esac
   read -r repo c1 c2 <<<"$(make_fixture)"
   git -C "$repo" remote add origin "$2"
   moved=$(git -C "$repo" commit-tree "$c1^{tree}" -p "$c1" -m main-moved)
@@ -241,7 +242,7 @@ run_behind_main_push() {
   make_stub_gh "$bin"
   (
     cd "$repo" || exit 99
-    echo "refs/heads/$1 $c2 refs/heads/$1 $c1" | \
+    echo "$ref $c2 $ref $c1" | \
       PATH="$bin:$PATH" TEST_NPM_MODE=pass TEST_GH_LOG="$repo/.gh-heads" TEST_GH_MERGED_HEAD=none \
       bash "$HOOK" origin "file://$repo" >/dev/null 2>"$repo/.hook-stderr"
   )
@@ -273,6 +274,12 @@ echo "[12] draft-named branch outside the journal repo, behind origin/main -> wa
 run_behind_main_push draft/2020-01-02 https://example.test/other-repo.git
 [ "$RC" = "0" ] && ok "exit 0 (warning does not block)" || bad "expected exit 0, got $RC"
 echo "$HOOK_ERR" | grep -q "$WARNING" && ok "merge-base warning printed" || bad "merge-base warning missing"
+
+# Same fixture as 11: a tag ref is not a PR base, so it gets no merge-base warning (dev-env#1661).
+echo "[13] tag push, behind origin/main -> no warning"
+run_behind_main_push refs/tags/composed/draft/2020-01-02/abc "$JOURNAL_URL"
+[ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
+echo "$HOOK_ERR" | grep -q "$WARNING" && bad "merge-base warning printed: $HOOK_ERR" || ok "no merge-base warning"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

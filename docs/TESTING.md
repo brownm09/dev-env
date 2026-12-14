@@ -39,7 +39,8 @@ For a one-line navigational map of the older tests, see
    when the day merged from `draft/<D>` or `compose/<D>`, allows it when neither merged, and queries
    both heads (dev-env#1205). It also asserts the merge-base warning stays quiet on an
    engineering-journal `draft/YYYY-MM-DD` push behind `origin/main` and still fires, from the same
-   fixture, on a non-draft journal branch and on a draft-named branch in another repo (dev-env#1272):
+   fixture, on a non-draft journal branch and on a draft-named branch in another repo (dev-env#1272),
+   and that it stays quiet on a tag push, such as `/journal-compose`'s `composed/*` tag (dev-env#1661):
 
    ```bash
    bash claude/hooks/tests/test-pre-push-lockfile.sh

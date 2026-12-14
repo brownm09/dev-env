@@ -11,6 +11,9 @@
 while read -r _ local_sha remote_ref remote_sha; do
   # skip deletes
   [ "$local_sha" = "0000000000000000000000000000000000000000" ] && continue
+  # A tag is not a PR base, so the merge-base warning below skips it (dev-env#1661).
+  is_tag=0
+  case "$remote_ref" in refs/tags/*) is_tag=1 ;; esac
 
   remote_branch="${remote_ref#refs/heads/}"
   is_journal_draft=0
@@ -24,7 +27,7 @@ while read -r _ local_sha remote_ref remote_sha; do
 
   # A journal draft falling behind main is normal: sessions share one draft branch per
   # day, so cherry-picking onto a fresh branch would split that day's stubs (dev-env#1272).
-  if [ "$is_journal_draft" = "0" ] && [ -n "$merge_base" ] && [ "$merge_base" != "$main_tip" ]; then
+  if [ "$is_journal_draft" = "0" ] && [ "$is_tag" = "0" ] && [ -n "$merge_base" ] && [ "$merge_base" != "$main_tip" ]; then
     echo "WARNING: Branch merge base (${merge_base:0:8}) != origin/main tip (${main_tip:0:8})." >&2
     echo "If this repo uses squash merges, the PR may target the wrong base." >&2
     echo "Consider cherry-picking onto a fresh branch from origin/main." >&2

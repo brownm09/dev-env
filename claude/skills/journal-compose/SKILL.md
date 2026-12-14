@@ -704,10 +704,13 @@ SOURCE_BRANCH=<the branch Step 0.6 resolved: draft/YYYY-MM-DD, or draft/YYYY-MM-
 py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD || { echo "STOP: check-staged failed; nothing is committed"; exit 1; }
 git -C "$WT" commit -m \
   "[docs] Add YYYY-MM-DD journals: <slug-a>, <slug-b>, ..."
+TIP=$(git -C "$WT" rev-parse HEAD~1)
+git -C "$WT" push origin "$TIP:refs/tags/composed/$SOURCE_BRANCH/${TIP:0:12}" || { echo "STOP: stub-history tag push failed; nothing else is pushed"; exit 1; }
 git -C "$WT" push origin "HEAD:refs/heads/$SOURCE_BRANCH"
-git -C "$WT" rev-parse HEAD~1
+echo "$TIP"
 ```
-The last command prints the **pre-compose draft tip** — keep it for the PR body (Step 11). Then
+The last command prints the **pre-compose draft tip** — keep it for the PR body (Step 11). The
+tag push keeps it reachable for good, as Step 10 explains. Then
 write the compose checkpoint exactly as Step 10's "Write the compose checkpoint" says, listing every
 composed journal, before Step 10.5.
 
@@ -1879,17 +1882,27 @@ you understand what produced it.
 ```bash
 py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD || { echo "STOP: check-staged failed; nothing is committed"; exit 1; }
 git -C "$WT" commit -m "[docs] Add YYYY-MM-DD journal: <slug>"
+TIP=$(git -C "$WT" rev-parse HEAD~1)
+git -C "$WT" push origin "$TIP:refs/tags/composed/$SOURCE_BRANCH/${TIP:0:12}" || { echo "STOP: stub-history tag push failed; nothing else is pushed"; exit 1; }
 git -C "$WT" push origin "HEAD:refs/heads/$SOURCE_BRANCH"
-git -C "$WT" rev-parse HEAD~1
+echo "$TIP"
 ```
 
 The first line re-runs the check inside the commit block, so a commit can never be built from an
 index the check rejects, whatever happened to the index since the earlier run.
 
-Note the `rev-parse` output: it is the **pre-compose draft tip**, the last commit that still holds
+Note the printed SHA: it is the **pre-compose draft tip**, the last commit that still holds
 the day's stubs. Step 11's PR body records it, because on the Step 10.5 conflict path the draft
 branch is deleted and no commit in the compose PR contains the stubs — the late-meta runbook reads
 them from this SHA.
+
+**The tag keeps every stub's own commits for good** ([ADR-091](https://github.com/brownm09/dev-env/blob/main/docs/adr/091-journal-stop-check-archive-reminder-blocking.md)
+Amendment 9). Composing squash-merges and deletes the draft branch and removes the stubs, so
+without it the commit that wrote a stub is reachable only from one machine's reflog, for about 30
+days, and archive criterion 5 can't read its time. The tag is pushed before anything else and
+before any branch is deleted, so a failed push stops the run with nothing published; the SHA in
+its name keeps a re-run of the same branch from colliding with an earlier tag. Never delete
+`refs/tags/composed/*`.
 
 A rejected push follows the Step 0.6 push-failure rule — except a rejection from the pre-push
 hook's merged-draft-branch block, which means the day already has a merged PR from `draft/` or
