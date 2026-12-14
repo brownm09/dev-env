@@ -991,6 +991,14 @@ For a one-line navigational map of the older tests, see
     the file builds about 30: this cut its run from 138 to about 70 seconds against the runner's
     300-second limit ([dev-env#1415](https://github.com/brownm09/dev-env/issues/1415)).
 
+    Run time under load ([dev-env#1633](https://github.com/brownm09/dev-env/issues/1633)): after
+    #1415 the file still timed out at 300 and 900 s on a loaded machine, because its 25 real-repo cases
+    launched the script and git one after another. The 21 that patch nothing in-process, listed in
+    `_POOLED`, now run four at a time on a thread pool once the templates are built, and report in list
+    order. The cases that patch `subprocess.run`, `sys.stdout` or `sys.argv`, including the four that
+    call `run_main_failing_on`, run alone before the pool starts. A new real-repo case joins `_POOLED`
+    only if it patches nothing.
+
     Also required when changing `claude/scripts/_default_branch.py`. In `--scan-dir` mode, a `git fetch`
     or `ls-remote` that raises `subprocess.TimeoutExpired`, and any other exception from one repo, must
     still reach the next repo, with the summary naming timed-out, failed and errored repos separately

@@ -78,10 +78,11 @@ import tempfile
 import time
 import types
 import unittest.mock
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from _throwaway_repo import ThrowawayRepo
+from _throwaway_repo import ThrowawayRepo, _template
 
 # tests/ -> scripts/ -> claude/ -> repo root
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -1408,23 +1409,65 @@ def main() -> int:
         ("load_ephemeral_patterns: invalid regex -> [] + warns", test_load_ephemeral_patterns_invalid_regex_returns_empty_and_warns),
         ("load_ephemeral_patterns: empty list == absent", test_load_ephemeral_patterns_empty_list_behaves_as_absent),
     ]
+    # Cases that only launch the script and git in their own temp dir run on a thread pool,
+    # since on a loaded machine each launch waits seconds (dev-env#1633, as dev-env#1616 did).
+    # The rest patch subprocess.run, sys.stdout or sys.argv process-wide, so they run one at a
+    # time before the pool starts, and the report keeps list order.
+    serial = [c for c in tests if c[1] not in _POOLED]
+    pooled = [c for c in tests if c[1] in _POOLED]
+    results = {c[1]: _run_case(c) for c in serial}
+    _template("main"), _template("master"), _template("trunk")  # built once, before the pool shares them
+    with ThreadPoolExecutor(_WORKERS) as pool:
+        results.update(zip((c[1] for c in pooled), pool.map(_run_case, pooled)))
     failed = 0
-    for name, fn in tests:
-        try:
-            detail = fn()
-            print(f"PASS: {name}")
-            print(f"      {detail}")
-        except AssertionError as e:
-            failed += 1
-            print(f"FAIL: {name}")
-            for line in str(e).splitlines():
-                print(f"      {line}")
-        except Exception as e:  # noqa: BLE001
-            failed += 1
-            print(f"ERROR: {name}: {type(e).__name__}: {e}")
+    for _name, fn in tests:
+        ok, lines = results[fn]
+        failed += not ok
+        print("\n".join(lines))
     print()
     print(f"Tests: {len(tests) - failed} passed, 0 skipped, {failed} failed")
     return 1 if failed else 0
+
+
+_WORKERS = 4
+
+# Real-repo cases that patch nothing in this process. A case that calls run_main_failing_on
+# patches subprocess.run and the std streams, so it stays out of this set.
+_POOLED = {
+    test_real_non_main_with_origin_head_unset_is_fetched_and_pruned,
+    test_real_origin_head_is_believed_without_asking_the_remote,
+    test_real_discovery_failure_lands_in_fetch_failed,
+    test_real_hostile_branch_name_is_not_a_fetch_option,
+    test_real_stale_origin_head_asks_the_remote,
+    test_real_discovery_failure_still_protects_master,
+    test_real_non_main_squatter_is_parked_and_default_branch_survives,
+    test_real_default_branch_worktree_under_detached_primary_is_kept,
+    test_scan_second_run_lists_nothing_then_only_the_new_entries,
+    test_scan_missing_or_unreadable_state_gives_full_report,
+    test_scan_full_and_dry_run_leave_the_state_alone,
+    test_scan_uncommitted_run_reports_again,
+    test_scan_unreadable_remote_is_a_finding,
+    test_scan_unreadable_scan_dir_fails,
+    test_single_repo_mode_keeps_the_full_report,
+    test_cli_help_changes_nothing,
+    test_cli_rejects_unknown_arguments,
+    test_cli_control_dry_run_keeps_and_plain_run_prunes,
+    test_recent_git_activity_keeps_worktree_with_no_transcript,
+    test_idle_zero_commit_worktree_is_still_removed,
+    test_is_dirty_does_not_refresh_the_index,
+}
+
+
+def _run_case(case) -> "tuple[bool, list[str]]":
+    """Run one case and return (passed, its report lines) instead of printing them."""
+    name, fn = case
+    try:
+        detail = fn()
+        return True, [f"PASS: {name}", f"      {detail}"]
+    except AssertionError as e:
+        return False, [f"FAIL: {name}"] + [f"      {line}" for line in str(e).splitlines()]
+    except Exception as e:  # noqa: BLE001
+        return False, [f"ERROR: {name}: {type(e).__name__}: {e}"]
 
 
 if __name__ == "__main__":
