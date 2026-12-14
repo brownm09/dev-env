@@ -38,9 +38,9 @@ A PR with no readout for its head commit can only be skipped: `/signoff <url>` p
 
 Switchyard's waits on the user are listed too (dev-env#1656), shown and never acted on: open PRs
 opened by its worker account `brownm09-switchyard` (merge waits, found on GitHub), and from
-`switchyard status --json` its open escalations, a capacity wait and a plan awaiting approval, each
+`switchyard waits --json` (every run) its open escalations, a capacity wait and plans awaiting approval, each
 with its question, options, URLs and the commands to paste. The queue runs only Switchyard's read
-commands (`status`, `item`, `plan`); when `switchyard` is missing or fails, the sign-off entries
+commands (`waits`, `item`, `plan`); when `switchyard` is missing or fails, the sign-off entries
 still build and the Switchyard section says why. `--json` carries them under `switchyard`.
 
 The page can write to GitHub with the user's `gh` token, so it is guarded against other web pages
@@ -237,7 +237,7 @@ def build_queue(gh, owners, repos, log=lambda msg: None):
 # user's decision, and `approve-fallback` their money (https://github.com/brownm09/switchyard).
 
 SWITCHYARD_LOGIN = "brownm09-switchyard"  # Switchyard's worker account, which opens its PRs
-SWITCHYARD_READS = ("status", "item", "plan")  # the only subcommands the queue may run
+SWITCHYARD_READS = ("waits", "item", "plan")  # the only subcommands the queue may run
 SWITCHYARD_CLIP = 200  # Switchyard clips an escalation's message to this many characters
 WAIT_KINDS = {"merge": "Merge wait", "escalation": "Escalation", "capacity": "Capacity",
               "plan": "Plan approval"}
@@ -247,12 +247,12 @@ GITHUB_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.#/-]+")
 # id (`owner/repo#N`), an escalation id, an option. On Windows `switchyard` is npm's `.cmd` shim,
 # which runs through cmd.exe, so a space, quote, `&`, `|`, `%`, `,` or `;` must never reach it.
 SAFE_ARG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@#-]*")
-SWITCHYARD_FLAGS = ("--run",)
+SWITCHYARD_FLAGS = ("--run", "--offset")
 SWITCHYARD_TIMEOUT = 30  # seconds for one call
 SWITCHYARD_BUDGET = 60  # seconds for all of a build's calls, well inside the mod's 3-minute build
 NO_SWITCHYARD = "switchyard is not on PATH. To list them, run `npm link` in your switchyard clone."
 UNSAFE_COMMAND = ("a command is not shown: Switchyard's text for it has characters that are not "
-                  "safe to paste, so read it with `switchyard status` and answer by hand")
+                  "safe to paste, so read it with `switchyard waits` and answer by hand")
 
 
 class SwitchyardError(RuntimeError):
@@ -430,27 +430,29 @@ def plan_entry(sy, run):
 
 
 def switchyard_entries(sy):
-    """(entries, note) from Switchyard's status of its latest run: open escalations (also those of
-    other runs' closed PRs), a capacity wait, and a plan waiting for approval."""
+    """(entries, note) from `switchyard waits`, which covers every run: plans awaiting approval and
+    open escalations, a capacity wait among them. Pages with --offset until a page has none."""
+    plans, escalations, offset = [], [], 0
     try:
-        status = sy(["status"])
+        while True:
+            page = sy(["waits", "--offset", str(offset)] if offset else ["waits"])
+            if offset == 0:
+                plans = page.get("plans") or []
+            batch = page.get("escalations") or []
+            escalations += batch
+            offset += len(batch)
+            total = page.get("escalations_total")
+            if not batch or (isinstance(total, int) and offset >= total):
+                break
     except SwitchyardError as exc:
         if exc.code == "no_run":
             return [], ""
         return [], f"Switchyard's escalations and plan approvals are not listed: {exc}"
-    run = str(status.get("run") or "")
-    entries = []
-    if status.get("status") == "awaiting_approval":
-        entries.append(plan_entry(sy, run))
-    pending = (status.get("billing") or {}).get("pending_capacity_escalation")
-    if pending:
-        entries.append(escalation_entry(sy, run, pending, "capacity"))
-    for esc in status.get("escalations") or []:
-        entries.append(escalation_entry(sy, run, esc))
-    for esc in status.get("closed_in_other_runs") or []:
-        entries.append(escalation_entry(sy, str(esc.get("run") or ""), esc))
-    return entries, (f"Questions from older Switchyard runs still in progress are not listed: Switchyard "
-                     f"reports only its latest run, {flat(run)}, and the closed PRs of other runs.") if run else ""
+    entries = [plan_entry(sy, str(plan.get("run") or "")) for plan in plans]
+    for esc in escalations:
+        entries.append(escalation_entry(sy, str(esc.get("run") or ""), esc,
+                                        "capacity" if esc.get("kind") == "capacity" else "escalation"))
+    return entries, ""
 
 
 def budgeted(sy):
@@ -482,7 +484,7 @@ def build_waits(gh, sy, owners, repos, skip, log=lambda msg: None):
         more, note = switchyard_entries(budgeted(sy))
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         # Switchyard's JSON in a shape this code doesn't expect: its format is its own to change.
-        more, note = [], (f"Switchyard's escalations and plan approvals are not listed: its status "
+        more, note = [], (f"Switchyard's escalations and plan approvals are not listed: its waits "
                           f"had an unexpected shape ({type(exc).__name__}: {flat(exc)})")
     entries += more
     # A worker PR is open while its gate's question waits too: it isn't ready to merge yet.
