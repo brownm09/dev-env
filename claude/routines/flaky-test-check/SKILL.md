@@ -76,7 +76,8 @@ row `| # | Card | task_id | Started |` plus its separator row.
    ```
 
    If the command fails, record "<repo>: issue listing failed: <error>" for the report and go to
-   the next repo. Don't treat a failed listing as "no flaky tests". A **candidate** is an issue that either:
+   the next repo. Don't treat a failed listing as "no flaky tests". If it returns exactly 500
+   issues, the list may be cut short: say so in the report. A **candidate** is an issue that either:
    - has the label `flaky-test`, or
    - has a title that matches **both** of these JavaScript regular expressions, both with the `i` flag. Apply them
      with `node` over the JSON file; don't judge by eye:
@@ -130,6 +131,9 @@ row `| # | Card | task_id | Started |` plus its separator row.
    ```
 
    For an issue that has an open PR, write no row. Name it in the report as "in progress, PR #M".
+   An issue whose only rows are finished, because their Started cell names a merged PR or says `blocked`,
+   is still open after that work. Write no new row for it: report it as
+   `still open after row <n>` for a session or the owner to decide.
 
 4. **Work one flaky row**, unless the machine is busy:
    - Count the rows, across every queue file in the table, whose Started cell contains `in progress`.
