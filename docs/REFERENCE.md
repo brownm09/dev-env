@@ -584,7 +584,7 @@ Fires after `/compact` or auto-compact completes.
 
 A global git pre-push hook installed via `core.hooksPath` (see [ADR-005](adr/005-global-core-hooks-path.md)).
 
-**What it does:** before every `git push` it (1) checks whether the branch's merge base diverges from `origin/main` in squash-merge repos and warns when it detects a branch cut from a squash-merged ancestor (which would cause a rebase to fail), except on engineering-journal `draft/YYYY-MM-DD` pushes, where falling behind `main` is normal; (2) blocks engineering-journal pushes to a past `draft/<D>` branch whose day already merged, from either `draft/<D>` or `compose/<D>`; and (3) when the push range touches a `package.json`, runs a non-destructive **lockfile-drift guard** that regenerates lockfile metadata and blocks the push if `package-lock.json` is out of sync (see [ADR-036](adr/036-lockfile-drift-prevention.md)). It chains to any existing per-repo `.git/hooks/pre-push` so repo-level hooks are preserved.
+**What it does:** before every `git push` it (1) checks whether the branch's merge base diverges from `origin/main` in squash-merge repos and warns when it detects a branch cut from a squash-merged ancestor (which would cause a rebase to fail), except on engineering-journal `draft/YYYY-MM-DD` pushes, where falling behind `main` is normal, and on tag pushes, which are not PR bases (such as `/journal-compose`'s `composed/*` tags, dev-env#1661); (2) blocks engineering-journal pushes to a past `draft/<D>` branch whose day already merged, from either `draft/<D>` or `compose/<D>`; and (3) when the push range touches a `package.json`, runs a non-destructive **lockfile-drift guard** that regenerates lockfile metadata and blocks the push if `package-lock.json` is out of sync (see [ADR-036](adr/036-lockfile-drift-prevention.md)). It chains to any existing per-repo `.git/hooks/pre-push` so repo-level hooks are preserved.
 
 **Testing:** the lockfile-drift guard has a behavioral self-test that drives the real hook against fixture repos with a stubbed `npm`, asserting its BLOCK / PASS / SKIP paths, working-tree restoration, and repo-hook chaining. It also covers the merged-draft block with a stubbed `gh`. Run it after any change to the hook:
 
@@ -3762,7 +3762,10 @@ entry), following the post-compose correction pattern of
 1. **Recover the source stubs.** A compose deletes its stubs from the branch it merges, so read them
    from the **pre-compose draft tip**, the last commit that still holds them. The compose PR body
    records it (`Pre-compose draft tip …`, Step 11). A compose PR from before that line existed does
-   not: take the commit just before its `[docs] Add YYYY-MM-DD journal…` commit.
+   not: take the commit just before its `[docs] Add YYYY-MM-DD journal…` commit. Every compose since
+   2026-12-13, and every earlier one whose PR body recorded the tip, also keeps it under
+   `refs/tags/composed/<source-branch>/<first 12 of the SHA>` (`git fetch --tags origin`), which
+   stays reachable after GitHub could discard the bare SHA.
    ```bash
    gh pr view <compose-PR> --repo brownm09/engineering-journal --json body --jq .body
    gh pr view <compose-PR> --repo brownm09/engineering-journal --json commits --jq '.commits[] | "\(.oid) \(.messageHeadline)"'
