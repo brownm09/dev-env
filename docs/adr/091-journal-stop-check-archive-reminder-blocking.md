@@ -664,3 +664,17 @@ The 26 sessions already archived are left as they are.
 **The cost.** Each request spends a turn of the session asked, on the subscription. A coordinator that reads only the files on disk can ask a session whose stub was composed away, so the detail section says to check history first.
 
 **Also fixed.** Amendment 7's stub-time command counted a compose's deletion of the stub as a later update, so a stub written only at PR open could pass criterion 5. It now passes `--diff-filter=AM`. It also passes `--reflog`: composing deletes the draft branch, so `--all` alone found none of a composed day's stubs. The reflog is local and expires, so a composed stub can still be missed on another machine or after about 30 days.
+
+---
+
+## Amendment 9 (2026-12-13): composing keeps every stub's commit under a tag (dev-env#1661)
+
+**The problem.** `/journal-compose` squash-merges a day's draft (or, on the conflict path, a `compose/YYYY-MM-DD` branch cut from `main` that holds none of the stub commits), deletes the draft branch and removes the stubs. The commit that wrote a stub was then reachable only from the reflog of the machine that made it, for about 30 days, so criterion 5 could not be checked on another clone or later. A fresh clone found no stub commit at all for a composed day.
+
+**The decision.** Step 10 of `/journal-compose` pushes `refs/tags/composed/<source-branch>/<first 12 of the SHA>` at the pre-compose draft tip, before it pushes or deletes any branch, and stops if that push fails. The criterion 5 and coordinator commands in `docs/REFERENCE.md#detail-session-archive` drop `--reflog` and fetch tags first; `--all` then reaches the stub commits on any clone. The SHA in the tag name lets a re-run of the same branch with new stubs push a second tag instead of being rejected. The global `pre-push` hook no longer prints its merge-base warning for a tag, which is not a PR base. Days composed before this change got the same tag where their compose PR recorded the pre-compose tip and GitHub still served the commit.
+
+**Alternatives considered.** (1) Merge instead of squash: the conflict path's PR head contains no stub commits, so it would still lose them. (2) Read `refs/pull/<N>/head`: the same gap, and pull refs aren't fetched by default. (3) Keep draft branches after compose: `new-day-journal-check.py` and `reconcile-late-stubs.py` read a remaining draft branch as an unfinished day. (4) Record each stub's commit time in the composed journal: more code in compose and a new format, where a tag keeps the real commits.
+
+**The cost.** One extra push per compose and one tag per composed day in the private journal repo, which a fresh clone fetches. A stub committed only to another machine's unpushed branch is still invisible, so a coordinator that finds nothing still asks.
+
+**References:** [dev-env#1661](https://github.com/brownm09/dev-env/issues/1661).
