@@ -458,8 +458,10 @@ class EndToEnd(unittest.TestCase):
         for form in SCRATCH_FORMS:
             text = text.replace(form, _posix(self.scratch))
         text = text.replace("YYYY-MM-DD", DATE)
+        # The fixture's own folders can sit under the real home, so drop them before looking for it.
+        leftover = text.replace(_posix(self.shared), "").replace(_posix(self.scratch), "")
         for form in SHARED_FORMS + SCRATCH_FORMS + ("C:/Users/brown",):
-            self.assertNotIn(form, text, "a real home path survived substitution")
+            self.assertNotIn(form, leftover, "a real home path survived substitution")
         return text
 
     def _bash(self, block):
