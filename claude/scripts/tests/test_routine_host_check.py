@@ -25,7 +25,7 @@ spec.loader.exec_module(rhc)
 
 HOST_ROUTINES = ("daily-journal-compose", "biweekly-retro", "weekly-memory-audit",
                  "retro-chain-backstop", "reconcile-project-board", "nightly-cover-letters",
-                 "prune-closed-tile-shards")
+                 "prune-closed-tile-shards", "flaky-test-check")
 EVERY_MACHINE = ("prune-stale-worktrees", "reclaim-worktree-disk", "pc-health-daily-check",
                  "pc-health-weekly-analysis", "nightly-research")
 COMMAND = "py -3 ~/.claude/scripts/routine-host-check.py"
