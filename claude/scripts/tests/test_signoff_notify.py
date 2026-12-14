@@ -142,6 +142,21 @@ class Toast(unittest.TestCase):
         self.assertEqual(shown, [(sn.tag_for(URL), sn.GROUP)] * 2)
         self.assertLessEqual(len(sn.tag_for(URL)), 64)
 
+    def test_held_toast_is_logged_as_held_not_failed(self):
+        logged = []
+        orig_show, orig_log = sn._toast.show, sn.log
+        sn.log = logged.append
+        try:
+            sn._toast.show = lambda xml, tag="", group="", runner=None: (False, "held: Remote Desktop window in front (mstsc.exe)")
+            self.assertFalse(sn.default_toaster("t", URL))
+            sn._toast.show = lambda xml, tag="", group="", runner=None: (False, "boom")
+            sn.default_toaster("t", URL)
+        finally:
+            sn._toast.show, sn.log = orig_show, orig_log
+        self.assertIn("held: Remote Desktop", logged[0])
+        self.assertNotIn("failed", logged[0])
+        self.assertIn("toast failed", logged[1])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

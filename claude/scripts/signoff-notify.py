@@ -112,7 +112,7 @@ def toast_for(title: str, url: str, environ=None) -> str:
 def default_toaster(title: str, url: str) -> bool:
     ok, err = _toast.show(toast_for(title, url), tag=tag_for(url), group=GROUP)
     if not ok:
-        log(f"toast failed for {url}: {err}")
+        log(f"toast {err} for {url}" if err.startswith("held:") else f"toast failed for {url}: {err}")
     return ok
 
 

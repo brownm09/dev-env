@@ -67,6 +67,18 @@ Alternatives rejected:
 4. **A self-hosted ntfy server.** The most control, but it means a public endpoint to run and Android delivery to configure.
 5. **A long-running subscriber instead of polling on the tick.** It would approve within seconds, but it's another process to register and keep alive, for a gate that waits minutes to hours.
 
+## Addendum (2026-12-14): held while a Remote Desktop window is in front ([#1679](https://github.com/brownm09/dev-env/issues/1679))
+
+The `reminder` scenario chosen above also gets through Do Not Disturb, because Windows lets reminders through it by default ([Notifications and Do Not Disturb in Windows](https://support.microsoft.com/windows/8942c744-6198-fe56-4639-34320cf9444e)). On LETHEON the toasts from this notifier and from `signoff-notify.py` popped up over a Remote Desktop Connection window the user was working in.
+
+**`_toast.show`, which both notifiers use, now holds a toast while the foreground window belongs to `mstsc.exe` or `msrdc.exe`.** It shows nothing and returns `(False, "held: ...")`. This notifier already retries a toast that wasn't shown on its next tick, with the nonce already issued, and `signoff-notify.py` repeats every 2 minutes, so the toast appears once the user switches away. The test is the foreground window, not whether a Remote Desktop client is running: the user keeps one open for days. **When [`SHQueryUserNotificationState`](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shquerynotificationstate) reports anything but `QUNS_ACCEPTS_NOTIFICATIONS`,** such as a full-screen app or quiet time, a toast goes out without the `reminder` scenario, so Do Not Disturb holds it in the notification center. Either check that fails shows the toast as before, because a missed approval costs more than one interruption.
+
+Alternatives rejected:
+
+1. **A watcher that turns all Windows notifications off while a Remote Desktop client runs.** Windows has no documented switch for Do Not Disturb, and the registry values people use for it are [reported not to work](https://techcommunity.microsoft.com/discussions/microsoft-intune/how-to-centrally-switch-off-focus-assist--do-not-disturb/4336507).
+2. **Settings only:** the full-screen Do Not Disturb rule and unticking "Show reminders". That stops every reminder getting through Do Not Disturb, and does nothing for a windowed Remote Desktop session.
+3. **Drop the `reminder` scenario everywhere.** The toast would then time out off the screen while a deploy waits, the failure the scenario was chosen to prevent.
+
 ## References
 
 - GitHub Docs, [Reviewing deployments](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments)

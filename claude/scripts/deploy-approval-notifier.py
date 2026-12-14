@@ -193,7 +193,7 @@ def run_url(repo: str, run_id: int) -> str:
 def show_toast(xml: str, runner=run) -> bool:
     ok, err = _toast.show(xml, runner=runner)
     if not ok:
-        log(f"toast failed: {err}")
+        log(f"toast {err}" if err.startswith("held:") else f"toast failed: {err}")
     return ok
 
 
