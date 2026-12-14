@@ -53,3 +53,15 @@ This work started from [an article on Portal and the shunt plugin](https://engin
 - **Leave it to inheritance alone.** A session that was itself started on another model passes that model on, which is the uneven result the user reported.
 
 **Consequences.** Started sessions use Opus rates, drawn from the subscription's plan limit. Revert by removing the sentence from `## Model Selection`.
+
+## Amendment 2 (2026-12-13) — the `model` seed is `opus`, because started sessions start on it
+
+**Context.** After Amendment 1, children were still starting on Sonnet. "Workout editing and accessibility batch" runs on `claude-opus-5-5`, but every child it started on 2026-12-13 began on Sonnet and had to be switched. The app reports the user settings `model` as the default for new sessions (`settings_default_model: sonnet`). Two earlier claims here were wrong: decision 4's "it only affects terminal sessions", and Amendment 1's "omitting it inherits the caller's". A session started with `start_session` and no `model` starts on the settings `model`, not on its parent's model ([dev-env#1666](https://github.com/brownm09/dev-env/issues/1666)).
+
+**Decision.** Seed `model: opus` in `claude/settings.shared.json`. `model` is a seed key, so the sync never changes an existing value. Each machine gets a one-time edit of `~/.claude/settings.json`, with a backup taken first. Amendment 1's `get_session` check and `set_session_model` switch stay as a backstop. Decision 2 (subagents default to Sonnet) is unchanged.
+
+**Alternatives rejected.**
+- **Remove the `model` key.** The built-in default depends on the plan and can change. Seed keys are never deleted, so removing it here wouldn't change any live file either.
+- **Rely on the backstop alone.** The child's first turn still runs on Sonnet before the parent switches it.
+
+**Consequences.** Terminal `claude` sessions started without `--model` also run on Opus, which uses more of the subscription's plan limit. To undo it, revert the seed, then restore `model` in each live file from its backup.
