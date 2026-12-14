@@ -65,3 +65,15 @@ This work started from [an article on Portal and the shunt plugin](https://engin
 - **Rely on the backstop alone.** The child's first turn still runs on Sonnet before the parent switches it.
 
 **Consequences.** Terminal `claude` sessions started without `--model` also run on Opus, which uses more of the subscription's plan limit. To undo it, revert the seed, then restore `model` in each live file from its backup.
+
+## Amendment 3 (2026-12-14) — pass `model` to `start_session`, because an omitted one means the subagent model
+
+**Context.** Amendment 2's cause was wrong. After it merged and `~/.claude/settings.json` on ANGSTROM-B read `"model": "opus"`, six sessions started from an Opus coordinator without a `model` argument (lifting-logbook #2262, #2171, #2324, #2283, #2326 and #2270) all began on `claude-sonnet-5-5`, and each `start_session` result said it ran on "the configured subagent model". The tool's own description says the same: omit `model` "for yours, or the user's cheaper subagent model", and a model "same family or cheaper than yours" is accepted, anything higher ignored. So an omitted `model` starts the child on `env.CLAUDE_CODE_SUBAGENT_MODEL` (`sonnet`, decision 2), not on the settings `model` and not on the parent's model. Amendment 1 was also wrong that the parameter "can only lower the model": it accepts the caller's own model. A throwaway session started from an Opus session with `model: "claude-opus-5-5"` reported `claude-opus-5-5` through `get_session` half a second after it was created, before its first turn ([dev-env#1674](https://github.com/brownm09/dev-env/issues/1674)).
+
+**Decision.** `## Model Selection` tells a session to pass `model: "claude-opus-5-5"`, the current Opus id, on every `start_session` call. The `get_session` check and `set_session_model` switch stay as a backstop, for a parent that isn't on Opus itself and so can't name it. Decision 2 (subagents default to Sonnet) is unchanged. The `model: opus` seed from Amendment 2 stays: it doesn't govern started sessions, but it does set the model of a terminal `claude` session started without `--model`, which the user also wants on Opus, and reverting it would need another one-time edit on every machine to undo a value that is now right.
+
+**Alternatives rejected.**
+- **Set `CLAUDE_CODE_SUBAGENT_MODEL` to `opus`.** Every subagent nothing else assigns would move to Opus too, reversing decision 2 and raising the cost of the subagents that were about 15% of spend.
+- **Revert the `model` seed to `sonnet`.** It would send terminal sessions back to Sonnet for no gain here, since started sessions never read it.
+
+**Consequences.** A session that names the model in its brief gets an Opus child from the first turn. The id is pinned in `## Model Selection`, so a new Opus release needs a one-line edit there; an older id still starts an older Opus model rather than Sonnet. Revert by removing the clause from `## Model Selection`.
