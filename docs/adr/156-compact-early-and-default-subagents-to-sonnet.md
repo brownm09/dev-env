@@ -76,4 +76,4 @@ This work started from [an article on Portal and the shunt plugin](https://engin
 - **Set `CLAUDE_CODE_SUBAGENT_MODEL` to `opus`.** Every subagent nothing else assigns would move to Opus too, reversing decision 2 and raising the cost of the subagents that were about 15% of spend.
 - **Revert the `model` seed to `sonnet`.** It would send terminal sessions back to Sonnet for no gain here, since started sessions never read it.
 
-**Consequences.** A session that names the model in its brief gets an Opus child from the first turn. The id is pinned in `## Model Selection`, so a new Opus release needs a one-line edit there. What an outdated id does is untested; the `get_session` backstop catches a child that doesn't start on Opus. Revert by removing the clause from `## Model Selection`.
+**Consequences.** A session that passes the model to `start_session` gets an Opus child from the first turn. The id is pinned in `## Model Selection`, so a new Opus release needs a one-line edit there. What an outdated id does is untested; the `get_session` backstop catches a child that doesn't start on Opus. Revert by removing the clause from `## Model Selection`.
