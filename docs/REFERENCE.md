@@ -917,6 +917,31 @@ a post-merge step.
 
 ---
 
+### flaky-test-check
+
+**Schedule:** daily at 07:30 local, on the routine host. **Source:** `claude/routines/flaky-test-check/SKILL.md`.
+
+The daily backstop for the *Flaky tests come first* rule ([Detail](#detail-flaky-tests-first)). For
+each repo in its table, the routine:
+
+- lists the open flaky-test issues: those labelled `flaky-test`, plus title matches it confirms by
+  reading the issue;
+- lists the `merge_group` runs that failed since yesterday, with their failing test files, whether
+  each PR merged later and the issue covering each failure. This part is report-only: it files nothing.
+- appends every unclaimed flaky issue to the repo's card queue as a `Flaky:` row. Unclaimed means
+  no queue row names it and no open PR does.
+
+It then claims at most one flaky row, using the Started-cell protocol it shares with
+`overnight-card-queue` (dev-env#1672), and works that row to a reviewed PR in a worktree. It
+never merges, and it posts only the `/signoff` readout. A repo with no coordinator queue gets its
+own queue file under `~/.claude/routine-findings/flaky-test-check/`. The run reports everything in
+one push. The live task reads this canonical file at run time and falls back to an embedded copy
+(dev-env#344).
+
+**Origin:** dev-env#1678. [ADR-180](adr/180-flaky-tests-first.md)
+
+---
+
 ### pc-health-daily-check and pc-health-weekly-analysis
 
 **Schedule:** `30 5 * * *` (daily check, 05:30 local) and `0 6 * * 6` (weekly analysis, Saturday
@@ -1318,7 +1343,7 @@ every machine know its name.
 
 | # | Item | On the second machine |
 |---|---|---|
-| 1 | Scheduled routines | Register only the routines the README's Routines table marks *every machine*: `prune-stale-worktrees` and `reclaim-worktree-disk`, which clean that machine's own worktrees, and the two `pc-health-*` routines, which check that PC (`nightly-research` writes the local-only `research-notes` repo, so it goes only where that repo is). Keep the shared-state routines — `daily-journal-compose`, `biweekly-retro`, `weekly-memory-audit`, `retro-chain-backstop`, `reconcile-project-board`, `nightly-cover-letters`, `prune-closed-tile-shards` — on the routine host, the one machine whose `~/.claude/machine.json` holds `{"routine_host": true}`: every lock they take is a local file, so two registrations would double-run them. Each starts with `routine-host-check.py` and stops itself anywhere else ([ADR-178](adr/178-two-machine-operation.md), [dev-env#1110](https://github.com/brownm09/dev-env/issues/1110)). To move the host here, see [Routines](#routines) → Routine host. |
+| 1 | Scheduled routines | Register only the routines the README's Routines table marks *every machine*: `prune-stale-worktrees` and `reclaim-worktree-disk`, which clean that machine's own worktrees, and the two `pc-health-*` routines, which check that PC (`nightly-research` writes the local-only `research-notes` repo, so it goes only where that repo is). Keep the shared-state routines — `daily-journal-compose`, `biweekly-retro`, `weekly-memory-audit`, `retro-chain-backstop`, `reconcile-project-board`, `nightly-cover-letters`, `prune-closed-tile-shards`, `flaky-test-check` — on the routine host, the one machine whose `~/.claude/machine.json` holds `{"routine_host": true}`: every lock they take is a local file, so two registrations would double-run them. Each starts with `routine-host-check.py` and stops itself anywhere else ([ADR-178](adr/178-two-machine-operation.md), [dev-env#1110](https://github.com/brownm09/dev-env/issues/1110)). To move the host here, see [Routines](#routines) → Routine host. |
 | 2 | `ClaudeKeepTokenWarm` | Retired, so don't register it ([dev-env#1299](https://github.com/brownm09/dev-env/issues/1299)). Its scripts, `keep-token-warm.ps1` and `register-keep-token-warm.ps1`, are gone. A machine still holding the task can remove it with `Unregister-ScheduledTask -TaskName ClaudeKeepTokenWarm -Confirm:$false`. That needs no backup under [ADR-079](adr/079-backup-restore-convention.md): the task holds only what its registration script wrote, and reverting the PR that removed the script restores both. |
 | 3 | Auto-memory | Not shared, and the weekly memory audit only sees the machine it runs on. Durable rules belong in `CLAUDE.md` regardless ([ADR-038](adr/038-durable-preferences-documented-in-repo.md)). |
 | 4 | `merge-queue.md`, baseline-test snapshots, the project-item cache | Local. A branch started on one machine has no baseline snapshot on the other. |
@@ -2641,6 +2666,15 @@ If any `new` failures appear, do **not** open the PR — fix them first. The scr
 A PR that adds new failures or lists no PR-body justification for outstanding `preexisting-touched` entries is not mergeable.
 
 **Scope note.** The first implementation supports Jest only. Pytest, Go `testing`, and Rust have different JSON output formats and each needs its own parser — a clean run in a non-Jest repo is not evidence the policy applies. The opt-in flag should stay off in repos whose test runners are not yet supported.
+
+### Detail: Flaky tests first
+
+A flaky test passes and fails on the same code. On 2026-12-14 in lifting-logbook, one flaky test (LiftCombobox, #2171) dropped at least three PRs from the merge queue before a session fixed it. That repo had 15 open flaky-test issues at the time, some dating from July. Each had been logged as "pre-existing, tracked by #N", as ADR-167 allows, and then left alone. ADR-167 makes sure every flake has an issue. This rule makes sure that issue gets worked on. The owner asked for it as a global rule, with a daily check behind it ([dev-env#1678](https://github.com/brownm09/dev-env/issues/1678), [ADR-180](adr/180-flaky-tests-first.md)).
+
+- **A session that hits a flake** searches open and closed issues first (*Check for an existing issue before filing a new one*). If it finds none, it files one, labelled `flaky-test`; create the label in the repo if it's missing. It names the issue in its PR body (ADR-167) and in its report to the session that started it.
+- **A coordinating session** (a manager, or any session with a card queue) collects the flaky-test issues and cards its descendants file or propose. It puts them at the front of its queue with a `Flaky:` prefix on the Card cell, and starts them before any feature card.
+- **The shared claim protocol.** A card queue is a markdown table with the columns `# | Card | task_id | Started`. A row is free only when its Started cell is exactly `no`. A runner claims a row by setting that cell to `<runner> in progress, <YYYY-MM-DD HH:MM>`, then re-reads the file to confirm the claim is still there. When it finishes, it writes the outcome into the same cell. `overnight-card-queue` ([dev-env#1672](https://github.com/brownm09/dev-env/issues/1672)), `flaky-test-check` and coordinator turns all follow this protocol, so no two of them start the same card.
+- **The daily backstop** is the `flaky-test-check` routine ([Routines](#flaky-test-check)). It lists open flaky-test issues and the previous day's failed merge-queue runs, queues anything unclaimed, and works at most one flaky row to a reviewed PR. It never merges.
 
 ### Detail: Machine-wide test slots
 

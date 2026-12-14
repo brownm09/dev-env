@@ -303,6 +303,7 @@ This policy guards against *inherited red state*: tests already failing when the
 - **Rule 1: baseline at branch creation.** Opt in with `"baseline_test_failure_tracking": true` in `.claude/hook-config.json` (Jest only; `"test_command"` overrides `npx jest --json --silent`). `new-branch <name>` then snapshots automatically; raw `git checkout -b` skips it and the pre-PR hook flags that.
 - **Rule 2: fix-on-touch.** A failure in a file this branch modified gets fixed inline if it's about 20 lines or 15 minutes; otherwise file an issue and reference it in the PR body. Failures in untouched files don't block, but each cites its open tracking issue in the PR body (ADR-167).
 - **Rule 3: pre-PR diff (required before `gh pr create`).** Run `baseline-tests diff` from the repo root. Any **new** failure blocks the PR (exit 1). A PR with new failures, or with no PR-body note for outstanding touched-file failures, is not mergeable.
+- **Flaky tests come first.** Hit one: find or file its issue (label `flaky-test`) and report it upward. A coordinator puts its descendants' flaky-test issues and cards first in its queue and starts them before feature work. The daily `flaky-test-check` routine backs this up. [Detail](../docs/REFERENCE.md#detail-flaky-tests-first), [ADR-180](../docs/adr/180-flaky-tests-first.md)
 
 ### Privilege-restricted test defaults
 
