@@ -179,7 +179,9 @@ compute a set difference across every item, which structurally requires fetching
   directory during a test and confirming the script still succeeds (see
   `claude/scripts/tests/test-get-project-item.sh`'s Test 0) — and the same test file's `skip()` can
   no longer discard a Test 0 failure, so this proof actually gates the file's own CI run (which has
-  no `gh` token and would otherwise skip straight past it).
+  no `gh` token and would otherwise skip straight past it). *(2026-12-15, dev-env#1685: the live
+  lookups and `skip()` moved to `test-get-project-item-live.sh`. `test-get-project-item.sh` now holds
+  only hermetic tests and never skips, so Test 0 still gates CI.)*
 - A cached ID that stops working (the underlying board item was removed) self-heals on the next
   use instead of being served forever: the consumer that discovers the failure evicts the entry.
 - One new shared-module test file, `claude/scripts/tests/test_gh_project.py` (Testing index item

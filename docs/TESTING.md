@@ -40,7 +40,9 @@ For a one-line navigational map of the older tests, see
    both heads (dev-env#1205). It also asserts the merge-base warning stays quiet on an
    engineering-journal `draft/YYYY-MM-DD` push behind `origin/main` and still fires, from the same
    fixture, on a non-draft journal branch and on a draft-named branch in another repo (dev-env#1272),
-   and that it stays quiet on a tag push, such as `/journal-compose`'s `composed/*` tag (dev-env#1661):
+   and that it stays quiet on a tag push, such as `/journal-compose`'s `composed/*` tag (dev-env#1661).
+   The fixture repo is built once and copied, and scenarios run four at a time through `_cases.sh`
+   (dev-env#1685):
 
    ```bash
    bash claude/hooks/tests/test-pre-push-lockfile.sh
@@ -63,15 +65,16 @@ For a one-line navigational map of the older tests, see
 
 6. **`get-project-item.sh` smoke test** — required when changing `claude/scripts/get-project-item.sh`.
    Actually *runs* the script (which `bash -n` cannot — #334 parsed cleanly yet failed at runtime).
-   The first half is hermetic and runs in CI: a cache hit makes no `gh` call, and a stub `gh` on `PATH`
+   The test is two files, since together they came within seconds of the runner's limit on a busy
+   machine (dev-env#1685). `test-get-project-item.sh` is hermetic and runs in CI: a cache hit makes no `gh` call, and a stub `gh` on `PATH`
    pins the cache-miss lookup — it picks the item on the wanted board by number and owner, including
    past a null element and an error about another board, reports `no item found` (exit 1) for another
    owner's same-numbered board, a `NOT_FOUND` response or no board at all, writes nothing to the cache
    on a no-match, and exits 2 with gh's own message on any other failure. Those stubs exit 1, as gh does
    for a rate limit, so a failed lookup can't pass for an absent item by exit code alone. The stubs need
-   no scratch directory, since the response reaches node on stdin. The second half is live: a known issue and a known PR resolve to
+   no scratch directory, since the response reaches node on stdin. `test-get-project-item-live.sh` is live: a known issue and a known PR resolve to
    `PVTI_` ids, a nonexistent issue and an issue on another board only exit 1 (with a control showing
-   that issue does resolve on its real board). The live half SKIPs
+   that issue does resolve on its real board). It SKIPs
    (exit 0) when `gh` is unauthenticated/offline, so it is a local pre-PR check, not a CI gate.
    It also SKIPs when a live lookup fails on the GraphQL rate limit after the preflight passed
    (gh's message contains `rate limit`), since the budget is shared and the board workflow can spend
@@ -80,11 +83,12 @@ For a one-line navigational map of the older tests, see
    **GraphQL cost per run: 6 points** — the preflight plus 5 lookups, each one query at 1 point
    (counted with a logging `gh` shim; each query priced with `rateLimit(dryRun: true)`). Before
    dev-env#1246 each lookup forced a full-board fetch, about 2,022 points per run, which is what
-   exhausted the shared budget on 2026-11-05 (dev-env#1238). This file runs in every
+   exhausted the shared budget on 2026-11-05 (dev-env#1238). The live file runs in every
    `run-hook-tests.py` pass, so keep live lookups few.
 
    ```bash
    bash claude/scripts/tests/test-get-project-item.sh
+   bash claude/scripts/tests/test-get-project-item-live.sh
    ```
 
 7. **shellcheck gate** — recommended when changing any shell script. Blocking at `--severity=warning`,
@@ -986,6 +990,14 @@ For a one-line navigational map of the older tests, see
     act on the template. Building it fresh cost about 1.8 seconds and 12 git launches each time, and
     the file builds about 30: this cut its run from 138 to about 70 seconds against the runner's
     300-second limit ([dev-env#1415](https://github.com/brownm09/dev-env/issues/1415)).
+
+    Run time under load ([dev-env#1633](https://github.com/brownm09/dev-env/issues/1633)): after
+    #1415 the file still timed out at 300 and 900 s on a loaded machine, because its 25 real-repo cases
+    launched the script and git one after another. The 21 that patch nothing in-process, listed in
+    `_POOLED`, now run four at a time on a thread pool once the templates are built, and report in list
+    order. The cases that patch `subprocess.run`, `sys.stdout` or `sys.argv`, including the four that
+    call `run_main_failing_on`, run alone before the pool starts. A new real-repo case joins `_POOLED`
+    only if it patches nothing.
 
     Also required when changing `claude/scripts/_default_branch.py`. In `--scan-dir` mode, a `git fetch`
     or `ls-remote` that raises `subprocess.TimeoutExpired`, and any other exception from one repo, must
@@ -3633,8 +3645,9 @@ For a one-line navigational map of the older tests, see
     carries no `2>/dev/null`, so it never trips, which is what makes a static lint viable here where
     ADR-117 rejected a `PreToolUse` hook. Comments (`#`) and Markdown blockquotes (`>`) are stripped
     before matching, so a file may *document* the hazard — `claude/skills/review/SKILL.md` and
-    `claude/CLAUDE.md` both do, at length — without being flagged. Pure offline file parse (no
-    subprocess beyond `git ls-files`, no network); auto-discovered by `run-hook-tests.py`, so it
+    `claude/CLAUDE.md` both do, at length — without being flagged. One `git grep` searches every file, since two `grep`
+    launches per file ran it past the runner's limit on a busy machine (dev-env#1685), and a
+    `git grep` error fails the lint rather than reading as clean. No network; auto-discovered by `run-hook-tests.py`, so it
     gates CI on every PR. Exit 1 on any offender, with the offending file and real line numbers.
 
     ```bash
@@ -4679,7 +4692,7 @@ For a one-line navigational map of the older tests, see
     coordinator composing the journal) are **not** exercised offline — the dry run below stands in for
     them.
 
-    94 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
+    104 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
     `core.hooksPath` to an empty directory and `commit.gpgsign` off so a developer's global git setup
     cannot reach them (dev-env's own global `pre-push` hook calls `gh` for a past `draft/` branch pushed
     to a remote whose URL contains "engineering-journal" — exactly what the end-to-end fixture does when
@@ -4987,10 +5000,14 @@ For a one-line navigational map of the older tests, see
 
     Run time under load ([dev-env#1681](https://github.com/brownm09/dev-env/issues/1681)): the linked
     worktree from `git_worktree()` is built once and copied per test, with the paths naming the template
-    rewritten, which saves about 55 of the file's 125 git launches. Most of what is left is file I/O:
-    each of the 94 cases without git writes and deletes a small fixture tree, at about 3 ms per `open`
-    when the machine is idle, and most of them redirect the process-wide stdout, so they can't share a
-    thread pool.
+    rewritten, which saves about 55 of the file's 125 git launches. The cases
+    without git share one fixture tree that `worktree()` resets after each case instead of writing and
+    deleting it 109 times ([dev-env#1684](https://github.com/brownm09/dev-env/issues/1684)): the reset
+    removes what a case added and rewrites what it changed, told by size and a fixed old modification
+    time, so unchanged files are never opened. A tree that can't be reset is discarded. Most of these
+    cases redirect the process-wide stdout, so they can't share a thread pool. About three quarters of
+    the run is the 55 `git` and `bash` launches that remain, the two end-to-end cases' skill blocks above
+    all: measure those first if the file needs to be faster still.
 
     ```bash
     py -3 claude/scripts/tests/test_journal_compose_meta.py

@@ -55,31 +55,50 @@ cd "$REPO_ROOT"
 # invisible to it — which is precisely how this gate passed locally while failing in
 # CI on its first run: it was still untracked when tested. Verify any change to this
 # file with the file staged (`git add -N`), never from a clean working tree.
-mapfile -t FILES < <(
-  git ls-files -- 'claude/**' ':(exclude)claude/scripts/tests/**' ':(exclude)claude/hooks/tests/**' | sort -u
-)
+PATHSPEC=('claude/**' ':(exclude)claude/scripts/tests/**' ':(exclude)claude/hooks/tests/**')
+mapfile -t FILES < <(git ls-files -- "${PATHSPEC[@]}")
 
-OFFENDERS=0
-for f in "${FILES[@]}"; do
-  [ -f "$f" ] || continue
+# One search over every file, not one per file: at two greps a file this lint launched
+# about 390 processes and ran past the runner's limit on a busy machine (dev-env#1685).
+# git grep reads the same tracked files from the work tree. It exits 1 for no match and
+# higher for an error, which must not read as clean. The flags pin the line format against
+# the user's git config, and --text prints hits in a file git takes for binary. The C locale
+# makes any byte match `.` below, so a line that isn't valid UTF-8 still parses.
+export LC_ALL=C
+RC=0
+HITS=$(git grep --no-color --no-column --text -nE 'git[[:space:]]+show[^|;&]*2>[[:space:]]*/dev/null' -- "${PATHSPEC[@]}") || RC=$?
+if [ "$RC" -gt 1 ]; then
+  echo "remote-read-hygiene: git grep failed (exit $RC)." >&2
+  exit 1
+fi
 
-  # Real line numbers preserved: grep -n on the file, then drop full-line comments
-  # (`#` for sh/python, `>` for markdown blockquote prose) so a file may document
-  # the hazard without being flagged.
-  hits=$(grep -nE 'git[[:space:]]+show[^|;&]*2>[[:space:]]*/dev/null' "$f" \
-           | grep -vE '^[0-9]+:[[:space:]]*[#>]' || true)
-
-  if [ -n "$hits" ]; then
-    OFFENDERS=$((OFFENDERS + 1))
-    {
-      echo "OFFENDER: $f"
-      echo "  pairs 'git show' with 2>/dev/null (dev-env#602 / #877 class):"
-      echo "$hits" | sed 's/^/    /'
-      echo "  Fix: drop the 2>/dev/null and prefix MSYS_NO_PATHCONV=1, or read the blob via"
-      echo "       gh api \"repos/<OWNER>/<REPO>/contents/<path>?ref=<ref>\" -H \"Accept: application/vnd.github.raw\""
-      echo "       and classify by exit status + stderr text, never by stdout emptiness."
-    } >&2
+COMMENT='^[[:space:]]*[#>]'
+PATHS=()   # offending files, in the path order git grep prints
+declare -A OFFENDING=()
+while IFS= read -r hit; do
+  [ -n "$hit" ] || continue   # no hits at all reads as one empty line
+  # <path>:<line number>:<text>. Full-line comments are dropped (`#` for sh/python, `>`
+  # for markdown blockquote prose) so a file may document the hazard without being flagged.
+  if ! [[ "$hit" =~ ^([^:]+):([0-9]+:(.*))$ ]]; then
+    echo "remote-read-hygiene: can't read this git grep line: $hit" >&2
+    exit 1
   fi
+  f=${BASH_REMATCH[1]} numbered=${BASH_REMATCH[2]} text=${BASH_REMATCH[3]}
+  [[ "$text" =~ $COMMENT ]] && continue
+  [ -n "${OFFENDING[$f]:-}" ] || PATHS+=("$f")
+  OFFENDING[$f]+="    $numbered"$'\n'
+done <<< "$HITS"
+
+OFFENDERS=${#PATHS[@]}
+for f in ${PATHS+"${PATHS[@]}"}; do
+  {
+    echo "OFFENDER: $f"
+    echo "  pairs 'git show' with 2>/dev/null (dev-env#602 / #877 class):"
+    printf '%s' "${OFFENDING[$f]}"
+    echo "  Fix: drop the 2>/dev/null and prefix MSYS_NO_PATHCONV=1, or read the blob via"
+    echo "       gh api \"repos/<OWNER>/<REPO>/contents/<path>?ref=<ref>\" -H \"Accept: application/vnd.github.raw\""
+    echo "       and classify by exit status + stderr text, never by stdout emptiness."
+  } >&2
 done
 
 if [ "$OFFENDERS" -gt 0 ]; then

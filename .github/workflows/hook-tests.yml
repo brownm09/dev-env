@@ -14,7 +14,7 @@ on:
     branches: [main]
 
 # Least privilege: read-only, and deliberately NO gh token in the job env. The
-# network-dependent gates (test-get-project-item.sh) and, on the Windows job, the
+# network-dependent gate (test-get-project-item-live.sh) and, on the Windows job, the
 # shellcheck gate then self-SKIP (exit 0 with a "SKIP:" line) rather than run --
 # the runner reports those as non-failing environment skips. The Linux job runs
 # the shellcheck gate (dev-env#1062).
