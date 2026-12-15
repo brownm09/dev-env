@@ -14,9 +14,10 @@ socket at startup, so a backend started from a session crashes on the next
 start. The same file deletes normally from a process Task Scheduler started.
 Measured 2026-11-06 (ADR-158); the redirection mechanism itself isn't proven.
 
-A check that fails reads as the state that destroys nothing (ADR-158): an engine
-check that times out is "unknown" and the watchdog acts on nothing, a tasklist
-that fails reads as running, and a container count that fails reads as one.
+A check that fails reads as the state that destroys nothing (ADR-158): a tasklist
+that fails reads as running, and a container count that fails reads as one. An engine
+check that times out is "unknown" and stops nothing by itself, but time without an
+answer counts toward WEDGE_SECONDS however the check fails (dev-env#1683).
 
 State lives in `_hookutil.SCRATCH/docker-lifecycle/`:
   started-by-session   Marker: a session started this engine, so it may be
@@ -61,6 +62,11 @@ START_TIMEOUT_SECONDS = 150
 # A tray with no backend is the first seconds of a launch. One the watchdog has seen for
 # this long isn't launching any more.
 ORPHAN_TRAY_SECONDS = 60
+# The last engine check before a stop, so an engine that is only slow isn't stopped, and
+# how long to wait for a stopped backend to exit. Both judgments (dev-env#1683).
+CONFIRM_TIMEOUT_SECONDS = 60
+EXIT_WAIT_SECONDS = 60
+EXIT_POLL_SECONDS = 3
 ENGINE_SEEN_SECONDS = 60
 SAME_BOOT_SECONDS = 120
 LOG_MAX_BYTES = 1_000_000
@@ -74,6 +80,7 @@ REGISTER_HINT = (
 DOCKER = ["docker", "--context", "desktop-linux"]
 BACKEND_IMAGE = "com.docker.backend.exe"
 TRAY_IMAGE = "Docker Desktop.exe"
+BUILD_IMAGE = "com.docker.build.exe"
 
 IO_REPARSE_TAG_AF_UNIX = 0x80000023
 DIR_OVERRIDE_ENV = "DOCKER_LIFECYCLE_DIR_OVERRIDE"
@@ -215,12 +222,11 @@ def process_created(pid: int) -> Optional[float]:
         kernel32.CloseHandle(handle)
 
 
-def silent_since_backend_start(now: float, runner: Runner = run) -> Optional[float]:
-    """Seconds the running backend has gone without the engine answering once since
-    it started. None when that isn't known for certain: no backend, a process that
-    can't be read, or an answer recorded since the oldest backend process started.
-    The age runs from the newest backend process, so both readings err towards
-    leaving Docker alone."""
+def unanswered_for(now: float, runner: Runner = run) -> Optional[float]:
+    """Seconds the running backend has gone without an engine answer. None when that
+    isn't known for certain: no backend, or a process that can't be read. Counted from
+    the newest backend process, or, if the engine has answered since the oldest one
+    started, from the first unanswered check after that answer."""
     pids = backend_pids(runner)
     if not pids:
         return None
@@ -229,18 +235,18 @@ def silent_since_backend_start(now: float, runner: Runner = run) -> Optional[flo
         return None
     seen = _mtime(_path("engine-seen"))
     if seen is not None and seen >= min(created):
-        return None
+        return unhealthy_for(now, True)
     return now - max(created)
 
 
 # --- Engine and process checks ----------------------------------------------
 
 
-def engine_up(runner: Runner = run) -> Optional[bool]:
+def engine_up(runner: Runner = run, timeout: float = 15) -> Optional[bool]:
     """True when the engine answers, False when it refuses, None when the check
     timed out. While Docker is starting, the same call fails with an HTTP 500, so
     `docker desktop status` isn't used here."""
-    code, out = runner(DOCKER + ["version", "--format", "{{.Server.Version}}"], timeout=15)
+    code, out = runner(DOCKER + ["version", "--format", "{{.Server.Version}}"], timeout=timeout)
     if code == RUN_FAILED:
         return None
     return code == 0 and bool(out.strip())
@@ -268,6 +274,16 @@ def _image_running(image: str, runner: Runner) -> bool:
 
 def backend_running(runner: Runner = run) -> bool:
     return _image_running(BACKEND_IMAGE, runner)
+
+
+def wait_for_backend_exit(runner: Runner = run, clock=time.monotonic, sleep=time.sleep) -> bool:
+    """True once no backend runs, False if one still does after EXIT_WAIT_SECONDS."""
+    deadline = clock() + EXIT_WAIT_SECONDS
+    while backend_running(runner):
+        if clock() >= deadline:
+            return False
+        sleep(EXIT_POLL_SECONDS)
+    return True
 
 
 def backend_pids(runner: Runner = run) -> Optional[set]:
@@ -361,10 +377,13 @@ def cached_hypervisor(boot: float) -> Optional[bool]:
 
 
 def unhealthy_age(now: float) -> float:
-    """Seconds since the watchdog first saw Docker stuck; 0 if it isn't."""
+    """Seconds since the watchdog first saw Docker stuck; 0 if it isn't, or if the
+    engine has answered since, to the watchdog or to a session's hook."""
     with contextlib.suppress(OSError, ValueError):
         with open(_path("unhealthy-since"), encoding="utf-8") as handle:
-            return now - float(handle.read())
+            since = float(handle.read())
+        seen = _mtime(_path("engine-seen"))
+        return 0 if seen is not None and seen > since else now - since
     return 0
 
 
@@ -375,8 +394,9 @@ def unhealthy_for(now: float, unhealthy: bool) -> float:
         with contextlib.suppress(OSError):
             os.remove(path)
         return 0
-    if os.path.exists(path):
-        return unhealthy_age(now)
+    age = unhealthy_age(now)
+    if age > 0:
+        return age
     os.makedirs(state_dir(), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(str(now))
@@ -491,6 +511,19 @@ def free_memory_mb() -> Optional["tuple[int, int]"]:
     if not ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(status)):
         return None
     return status.ullAvailPhys // 2**20, status.ullTotalPhys // 2**20
+
+
+def resources() -> str:
+    """Free memory and disk for a log line. No subprocess, so it answers under load."""
+    memory = disk = None
+    with contextlib.suppress(OSError, AttributeError):
+        memory = free_memory_mb()
+    with contextlib.suppress(OSError):
+        disk = shutil.disk_usage(os.path.expanduser("~")).free
+    return (
+        "free memory " + (f"{memory[0]} MB of {memory[1]} MB" if memory else "unknown")
+        + ", free disk " + (f"{disk / 2**30:.1f} GB" if disk is not None else "unknown")
+    )
 
 
 def _capture_facts(runner: Runner) -> "tuple[str, list]":
