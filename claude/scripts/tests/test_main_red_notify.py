@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
 from unittest import mock
 
@@ -60,10 +61,13 @@ def check(repo):
 class FakeGitHub:
     def __init__(self, repo):
         self.repo, self.results, self.issues, self.next_number = repo, {}, [], 100
+        self._commits, self._ancestry = {}, {}   # a commit id's parent, message and ancestors never change
 
     def commit(self, sha):
-        parents = git(self.repo, "rev-list", "--parents", "-n", "1", sha).split()[1:]
-        return (parents[0] if parents else None), git(self.repo, "log", "-1", "--format=%B", sha)
+        if sha not in self._commits:
+            parents = git(self.repo, "rev-list", "--parents", "-n", "1", sha).split()[1:]
+            self._commits[sha] = (parents[0] if parents else None), git(self.repo, "log", "-1", "--format=%B", sha)
+        return self._commits[sha]
 
     def tip(self):
         return git(self.repo, "rev-parse", "main")
@@ -76,8 +80,10 @@ class FakeGitHub:
                 for i in self.issues if i["state"] == "open"]
 
     def ancestry(self, a, b):
-        return subprocess.run(["git", "-C", self.repo, "merge-base", "--is-ancestor", a, b],
-                              env=_GIT_ENV).returncode == 0
+        if (a, b) not in self._ancestry:
+            self._ancestry[a, b] = subprocess.run(["git", "-C", self.repo, "merge-base", "--is-ancestor", a, b],
+                                                  env=_GIT_ENV).returncode == 0
+        return self._ancestry[a, b]
 
     def create_issue(self, title, body):
         self.next_number += 1
@@ -110,9 +116,44 @@ def commit_on_main(repo, name, text, title):
     return git(repo, "rev-parse", "HEAD")
 
 
-def build_two_branches():
+_TEMPLATES = {}
+
+
+def _copy_of(name, build):
+    """A private copy of a repo built once by build(repo) -> metadata (dev-env#1681).
+
+    Every git launch costs most on a loaded machine, and most tests start from the same few
+    states, so each state is built once and copied. A copy keeps every commit id."""
+    if name not in _TEMPLATES:
+        template = tempfile.mkdtemp(prefix=f"mrn-{name}-")
+        _TEMP_DIRS.append(template)
+        _TEMPLATES[name] = (template, build(template))
+    template, meta = _TEMPLATES[name]
     repo = tempfile.mkdtemp(prefix="mrn-")
     _TEMP_DIRS.append(repo)
+    shutil.copytree(template, repo, dirs_exist_ok=True)
+    return (repo, *meta)
+
+
+def build_two_branches():
+    """main = base, branch pin (A) and branch reword (B) off it, main checked out."""
+    return _copy_of("two-branches", _build_two_branches)
+
+
+def merged_main():
+    """build_two_branches() with A then B squash-merged: returns repo, base, a, b."""
+    return _copy_of("merged", _build_merged)
+
+
+def _build_merged(repo):
+    shutil.copytree(build_two_branches()[0], repo, dirs_exist_ok=True)
+    base = git(repo, "rev-parse", "main")
+    a = squash_merge(repo, "pin", "pin the readout (#1497)")
+    b = squash_merge(repo, "reword", "reword the readout (#1499)")
+    return base, a, b
+
+
+def _build_two_branches(repo):
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.email", "t@example.invalid")
     git(repo, "config", "user.name", "t")
@@ -130,17 +171,15 @@ def build_two_branches():
     git(repo, "commit", "-q", "-am", "reword the readout")
     alone_b = check(repo)
     git(repo, "checkout", "-q", "main")
-    return repo, base, alone_a, alone_b
+    return base, alone_a, alone_b
 
 
 def red_main():
     """main = base, A (#1497, green), B (#1499, red), with B's issue open."""
-    repo, base, _, _ = build_two_branches()
+    repo, base, a, b = merged_main()
     gh = FakeGitHub(repo)
     gh.results[base] = "success"
-    a = squash_merge(repo, "pin", "pin the readout (#1497)")
     gh.results[a] = "success"
-    b = squash_merge(repo, "reword", "reword the readout (#1499)")
     gh.results[b] = "failure"
     assert mrn.run(gh, "failure", b, RUN).startswith("opened")
     return repo, gh, a, b
@@ -173,10 +212,8 @@ def test_two_branches_pass_alone_fail_together_and_the_issue_names_the_second_me
 
 
 def test_parent_still_running_is_named_as_a_possible_cause():
-    repo, base, _, _ = build_two_branches()
+    repo, base, _, b = merged_main()
     gh = FakeGitHub(repo)
-    squash_merge(repo, "pin", "pin the readout (#1497)")
-    b = squash_merge(repo, "reword", "reword the readout (#1499)")
     assert mrn.run(gh, "failure", b, RUN).startswith("opened")   # A's run has not finished
     assert "has not finished its hook-tests run yet" in gh.issues[0]["body"]
     return "a red run whose parent is still running says so"
@@ -203,11 +240,9 @@ def test_late_green_fix_does_not_close_when_a_newer_merge_is_red():
 
 
 def test_late_red_after_the_tip_already_passed_opens_nothing():
-    repo, base, _, _ = build_two_branches()
+    repo, base, _, b = merged_main()
     gh = FakeGitHub(repo)
     gh.results[base] = "success"
-    squash_merge(repo, "pin", "pin the readout (#1497)")
-    b = squash_merge(repo, "reword", "reword the readout (#1499)")
     c = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
     gh.results[c] = "success"
     assert mrn.run(gh, "success", c, RUN).startswith("none:")       # the fix finishes first
@@ -217,10 +252,8 @@ def test_late_red_after_the_tip_already_passed_opens_nothing():
 
 
 def test_red_while_the_tip_is_still_running_opens_then_the_tip_closes():
-    repo, base, _, _ = build_two_branches()
+    repo, base, _, b = merged_main()
     gh = FakeGitHub(repo)
-    squash_merge(repo, "pin", "pin the readout (#1497)")
-    b = squash_merge(repo, "reword", "reword the readout (#1499)")
     c = commit_on_main(repo, "pin.txt", "New wording\n", "fix the pin (#1508)")
     assert mrn.run(gh, "failure", b, RUN).startswith("opened")     # tip C not finished yet
     gh.results[c] = "success"
@@ -248,12 +281,10 @@ def test_dropped_tip_job_green_tip_closes_from_an_older_red_run():
 
 
 def test_dropped_tip_job_red_tip_opens_from_an_older_green_run():
-    repo, base, _, _ = build_two_branches()
+    repo, base, a, b = merged_main()
     gh = FakeGitHub(repo)
     gh.results[base] = "success"
-    a = squash_merge(repo, "pin", "pin the readout (#1497)")
     gh.results[a] = "success"
-    b = squash_merge(repo, "reword", "reword the readout (#1499)")
     gh.results[b] = "failure"          # B's notify job was dropped
     out = mrn.run(gh, "success", a, RUN)
     assert out.startswith("opened"), out
@@ -271,10 +302,8 @@ def test_green_run_waits_while_the_tip_is_pending_or_has_no_run_listed():
         out = mrn.run(gh, "success", a, RUN)
         assert out.startswith("none:") and gh.issues[0]["state"] == "open", (tip_result, out)
         assert not gh.issues[0]["comments"], "no claim that an untested tip passed"
-    repo, base, _, _ = build_two_branches()   # no issue open: a green run must not open one
+    repo, base, a, b = merged_main()   # no issue open: a green run must not open one
     gh = FakeGitHub(repo)
-    a = squash_merge(repo, "pin", "pin the readout (#1497)")
-    squash_merge(repo, "reword", "reword the readout (#1499)")
     assert mrn.run(gh, "success", a, RUN).startswith("none:") and not gh.issues
     return "a green run leaves the decision to a tip whose tests have not finished or are not listed"
 
@@ -397,16 +426,36 @@ def _rm_readonly(func, path, _):
     func(path)
 
 
+def _run_case(t):
+    """Run one test and return (passed, its report line) instead of printing it."""
+    try:
+        return True, f"PASS {t.__name__}: {t()}"
+    except Exception as e:  # report every test, then fail the file
+        return False, f"FAIL {t.__name__}: {type(e).__name__}: {e}"
+
+
+# These patch subprocess.run for the whole process, so they run alone, before the pool starts.
+_SERIAL = {"test_github_class_against_canned_gh_output", "test_pure_helpers"}
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0
     try:
+        results = {t: _run_case(t) for t in tests if t.__name__ in _SERIAL}
+        # The git tests wait mostly on process launches, which overlap well (dev-env#1681). Each
+        # works in its own copy, and the templates are built here, before the pool shares them.
+        try:
+            merged_main()
+        except Exception:  # noqa: BLE001 -- each test that needs it rebuilds it and reports the failure
+            pass
+        with ThreadPoolExecutor(4) as pool:
+            pooled = [t for t in tests if t.__name__ not in _SERIAL]
+            results.update(zip(pooled, pool.map(_run_case, pooled)))
         for t in tests:
-            try:
-                print(f"PASS {t.__name__}: {t()}")
-            except Exception as e:  # report every test, then fail the file
-                failed += 1
-                print(f"FAIL {t.__name__}: {type(e).__name__}: {e}")
+            ok, line = results[t]
+            failed += not ok
+            print(line)
     finally:
         for d in _TEMP_DIRS:
             shutil.rmtree(d, onerror=_rm_readonly)

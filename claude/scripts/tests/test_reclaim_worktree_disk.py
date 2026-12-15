@@ -33,9 +33,10 @@ import sys
 import tempfile
 import types
 import unittest.mock
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from _throwaway_repo import ThrowawayRepo
+from _throwaway_repo import ThrowawayRepo, _template
 
 # tests/ -> scripts/ -> claude/ -> repo root
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -429,6 +430,45 @@ def test_cli_parser_rejects_abbreviation_and_bad_values() -> str:
     return "abbreviations, empty paths, non-finite --min-free-gb and bad liveness windows exit 2"
 
 
+# These patch subprocess.run, os.environ and the std streams for the whole process
+# (run_main_failing_on), so each runs in a process of its own.
+_OWN_PROCESS = {
+    test_error_in_one_worktree_leaves_the_others_handled,
+    test_unencodable_path_on_strict_cp1252_stdout_counts_once,
+}
+# Real-repo cases. Those not in _OWN_PROCESS patch nothing, so they share this process and its
+# templates. A new real-repo case goes in _OWN_PROCESS if it patches anything.
+_POOLED = _OWN_PROCESS | {
+    test_cli_help_changes_nothing,
+    test_cli_rejects_unknown_arguments,
+    test_cli_control_dry_run_keeps_and_plain_run_reclaims,
+    test_real_non_main_default_branch_is_fetched_and_reclaimed,
+    test_is_dirty_does_not_refresh_the_index,
+}
+
+
+def _run_case(case) -> "tuple[bool, list[str]]":
+    """Run one case and return (passed, its report lines) instead of printing them."""
+    name, fn = case
+    try:
+        return True, [f"PASS: {name}", f"      {fn()}"]
+    except AssertionError as e:
+        return False, [f"FAIL: {name}"] + [f"      {line}" for line in str(e).splitlines()]
+    except Exception as e:  # noqa: BLE001
+        return False, [f"ERROR: {name}: {type(e).__name__}: {e}"]
+
+
+def _run_pooled(case) -> "tuple[bool, list[str]]":
+    name, fn = case
+    if fn not in _OWN_PROCESS:
+        return _run_case(case)
+    # Through subprocess.run, which _winsubp wraps when rwd loads, so no console window opens.
+    done = subprocess.run([sys.executable, __file__, fn.__name__], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    lines = (done.stdout + done.stderr).rstrip("\n").splitlines()
+    return done.returncode == 0, lines or [f"ERROR: {name}: exit {done.returncode} with no output"]
+
+
 def main() -> int:
     tests = [
         ("real repo: non-main default branch fetched and reclaimed", test_real_non_main_default_branch_is_fetched_and_reclaimed),
@@ -448,20 +488,23 @@ def main() -> int:
         ("reclaim_worktree dry-run reports, deletes nothing", test_reclaim_worktree_dry_run_reports_without_deleting),
         ("reclaim_worktree deletes only reclaim dirs", test_reclaim_worktree_deletes_only_reclaim_dirs),
     ]
+    if len(sys.argv) > 1:  # one case, run by _run_in_own_process
+        case = next(c for c in tests if c[1].__name__ == sys.argv[1])
+        ok, lines = _run_case(case)
+        print("\n".join(lines))
+        return 0 if ok else 1
+    # The real-repo cases wait mostly on git launches, which overlap well on a busy machine
+    # (dev-env#1681): they run four at a time, longest first, after the serial ones.
+    pooled = sorted((c for c in tests if c[1] in _POOLED), key=lambda c: c[1] not in _OWN_PROCESS)
+    results = {c[1]: _run_case(c) for c in tests if c[1] not in _POOLED}
+    _template("main"), _template("master")  # built once, before the pool shares them
+    with ThreadPoolExecutor(4) as pool:
+        results.update(zip((c[1] for c in pooled), pool.map(_run_pooled, pooled)))
     failed = 0
-    for name, fn in tests:
-        try:
-            detail = fn()
-            print(f"PASS: {name}")
-            print(f"      {detail}")
-        except AssertionError as e:
-            failed += 1
-            print(f"FAIL: {name}")
-            for line in str(e).splitlines():
-                print(f"      {line}")
-        except Exception as e:  # noqa: BLE001
-            failed += 1
-            print(f"ERROR: {name}: {type(e).__name__}: {e}")
+    for _name, fn in tests:
+        ok, lines = results[fn]
+        failed += not ok
+        print("\n".join(lines))
     print()
     print(f"Tests: {len(tests) - failed} passed, 0 skipped, {failed} failed")
     return 1 if failed else 0
