@@ -488,7 +488,7 @@ def main() -> int:
         ("reclaim_worktree dry-run reports, deletes nothing", test_reclaim_worktree_dry_run_reports_without_deleting),
         ("reclaim_worktree deletes only reclaim dirs", test_reclaim_worktree_deletes_only_reclaim_dirs),
     ]
-    if len(sys.argv) > 1:  # one case, run by _run_in_own_process
+    if len(sys.argv) > 1:  # one case, in the child process _run_pooled starts
         case = next(c for c in tests if c[1].__name__ == sys.argv[1])
         ok, lines = _run_case(case)
         print("\n".join(lines))
