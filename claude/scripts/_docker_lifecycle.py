@@ -27,7 +27,8 @@ State lives in `_hookutil.SCRATCH/docker-lifecycle/`:
   leases/<session>     One per session. Its mtime is that session's last
                        `docker` command.
   engine-seen          Its mtime is the last time the hook saw the engine answer.
-  unhealthy-since      First time the watchdog saw a stuck Docker.
+  unhealthy-since      When the current run of unanswered checks began. One check
+                       without an answer writes it; any answer ends the run.
   health.json          Hypervisor result for the current boot.
   watchdog.log         What the watchdog did.
   captures/<stamp>/    Docker's logs and memory and WSL state, saved before each
@@ -59,12 +60,12 @@ CONTAINER_HOLD_SECONDS = 2 * 60 * 60  # Also the user's choice.
 # turned on ran 7.4 minutes with no engine (2026-11-11), and a later one 35 seconds.
 WEDGE_SECONDS = 20 * 60
 START_TIMEOUT_SECONDS = 150
-# A tray with no backend is the first seconds of a launch. One the watchdog has seen for
-# this long isn't launching any more.
-ORPHAN_TRAY_SECONDS = 60
-# The last engine check before a stop, so an engine that is only slow isn't stopped, and
-# how long to wait for a stopped backend to exit. Both judgments (dev-env#1683).
-CONFIRM_TIMEOUT_SECONDS = 60
+# A tray with no backend is a launch under way, or what a crashed one left. With the CPU at
+# 100%, a launch took 9.7 minutes to bring its backend up (2026-12-14 22:42).
+ORPHAN_TRAY_SECONDS = 10 * 60
+# The last look before stopping a backend, so an engine that is only slow isn't stopped,
+# and how long to wait for a stopped Docker to exit. Both judgments (dev-env#1683).
+CONFIRM_SECONDS = 60
 EXIT_WAIT_SECONDS = 60
 EXIT_POLL_SECONDS = 3
 ENGINE_SEEN_SECONDS = 60
@@ -191,6 +192,12 @@ def mark_engine_seen() -> None:
         pass
 
 
+def last_answer() -> Optional[float]:
+    """When the engine last answered the watchdog or a session's hook. Compare two reads
+    to see an answer in between: after a clock change the time itself proves nothing."""
+    return _mtime(_path("engine-seen"))
+
+
 def engine_seen_recently(now: float) -> bool:
     stamp = _mtime(_path("engine-seen"))
     # On Python 3.12 a stamp written this instant can read a fraction of a microsecond
@@ -223,20 +230,32 @@ def process_created(pid: int) -> Optional[float]:
 
 
 def unanswered_for(now: float, runner: Runner = run) -> Optional[float]:
-    """Seconds the running backend has gone without an engine answer. None when that
-    isn't known for certain: no backend, or a process that can't be read. Counted from
-    the newest backend process, or, if the engine has answered since the oldest one
-    started, from the first unanswered check after that answer."""
+    """Call after a check without an answer: it starts the `unhealthy-since` clock if
+    it isn't running. Returns the seconds the running backend has gone without an engine
+    answer, or None when that isn't known for certain: no backend, or a process that
+    can't be read. Counted from the newest backend process, or, if the engine has
+    answered since the oldest one started, from the first unanswered check after that
+    answer."""
     pids = backend_pids(runner)
     if not pids:
         return None
     created = [process_created(pid) for pid in pids]
     if any(stamp is None for stamp in created):
         return None
+    silent = unhealthy_for(now, True)
     seen = _mtime(_path("engine-seen"))
     if seen is not None and seen >= min(created):
-        return unhealthy_for(now, True)
+        return silent
     return now - max(created)
+
+
+def tray_age(now: float, runner: Runner = run) -> Optional[float]:
+    """Seconds since Docker's window process started; None when it can't be read. The
+    oldest process, because the window keeps starting helpers under the same name."""
+    created = [process_created(pid) for pid in _pids(TRAY_IMAGE, runner) or ()]
+    if not created or any(stamp is None for stamp in created):
+        return None
+    return now - min(created)
 
 
 # --- Engine and process checks ----------------------------------------------
@@ -276,13 +295,38 @@ def backend_running(runner: Runner = run) -> bool:
     return _image_running(BACKEND_IMAGE, runner)
 
 
-def wait_for_backend_exit(runner: Runner = run, clock=time.monotonic, sleep=time.sleep) -> bool:
-    """True once no backend runs, False if one still does after EXIT_WAIT_SECONDS."""
+def wait_for_exit(runner: Runner = run, clock=time.monotonic, sleep=time.sleep) -> bool:
+    """Wait up to EXIT_WAIT_SECONDS for Docker's backend and window to go. True when no
+    backend is left, even if the window is."""
     deadline = clock() + EXIT_WAIT_SECONDS
-    while backend_running(runner):
+    while True:
+        backend = backend_running(runner)
+        if not backend and not tray_running(runner):
+            return True
         if clock() >= deadline:
-            return False
+            return not backend
         sleep(EXIT_POLL_SECONDS)
+
+
+def answers_at_last(runner: Runner = run, clock=time.monotonic, sleep=time.sleep) -> bool:
+    """Whether the engine answers within CONFIRM_SECONDS. Keeps asking, because a check
+    that fails can come back at once while one that hangs uses all the time."""
+    deadline = clock() + CONFIRM_SECONDS
+    while clock() < deadline:
+        if engine_up(runner, timeout=max(1, deadline - clock())):
+            return True
+        sleep(EXIT_POLL_SECONDS)
+    return False
+
+
+def launch_desktop() -> bool:
+    """Open Docker Desktop itself. Only the start task may call this: a launch from the
+    Claude app's process tree is what ADR-158 forbids."""
+    try:
+        os.startfile(os.path.join(
+            os.environ.get("ProgramFiles", r"C:\Program Files"), "Docker", "Docker", TRAY_IMAGE))
+    except OSError:
+        return False
     return True
 
 
@@ -383,7 +427,9 @@ def unhealthy_age(now: float) -> float:
         with open(_path("unhealthy-since"), encoding="utf-8") as handle:
             since = float(handle.read())
         seen = _mtime(_path("engine-seen"))
-        return 0 if seen is not None and seen > since else now - since
+        # A stamp from the future means the clock moved back, and doesn't count.
+        answered = seen is not None and since < seen <= max(now, time.time()) + 1
+        return 0 if answered else now - since
     return 0
 
 
