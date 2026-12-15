@@ -4679,7 +4679,7 @@ For a one-line navigational map of the older tests, see
     coordinator composing the journal) are **not** exercised offline — the dry run below stands in for
     them.
 
-    94 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
+    104 cases, hermetic: `tempfile` trees, no network and no `gh`, and the git fixtures pin
     `core.hooksPath` to an empty directory and `commit.gpgsign` off so a developer's global git setup
     cannot reach them (dev-env's own global `pre-push` hook calls `gh` for a past `draft/` branch pushed
     to a remote whose URL contains "engineering-journal" — exactly what the end-to-end fixture does when
@@ -4987,10 +4987,14 @@ For a one-line navigational map of the older tests, see
 
     Run time under load ([dev-env#1681](https://github.com/brownm09/dev-env/issues/1681)): the linked
     worktree from `git_worktree()` is built once and copied per test, with the paths naming the template
-    rewritten, which saves about 55 of the file's 125 git launches. Most of what is left is file I/O:
-    each of the 94 cases without git writes and deletes a small fixture tree, at about 3 ms per `open`
-    when the machine is idle, and most of them redirect the process-wide stdout, so they can't share a
-    thread pool.
+    rewritten, which saves about 55 of the file's 125 git launches. The cases
+    without git share one fixture tree that `worktree()` resets after each case instead of writing and
+    deleting it 109 times ([dev-env#1684](https://github.com/brownm09/dev-env/issues/1684)): the reset
+    removes what a case added and rewrites what it changed, told by size and a fixed old modification
+    time, so unchanged files are never opened. A tree that can't be reset is discarded. Most of these
+    cases redirect the process-wide stdout, so they can't share a thread pool. About three quarters of
+    the run is the 55 `git` and `bash` launches that remain, the two end-to-end cases' skill blocks above
+    all: measure those first if the file needs to be faster still.
 
     ```bash
     py -3 claude/scripts/tests/test_journal_compose_meta.py
