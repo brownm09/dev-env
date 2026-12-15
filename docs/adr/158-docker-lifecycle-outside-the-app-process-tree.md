@@ -150,3 +150,37 @@ It sits in `force_stop`, so it covers both wedge paths and the orphan-tray stop 
 **The tradeoff.** Stopping Docker ends every session's containers. A session says so in one line and goes ahead, since an engine that doesn't answer serves none of them. Images and named volumes survive.
 
 **Alternatives rejected.** Relying on the watchdog alone: it waits 20 minutes before acting, and its own commands can time out under the memory pressure that caused the hang. Asking before ending other sessions' containers: that wait is what cost the hours. Letting a session start Docker directly when recovering: it recreates failure 1.
+
+## Amendment (2026-12-14): time without an answer counts, however the check fails
+
+**Closes:** [dev-env#1683](https://github.com/brownm09/dev-env/issues/1683).
+
+**What went wrong.** On 2026-12-14 an engine that had worked for hours stopped answering. `docker version` hung on some checks and returned HTTP 500 on others. The watchdog skipped every tick for over four hours, because the 2026-12-10 amendment protects any engine that has answered once since its backend started. Three more gaps showed up:
+
+- The repair itself didn't work on a hung backend. Both force stops on 2026-12-12 returned `rc=-1`: `docker desktop stop --force` asks the backend, which wasn't answering.
+- `ClaudeDockerStart`, run while the killed backend was still exiting, saw a backend and did nothing.
+- A new backend inherited an old clock. Docker's window had run alone since 22:37 that night, a session's start brought a backend up at 22:51, and at 23:01 the watchdog force-stopped it, nine minutes into its start.
+
+**Decision.**
+
+1. **One clock.** It starts at the first unanswered check, whether that check failed or timed out, and any answer restarts it, including one only a session's hook saw (`engine-seen`). An engine that hasn't answered since its backend started is timed from that start, however its checks fail, so a new backend gets the full limit. At `WEDGE_SECONDS` (20 minutes) Docker is stopped. This reverses the 2026-12-10 amendment's protection for an engine that answered earlier.
+2. **A confirming check.** Before stopping on a running backend after a timeout, the watchdog asks once more with a 60-second timeout instead of 15. An answer restarts the clock. This also covers a machine that slept between two ticks.
+3. **The stop falls back to ending processes.** If Docker's own force stop fails, `taskkill` ends `Docker Desktop.exe`, `com.docker.backend.exe` and `com.docker.build.exe`. `taskkill` returns 128 when any one of them isn't running, so success means the backend is gone within 60 seconds. If it isn't, ownership and the clock are kept and the next tick tries again.
+4. **`--start` deals with a backend it finds.** One past the limit is stopped and replaced. Otherwise it waits up to 60 seconds for the backend to exit, then starts Docker. A backend still running after that is left alone and the log says so, because it may be starting, or serving other sessions through one slow check.
+5. **The log names the cause:** `repair: engine check timed out, no answer for 21 minutes; free memory 1148 MB of 32682 MB, free disk 68.0 GB`.
+
+**What still protects a working engine.** If `tasklist` times out too, as in the 2026-11-11 case, or a backend's start time can't be read, nothing is stopped and the clock doesn't start.
+
+**Calibration** (per [ADR-144](144-gate-calibration-pass-3-dimension.md)). The property measured is minutes with no engine answer. The corpus is every run of unanswered checks in ANGSTROM-B's `watchdog.log` from 2026-11-06 to 2026-12-14, 104 in all, measured from the first unanswered check to the last.
+
+| # | Case | Result |
+|---|---|---|
+| 1 | Known bad: 2026-12-14, 135 and 171 minutes; 2026-12-09, 14 hours | Stopped at 20 minutes |
+| 2 | Known good: 71 stalls under 20 minutes | Left alone |
+| 3 | Known good: 2026-11-11, a first start with no engine for 7.4 minutes | Left alone, with 12.6 minutes of margin |
+| 4 | Known good: 2026-12-14 23:01, a backend nine minutes into its start under an older clock | Left alone, with 11 minutes of margin |
+| 5 | Stalls of 20 minutes or more where the engine later answered with no start logged: about 21 of 33, after 20 to 180 minutes | Would have been stopped, unless the confirming check got an answer |
+
+**The tradeoff is row 5.** Those engines would have come back by themselves, and stopping them ends their containers. The user's sessions get a working engine after about 20 minutes instead of up to 3 hours. The log can't show how many of the 21 the confirming check would have spared. Named volumes and images survive. The 60-second check and the 60-second wait are judgments, not measurements.
+
+**Alternatives rejected.** A longer limit for an engine that answered before: the stalls that recovered run from 20 to 180 minutes with no gap to put a limit in. Counting checks instead of minutes: ticks ran 5 to 45 minutes apart under pressure. Letting `--start` stop any backend that doesn't answer: one slow check from any session's hook would end every session's containers. Skipping the repair while memory is short: stopping Docker is what frees the WSL VM's memory.
