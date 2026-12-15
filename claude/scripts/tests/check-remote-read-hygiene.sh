@@ -61,27 +61,36 @@ mapfile -t FILES < <(git ls-files -- "${PATHSPEC[@]}")
 # One search over every file, not one per file: at two greps a file this lint launched
 # about 390 processes and ran past the runner's limit on a busy machine (dev-env#1685).
 # git grep reads the same tracked files from the work tree. It exits 1 for no match and
-# higher for an error, which must not read as clean.
+# higher for an error, which must not read as clean. The flags pin the line format against
+# the user's git config, and --text prints hits in a file git takes for binary. The C locale
+# makes any byte match `.` below, so a line that isn't valid UTF-8 still parses.
+export LC_ALL=C
 RC=0
-HITS=$(git grep -nE 'git[[:space:]]+show[^|;&]*2>[[:space:]]*/dev/null' -- "${PATHSPEC[@]}") || RC=$?
+HITS=$(git grep --no-color --no-column --text -nE 'git[[:space:]]+show[^|;&]*2>[[:space:]]*/dev/null' -- "${PATHSPEC[@]}") || RC=$?
 if [ "$RC" -gt 1 ]; then
   echo "remote-read-hygiene: git grep failed (exit $RC)." >&2
   exit 1
 fi
 
 COMMENT='^[[:space:]]*[#>]'
+PATHS=()   # offending files, in the path order git grep prints
 declare -A OFFENDING=()
 while IFS= read -r hit; do
+  [ -n "$hit" ] || continue   # no hits at all reads as one empty line
   # <path>:<line number>:<text>. Full-line comments are dropped (`#` for sh/python, `>`
   # for markdown blockquote prose) so a file may document the hazard without being flagged.
-  [[ "$hit" =~ ^([^:]+):([0-9]+:(.*))$ ]] || continue
+  if ! [[ "$hit" =~ ^([^:]+):([0-9]+:(.*))$ ]]; then
+    echo "remote-read-hygiene: can't read this git grep line: $hit" >&2
+    exit 1
+  fi
   f=${BASH_REMATCH[1]} numbered=${BASH_REMATCH[2]} text=${BASH_REMATCH[3]}
   [[ "$text" =~ $COMMENT ]] && continue
+  [ -n "${OFFENDING[$f]:-}" ] || PATHS+=("$f")
   OFFENDING[$f]+="    $numbered"$'\n'
 done <<< "$HITS"
 
-OFFENDERS=${#OFFENDING[@]}
-for f in "${!OFFENDING[@]}"; do
+OFFENDERS=${#PATHS[@]}
+for f in ${PATHS+"${PATHS[@]}"}; do
   {
     echo "OFFENDER: $f"
     echo "  pairs 'git show' with 2>/dev/null (dev-env#602 / #877 class):"

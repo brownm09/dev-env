@@ -97,17 +97,17 @@ build_template() {
   init_repo "$TEMPLATE/origin.git" --bare
   init_repo "$work"
   echo "x" > "$work/README.md"
-  git -C "$work" add README.md
-  git -C "$work" commit --quiet -m initial
-  git -C "$work" remote add origin ../origin.git
-  git -C "$work" push --quiet -u origin main
+  git -C "$work" add README.md \
+    && git -C "$work" commit --quiet -m initial \
+    && git -C "$work" remote add origin ../origin.git \
+    && git -C "$work" push --quiet -u origin main
 }
 
 # make_fixture <root> -- creates <root>/origin.git and <root>/myrepo. Prints the
-# working clone's path.
+# working clone's path. Callers exit if it fails: without the clone, gc never runs, and
+# a test that expects a baseline to be kept would pass having checked nothing.
 make_fixture() {
-  cp -r "$TEMPLATE/origin.git" "$TEMPLATE/myrepo" "$1/"
-  echo "$1/myrepo"
+  cp -r "$TEMPLATE/origin.git" "$TEMPLATE/myrepo" "$1/" && echo "$1/myrepo"
 }
 
 # write_baseline <scratch_dir> <repo> <branch> <filename>
@@ -130,7 +130,7 @@ MAIN_SCRATCH=""
 setup_main_fixture() {
   local root="$TMPROOT/main"
   mkdir -p "$root"
-  MAIN_WORK=$(make_fixture "$root")
+  MAIN_WORK=$(make_fixture "$root") || exit 1
   MAIN_SCRATCH="$root/scratch"
   mkdir -p "$MAIN_SCRATCH"
 
@@ -259,7 +259,7 @@ test_branch_exists_remotely_suffix_sibling_not_false_positive() {
   local root work rc
   root="$TMPROOT/remote-suffix"
   mkdir -p "$root"
-  work=$(make_fixture "$root")
+  work=$(make_fixture "$root") || exit 1
   git -C "$work" checkout --quiet -b topic/foo
   git -C "$work" push --quiet origin topic/foo
 
@@ -280,7 +280,7 @@ test_branch_exists_remotely_prefix_sibling_not_false_positive() {
   local root work rc
   root="$TMPROOT/remote-prefix"
   mkdir -p "$root"
-  work=$(make_fixture "$root")
+  work=$(make_fixture "$root") || exit 1
   git -C "$work" checkout --quiet -b foo-bar
   git -C "$work" push --quiet origin foo-bar
 
@@ -364,7 +364,7 @@ test_kept_branch_with_slash_in_name() {
   local root work scratch
   root="$TMPROOT/slash-branch"
   mkdir -p "$root"
-  work=$(make_fixture "$root")
+  work=$(make_fixture "$root") || exit 1
   scratch="$root/scratch"
   mkdir -p "$scratch"
 
@@ -389,7 +389,7 @@ test_snapshot_with_slashed_branch_name_survives_its_own_gc() {
   local root work scratch out rc new_baseline
   root="$TMPROOT/autogc-slash"
   mkdir -p "$root"
-  work=$(make_fixture "$root")
+  work=$(make_fixture "$root") || exit 1
   scratch="$root/scratch"
   mkdir -p "$scratch"
 
@@ -422,7 +422,7 @@ test_gc_subcommand_dispatch() {
   local root work scratch out rc
   root="$TMPROOT/dispatch"
   mkdir -p "$root"
-  work=$(make_fixture "$root")
+  work=$(make_fixture "$root") || exit 1
   scratch="$root/scratch"
   mkdir -p "$scratch"
   write_baseline "$scratch" "myrepo" "feature-long-gone" "baseline_myrepo_feature-long-gone.json"
@@ -443,7 +443,7 @@ test_snapshot_auto_invokes_gc() {
   local root work scratch out rc new_baseline
   root="$TMPROOT/autogc"
   mkdir -p "$root"
-  work=$(make_fixture "$root")
+  work=$(make_fixture "$root") || exit 1
   scratch="$root/scratch"
   mkdir -p "$scratch"
 
@@ -477,7 +477,7 @@ JSON
 }
 
 main() {
-  build_template
+  build_template || { echo "FATAL: could not build the fixture repos"; exit 1; }
   setup_main_fixture
 
   # These only look at what the one gc pass above left on disk.

@@ -48,7 +48,7 @@ of the older tests is [claude/scripts/tests/README.md](claude/scripts/tests/READ
 3. **Pre-push hook self-test** — `claude/hooks/pre-push`. Run: `bash claude/hooks/tests/test-pre-push-lockfile.sh`
 4. **Docs-only guard** — docs-only changes to `claude/CLAUDE.md`. Run: `grep -n 'date -u' claude/CLAUDE.md`; every match must be an internal operational artifact (lock files, log timestamps), never a stub filename or branch name.
 5. **Script path-hygiene lint** — any `claude/scripts/*.sh` or `claude/hooks/*` shell script. Run: `bash claude/scripts/tests/check-script-path-hygiene.sh`
-6. **`get-project-item.sh` smoke test** — `get-project-item.sh`. Run: `bash claude/scripts/tests/test-get-project-item.sh`
+6. **`get-project-item.sh` smoke test** — that script. Run: `bash claude/scripts/tests/test-get-project-item.sh` + `...-item-live.sh`
 7. **shellcheck gate** — recommended for any shell script. Run: `bash claude/scripts/tests/run-shellcheck.sh`
 8. **usage-snapshot classifier test** — `usage-snapshot.py`. Run: `py -3 claude/scripts/tests/test_usage_snapshot.py`
 9. **worktree-npm-install gate test** — `worktree-npm-install.py`. Run: `py -3 claude/scripts/tests/test_worktree_npm_install.py`

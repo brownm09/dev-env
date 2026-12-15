@@ -57,16 +57,8 @@ skip_if_rate_limited() {
 
 [ -f "$SCRIPT" ] || { echo "FATAL: script not found at $SCRIPT" >&2; exit 1; }
 
-# get-project-item.sh embeds its cache-path env var directly into `node -e` source
-# text, not as a standalone argument -- so MSYS's automatic Unix-path-to-Windows
-# argument translation (which only rewrites an ARGUMENT that IS a bare Unix path,
-# not a path embedded inside a larger string) never kicks in, exactly like the
-# script's own header comment describes for dev-env#334. A raw `mktemp -d` result
-# (MSYS-style `/tmp/tmp.XXXXX`) fed to that env var therefore resolves differently
-# in bash (bash's own MSYS translation) than in node (drive-letter-prepend, e.g.
-# `/tmp/...` -> `C:\tmp\...`, NOT where bash actually wrote the file) -- so every
-# temp path used below is converted to genuine Windows form first, matching the
-# convention the script itself follows.
+# Temp paths go to node through env vars, which Git Bash doesn't translate, so each is made a
+# Windows path first. test-get-project-item.sh explains why at its own winpath.
 command -v cygpath >/dev/null 2>&1 || { echo "FATAL: cygpath not found (required for winpath -- Git Bash should always provide it)" >&2; exit 1; }
 winpath() { cygpath -w "$1" | tr '\\' '/'; }
 
