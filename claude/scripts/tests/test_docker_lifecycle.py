@@ -69,6 +69,15 @@ _real_process_created = lifecycle.process_created
 lifecycle.process_created = lambda _pid: time.time() - 60
 
 
+def _no_real_launch():
+    """No test may open the real Docker Desktop, even when the code under test is broken:
+    on 2026-12-15 a mutation run did, from inside the Claude app."""
+    raise AssertionError("launched the real Docker Desktop")
+
+
+lifecycle.launch_desktop = _no_real_launch
+
+
 def _reset_state():
     shutil.rmtree(lifecycle.state_dir(), ignore_errors=True)
 
