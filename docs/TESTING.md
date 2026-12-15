@@ -1211,6 +1211,14 @@ For a one-line navigational map of the older tests, see
     and `worktree-npm-install.py` and parse what each really passes, because those hooks discard the
     script's stderr and a rejected flag would otherwise silently stop reclaim.
 
+    Run time under load ([dev-env#1681](https://github.com/brownm09/dev-env/issues/1681)): the seven
+    real-repo cases, listed in `_POOLED`, run four at a time after the others. The two in
+    `_OWN_PROCESS` call `run_main_failing_on`, which patches `subprocess.run`, `os.environ` and the std
+    streams, so each runs in a process of its own (`py -3 <this file> <test name>` runs one case); the
+    other five share this process and its templates. Back to back on a busy machine: 103 s and 51 s
+    before, 42 s and 40 s after. A new real-repo case goes in `_OWN_PROCESS` if it patches anything.
+    The script gives each git call 30 seconds, so a saturated machine can still time out a fetch.
+
     ```bash
     py -3 claude/scripts/tests/test_reclaim_worktree_disk.py
     ```
@@ -4976,6 +4984,13 @@ For a one-line navigational map of the older tests, see
     `Opening brief:` under a heading); each holds that session's own opening request, not carried-forward
     context, and the rule leaves them citable.
     The `FIDELITY` ratio is reported, never gated.
+
+    Run time under load ([dev-env#1681](https://github.com/brownm09/dev-env/issues/1681)): the linked
+    worktree from `git_worktree()` is built once and copied per test, with the paths naming the template
+    rewritten, which saves about 55 of the file's 125 git launches. Most of what is left is file I/O:
+    each of the 94 cases without git writes and deletes a small fixture tree, at about 3 ms per `open`
+    when the machine is idle, and most of them redirect the process-wide stdout, so they can't share a
+    thread pool.
 
     ```bash
     py -3 claude/scripts/tests/test_journal_compose_meta.py

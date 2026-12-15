@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROUTINES = os.path.normpath(os.path.join(HERE, "..", "..", "routines"))
@@ -681,5 +682,47 @@ class EndToEnd(unittest.TestCase):
             self._assert_no_leftovers(self.retro)
 
 
+def main():
+    """Run the static layer, then EndToEnd's cases four at a time over one shared template.
+
+    Each case waits mostly on git and bash launches, which overlap well on a busy machine
+    (dev-env#1681). Each works in its own copy of the template and patches nothing in this
+    process, so they can share it; the template is built once, before the pool starts.
+    `python -m unittest` still runs everything one at a time.
+    """
+    loader = unittest.defaultTestLoader
+    static = loader.loadTestsFromTestCase(StaticCheck)
+    result = unittest.TextTestRunner(verbosity=1).run(static)
+    failed = len(result.failures) + len(result.errors)
+    ran = result.testsRun
+
+    names = loader.getTestCaseNames(EndToEnd)
+
+    def run_case(name):
+        case_result = unittest.TestResult()
+        EndToEnd(name).run(case_result)
+        return name, case_result
+
+    try:
+        EndToEnd.setUpClass()
+        with ThreadPoolExecutor(4) as pool:
+            outcomes = list(pool.map(run_case, names))
+    except Exception as e:  # noqa: BLE001 -- the fixture failed to build: every case fails
+        outcomes = []
+        print(f"ERROR: EndToEnd.setUpClass: {type(e).__name__}: {e}")
+        failed += len(names)
+    finally:
+        EndToEnd.doClassCleanups()
+    for name, case_result in outcomes:
+        problems = case_result.failures + case_result.errors
+        print(f"{'FAIL' if problems else 'ok  '} EndToEnd.{name}")
+        for _test, trace in problems:
+            print(trace)
+        failed += bool(problems)
+    ran += len(names)
+    print(f"Tests: {ran - failed} passed, 0 skipped, {failed} failed")
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(main())

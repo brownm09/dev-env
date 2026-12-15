@@ -47,6 +47,7 @@ Cases pinned:
 - **End to end.** The skill's own Phase 2 and Step 10 commit blocks, extracted and run in a real
   bash: a failed ``check-staged`` publishes nothing; a clean index commits the meta journal.
 """
+import atexit
 import importlib.util
 import io
 import json
@@ -391,27 +392,66 @@ def _isolate_git(repo, base):
         _git(repo, "config", key, value)
 
 
-@contextmanager
-def git_worktree():
-    """A *linked* git worktree holding the committed draft-branch tree: real stubs and manifests."""
-    base = tempfile.mkdtemp(prefix="jcm-git-")
+def _build_git_worktree(base):
     main_repo = os.path.join(base, "main")
     wt = os.path.join(base, f"compose-{DATE}")
+    os.makedirs(main_repo)
+    _git(main_repo, "init", "-q")
+    _isolate_git(main_repo, base)
+    _write(main_repo, "README.md", "# top\n")
+    _git(main_repo, "add", "README.md")
+    _git(main_repo, "commit", "-q", "-m", "init")
+    _git(main_repo, "worktree", "add", "-q", "--detach", wt)
+    _populate(wt)
+    _write(wt, f"sessions/meta/{DATE}_060000.stub.md", "## Session: 06:00 — A real meta session\n\nBody.\n")
+    _write(wt, f"sessions/meta/{DATE}_060000.manifest.jsonl", _manifest("meta", f"{DATE}_060000.stub.md"))
+    _write(wt, "sessions/meta/README.md", "# meta\n")
+    _git(wt, "add", "-A")
+    _git(wt, "commit", "-q", "-m", "draft branch tip: the day's stubs")
+
+
+_GIT_WORKTREE_TEMPLATE = []
+
+
+def _copy_repo_tree(template, base):
+    """Copy a built fixture and point every file naming the template's folder at the copy.
+
+    Today that is the hooks path in the main repo's config, the worktree's .git and its gitdir,
+    in git's forward-slash spelling and the native one; a copy that still named the template
+    could commit into it, so that fails loudly."""
+    shutil.copytree(template, base, dirs_exist_ok=True)
+    name = os.path.basename(template).encode()
+    swaps = [(template.replace("\\", "/"), base.replace("\\", "/")), (template, base)]
+    for folder, _dirs, files in os.walk(base):
+        for file in files:
+            path = os.path.join(folder, file)
+            with open(path, "rb") as fh:
+                data = fh.read()
+            if name not in data:
+                continue
+            for old, new in swaps:
+                data = data.replace(old.encode(), new.encode())
+            assert name not in data, f"{path} still names the template after the copy"
+            with open(path, "r+b") as fh:  # in place: Windows refuses to recreate a worktree's hidden .git
+                fh.write(data)
+                fh.truncate()
+
+
+@contextmanager
+def git_worktree():
+    """A *linked* git worktree holding the committed draft-branch tree: real stubs and manifests.
+
+    Built once and copied per test: its eleven git launches were most of this file's time on a
+    loaded machine (dev-env#1681)."""
+    if not _GIT_WORKTREE_TEMPLATE:
+        template = os.path.realpath(tempfile.mkdtemp(prefix="jcm-git-template-"))
+        atexit.register(_force_rmtree, template)
+        _build_git_worktree(template)
+        _GIT_WORKTREE_TEMPLATE.append(template)
+    base = os.path.realpath(tempfile.mkdtemp(prefix="jcm-git-"))
     try:
-        os.makedirs(main_repo)
-        _git(main_repo, "init", "-q")
-        _isolate_git(main_repo, base)
-        _write(main_repo, "README.md", "# top\n")
-        _git(main_repo, "add", "README.md")
-        _git(main_repo, "commit", "-q", "-m", "init")
-        _git(main_repo, "worktree", "add", "-q", "--detach", wt)
-        _populate(wt)
-        _write(wt, f"sessions/meta/{DATE}_060000.stub.md", "## Session: 06:00 — A real meta session\n\nBody.\n")
-        _write(wt, f"sessions/meta/{DATE}_060000.manifest.jsonl", _manifest("meta", f"{DATE}_060000.stub.md"))
-        _write(wt, "sessions/meta/README.md", "# meta\n")
-        _git(wt, "add", "-A")
-        _git(wt, "commit", "-q", "-m", "draft branch tip: the day's stubs")
-        yield wt
+        _copy_repo_tree(_GIT_WORKTREE_TEMPLATE[0], base)
+        yield os.path.join(base, f"compose-{DATE}")
     finally:
         _force_rmtree(base)
 
