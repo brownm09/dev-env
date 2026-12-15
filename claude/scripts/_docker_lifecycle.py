@@ -29,6 +29,9 @@ State lives in `_hookutil.SCRATCH/docker-lifecycle/`:
   engine-seen          Its mtime is the last time the engine answered the hook or the
                        watchdog.
   last-tick            Its mtime is the last tick, to notice a machine that slept.
+  awake-since          Its mtime is the first tick after such a gap. No silence is
+                       counted from before it.
+  window-since         When Docker's window was first seen with no backend.
   unhealthy-since      When the current run of unanswered checks began. One check
                        without an answer writes it; any answer ends the run.
   health.json          Hypervisor result for the current boot.
@@ -87,7 +90,6 @@ REGISTER_HINT = (
 DOCKER = ["docker", "--context", "desktop-linux"]
 BACKEND_IMAGE = "com.docker.backend.exe"
 TRAY_IMAGE = "Docker Desktop.exe"
-BUILD_IMAGE = "com.docker.build.exe"
 CLI_IMAGE = "docker-desktop.exe"  # What `docker desktop` runs.
 
 IO_REPARSE_TAG_AF_UNIX = 0x80000023
@@ -114,7 +116,7 @@ def run(args: list, timeout: float = 30) -> "tuple[int, str]":
         with tempfile.TemporaryFile() as out:
             proc = subprocess.run(args, stdout=out, stderr=subprocess.DEVNULL, timeout=timeout, check=False)
             out.seek(0)
-            return proc.returncode, out.read().decode("utf-8", "replace")
+            return proc.returncode, out.read().decode("utf-8", "replace").replace("\r\n", "\n")
     except (OSError, subprocess.SubprocessError):
         return RUN_FAILED, ""
 
@@ -246,7 +248,8 @@ def unanswered_for(now: float, pids: Optional[set]) -> Optional[float]:
     `pids`, has gone without an engine answer, or None when that isn't known for certain:
     no backend, or a process that can't be read. Counted from the newest backend process,
     or, if the engine has answered since the oldest one started, from the first
-    unanswered check after that answer, whichever is later."""
+    unanswered check after that answer, whichever is later, and never from before the
+    machine woke."""
     if not pids:
         return None
     created = [process_created(pid) for pid in pids]
@@ -254,6 +257,11 @@ def unanswered_for(now: float, pids: Optional[set]) -> Optional[float]:
         return None
     silent = unhealthy_for(now, True)
     age = now - max(created)
+    if age < 0:  # The clock moved back, so the process's start says nothing.
+        age = silent
+    woke = _mtime(_path("awake-since"))
+    if woke is not None and woke <= now:
+        age = min(age, now - woke)
     seen = last_answer()
     if seen is not None and seen >= min(created):
         return min(silent, age)
@@ -271,15 +279,16 @@ def window_age(now: float, pids: Optional[set]) -> Optional[float]:
 
 def lapsed(now: float, record: bool = False) -> bool:
     """Whether no tick has run for LAPSE_SECONDS, so a silence that spans the gap proves
-    nothing. `record` stamps this moment as a tick."""
-    path = _path("last-tick")
-    previous = _mtime(path)
+    nothing. `record` stamps this moment as a tick, and as the end of such a gap."""
+    previous = _mtime(_path("last-tick"))
+    gap = previous is not None and now - previous > LAPSE_SECONDS
     if record:
         os.makedirs(state_dir(), exist_ok=True)
-        with open(path, "w", encoding="utf-8"):
-            pass
-        os.utime(path, (now, now))
-    return previous is not None and now - previous > LAPSE_SECONDS
+        for name in ("last-tick", "awake-since") if gap else ("last-tick",):
+            with open(_path(name), "w", encoding="utf-8"):
+                pass
+            os.utime(_path(name), (now, now))
+    return gap
 
 
 # --- Engine and process checks ----------------------------------------------
@@ -319,6 +328,9 @@ def backend_running(runner: Runner = run) -> bool:
     return _image_running(BACKEND_IMAGE, runner)
 
 
+UNREADABLE = "Docker's processes can't be read"
+
+
 class DockerState(NamedTuple):
     """What runs, and when the engine last answered. None for processes that can't be read."""
     backends: Optional[set]
@@ -336,7 +348,7 @@ def came_back(before: DockerState, after: DockerState) -> str:
     if after.answer != before.answer:
         return "the engine answered meanwhile"
     if None in (before.backends, before.windows, after.backends, after.windows):
-        return "Docker's processes can't be read"
+        return UNREADABLE
     if after.backends - before.backends:
         return "a new backend started meanwhile"
     # The window starts and ends helpers under its own name; a relaunch shares none.
@@ -478,6 +490,30 @@ def unhealthy_age(now: float) -> float:
         answered = seen is not None and since < seen <= max(now, time.time()) + 1
         return 0 if answered else now - since
     return 0
+
+
+def window_alone_for(now: float, windows: Optional[set]) -> Optional[float]:
+    """Call when a window runs with no backend. Seconds since that was first seen, or
+    since the window opened if that is later; None when its processes can't be read. The
+    backend's own clock isn't used: a restart keeps the window while the backend is away."""
+    age = window_age(now, windows)
+    if age is None:
+        return None
+    since = None
+    with contextlib.suppress(OSError, ValueError):
+        with open(_path("window-since"), encoding="utf-8") as handle:
+            since = float(handle.read())
+    if since is None or since > now:
+        since = now
+        os.makedirs(state_dir(), exist_ok=True)
+        with open(_path("window-since"), "w", encoding="utf-8") as handle:
+            handle.write(str(now))
+    return now - since if age < 0 else min(now - since, age)
+
+
+def forget_window() -> None:
+    with contextlib.suppress(OSError):
+        os.remove(_path("window-since"))
 
 
 def unhealthy_for(now: float, unhealthy: bool) -> float:
