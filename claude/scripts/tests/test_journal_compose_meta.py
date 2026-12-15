@@ -445,10 +445,14 @@ def _isolate_git(repo, base):
     """
     no_hooks = os.path.join(base, "no-hooks")
     os.makedirs(no_hooks, exist_ok=True)
-    for key, value in (("core.hooksPath", no_hooks.replace("\\", "/")), ("commit.gpgsign", "false"),
-                       ("user.name", "fixture"), ("user.email", "fixture@example.invalid"),
-                       ("core.autocrlf", "false")):
-        _git(repo, "config", key, value)
+    # Appended in one write: five `git config` launches per repository took over a second a run (dev-env#1684).
+    settings = [
+        "[core]", f'hooksPath = "{no_hooks.replace(os.sep, "/")}"', "autocrlf = false",
+        "[commit]", "gpgsign = false",
+        "[user]", "name = fixture", "email = fixture@example.invalid",
+    ]
+    with open(os.path.join(repo, ".git", "config"), "a", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(settings) + "\n")
 
 
 def _build_git_worktree(base):

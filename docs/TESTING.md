@@ -4992,7 +4992,9 @@ For a one-line navigational map of the older tests, see
     deleting it 109 times ([dev-env#1684](https://github.com/brownm09/dev-env/issues/1684)): the reset
     removes what a case added and rewrites what it changed, told by size and a fixed old modification
     time, so unchanged files are never opened. A tree that can't be reset is discarded. Most of these
-    cases redirect the process-wide stdout, so they can't share a thread pool.
+    cases redirect the process-wide stdout, so they can't share a thread pool. About three quarters of
+    the run is the 55 `git` and `bash` launches that remain, the two end-to-end cases' skill blocks above
+    all: measure those first if the file needs to be faster still.
 
     ```bash
     py -3 claude/scripts/tests/test_journal_compose_meta.py
