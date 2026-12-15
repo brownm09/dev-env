@@ -154,6 +154,10 @@ def tick(runner=lifecycle.run, now=None, clock=time.monotonic, sleep=time.sleep)
         tray = lifecycle.tray_running(runner)
         marker = lifecycle.owns_engine(runner) is True if engine else lifecycle.has_marker()
         unhealthy = lifecycle.unhealthy_for(now, not engine and (backend or tray))
+        if backend and not engine:
+            # A backend launched after the clock started gets its own limit: on 2026-12-14
+            # one 9 minutes old was stopped on the clock of the tray before it.
+            unhealthy = min(unhealthy, lifecycle.unanswered_for(now, runner) or 0)
         action = lifecycle.decide(lifecycle.Snapshot(
             marker=marker,
             engine=engine,

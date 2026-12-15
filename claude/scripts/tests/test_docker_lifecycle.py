@@ -804,6 +804,20 @@ def test_a_backend_restarted_during_the_silence_gets_its_own_limit():
 
 
 @_with_process_created
+def test_a_start_does_not_inherit_the_clock_of_the_tray_before_it():
+    # 2026-12-14 23:01: a tray had run alone since 22:37, a backend started at 22:51, and
+    # the tick stopped it 9 minutes into its start.
+    _reset_state()
+    now = time.time()
+    _eq(watchdog.tick(runner=FakeDocker(tray=True), now=now), lifecycle.WAIT, "tray alone")
+    lifecycle.process_created = lambda _pid: now + 14 * 60
+    fake = FakeDocker(backend=True, tray=True)
+    _eq(_ticks(fake, now, (23, 33)), [lifecycle.WAIT] * 2, "the backend is 9, then 19 minutes old")
+    assert not fake.ran("docker", "desktop", "stop"), fake.calls
+    _eq(_ticks(fake, now, (35,)), [lifecycle.FORCE_STOP], "21 minutes old")
+
+
+@_with_process_created
 def test_a_slow_engine_that_answers_the_last_check_is_not_stopped():
     _reset_state()
     now = time.time()
@@ -910,9 +924,11 @@ def test_a_wedge_on_timed_out_checks_saves_docker_s_logs_before_the_force_stop()
     _assert_evidence_before_stop(fake)
 
 
+@_with_process_created
 def test_a_wedge_the_decision_finds_saves_docker_s_logs_before_the_force_stop():
     _reset_state()
     _fake_docker_logs()
+    _backend_started(5 * 60, time.time())
     _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 5)
     fake = FakeDocker(backend=True, tray=True)
     _eq(watchdog.tick(runner=fake), lifecycle.FORCE_STOP, "action")
@@ -933,8 +949,10 @@ def test_only_the_newest_captures_are_kept():
     _eq(_captures(), sorted(kept), "newest kept, a foreign folder untouched")
 
 
+@_with_process_created
 def test_a_capture_that_fails_never_stops_the_force_stop():
     _reset_state()
+    _backend_started(5 * 60, time.time())
     shutil.rmtree(os.path.join(os.environ["LOCALAPPDATA"], "Docker", "log"), ignore_errors=True)
     _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 5)
     fake = FakeDocker(backend=True, tray=True, failing=("wsl", "tasklist /FI IMAGENAME eq vmmemWSL"))
