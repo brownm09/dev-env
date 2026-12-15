@@ -128,12 +128,9 @@ def force_stop(cause: str, before: lifecycle.DockerState, runner=lifecycle.run, 
         reason = lifecycle.came_back(before, after)
         if reason and reason != lifecycle.UNREADABLE:
             return spare(reason, after)
-        # Windows reuses process IDs, so drop the ones that have ended since.
-        pids = before.backends | before.windows
-        if not reason:
-            pids &= after.backends | after.windows
-        created = {pid: lifecycle.process_created(pid) for pid in pids}
-        pids = [arg for pid in sorted(pids) if created[pid] is not None and created[pid] <= decided
+        # Windows reuses process IDs, so leave out any that ended, or started after the stop.
+        created = {pid: lifecycle.process_created(pid) for pid in before.backends | before.windows}
+        pids = [arg for pid in sorted(created) if created[pid] is not None and created[pid] <= decided
                 for arg in ("/PID", str(pid))]
         killed = "not run"
         if pids:
