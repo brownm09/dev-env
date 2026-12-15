@@ -18,7 +18,7 @@ Otherwise, infer from the current git repo:
 git rev-parse --git-common-dir
 ```
 Take the parent directory of the output and use its basename as the slug. For example,
-`C:/Users/brown/Git/my-project/.git` → slug = `my-project`.
+`~/Git/my-project/.git` → slug = `my-project`.
 
 Ask through `AskUserQuestion` (single-select):
 > "Onboarding project `<slug>` — is this the right journal slug?"

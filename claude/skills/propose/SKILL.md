@@ -323,7 +323,7 @@ staged by a concurrent session in this checkout (see
 `docs/adr/056-per-session-sharding-journal-companion-files.md` → Addendum).
 
 Write the commit message with the **Write tool** to
-`C:/Users/brown/.claude/scratch/propose-commit-msg-<slug>.txt` (never through a shell heredoc;
+`~/.claude/scratch/propose-commit-msg-<slug>.txt` (never through a shell heredoc;
 global `claude/CLAUDE.md` → *Authoring File Content*):
 
 ```text
@@ -335,7 +335,7 @@ Adds proposal doc and links GitHub issue #N.
 Then commit from that file:
 
 ```bash
-git commit -F C:/Users/brown/.claude/scratch/propose-commit-msg-<slug>.txt \
+git commit -F ~/.claude/scratch/propose-commit-msg-<slug>.txt \
   -- <config.proposals_dir>/YYYY-MM-DD-<slug>.md <config.roadmap_file, if staged above>
 git push -u origin docs/propose-<slug>
 ```
@@ -349,13 +349,13 @@ no-issue finding.
 
 Read `~/.claude/templates/pr-body.md` and use it as the structural guide for the PR body.
 This is a docs PR — use the "Docs / proposal PR" pattern. Write the body with the **Write tool**
-to `C:/Users/brown/.claude/scratch/propose-pr-body-<slug>.md`, then pass that path:
+to `~/.claude/scratch/propose-pr-body-<slug>.md`, then pass that path:
 
 ```bash
 gh pr create \
   -R <config.github_repo> \
   --title "[docs] Propose: <title>" \
-  --body-file C:/Users/brown/.claude/scratch/propose-pr-body-<slug>.md
+  --body-file ~/.claude/scratch/propose-pr-body-<slug>.md
 ```
 
 Return the PR URL to the user.
