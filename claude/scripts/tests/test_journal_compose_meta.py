@@ -239,12 +239,11 @@ def worktree():
 
     The tree is reset and handed to the next case rather than rebuilt: writing and deleting it per case
     was most of this file's file I/O, which slows sharply on a loaded machine (dev-env#1684)."""
-    if _IDLE_TREES:
-        root = _IDLE_TREES.pop()
-    else:
-        root = tempfile.mkdtemp(prefix="jcm-test-")
-        _reset_tree(root)
+    fresh = not _IDLE_TREES
+    root = tempfile.mkdtemp(prefix="jcm-test-") if fresh else _IDLE_TREES.pop()
     try:
+        if fresh:
+            _reset_tree(root)
         yield root
     finally:
         try:
