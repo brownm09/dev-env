@@ -12,7 +12,7 @@ what it was asked to run, and charges each call its timeout on a fake clock.
 `HOOK_HEARTBEAT_DIR_OVERRIDE` keeps the heartbeat out of the real ledger. It pins
 which commands need the engine, the direct-start block (nested shells and
 launchers included), starting only through the scheduled task within the hook's
-timeout, every stop-decision state, checks that time out across many ticks,
+timeout, every stop-decision state, a Docker that comes back during a repair, checks that time out across many ticks,
 ownership races, the process lock, ending Docker's processes when its own stop fails,
 the start task's wait for an exiting backend and its launch of Docker Desktop when
 Docker's own start did nothing, the evidence saved before a force stop
@@ -88,11 +88,14 @@ class FakeDocker:
 
     def __init__(self, engine=False, backend=False, tray=False, containers=0,
                  hypervisor=True, stop_rc=0, task_rc=0, up_after_polls=None, failing=(),
-                 backend_pid=4242, on=None, answers_within=None, kill_works=True, start_works=True):
+                 backend_pid=4242, on=None, answers_within=None, kill_works=True, start_works=True,
+                 stop_works=True):
         self.failing = failing  # Command prefixes that time out.
         self.answers_within = answers_within  # `docker version` times out below this timeout.
         self.kill_works = kill_works
         self.start_works = start_works
+        self.stop_works = stop_works  # False: the stop returns stop_rc and stops nothing.
+        self.tray_pid = 5151
         self.engine = engine
         self.backend = backend
         self.tray = tray
@@ -144,7 +147,7 @@ class FakeDocker:
             if image == lifecycle.BACKEND_IMAGE:
                 up, pid = self.backend, self.backend_pid
             else:
-                up, pid = self.tray, 5151
+                up, pid = self.tray, self.tray_pid
             return 0, (f'"{image}","{pid}","Console","1","10,000 K"\n' if up
                        else "INFO: No tasks are running which match the specified criteria.\n")
         if args[0] == "powershell":
@@ -152,7 +155,7 @@ class FakeDocker:
         if args[0] == "schtasks":
             return self.task_rc, ""
         if joined.startswith("docker desktop stop"):
-            if self.stop_rc == 0:
+            if self.stop_rc == 0 and self.stop_works:
                 self.engine = self.backend = self.tray = False
             return self.stop_rc, ""
         if joined.startswith("docker desktop start"):
@@ -877,33 +880,160 @@ def test_the_last_look_s_answer_is_recorded():
 
 
 @_with_process_created
-def test_one_failed_check_after_a_sleep_gets_a_longer_look():
-    # A check timed out, the machine slept for 8 hours, and the first check after it got
-    # an HTTP 500, which comes back at once: the last look has to ask again.
+def test_one_failed_check_gets_a_longer_look():
+    # A failed check can come back at once, so the last look has to ask again.
     _reset_state()
     now = time.time()
-    _backend_started(5 * 60, now, engine_seen_minutes_ago=5)
-    _ticks(FakeDocker(backend=True, tray=True, failing=("docker version",)), now, (0,))
+    _backend_started(5 * 60, now, engine_seen_minutes_ago=60)
+    _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 60)
     fake = FakeDocker(backend=True, tray=True, up_after_polls=6)
     fake.charge = 1
-    _eq(_ticks(fake, now, (8 * 60,)), [lifecycle.NOTHING], "action")
+    _eq(_tick(fake, now=now), lifecycle.NOTHING, "action")
     assert not fake.ran("docker", "desktop", "stop"), fake.calls
 
 
-def test_docker_coming_back_while_evidence_is_saved_is_not_stopped():
+@_with_process_created
+def test_time_asleep_does_not_count_as_silence():
+    # One missed check, then 8 hours of sleep: nobody asked the engine in between.
+    _reset_state()
+    now = time.time()
+    _backend_started(5 * 60, now, engine_seen_minutes_ago=5)
+    for fake in (FakeDocker(backend=True, tray=True, failing=("docker version",)),
+                 FakeDocker(backend=True, tray=True)):
+        _reset_state()
+        _backend_started(5 * 60, now, engine_seen_minutes_ago=5)
+        _ticks(fake, now, (0,))
+        _eq(_ticks(fake, now, (8 * 60,)), [lifecycle.UNKNOWN], "the first check after it")
+        _ticks(fake, now, (8 * 60 + 5, 8 * 60 + 24))
+        assert not fake.ran("docker", "desktop", "stop"), "a new 20 minutes"
+        _eq(_ticks(fake, now, (8 * 60 + 26,)), [lifecycle.FORCE_STOP], "still silent 21 minutes later")
+
+
+@_with_process_created
+def test_a_start_after_a_sleep_stops_nothing():
+    _reset_state()
+    now = time.time()
+    _backend_started(10 * 60, now, engine_seen_minutes_ago=8 * 60 + 5)
+    _write_unhealthy_since(8 * 60 * 60)
+    lifecycle.lapsed(now - 8 * 60 * 60, record=True)
+    fake = FakeDocker(backend=True, tray=True)
+    _eq(_start(fake), 0, "rc")
+    assert not fake.ran("docker", "desktop"), fake.calls
+
+
+@_with_process_created
+def test_docker_coming_back_during_the_repair_is_not_stopped():
+    # Restarting a hung Docker is what a person does, and a repair takes minutes.
     def answers(_fake):
         lifecycle.mark_engine_seen()  # A session's hook got an answer.
 
-    def relaunched(fake):
-        fake.backend_pid = 4243
+    def new_backend(fake):
+        fake.backend_pid = 99
 
-    for comes_back in (answers, relaunched):
-        _reset_state()
-        fake = FakeDocker(backend=True, tray=True)
-        fake.on = {"wsl --list": lambda: comes_back(fake)}
-        _eq(watchdog.force_stop("test", fake, fake.clock, fake.sleep), watchdog.SPARED, comes_back.__name__)
-        assert not fake.ran("docker", "desktop", "stop"), fake.calls
-        assert "left alone: " in _watchdog_log(), _watchdog_log()
+    def new_window(fake):  # Its backend isn't up yet.
+        fake.backend, fake.tray_pid = False, 77
+
+    def unreadable(fake):
+        fake.failing = ("docker version", "tasklist")
+
+    for comes_back in (answers, new_backend, new_window, unreadable):
+        for moment in ("last look", "evidence"):
+            _reset_state()
+            now = time.time()
+            _backend_started(5 * 60, now, engine_seen_minutes_ago=60)
+            _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 60)
+            fake = FakeDocker(backend=True, tray=True, failing=("docker version",))
+            checks = []
+
+            def during_the_look():
+                checks.append(1)
+                if len(checks) == 2:
+                    comes_back(fake)
+
+            fake.on = ({"docker version": during_the_look} if moment == "last look"
+                       else {"wsl --list": lambda: comes_back(fake)})
+            label = f"{comes_back.__name__} during the {moment}"
+            _eq(_tick(fake, now=now), lifecycle.NOTHING, label)
+            assert not fake.ran("docker", "desktop", "stop"), label
+            assert "left alone: " in _watchdog_log(), _watchdog_log()
+
+
+def test_a_stop_decided_on_unreadable_processes_does_not_go_ahead():
+    _reset_state()
+    fake = FakeDocker(backend=True, tray=True, failing=("tasklist",))
+    before = lifecycle.docker_state(fake)
+    fake.failing = ()
+    _eq(watchdog.force_stop("test", before, fake, fake.clock, fake.sleep), watchdog.SPARED, "outcome")
+
+
+def test_a_stop_that_reports_success_but_stops_nothing_falls_back_to_the_kill():
+    _reset_state()
+    fake = FakeDocker(backend=True, tray=True, stop_works=False)
+    _eq(watchdog.force_stop("test", lifecycle.docker_state(fake), fake, fake.clock, fake.sleep),
+        watchdog.STOPPED, "outcome")
+    assert fake.ran("taskkill"), fake.calls
+
+
+def test_a_window_that_survives_the_stop_is_a_failed_stop():
+    _reset_state()
+    _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 5)
+    fake = FakeDocker(tray=True, stop_rc=1, kill_works=False)
+    _eq(watchdog.force_stop("test", lifecycle.docker_state(fake), fake, fake.clock, fake.sleep),
+        watchdog.FAILED, "outcome")
+    assert "still running after the stop and taskkill (rc=" in _watchdog_log(), _watchdog_log()
+    assert lifecycle.unhealthy_age(time.time()) >= lifecycle.WEDGE_SECONDS, "the next tick retries at once"
+
+
+@_with_process_created
+def test_a_repair_tried_again_keeps_the_first_evidence():
+    _reset_state()
+    _fake_docker_logs()
+    now = time.time()
+    _backend_started(5 * 60, now, engine_seen_minutes_ago=60)
+    _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 60)
+    fake = FakeDocker(backend=True, tray=True, failing=("docker version",), stop_rc=1, kill_works=False)
+    _ticks(fake, now, (0, 5, 10))
+    _eq(_watchdog_log().count("evidence saved to"), 1, "captures")
+    _eq(_watchdog_log().count("evidence already saved for this stall"), 2, "repeats")
+
+
+@_with_process_created
+def test_the_skip_line_says_whether_the_silence_counts():
+    _reset_state()
+    now = time.time()
+    _backend_started(12, now)
+    hung = FakeDocker(backend=True, tray=True, failing=("docker version",))
+    _tick(hung, now=now)
+    lifecycle.process_created = lambda _pid: None
+    _tick(hung, now=now)
+    _tick(FakeDocker(backend=True, tray=True), now=now)
+    _tick(FakeDocker(failing=("docker version",)), now=now)
+    text = _watchdog_log()
+    for needle in ("didn't answer; silent for 12 of the 20 minutes before a repair",
+                   "didn't answer; Docker's processes can't be read, so the silence can't be counted",
+                   "check failed; Docker's processes can't be read", "didn't answer; no backend is running"):
+        assert needle in text, f"watchdog.log lacks {needle!r}:\n{text}"
+
+
+@_with_process_created
+def test_a_backend_newer_than_a_stamp_from_the_future_gets_its_own_limit():
+    _reset_state()
+    now = time.time()
+    _backend_started(6, now, engine_seen_minutes_ago=-60)
+    _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 60)
+    fake = FakeDocker(backend=True, tray=True, failing=("docker version",))
+    _eq(_tick(fake, now=now), lifecycle.UNKNOWN, "6 minutes old")
+
+
+def test_a_timed_out_command_does_not_wait_for_its_children():
+    # `docker desktop stop` runs a plugin that can outlive it with the output open: the
+    # 90-second stop took 142 and 177 seconds on 2026-12-14.
+    child = "import time; time.sleep(12)"
+    parent = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}]).wait()"
+    began = time.monotonic()
+    _eq(lifecycle.run([sys.executable, "-c", parent], timeout=2), (lifecycle.RUN_FAILED, ""), "result")
+    assert time.monotonic() - began < 9, f"took {time.monotonic() - began:.1f}s"
+    _eq(lifecycle.run([sys.executable, "-c", "print('ok')"])[1].strip(), "ok", "output still read")
 
 
 @_with_process_created
@@ -934,18 +1064,18 @@ def test_a_force_stop_that_fails_ends_docker_s_processes():
     stamp = time.time() - 60
     os.utime(os.path.join(lifecycle.state_dir(), "started-by-session"), (stamp, stamp))
     fake = FakeDocker(backend=True, tray=True, stop_rc=lifecycle.RUN_FAILED)
-    _eq(watchdog.force_stop("test", fake, fake.clock, fake.sleep), watchdog.STOPPED, "outcome")
+    _eq(watchdog.force_stop("test", lifecycle.docker_state(fake), fake, fake.clock, fake.sleep), watchdog.STOPPED, "outcome")
     kill = next(call for call in fake.calls if call[0] == "taskkill")
     _eq(kill, ["taskkill", "/F", "/IM", "Docker Desktop.exe", "/IM", "com.docker.backend.exe",
-               "/IM", "com.docker.build.exe"], "only Docker's own images")
+               "/IM", "com.docker.build.exe", "/IM", "docker-desktop.exe"], "only Docker's own images")
     assert not lifecycle.has_marker(), "ownership cleared"
-    assert "the backend is gone" in _watchdog_log(), _watchdog_log()
+    assert "nothing of Docker is running" in _watchdog_log(), _watchdog_log()
 
 
 def test_a_clean_force_stop_kills_nothing():
     _reset_state()
     fake = FakeDocker(backend=True, tray=True)
-    _eq(watchdog.force_stop("test", fake, fake.clock, fake.sleep), watchdog.STOPPED, "outcome")
+    _eq(watchdog.force_stop("test", lifecycle.docker_state(fake), fake, fake.clock, fake.sleep), watchdog.STOPPED, "outcome")
     assert not fake.ran("taskkill"), fake.calls
 
 
@@ -954,7 +1084,7 @@ def test_a_backend_that_survives_the_kill_keeps_its_state():
     lifecycle.write_marker([4242])
     _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 5)
     fake = FakeDocker(backend=True, tray=True, stop_rc=1, kill_works=False)
-    _eq(watchdog.force_stop("test", fake, fake.clock, fake.sleep), watchdog.FAILED, "outcome")
+    _eq(watchdog.force_stop("test", lifecycle.docker_state(fake), fake, fake.clock, fake.sleep), watchdog.FAILED, "outcome")
     assert lifecycle.has_marker(), "kept for the next tick"
     assert lifecycle.unhealthy_age(time.time()) >= lifecycle.WEDGE_SECONDS, "the next tick retries at once"
 
@@ -1074,7 +1204,7 @@ def test_a_capture_that_raises_never_stops_the_force_stop():
     lifecycle.capture_evidence = broken
     try:
         fake = FakeDocker(backend=True, tray=True)
-        watchdog.force_stop("test", fake, fake.clock, fake.sleep)
+        watchdog.force_stop("test", lifecycle.docker_state(fake), fake, fake.clock, fake.sleep)
     finally:
         lifecycle.capture_evidence = original
     assert fake.ran("docker", "desktop", "stop", "--force"), fake.calls
@@ -1218,6 +1348,22 @@ def test_start_waits_for_a_backend_that_is_exiting():
 
 
 @_with_process_created
+def test_start_waits_for_docker_to_bring_its_backend_back():
+    # Docker has been open for 10 hours and its backend just died.
+    _reset_state()
+    _backend_started(10 * 60, time.time())
+    fake = FakeDocker(tray=True)
+    real_sleep = fake.sleep
+
+    def sleep(seconds):
+        real_sleep(seconds)
+        fake.backend = True
+
+    _eq(watchdog.start(runner=fake, clock=fake.clock, sleep=sleep), 0, "rc")
+    assert not fake.ran("docker", "desktop"), fake.calls
+
+
+@_with_process_created
 def test_start_leaves_a_docker_the_user_is_relaunching():
     # The old backend is going away and the new window is already open.
     _reset_state()
@@ -1325,7 +1471,8 @@ def test_a_start_outlasts_the_longest_repair_inside_its_task_limit():
     stuck()
     tick = _hung(kill_works=False)
     _eq(_tick(tick), lifecycle.FORCE_STOP, "action")
-    assert tick.elapsed < limits["tick"], f"a tick can take {tick.elapsed}s"
+    hypervisor = 60  # The once-per-boot check and its notification run before the tick.
+    assert tick.elapsed + hypervisor < limits["tick"], f"a tick can take {tick.elapsed + hypervisor}s"
     assert watchdog.START_LOCK_WAIT_SECONDS >= limits["tick"], "a start gives up before the tick can end"
     stuck()
     start = _hung()
@@ -1476,11 +1623,12 @@ def test_register_script_parses_and_keeps_its_task_settings():
                           capture_output=True, text=True, check=False, timeout=120)
     _eq((proc.returncode, proc.stdout.strip()), (0, "0"), f"parse errors: {proc.stderr}")
     text = path.read_text(encoding="utf-8")
-    for needle in ("-RunLevel Limited", "-LogonType Interactive", "Hidden                     = $true",
-                   "MultipleInstances          = 'IgnoreNew'",
+    for needle in ("-RunLevel Limited", "-LogonType Interactive", 
                    "-AtLogOn", "-RepetitionInterval (New-TimeSpan -Minutes 5)", "pyw.exe", "--tick",
                    "--start", "Export-ScheduledTask"):
         assert needle in text, f"missing {needle}"
+    for setting in (r"Hidden\s*=\s*\$true", r"MultipleInstances\s*=\s*'IgnoreNew'"):
+        assert re.search(setting, text), f"missing {setting}"
     for banned in ("-Verb RunAs", "-NoExit", "Start-Process"):
         assert banned not in text, f"ADR-041: {banned}"
 

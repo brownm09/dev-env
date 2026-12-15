@@ -26,7 +26,9 @@ State lives in `_hookutil.SCRATCH/docker-lifecycle/`:
                        means the user started it: never stopped.
   leases/<session>     One per session. Its mtime is that session's last
                        `docker` command.
-  engine-seen          Its mtime is the last time the hook saw the engine answer.
+  engine-seen          Its mtime is the last time the engine answered the hook or the
+                       watchdog.
+  last-tick            Its mtime is the last tick, to notice a machine that slept.
   unhealthy-since      When the current run of unanswered checks began. One check
                        without an answer writes it; any answer ends the run.
   health.json          Hypervisor result for the current boot.
@@ -48,6 +50,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from typing import Callable, NamedTuple, Optional
 
@@ -69,6 +72,9 @@ CONFIRM_SECONDS = 60
 EXIT_WAIT_SECONDS = 60
 EXIT_POLL_SECONDS = 3
 ENGINE_SEEN_SECONDS = 60
+# Ticks come every 5 minutes, and up to 45 apart under pressure (2026-12). A longer gap
+# means the machine slept or the task was off, and nobody was asking the engine.
+LAPSE_SECONDS = 60 * 60
 SAME_BOOT_SECONDS = 120
 LOG_MAX_BYTES = 1_000_000
 
@@ -82,6 +88,7 @@ DOCKER = ["docker", "--context", "desktop-linux"]
 BACKEND_IMAGE = "com.docker.backend.exe"
 TRAY_IMAGE = "Docker Desktop.exe"
 BUILD_IMAGE = "com.docker.build.exe"
+CLI_IMAGE = "docker-desktop.exe"  # What `docker desktop` runs.
 
 IO_REPARSE_TAG_AF_UNIX = 0x80000023
 DIR_OVERRIDE_ENV = "DOCKER_LIFECYCLE_DIR_OVERRIDE"
@@ -100,12 +107,16 @@ def _path(*parts: str) -> str:
 
 def run(args: list, timeout: float = 30) -> "tuple[int, str]":
     """Run a command. A timeout or a failure to launch returns RUN_FAILED, so a
-    caller can tell "no answer" from a real non-zero exit."""
+    caller can tell "no answer" from a real non-zero exit. Output goes to a file, not a
+    pipe: after a timeout `subprocess.run` waits for a pipe to close, and the plugin that
+    `docker desktop` starts can hold it open long after `docker` itself was killed."""
     try:
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+        with tempfile.TemporaryFile() as out:
+            proc = subprocess.run(args, stdout=out, stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+            out.seek(0)
+            return proc.returncode, out.read().decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return RUN_FAILED, ""
-    return proc.returncode, proc.stdout or ""
 
 
 def _mtime(path: str) -> Optional[float]:
@@ -199,7 +210,7 @@ def last_answer() -> Optional[float]:
 
 
 def engine_seen_recently(now: float) -> bool:
-    stamp = _mtime(_path("engine-seen"))
+    stamp = last_answer()
     # On Python 3.12 a stamp written this instant can read a fraction of a microsecond
     # after a later time.time(): the two round it differently (dev-env#1618). A stamp
     # more than a second ahead means the clock moved back, and doesn't count.
@@ -229,33 +240,46 @@ def process_created(pid: int) -> Optional[float]:
         kernel32.CloseHandle(handle)
 
 
-def unanswered_for(now: float, runner: Runner = run) -> Optional[float]:
+def unanswered_for(now: float, pids: Optional[set]) -> Optional[float]:
     """Call after a check without an answer: it starts the `unhealthy-since` clock if
-    it isn't running. Returns the seconds the running backend has gone without an engine
-    answer, or None when that isn't known for certain: no backend, or a process that
-    can't be read. Counted from the newest backend process, or, if the engine has
-    answered since the oldest one started, from the first unanswered check after that
-    answer."""
-    pids = backend_pids(runner)
+    it isn't running. Returns the seconds the running backend, whose processes are
+    `pids`, has gone without an engine answer, or None when that isn't known for certain:
+    no backend, or a process that can't be read. Counted from the newest backend process,
+    or, if the engine has answered since the oldest one started, from the first
+    unanswered check after that answer, whichever is later."""
     if not pids:
         return None
     created = [process_created(pid) for pid in pids]
     if any(stamp is None for stamp in created):
         return None
     silent = unhealthy_for(now, True)
-    seen = _mtime(_path("engine-seen"))
+    age = now - max(created)
+    seen = last_answer()
     if seen is not None and seen >= min(created):
-        return silent
-    return now - max(created)
+        return min(silent, age)
+    return age
 
 
-def tray_age(now: float, runner: Runner = run) -> Optional[float]:
+def window_age(now: float, pids: Optional[set]) -> Optional[float]:
     """Seconds since Docker's window process started; None when it can't be read. The
     oldest process, because the window keeps starting helpers under the same name."""
-    created = [process_created(pid) for pid in _pids(TRAY_IMAGE, runner) or ()]
+    created = [process_created(pid) for pid in pids or ()]
     if not created or any(stamp is None for stamp in created):
         return None
     return now - min(created)
+
+
+def lapsed(now: float, record: bool = False) -> bool:
+    """Whether no tick has run for LAPSE_SECONDS, so a silence that spans the gap proves
+    nothing. `record` stamps this moment as a tick."""
+    path = _path("last-tick")
+    previous = _mtime(path)
+    if record:
+        os.makedirs(state_dir(), exist_ok=True)
+        with open(path, "w", encoding="utf-8"):
+            pass
+        os.utime(path, (now, now))
+    return previous is not None and now - previous > LAPSE_SECONDS
 
 
 # --- Engine and process checks ----------------------------------------------
@@ -295,17 +319,40 @@ def backend_running(runner: Runner = run) -> bool:
     return _image_running(BACKEND_IMAGE, runner)
 
 
+class DockerState(NamedTuple):
+    """What runs, and when the engine last answered. None for processes that can't be read."""
+    backends: Optional[set]
+    windows: Optional[set]
+    answer: Optional[float]
+
+
+def docker_state(runner: Runner = run) -> DockerState:
+    return DockerState(_pids(BACKEND_IMAGE, runner), _pids(TRAY_IMAGE, runner), last_answer())
+
+
+def came_back(before: DockerState, after: DockerState) -> str:
+    """Why a stop decided on `before` must not go ahead now, or "". A state that can't be
+    read is a reason too."""
+    if after.answer != before.answer:
+        return "the engine answered meanwhile"
+    if None in (before.backends, before.windows, after.backends, after.windows):
+        return "Docker's processes can't be read"
+    if after.backends - before.backends:
+        return "a new backend started meanwhile"
+    # The window starts and ends helpers under its own name; a relaunch shares none.
+    if after.windows and not after.windows & before.windows:
+        return "Docker Desktop was opened again meanwhile"
+    return ""
+
+
 def wait_for_exit(runner: Runner = run, clock=time.monotonic, sleep=time.sleep) -> bool:
-    """Wait up to EXIT_WAIT_SECONDS for Docker's backend and window to go. True when no
-    backend is left, even if the window is."""
+    """Whether Docker's backend and window both go within EXIT_WAIT_SECONDS."""
     deadline = clock() + EXIT_WAIT_SECONDS
-    while True:
-        backend = backend_running(runner)
-        if not backend and not tray_running(runner):
-            return True
+    while backend_running(runner) or tray_running(runner):
         if clock() >= deadline:
-            return not backend
+            return False
         sleep(EXIT_POLL_SECONDS)
+    return True
 
 
 def answers_at_last(runner: Runner = run, clock=time.monotonic, sleep=time.sleep) -> bool:
@@ -426,7 +473,7 @@ def unhealthy_age(now: float) -> float:
     with contextlib.suppress(OSError, ValueError):
         with open(_path("unhealthy-since"), encoding="utf-8") as handle:
             since = float(handle.read())
-        seen = _mtime(_path("engine-seen"))
+        seen = last_answer()
         # A stamp from the future means the clock moved back, and doesn't count.
         answered = seen is not None and since < seen <= max(now, time.time()) + 1
         return 0 if answered else now - since
@@ -592,6 +639,18 @@ def _capture_facts(runner: Runner) -> "tuple[str, list]":
         failed.append(f"wsl --list --verbose rc={code}")
     lines += [f"wsl --list --verbose (rc={code}):", out.replace("\x00", "").rstrip()]
     return "\n".join(lines) + "\n", failed
+
+
+def evidence_saved() -> bool:
+    """Whether this stall's evidence is already saved. A stop that fails is tried again
+    on every tick, and new captures would push out the one showing how the stall began."""
+    with contextlib.suppress(OSError, ValueError):
+        with open(_path("unhealthy-since"), encoding="utf-8") as handle:
+            since = float(handle.read())
+        root = _path("captures")
+        return any(os.path.getmtime(os.path.join(root, name)) > since
+                   for name in os.listdir(root) if _CAPTURE_NAME.match(name))
+    return False
 
 
 def capture_evidence(runner: Runner = run, now: Optional[float] = None) -> "tuple[Optional[str], list]":
