@@ -10,11 +10,15 @@ to start Docker (--start). It has to run from there: only a process outside the
 Claude app's tree can delete Docker's stale socket files.
 
   --tick    Monitor: once per boot, check the hypervisor and notify if it's off.
-            Repair: stop a Docker stuck for WEDGE_SECONDS, saving its logs first
+            Repair: stop a Docker that hasn't answered for WEDGE_SECONDS, whether
+            its checks fail or time out, unless it comes back while its logs
+            are saved
             (`_docker_lifecycle.capture_evidence`); delete stale sockets
             whenever no backend is running, so the next start can't hit them.
             Idle stop: stop a session-started engine per `_docker_lifecycle.decide`.
-  --start   Repair, then `docker desktop start`, and mark the engine as a session's.
+  --start   Wait for a backend that is exiting, or stop one stuck as above, then
+            `docker desktop start`, and mark the engine as a session's. If that
+            reports success with nothing running, launch Docker Desktop itself.
   --status  Print the current state. Changes nothing, so it's safe from a session.
 
 Registered by register-docker-watchdog.ps1. Actions go to watchdog.log in
@@ -28,8 +32,12 @@ import time
 
 import _docker_lifecycle as lifecycle
 
-# A tick holds the lock for its checks and at most one stop.
-START_LOCK_WAIT_SECONDS = 120
+# The tick task's own time limit, so a start requested during a repair runs after it and
+# isn't dropped. The start task's limit (register-docker-watchdog.ps1) covers this wait too.
+START_LOCK_WAIT_SECONDS = 10 * 60
+
+# What came of a stop: Docker is down, it wouldn't go, or it had come back by itself.
+STOPPED, FAILED, SPARED = "stopped", "failed", "spared"
 
 _TOAST_SCRIPT = r"""
 $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]
@@ -79,49 +87,158 @@ def repair_sockets(runner=lifecycle.run) -> None:
         lifecycle.log(f"could not remove stale socket {line}")
 
 
-def force_stop(runner=lifecycle.run) -> None:
+def force_stop(cause: str, before: lifecycle.DockerState, runner=lifecycle.run, clock=time.monotonic,
+               sleep=time.sleep) -> str:
+    """Stop Docker, ending its processes if its own stop doesn't. `before` is what ran
+    when the stop was decided: a Docker that has come back since is left alone."""
+    lifecycle.log(f"repair: {cause}; {lifecycle.resources()}")
     # Docker's logs rotate away within hours; this is the last moment they show the
     # stall (dev-env#1542). Best effort: the stop runs whatever happens here.
-    try:
-        folder, problems = lifecycle.capture_evidence(runner)
-    except Exception as exc:  # noqa: BLE001 -- evidence must never cost the stop
-        folder, problems = None, [f"{type(exc).__name__}: {exc}"]
-    lifecycle.log(f"evidence saved to {folder}" if folder else "evidence not saved")
-    for problem in problems:
-        lifecycle.log(f"evidence incomplete: {problem}")
+    if lifecycle.evidence_saved():
+        lifecycle.log("evidence already saved for this stall")
+    else:
+        try:
+            folder, problems = lifecycle.capture_evidence(runner)
+        except Exception as exc:  # noqa: BLE001 -- evidence must never cost the stop
+            folder, problems = None, [f"{type(exc).__name__}: {exc}"]
+        lifecycle.log(f"evidence saved to {folder}" if folder else "evidence not saved")
+        for problem in problems:
+            lifecycle.log(f"evidence incomplete: {problem}")
+    # The last look and the evidence can take minutes, long enough for Docker to recover
+    # or for someone to start it again.
+    if lifecycle.engine_up(runner):
+        lifecycle.mark_engine_seen()
+    after = lifecycle.docker_state(runner)
+    reason = lifecycle.came_back(before, after)
+    if not reason and before.backends and not after.backends and after.windows:
+        reason = "the backend has gone and may be restarting"
+    if reason:
+        return spare(reason, after)
     decided = time.time()
     code, _ = runner(["docker", "desktop", "stop", "--force", "--timeout", "60"], timeout=90)
-    lifecycle.log(f"force stop rc={code}")
-    if code == 0:
-        lifecycle.clear_ownership(before=decided)
+    lifecycle.log(f"force stop rc={code}" + (" (Docker didn't answer)" if code == lifecycle.RUN_FAILED else ""))
+    if code != 0 or not lifecycle.wait_for_exit(runner, clock, sleep):
+        # A hung backend doesn't answer its own stop either: all six stops from 2026-12-12
+        # to 2026-12-14 timed out (dev-env#1683). taskkill returns 128 when any one process
+        # isn't running, so only all of them being gone counts as success.
+        # The stop and the wait took up to 150 seconds, so look once more whether Docker was
+        # opened again, and end only the processes the decision was made on.
+        runner(["taskkill", "/F", "/IM", lifecycle.CLI_IMAGE], timeout=30)  # The stop itself, still running.
+        after = lifecycle.docker_state(runner)
+        reason = lifecycle.came_back(before, after)
+        if reason and reason != lifecycle.UNREADABLE:
+            return spare(reason, after)
+        # Windows reuses process IDs, so leave out any that ended, or started after the stop.
+        created = {pid: lifecycle.process_created(pid) for pid in before.backends | before.windows}
+        pids = [arg for pid in sorted(created) if created[pid] is not None and created[pid] <= decided
+                for arg in ("/PID", str(pid))]
+        killed = "not run"
+        if pids:
+            killed, _ = runner(["taskkill", "/F", "/T"] + pids, timeout=30)
+        if not lifecycle.wait_for_exit(runner, clock, sleep):
+            lifecycle.log(f"Docker is still running after the stop and taskkill (rc={killed}); "
+                          "the next check tries again")
+            return FAILED
+        lifecycle.log("ended Docker's processes instead; nothing of Docker is running")
+    lifecycle.clear_ownership(before=decided)
+    lifecycle.unhealthy_for(time.time(), False)
+    repair_sockets(runner)
+    return STOPPED
+
+
+def spare(reason: str, after: lifecycle.DockerState) -> str:
+    """Leave Docker alone. Unless its processes couldn't be read, it changed, so what
+    happens next is a new stall with its own 20 minutes and evidence."""
+    lifecycle.log(f"left alone: {reason}")
+    if reason != lifecycle.UNREADABLE:
         lifecycle.unhealthy_for(time.time(), False)
-        repair_sockets(runner)
+        lifecycle.forget_window()
+        lifecycle.count_from(time.time())
+    return SPARED
 
 
-def tick(runner=lifecycle.run, now=None) -> str:
+def repair(engine, silent: float, before: lifecycle.DockerState, runner=lifecycle.run, clock=time.monotonic,
+           sleep=time.sleep) -> str:
+    """Force-stop a backend whose engine has been silent past the limit, unless it
+    answers one longer look. `engine` is how the last check went: False or None."""
+    if lifecycle.answers_at_last(runner, clock, sleep):
+        lifecycle.mark_engine_seen()
+        lifecycle.log("the engine answered a slower check; left alone")
+        return SPARED
+    how = "timed out" if engine is None else "failed"
+    return force_stop(f"engine check {how}, no answer for {int(silent // 60)} minutes", before, runner, clock, sleep)
+
+
+def silence(how: str, silent, state: lifecycle.DockerState) -> str:
+    """The log line for an unanswered check that leads to no repair, saying whether the
+    silence is being counted: hours of one uninformative line hid dev-env#1683."""
+    if silent is not None:
+        what = "silent" if state.backends else "Docker Desktop open with no backend"
+        return f"{how}; {what} for {int(silent // 60)} of the {lifecycle.WEDGE_SECONDS // 60} minutes before a repair"
+    if state.backends == set() and state.windows == set():
+        return f"{how}; Docker isn't running"
+    return f"{how}; Docker's processes can't be read, so the silence can't be counted"
+
+
+def stop_stuck(engine, silent: float, state: lifecycle.DockerState, runner, clock, sleep) -> str:
+    """The tick's repair of a Docker past the limit; returns the tick's action."""
+    if state.backends:
+        outcome = repair(engine, silent, state, runner, clock, sleep)
+    else:
+        outcome = force_stop(f"Docker Desktop has run with no backend for {int(silent // 60)} minutes",
+                             state, runner, clock, sleep)
+    return lifecycle.NOTHING if outcome == SPARED else lifecycle.FORCE_STOP
+
+
+def launching(windows) -> bool:
+    """Whether a window with no backend may still be starting one."""
+    now = time.time()
+    age = lifecycle.window_age(now, windows)
+    return age is None or lifecycle.lapsed(now) or age < lifecycle.ORPHAN_TRAY_SECONDS
+
+
+def tick(runner=lifecycle.run, now=None, clock=time.monotonic, sleep=time.sleep) -> str:
     now = time.time() if now is None else now
     began = time.time()
     with lifecycle.lifecycle_lock() as held:
         if not held:
             return "locked"  # A start or stop is in progress.
         engine = lifecycle.engine_up(runner)
-        if engine is None:
-            # Under memory pressure every check can time out. Acting on a guess could
-            # stop a working engine or forget a session's, so this tick does nothing,
-            # unless the engine has never answered since its backend started. A start
-            # whose VM never came up looks like this too: the API proxy holds the check
-            # until it times out (dev-env#1536).
-            silent = lifecycle.silent_since_backend_start(now, runner)
-            if silent is not None and silent >= lifecycle.WEDGE_SECONDS:
-                lifecycle.log(f"wedge: no engine answer in the {int(silent // 60)} minutes since the backend started")
-                force_stop(runner)
-                return lifecycle.FORCE_STOP
-            lifecycle.log("skipped: the engine check didn't answer")
-            return lifecycle.UNKNOWN
+        lapsed = lifecycle.lapsed(now, record=True)
         if engine:
             lifecycle.mark_engine_seen()
-        backend = lifecycle.backend_running(runner)
-        tray = lifecycle.tray_running(runner)
+        state = lifecycle.docker_state(runner)
+        backend = state.backends is None or bool(state.backends)
+        tray = state.windows is None or bool(state.windows)
+        silent = None
+        if engine or state.backends or not tray or lapsed:  # An unreadable backend isn't a backend.
+            lifecycle.forget_window()
+        if engine or not (backend or tray):
+            lifecycle.unhealthy_for(now, False)
+        elif lapsed:
+            # Nobody asked while the machine slept, so a silence that spans it says
+            # nothing. Start counting again at the next tick.
+            lifecycle.unhealthy_for(now, False)
+            lifecycle.log("skipped: the first check in over an hour got no answer; the clock starts again")
+            return lifecycle.UNKNOWN
+        elif backend:
+            # A process launched after the clock started gets its own limit: on 2026-12-14 a
+            # backend 9 minutes old was stopped on the clock of the window before it.
+            silent = lifecycle.unanswered_for(now, state.backends)
+        else:
+            lifecycle.unhealthy_for(now, True)  # The session hook reads it to wait less.
+            silent = lifecycle.window_alone_for(now, state.windows)
+        if engine is None:
+            # Under memory pressure every check can time out, so one timeout proves
+            # nothing. A hung engine looks the same, because the API proxy holds the
+            # check until it times out; only lasting tells them apart (dev-env#1536,
+            # dev-env#1683).
+            if silent is not None and silent >= lifecycle.WEDGE_SECONDS:
+                return stop_stuck(engine, silent, state, runner, clock, sleep)
+            lifecycle.log(silence("skipped: the engine check didn't answer", silent, state))
+            return lifecycle.UNKNOWN
+        if not engine and (backend or tray) and silent is None:
+            lifecycle.log(silence("the engine check failed", silent, state))
         marker = lifecycle.owns_engine(runner) is True if engine else lifecycle.has_marker()
         action = lifecycle.decide(lifecycle.Snapshot(
             marker=marker,
@@ -130,7 +247,7 @@ def tick(runner=lifecycle.run, now=None) -> str:
             tray=tray,
             lease_age=lifecycle.newest_lease_age(now),
             containers=lifecycle.container_count(runner) if engine else 0,
-            unhealthy_for=lifecycle.unhealthy_for(now, not engine and (backend or tray)),
+            unhealthy_for=silent or 0,
         ))
         if action == lifecycle.STOP:
             # The checks above can take a minute under load; a session may have run
@@ -146,7 +263,7 @@ def tick(runner=lifecycle.run, now=None) -> str:
                 lifecycle.clear_ownership(before=decided)
                 repair_sockets(runner)
         elif action == lifecycle.FORCE_STOP:
-            force_stop(runner)
+            return stop_stuck(engine, silent, state, runner, clock, sleep)
         elif action == lifecycle.HOLD:
             lifecycle.log("holding: containers still running")
         elif action == lifecycle.TIDY:
@@ -160,18 +277,43 @@ def tick(runner=lifecycle.run, now=None) -> str:
         return action
 
 
-def start(runner=lifecycle.run) -> int:
+def start(runner=lifecycle.run, clock=time.monotonic, sleep=time.sleep) -> int:
     with lifecycle.lifecycle_lock(wait_seconds=START_LOCK_WAIT_SECONDS) as held:
         if not held:
             lifecycle.log(f"start: skipped, the lock was held for {START_LOCK_WAIT_SECONDS} seconds")
             return 1
-        if lifecycle.engine_up(runner) or lifecycle.backend_running(runner):
-            return 0  # Up, or starting: the user's or another session's.
-        if lifecycle.tray_running(runner):
-            if lifecycle.unhealthy_age(time.time()) < lifecycle.ORPHAN_TRAY_SECONDS:
-                lifecycle.log("start: Docker Desktop is already launching")
+        engine = lifecycle.engine_up(runner)
+        if engine:
+            lifecycle.mark_engine_seen()
+            return 0
+        state = lifecycle.docker_state(runner)
+        silent = None if lifecycle.lapsed(time.time()) else lifecycle.unanswered_for(time.time(), state.backends)
+        if silent is not None and silent >= lifecycle.WEDGE_SECONDS:
+            outcome = repair(engine, silent, state, runner, clock, sleep)
+            if outcome != STOPPED:
+                return 0 if outcome == SPARED else 1
+        elif state.backends == set() and state.windows != set() and launching(state.windows):
+            lifecycle.log("start: Docker Desktop is already launching")
+            return 0
+        elif not lifecycle.wait_for_exit(runner, clock, sleep):
+            had_backend, state = state.backends != set(), lifecycle.docker_state(runner)
+            if had_backend and state.backends == set() and state.windows != set():
+                # It may have gone only now, so give the window a whole minute alone.
+                lifecycle.wait_for_exit(runner, clock, sleep)
+                state = lifecycle.docker_state(runner)
+            if state.backends != set():
+                # Starting, or not silent for long enough to call stuck: the user's or
+                # another session's.
+                lifecycle.log("start: left alone, a backend is already running")
                 return 0
-            force_stop(runner)  # A tray with no backend; `docker desktop start` would do nothing.
+            if state.windows != set():
+                if launching(state.windows):
+                    lifecycle.log("start: Docker Desktop is already launching")
+                    return 0
+                # `docker desktop start` would do nothing while the window is open.
+                outcome = force_stop("Docker Desktop is open with no backend", state, runner, clock, sleep)
+                if outcome != STOPPED:
+                    return 0 if outcome == SPARED else 1
         repair_sockets(runner)
         # Under the lock, so a tick can't clear it while this start runs.
         lifecycle.write_marker()
@@ -180,6 +322,13 @@ def start(runner=lifecycle.run) -> int:
             timeout=lifecycle.START_TIMEOUT_SECONDS + 15,
         )
         lifecycle.log(f"start rc={code}")
+        if code == 0 and not lifecycle.backend_running(runner) and not lifecycle.tray_running(runner):
+            # Seen three times on 2026-12-14: Docker's command reported success and started
+            # nothing, and running it again did the same (dev-env#1694).
+            launched = lifecycle.launch_desktop()
+            lifecycle.log("start: nothing is running after rc=0; " + (
+                "launched Docker Desktop directly" if launched else "Docker Desktop couldn't be launched"))
+            return 0 if launched else 1
         if code == 0:
             pids = lifecycle.backend_pids(runner)
             if pids:

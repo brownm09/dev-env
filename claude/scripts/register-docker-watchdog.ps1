@@ -74,11 +74,15 @@ if (-not (Test-Path $ScriptPath)) { throw "Watchdog not found at $ScriptPath. Pu
 
 $user = "{0}\{1}" -f $env:USERDOMAIN, $env:USERNAME
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet `
-    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -MultipleInstances IgnoreNew `
-    -ExecutionTimeLimit (New-TimeSpan -Minutes 10) `
-    -Hidden
+$common = @{
+    AllowStartIfOnBatteries    = $true
+    DontStopIfGoingOnBatteries = $true
+    MultipleInstances          = 'IgnoreNew'
+    Hidden                     = $true
+}
+$tickSettings = New-ScheduledTaskSettingsSet @common -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+# A start can wait out a whole tick, then replace a stuck Docker (dev-env#1683).
+$startSettings = New-ScheduledTaskSettingsSet @common -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
 
 $atLogon = New-ScheduledTaskTrigger -AtLogOn -User $user
 $daily = New-ScheduledTaskTrigger -Daily -At '00:00'
@@ -87,12 +91,12 @@ $daily.Repetition = (New-ScheduledTaskTrigger -Once -At '00:00' -RepetitionInter
 
 Register-ScheduledTask -TaskName $WatchdogTask `
     -Action (New-ScheduledTaskAction -Execute $pyw -Argument ('-3 "{0}" --tick' -f $ScriptPath)) `
-    -Trigger @($atLogon, $daily) -Principal $principal -Settings $settings -Force `
+    -Trigger @($atLogon, $daily) -Principal $principal -Settings $tickSettings -Force `
     -Description "Keeps Docker Desktop startable and stops it when sessions are done. dev-env #1278 / ADR-158." | Out-Null
 
 Register-ScheduledTask -TaskName $StartTask `
     -Action (New-ScheduledTaskAction -Execute $pyw -Argument ('-3 "{0}" --start' -f $ScriptPath)) `
-    -Principal $principal -Settings $settings -Force `
+    -Principal $principal -Settings $startSettings -Force `
     -Description "Starts Docker Desktop outside the Claude app's process tree. dev-env #1278 / ADR-158." | Out-Null
 
 foreach ($name in @($WatchdogTask, $StartTask)) {
