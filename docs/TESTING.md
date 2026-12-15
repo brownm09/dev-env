@@ -40,7 +40,9 @@ For a one-line navigational map of the older tests, see
    both heads (dev-env#1205). It also asserts the merge-base warning stays quiet on an
    engineering-journal `draft/YYYY-MM-DD` push behind `origin/main` and still fires, from the same
    fixture, on a non-draft journal branch and on a draft-named branch in another repo (dev-env#1272),
-   and that it stays quiet on a tag push, such as `/journal-compose`'s `composed/*` tag (dev-env#1661):
+   and that it stays quiet on a tag push, such as `/journal-compose`'s `composed/*` tag (dev-env#1661).
+   The fixture repo is built once and copied, and scenarios run four at a time through `_cases.sh`
+   (dev-env#1685):
 
    ```bash
    bash claude/hooks/tests/test-pre-push-lockfile.sh
@@ -63,15 +65,16 @@ For a one-line navigational map of the older tests, see
 
 6. **`get-project-item.sh` smoke test** — required when changing `claude/scripts/get-project-item.sh`.
    Actually *runs* the script (which `bash -n` cannot — #334 parsed cleanly yet failed at runtime).
-   The first half is hermetic and runs in CI: a cache hit makes no `gh` call, and a stub `gh` on `PATH`
+   The test is two files, since together they came within seconds of the runner's limit on a busy
+   machine (dev-env#1685). `test-get-project-item.sh` is hermetic and runs in CI: a cache hit makes no `gh` call, and a stub `gh` on `PATH`
    pins the cache-miss lookup — it picks the item on the wanted board by number and owner, including
    past a null element and an error about another board, reports `no item found` (exit 1) for another
    owner's same-numbered board, a `NOT_FOUND` response or no board at all, writes nothing to the cache
    on a no-match, and exits 2 with gh's own message on any other failure. Those stubs exit 1, as gh does
    for a rate limit, so a failed lookup can't pass for an absent item by exit code alone. The stubs need
-   no scratch directory, since the response reaches node on stdin. The second half is live: a known issue and a known PR resolve to
+   no scratch directory, since the response reaches node on stdin. `test-get-project-item-live.sh` is live: a known issue and a known PR resolve to
    `PVTI_` ids, a nonexistent issue and an issue on another board only exit 1 (with a control showing
-   that issue does resolve on its real board). The live half SKIPs
+   that issue does resolve on its real board). It SKIPs
    (exit 0) when `gh` is unauthenticated/offline, so it is a local pre-PR check, not a CI gate.
    It also SKIPs when a live lookup fails on the GraphQL rate limit after the preflight passed
    (gh's message contains `rate limit`), since the budget is shared and the board workflow can spend
@@ -80,11 +83,12 @@ For a one-line navigational map of the older tests, see
    **GraphQL cost per run: 6 points** — the preflight plus 5 lookups, each one query at 1 point
    (counted with a logging `gh` shim; each query priced with `rateLimit(dryRun: true)`). Before
    dev-env#1246 each lookup forced a full-board fetch, about 2,022 points per run, which is what
-   exhausted the shared budget on 2026-11-05 (dev-env#1238). This file runs in every
+   exhausted the shared budget on 2026-11-05 (dev-env#1238). The live file runs in every
    `run-hook-tests.py` pass, so keep live lookups few.
 
    ```bash
    bash claude/scripts/tests/test-get-project-item.sh
+   bash claude/scripts/tests/test-get-project-item-live.sh
    ```
 
 7. **shellcheck gate** — recommended when changing any shell script. Blocking at `--severity=warning`,
@@ -3633,8 +3637,9 @@ For a one-line navigational map of the older tests, see
     carries no `2>/dev/null`, so it never trips, which is what makes a static lint viable here where
     ADR-117 rejected a `PreToolUse` hook. Comments (`#`) and Markdown blockquotes (`>`) are stripped
     before matching, so a file may *document* the hazard — `claude/skills/review/SKILL.md` and
-    `claude/CLAUDE.md` both do, at length — without being flagged. Pure offline file parse (no
-    subprocess beyond `git ls-files`, no network); auto-discovered by `run-hook-tests.py`, so it
+    `claude/CLAUDE.md` both do, at length — without being flagged. One `git grep` searches every file, since two `grep`
+    launches per file ran it past the runner's limit on a busy machine (dev-env#1685), and a
+    `git grep` error fails the lint rather than reading as clean. No network; auto-discovered by `run-hook-tests.py`, so it
     gates CI on every PR. Exit 1 on any offender, with the offending file and real line numbers.
 
     ```bash

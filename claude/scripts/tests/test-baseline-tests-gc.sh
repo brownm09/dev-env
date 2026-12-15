@@ -22,6 +22,9 @@
 # directory so a throwaway `git commit`/`git push` in a temp fixture never
 # invokes a real dev-env hook (e.g. the pre-push lockfile-drift guard).
 #
+# The origin + clone pair is built once and copied for each test, and tests run four at a
+# time: building it seven times was about half of this file's time (dev-env#1685).
+#
 # Usage:
 #   bash claude/scripts/tests/test-baseline-tests-gc.sh
 #
@@ -30,6 +33,8 @@ set -u
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SCRIPT="$REPO_ROOT/claude/scripts/baseline-tests.sh"
+# shellcheck source=_cases.sh
+source "$REPO_ROOT/claude/scripts/tests/_cases.sh"
 
 TMPROOT=$(mktemp -d)
 trap 'rm -rf "$TMPROOT"' EXIT INT TERM
@@ -72,9 +77,9 @@ assert_removed() {
 init_repo() {
   local path="$1" bare="${2:-}"
   if [ "$bare" = "--bare" ]; then
-    git init --quiet --bare --initial-branch=main "$path"
+    git init --quiet --template= --bare --initial-branch=main "$path"
   else
-    git init --quiet --initial-branch=main "$path"
+    git init --quiet --template= --initial-branch=main "$path"
     git -C "$path" config user.email "test@example.com"
     git -C "$path" config user.name "Test"
     git -C "$path" config commit.gpgsign false
@@ -82,19 +87,27 @@ init_repo() {
   git -C "$path" config core.hooksPath "$NOHOOKS_DIR"
 }
 
-# make_fixture <root> -- creates <root>/origin.git (bare) and <root>/myrepo
-# (a working clone with one commit on main, pushed to origin). Prints the
-# working clone's path.
-make_fixture() {
-  local root="$1" origin="$1/origin.git" work="$1/myrepo"
-  init_repo "$origin" --bare
+# The pair make_fixture copies: origin.git (bare) and myrepo (a working clone with one
+# commit on main, pushed to origin). The remote URL is relative, which git resolves from
+# the clone's top level, so a copied clone talks to the origin copied beside it.
+TEMPLATE="$TMPROOT/template"
+build_template() {
+  local work="$TEMPLATE/myrepo"
+  mkdir "$TEMPLATE"
+  init_repo "$TEMPLATE/origin.git" --bare
   init_repo "$work"
   echo "x" > "$work/README.md"
   git -C "$work" add README.md
   git -C "$work" commit --quiet -m initial
-  git -C "$work" remote add origin "$origin"
+  git -C "$work" remote add origin ../origin.git
   git -C "$work" push --quiet -u origin main
-  echo "$work"
+}
+
+# make_fixture <root> -- creates <root>/origin.git and <root>/myrepo. Prints the
+# working clone's path.
+make_fixture() {
+  cp -r "$TEMPLATE/origin.git" "$TEMPLATE/myrepo" "$1/"
+  echo "$1/myrepo"
 }
 
 # write_baseline <scratch_dir> <repo> <branch> <filename>
@@ -464,8 +477,10 @@ JSON
 }
 
 main() {
+  build_template
   setup_main_fixture
 
+  # These only look at what the one gc pass above left on disk.
   test_kept_branch_exists_locally
   test_kept_branch_exists_on_origin_only
   test_removed_branch_gone_everywhere
@@ -473,18 +488,21 @@ main() {
   test_kept_malformed_json
   test_kept_missing_branch_field
   test_kept_filename_repo_matches_but_content_disagrees
-  test_branch_exists_locally_true
-  test_branch_exists_locally_false
-  test_branch_exists_remotely_confirmed_absent
-  test_branch_exists_remotely_confirmed_present
-  test_branch_exists_remotely_suffix_sibling_not_false_positive
-  test_branch_exists_remotely_prefix_sibling_not_false_positive
-  test_read_baseline_meta_batch_ok_and_skip_together
-  test_kept_when_remote_check_itself_fails
-  test_kept_branch_with_slash_in_name
-  test_snapshot_with_slashed_branch_name_survives_its_own_gc
-  test_gc_subcommand_dispatch
-  test_snapshot_auto_invokes_gc
+
+  # These each build their own fixture or only read the main one.
+  run_cases 4 \
+    test_branch_exists_locally_true \
+    test_branch_exists_locally_false \
+    test_branch_exists_remotely_confirmed_absent \
+    test_branch_exists_remotely_confirmed_present \
+    test_branch_exists_remotely_suffix_sibling_not_false_positive \
+    test_branch_exists_remotely_prefix_sibling_not_false_positive \
+    test_read_baseline_meta_batch_ok_and_skip_together \
+    test_kept_when_remote_check_itself_fails \
+    test_kept_branch_with_slash_in_name \
+    test_snapshot_with_slashed_branch_name_survives_its_own_gc \
+    test_gc_subcommand_dispatch \
+    test_snapshot_auto_invokes_gc
 
   echo
   echo "Tests: $PASS passed, 0 skipped, $FAIL failed"

@@ -14,6 +14,9 @@
 #   - a push to a past draft/<D> is blocked when the day merged from draft/<D> or
 #     compose/<D>, and allowed when neither merged (resurrected-draft guard, dev-env#1205)
 #
+# The fixture repo is built once and copied for each scenario, and scenarios run four at a
+# time: building it 13 times was about a third of this file's time (dev-env#1685).
+#
 # Portable to Git Bash on Windows and Linux CI. Run from anywhere:
 #   bash claude/hooks/tests/test-pre-push-lockfile.sh
 
@@ -21,43 +24,51 @@ set -u
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 HOOK="$SCRIPT_DIR/../pre-push"
+# shellcheck source=../../scripts/tests/_cases.sh
+source "$SCRIPT_DIR/../../scripts/tests/_cases.sh"
 
 PASS=0
 FAIL=0
 ok()   { echo "  ok: $*"; PASS=$((PASS + 1)); }
 bad()  { echo "  FAIL: $*"; FAIL=$((FAIL + 1)); }
 
-# Build a fixture git repo: commit C1 (in-sync), then C2 touching package.json.
-# Echoes "<repo> <C1> <C2>".
+echo "Testing $HOOK"
+[ -f "$HOOK" ] || { echo "FATAL: hook not found at $HOOK"; exit 1; }
+
+TMPROOT=$(mktemp -d) || { echo "FATAL: mktemp -d failed"; exit 1; }
+trap 'rm -rf "$TMPROOT"' EXIT
+
+# The fixture git repo: commit C1 (in-sync), then C2 touching package.json.
+TEMPLATE="$TMPROOT/template"
+build_template() {
+  mkdir "$TEMPLATE" && cd "$TEMPLATE" || return 1
+  git init -q --template= || return 1
+  git config user.email t@t.test
+  git config user.name test
+  git config commit.gpgsign false
+  printf '{\n  "name": "fix",\n  "version": "1.0.0",\n  "dependencies": { "left-pad": "^1.0.0" }\n}\n' > package.json
+  printf '{\n  "name": "fix",\n  "lockfileVersion": 3,\n  "packages": {}\n}\n' > package-lock.json
+  git add -A && git commit -qm c1 || return 1
+  # C2 changes package.json so the push range trips PKG_TOUCHED.
+  printf '{\n  "name": "fix",\n  "version": "1.0.0",\n  "dependencies": { "left-pad": "^1.1.0" }\n}\n' > package.json
+  git add -A && git commit -qm c2
+}
+(build_template) >/dev/null 2>&1 || { echo "FATAL: could not build the fixture repo"; exit 1; }
+C2=$(git -C "$TEMPLATE" rev-parse HEAD)
+C1=$(git -C "$TEMPLATE" rev-parse HEAD~1)
+
+# Set REPO to this scenario's own copy of the fixture, named after the calling function.
 make_fixture() {
-  local repo
-  repo=$(mktemp -d)
-  (
-    cd "$repo" || exit 1
-    git init -q
-    git config user.email t@t.test
-    git config user.name test
-    git config commit.gpgsign false
-    printf '{\n  "name": "fix",\n  "version": "1.0.0",\n  "dependencies": { "left-pad": "^1.0.0" }\n}\n' > package.json
-    printf '{\n  "name": "fix",\n  "lockfileVersion": 3,\n  "packages": {}\n}\n' > package-lock.json
-    git add -A && git commit -qm c1
-    # C2 changes package.json so the push range trips PKG_TOUCHED.
-    printf '{\n  "name": "fix",\n  "version": "1.0.0",\n  "dependencies": { "left-pad": "^1.1.0" }\n}\n' > package.json
-    git add -A && git commit -qm c2
-  ) >/dev/null 2>&1 || return 1
-  local c1 c2
-  c2=$(git -C "$repo" rev-parse HEAD)
-  c1=$(git -C "$repo" rev-parse HEAD~1)
-  echo "$repo $c1 $c2"
+  REPO="$TMPROOT/${FUNCNAME[1]}"
+  cp -r "$TEMPLATE" "$REPO" || exit 1
 }
 
-# Write a stub `npm` into a fresh temp dir (OUTSIDE any repo) that behaves per
-# $TEST_NPM_MODE (drift|fail|pass). Echoes the bin dir; caller removes its parent.
-make_stub_npm() {
-  local bindir
-  bindir="$(mktemp -d)/bin"
-  mkdir -p "$bindir"
-  cat > "$bindir/npm" <<'NPM'
+# Stub commands, in a dir OUTSIDE any fixture repo. `npm` behaves per $TEST_NPM_MODE
+# (drift|fail|pass). `gh` answers `pr list --head <head>` with a merged PR only for
+# $TEST_GH_MERGED_HEAD, and logs every head it was asked about.
+BIN="$TMPROOT/bin"
+mkdir "$BIN"
+cat > "$BIN/npm" <<'NPM'
 #!/bin/bash
 # stub npm for the hook self-test; only `install --package-lock-only` matters.
 case "${TEST_NPM_MODE:-pass}" in
@@ -66,118 +77,7 @@ case "${TEST_NPM_MODE:-pass}" in
   *)     exit 0 ;;   # pass: leave the lockfile untouched
 esac
 NPM
-  chmod +x "$bindir/npm"
-  echo "$bindir"
-}
-
-# Run the hook for an existing-branch push (remote=C1, local=C2).
-# Args: repo c1 c2 path_override mode. Echoes the hook exit code.
-run_hook() {
-  local repo="$1" c1="$2" c2="$3" pathv="$4" mode="$5"
-  (
-    cd "$repo" || exit 99
-    echo "refs/heads/main $c2 refs/heads/main $c1" | \
-      PATH="$pathv" TEST_NPM_MODE="$mode" bash "$HOOK" origin "file://$repo" >/dev/null 2>&1
-  )
-  echo $?
-}
-
-tree_clean() { [ -z "$(git -C "$1" status --porcelain)" ]; }
-no_stray_bak() { ! ls "$1"/package-lock.json.prepush.bak >/dev/null 2>&1; }
-
-echo "Testing $HOOK"
-[ -f "$HOOK" ] || { echo "FATAL: hook not found at $HOOK"; exit 1; }
-
-# --- Scenario 1: in-sync -> PASS (exit 0), tree clean ---
-echo "[1] in-sync lockfile -> PASS"
-read -r REPO C1 C2 <<<"$(make_fixture)"
-BIN=$(make_stub_npm "$REPO")
-RC=$(run_hook "$REPO" "$C1" "$C2" "$BIN:$PATH" pass)
-[ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
-tree_clean "$REPO" && ok "working tree clean" || bad "working tree dirty after pass"
-no_stray_bak "$REPO" && ok "no stray backup" || bad "stray .prepush.bak left in repo"
-rm -rf "$REPO" "$(dirname "$BIN")"
-
-# --- Scenario 2: drift -> BLOCK (exit 1), tree restored ---
-echo "[2] drifted lockfile -> BLOCK"
-read -r REPO C1 C2 <<<"$(make_fixture)"
-BIN=$(make_stub_npm "$REPO")
-RC=$(run_hook "$REPO" "$C1" "$C2" "$BIN:$PATH" drift)
-[ "$RC" = "1" ] && ok "exit 1 (push blocked)" || bad "expected exit 1, got $RC"
-tree_clean "$REPO" && ok "working tree restored" || bad "lockfile not restored after block"
-no_stray_bak "$REPO" && ok "no stray backup" || bad "stray .prepush.bak left in repo"
-rm -rf "$REPO" "$(dirname "$BIN")"
-
-# --- Scenario 3: npm exits non-zero -> SKIP (exit 0) ---
-echo "[3] npm failure -> SKIP (no block)"
-read -r REPO C1 C2 <<<"$(make_fixture)"
-BIN=$(make_stub_npm "$REPO")
-RC=$(run_hook "$REPO" "$C1" "$C2" "$BIN:$PATH" fail)
-[ "$RC" = "0" ] && ok "exit 0 (not blocked on tooling failure)" || bad "expected exit 0, got $RC"
-tree_clean "$REPO" && ok "working tree clean" || bad "working tree dirty after skip"
-rm -rf "$REPO" "$(dirname "$BIN")"
-
-# --- Scenario 4: npm absent -> SKIP (exit 0) ---
-echo "[4] npm absent -> SKIP"
-read -r REPO C1 C2 <<<"$(make_fixture)"
-NPM_PATH=$(command -v npm 2>/dev/null || true)
-SHIM=""
-if [ -z "$NPM_PATH" ]; then
-  FINALPATH="$PATH"   # npm already absent on this host
-else
-  # Drop EVERY PATH dir that holds an npm executable — npm can live in more than
-  # one (here: an nvm4w shim dir AND a system "Program Files/nodejs" dir), so
-  # removing only `dirname $(command -v npm)` leaves npm resolvable elsewhere and
-  # the coverage check below fails. Iterate ':'-split entries so dirs with spaces
-  # are matched exactly. (The previous `printf '%s\n' $(...)` form word-split on
-  # spaces — SC2046 — and only "worked" by corrupting the spaced npm entry.)
-  FINALPATH=$(echo "$PATH" | tr ':' '\n' | while IFS= read -r d; do
-    [ -n "$d" ] || continue
-    if [ -e "$d/npm" ] || [ -e "$d/npm.cmd" ] || [ -e "$d/npm.exe" ]; then continue; fi
-    printf '%s\n' "$d"
-  done | paste -sd: -)
-  # If dropping npm's dir also dropped a tool the hook needs, shim that tool back in
-  # (handles the pathological case where npm shares a directory with coreutils/git).
-  SHIM=$(mktemp -d)
-  for t in git grep cp rm diff mktemp date bash sed; do
-    if ! PATH="$FINALPATH" command -v "$t" >/dev/null 2>&1; then
-      src=$(command -v "$t" 2>/dev/null) && [ -n "$src" ] && ln -s "$src" "$SHIM/$t" 2>/dev/null
-    fi
-  done
-  FINALPATH="$SHIM:$FINALPATH"
-fi
-# Coverage is only meaningful if npm is genuinely gone AND the hook's tools resolve.
-# A construction failure is a loud FAIL, never a silent skip (dev-env#313).
-if PATH="$FINALPATH" command -v npm >/dev/null 2>&1 || ! PATH="$FINALPATH" command -v git >/dev/null 2>&1; then
-  bad "could not construct an npm-absent environment (npm still on PATH or git missing)"
-else
-  RC=$(run_hook "$REPO" "$C1" "$C2" "$FINALPATH" pass)
-  [ "$RC" = "0" ] && ok "exit 0 (guard skipped cleanly, npm absent)" || bad "expected exit 0, got $RC"
-  tree_clean "$REPO" && ok "working tree clean" || bad "working tree dirty"
-fi
-rm -rf "$REPO" "${SHIM:-/nonexistent}"
-
-# --- Scenario 5: repo-level pre-push chaining fires on pass ---
-echo "[5] chaining to repo-level .git/hooks/pre-push"
-read -r REPO C1 C2 <<<"$(make_fixture)"
-BIN=$(make_stub_npm "$REPO")
-SENTINEL="$REPO/.chained"
-cat > "$REPO/.git/hooks/pre-push" <<CHAIN
-#!/bin/bash
-touch "$SENTINEL"
-exit 0
-CHAIN
-chmod +x "$REPO/.git/hooks/pre-push"
-RC=$(run_hook "$REPO" "$C1" "$C2" "$BIN:$PATH" pass)
-[ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
-[ -f "$SENTINEL" ] && ok "repo-level hook was invoked" || bad "repo-level hook did not fire"
-rm -rf "$REPO" "$(dirname "$BIN")"
-
-# --- Scenarios 6-8: resurrected-draft guard (dev-env#1205) ---
-# A stub `gh` answers `pr list --head <head>` with a merged PR only for
-# $TEST_GH_MERGED_HEAD, and logs every head it was asked about.
-make_stub_gh() {
-  cat > "$1/gh" <<'GH'
+cat > "$BIN/gh" <<'GH'
 #!/bin/bash
 head=""
 while [ $# -gt 0 ]; do
@@ -187,99 +87,207 @@ done
 echo "$head" >> "$TEST_GH_LOG"
 if [ "$head" = "${TEST_GH_MERGED_HEAD:-}" ]; then echo '[{"number":1}]'; else echo '[]'; fi
 GH
-  chmod +x "$1/gh"
-}
+chmod +x "$BIN/npm" "$BIN/gh"
 
-# Push a past-dated draft branch from a fixture whose origin is the journal repo.
-# Args: merged_head. Sets RC, HOOK_ERR to the hook's stderr, and GH_LOG to the heads the stub saw.
-run_draft_push() {
-  local repo c1 c2 bin
-  read -r repo c1 c2 <<<"$(make_fixture)"
-  git -C "$repo" remote add origin https://example.test/engineering-journal.git
-  bin=$(make_stub_npm "$repo")
-  make_stub_gh "$bin"
-  local log="$repo/.gh-heads"
+# Run the hook in REPO for an existing-branch push (remote=C1, local=C2).
+# Args: ref path_override npm_mode merged_head. Sets RC to the hook's exit code, HOOK_ERR
+# to its stderr and GH_LOG to the heads the gh stub saw.
+run_hook() {
+  local logs="$REPO.logs"
+  mkdir "$logs"
   (
-    cd "$repo" || exit 99
-    echo "refs/heads/draft/2020-01-02 $c2 refs/heads/draft/2020-01-02 $c1" | \
-      PATH="$bin:$PATH" TEST_NPM_MODE=pass TEST_GH_LOG="$log" TEST_GH_MERGED_HEAD="$1" \
-      bash "$HOOK" origin "file://$repo" >/dev/null 2>"$repo/.hook-stderr"
+    cd "$REPO" || exit 99
+    echo "$1 $C2 $1 $C1" | \
+      PATH="$2" TEST_NPM_MODE="$3" TEST_GH_LOG="$logs/gh-heads" TEST_GH_MERGED_HEAD="$4" \
+      bash "$HOOK" origin "file://$REPO" >/dev/null 2>"$logs/stderr"
   )
   RC=$?
-  HOOK_ERR=$(cat "$repo/.hook-stderr" 2>/dev/null)
-  GH_LOG=$(cat "$log" 2>/dev/null)
-  rm -rf "$repo" "$(dirname "$bin")"
+  HOOK_ERR=$(<"$logs/stderr")
+  GH_LOG=""
+  [ ! -f "$logs/gh-heads" ] || GH_LOG=$(<"$logs/gh-heads")
 }
 
-echo "[6] day merged only from compose/<D> -> BLOCK"
-run_draft_push compose/2020-01-02
-[ "$RC" = "1" ] && ok "exit 1 (push blocked)" || bad "expected exit 1, got $RC"
-echo "$HOOK_ERR" | grep -q "already has a merged PR" && ok "names the merged PR" || bad "refusal message missing"
+tree_clean() { [ -z "$(git -C "$1" status --porcelain)" ]; }
+no_stray_bak() { [ ! -e "$1/package-lock.json.prepush.bak" ]; }
 
-echo "[7] day merged only from draft/<D> -> BLOCK"
-run_draft_push draft/2020-01-02
-[ "$RC" = "1" ] && ok "exit 1 (push blocked)" || bad "expected exit 1, got $RC"
-echo "$HOOK_ERR" | grep -q "already has a merged PR" && ok "names the merged PR" || bad "refusal message missing"
-
-echo "[8] no merged PR at either head -> PASS"
-run_draft_push none
-[ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
-# The allow is only meaningful if the guard really asked about both heads.
-echo "$GH_LOG" | grep -qx draft/2020-01-02 && ok "looked up draft head" || bad "draft head not looked up"
-echo "$GH_LOG" | grep -qx compose/2020-01-02 && ok "looked up compose head" || bad "compose head not looked up"
-
-# --- Scenarios 9-12: merge-base warning scope (dev-env#1272) ---
-# Push a branch from a fixture whose origin/main has moved past the branch's base.
-# Args: branch (or a full refs/... ref) origin_url. Sets RC and HOOK_ERR to the hook's stderr.
-run_behind_main_push() {
-  local repo c1 c2 bin moved ref="$1"
-  case "$ref" in refs/*) ;; *) ref="refs/heads/$ref" ;; esac
-  read -r repo c1 c2 <<<"$(make_fixture)"
-  git -C "$repo" remote add origin "$2"
-  moved=$(git -C "$repo" commit-tree "$c1^{tree}" -p "$c1" -m main-moved)
-  git -C "$repo" update-ref refs/remotes/origin/main "$moved"
-  bin=$(make_stub_npm "$repo")
-  make_stub_gh "$bin"
-  (
-    cd "$repo" || exit 99
-    echo "$ref $c2 $ref $c1" | \
-      PATH="$bin:$PATH" TEST_NPM_MODE=pass TEST_GH_LOG="$repo/.gh-heads" TEST_GH_MERGED_HEAD=none \
-      bash "$HOOK" origin "file://$repo" >/dev/null 2>"$repo/.hook-stderr"
-  )
-  RC=$?
-  HOOK_ERR=$(cat "$repo/.hook-stderr" 2>/dev/null)
-  rm -rf "$repo" "$(dirname "$bin")"
+# --- Scenario 1: in-sync -> PASS (exit 0), tree clean ---
+in_sync() {
+  echo "[1] in-sync lockfile -> PASS"
+  make_fixture
+  run_hook refs/heads/main "$BIN:$PATH" pass none
+  [ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
+  tree_clean "$REPO" && ok "working tree clean" || bad "working tree dirty after pass"
+  no_stray_bak "$REPO" && ok "no stray backup" || bad "stray .prepush.bak left in repo"
 }
 
+# --- Scenario 2: drift -> BLOCK (exit 1), tree restored ---
+drift() {
+  echo "[2] drifted lockfile -> BLOCK"
+  make_fixture
+  run_hook refs/heads/main "$BIN:$PATH" drift none
+  [ "$RC" = "1" ] && ok "exit 1 (push blocked)" || bad "expected exit 1, got $RC"
+  tree_clean "$REPO" && ok "working tree restored" || bad "lockfile not restored after block"
+  no_stray_bak "$REPO" && ok "no stray backup" || bad "stray .prepush.bak left in repo"
+}
+
+# --- Scenario 3: npm exits non-zero -> SKIP (exit 0) ---
+npm_failure() {
+  echo "[3] npm failure -> SKIP (no block)"
+  make_fixture
+  run_hook refs/heads/main "$BIN:$PATH" fail none
+  [ "$RC" = "0" ] && ok "exit 0 (not blocked on tooling failure)" || bad "expected exit 0, got $RC"
+  tree_clean "$REPO" && ok "working tree clean" || bad "working tree dirty after skip"
+}
+
+# --- Scenario 4: npm absent -> SKIP (exit 0) ---
+npm_absent() {
+  echo "[4] npm absent -> SKIP"
+  make_fixture
+  local finalpath="$PATH" shim d t src dirs   # npm may already be absent on this host
+  if command -v npm >/dev/null 2>&1; then
+    # Drop EVERY PATH dir that holds an npm executable — npm can live in more than
+    # one (here: an nvm4w shim dir AND a system "Program Files/nodejs" dir), so
+    # removing only `dirname $(command -v npm)` leaves npm resolvable elsewhere and
+    # the coverage check below fails. Split on ':' only, so dirs with spaces are
+    # matched exactly.
+    finalpath=""
+    IFS=: read -ra dirs <<< "$PATH"
+    for d in "${dirs[@]}"; do
+      [ -n "$d" ] || continue
+      if [ -e "$d/npm" ] || [ -e "$d/npm.cmd" ] || [ -e "$d/npm.exe" ]; then continue; fi
+      finalpath="${finalpath:+$finalpath:}$d"
+    done
+    # If dropping npm's dir also dropped a tool the hook needs, shim that tool back in
+    # (handles the pathological case where npm shares a directory with coreutils/git).
+    shim="$TMPROOT/shim"
+    mkdir "$shim"
+    for t in git grep cp rm diff mktemp date bash sed; do
+      if ! PATH="$finalpath" command -v "$t" >/dev/null 2>&1; then
+        src=$(command -v "$t" 2>/dev/null) && [ -n "$src" ] && ln -s "$src" "$shim/$t" 2>/dev/null
+      fi
+    done
+    finalpath="$shim:$finalpath"
+  fi
+  # Coverage is only meaningful if npm is genuinely gone AND the hook's tools resolve.
+  # A construction failure is a loud FAIL, never a silent skip (dev-env#313).
+  if PATH="$finalpath" command -v npm >/dev/null 2>&1 || ! PATH="$finalpath" command -v git >/dev/null 2>&1; then
+    bad "could not construct an npm-absent environment (npm still on PATH or git missing)"
+  else
+    run_hook refs/heads/main "$finalpath" pass none
+    [ "$RC" = "0" ] && ok "exit 0 (guard skipped cleanly, npm absent)" || bad "expected exit 0, got $RC"
+    tree_clean "$REPO" && ok "working tree clean" || bad "working tree dirty"
+  fi
+}
+
+# --- Scenario 5: repo-level pre-push chaining fires on pass ---
+chaining() {
+  echo "[5] chaining to repo-level .git/hooks/pre-push"
+  make_fixture
+  local sentinel="$REPO/.chained"
+  mkdir -p "$REPO/.git/hooks"
+  cat > "$REPO/.git/hooks/pre-push" <<CHAIN
+#!/bin/bash
+touch "$sentinel"
+exit 0
+CHAIN
+  chmod +x "$REPO/.git/hooks/pre-push"
+  run_hook refs/heads/main "$BIN:$PATH" pass none
+  [ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
+  [ -f "$sentinel" ] && ok "repo-level hook was invoked" || bad "repo-level hook did not fire"
+}
+
+# --- Scenarios 6-8: resurrected-draft guard (dev-env#1205) ---
+# Each pushes a past-dated draft branch from a fixture whose origin is the journal repo.
 JOURNAL_URL=https://example.test/engineering-journal.git
+PAST_DRAFT=refs/heads/draft/2020-01-02
+
+merged_from_compose() {
+  echo "[6] day merged only from compose/<D> -> BLOCK"
+  make_fixture
+  git -C "$REPO" remote add origin "$JOURNAL_URL"
+  run_hook "$PAST_DRAFT" "$BIN:$PATH" pass compose/2020-01-02
+  [ "$RC" = "1" ] && ok "exit 1 (push blocked)" || bad "expected exit 1, got $RC"
+  [[ "$HOOK_ERR" == *"already has a merged PR"* ]] && ok "names the merged PR" || bad "refusal message missing"
+}
+merged_from_draft() {
+  echo "[7] day merged only from draft/<D> -> BLOCK"
+  make_fixture
+  git -C "$REPO" remote add origin "$JOURNAL_URL"
+  run_hook "$PAST_DRAFT" "$BIN:$PATH" pass draft/2020-01-02
+  [ "$RC" = "1" ] && ok "exit 1 (push blocked)" || bad "expected exit 1, got $RC"
+  [[ "$HOOK_ERR" == *"already has a merged PR"* ]] && ok "names the merged PR" || bad "refusal message missing"
+}
+not_merged() {
+  echo "[8] no merged PR at either head -> PASS"
+  make_fixture
+  git -C "$REPO" remote add origin "$JOURNAL_URL"
+  run_hook "$PAST_DRAFT" "$BIN:$PATH" pass none
+  [ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
+  # The allow is only meaningful if the guard really asked about both heads.
+  has_line "$GH_LOG" draft/2020-01-02 && ok "looked up draft head" || bad "draft head not looked up"
+  has_line "$GH_LOG" compose/2020-01-02 && ok "looked up compose head" || bad "compose head not looked up"
+}
+
+# --- Scenarios 9-13: merge-base warning scope (dev-env#1272) ---
 WARNING="merge base"
 
-echo "[9] journal draft for today, behind origin/main -> no warning"
-run_behind_main_push "draft/$(date +%Y-%m-%d)" "$JOURNAL_URL"
-[ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
-echo "$HOOK_ERR" | grep -q "$WARNING" && bad "merge-base warning printed: $HOOK_ERR" || ok "no merge-base warning"
+# Give REPO an origin at $1 whose main has moved past the branch's base.
+origin_moved_on() {
+  local moved
+  git -C "$REPO" remote add origin "$1"
+  moved=$(git -C "$REPO" commit-tree "$C1^{tree}" -p "$C1" -m main-moved)
+  git -C "$REPO" update-ref refs/remotes/origin/main "$moved"
+}
+expect_no_warning() {
+  [ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
+  [[ "$HOOK_ERR" == *"$WARNING"* ]] && bad "merge-base warning printed: $HOOK_ERR" || ok "no merge-base warning"
+}
+expect_warning() {
+  [ "$RC" = "0" ] && ok "exit 0 (warning does not block)" || bad "expected exit 0, got $RC"
+  [[ "$HOOK_ERR" == *"$WARNING"* ]] && ok "merge-base warning printed" || bad "merge-base warning missing"
+}
 
-echo "[10] journal draft for a past unmerged day, behind origin/main -> no warning"
-run_behind_main_push draft/2020-01-02 "$JOURNAL_URL"
-[ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
-echo "$HOOK_ERR" | grep -q "$WARNING" && bad "merge-base warning printed: $HOOK_ERR" || ok "no merge-base warning"
-
+draft_today_behind() {
+  echo "[9] journal draft for today, behind origin/main -> no warning"
+  make_fixture
+  origin_moved_on "$JOURNAL_URL"
+  run_hook "refs/heads/draft/$(date +%Y-%m-%d)" "$BIN:$PATH" pass none
+  expect_no_warning
+}
+draft_past_behind() {
+  echo "[10] journal draft for a past unmerged day, behind origin/main -> no warning"
+  make_fixture
+  origin_moved_on "$JOURNAL_URL"
+  run_hook "$PAST_DRAFT" "$BIN:$PATH" pass none
+  expect_no_warning
+}
 # Same fixture as 9-10: these two prove "no warning" above is not a vacuous pass.
-echo "[11] journal non-draft branch, behind origin/main -> warning"
-run_behind_main_push fix/something "$JOURNAL_URL"
-[ "$RC" = "0" ] && ok "exit 0 (warning does not block)" || bad "expected exit 0, got $RC"
-echo "$HOOK_ERR" | grep -q "$WARNING" && ok "merge-base warning printed" || bad "merge-base warning missing"
-
-echo "[12] draft-named branch outside the journal repo, behind origin/main -> warning"
-run_behind_main_push draft/2020-01-02 https://example.test/other-repo.git
-[ "$RC" = "0" ] && ok "exit 0 (warning does not block)" || bad "expected exit 0, got $RC"
-echo "$HOOK_ERR" | grep -q "$WARNING" && ok "merge-base warning printed" || bad "merge-base warning missing"
-
+journal_branch_behind() {
+  echo "[11] journal non-draft branch, behind origin/main -> warning"
+  make_fixture
+  origin_moved_on "$JOURNAL_URL"
+  run_hook refs/heads/fix/something "$BIN:$PATH" pass none
+  expect_warning
+}
+other_repo_draft_behind() {
+  echo "[12] draft-named branch outside the journal repo, behind origin/main -> warning"
+  make_fixture
+  origin_moved_on https://example.test/other-repo.git
+  run_hook "$PAST_DRAFT" "$BIN:$PATH" pass none
+  expect_warning
+}
 # Same fixture as 11: a tag ref is not a PR base, so it gets no merge-base warning (dev-env#1661).
-echo "[13] tag push, behind origin/main -> no warning"
-run_behind_main_push refs/tags/composed/draft/2020-01-02/abc "$JOURNAL_URL"
-[ "$RC" = "0" ] && ok "exit 0" || bad "expected exit 0, got $RC"
-echo "$HOOK_ERR" | grep -q "$WARNING" && bad "merge-base warning printed: $HOOK_ERR" || ok "no merge-base warning"
+tag_behind() {
+  echo "[13] tag push, behind origin/main -> no warning"
+  make_fixture
+  origin_moved_on "$JOURNAL_URL"
+  run_hook refs/tags/composed/draft/2020-01-02/abc "$BIN:$PATH" pass none
+  expect_no_warning
+}
+
+run_cases 4 in_sync drift npm_failure npm_absent chaining \
+  merged_from_compose merged_from_draft not_merged \
+  draft_today_behind draft_past_behind journal_branch_behind other_repo_draft_behind tag_behind
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
