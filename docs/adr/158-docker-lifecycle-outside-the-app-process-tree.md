@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-06
 **Status:** Accepted
-**Amended:** 2026-12-10, 2026-12-11 (see Amendments below)
+**Amended:** 2026-12-10, 2026-12-11, 2026-12-14 (see Amendments below)
 **Closes:** [dev-env#1278](https://github.com/brownm09/dev-env/issues/1278)
 **Tags:** docker, wsl, memory, hooks, scheduled-task, watchdog, windows, hypervisor, adr-041, adr-079
 **Related:** [ADR-041](041-no-terminal-spawn-in-windows-scripts.md), [ADR-079](079-backup-restore-convention.md), [ADR-144](144-gate-calibration-pass-3-dimension.md), [ADR-155](155-record-console-flashes-before-fixing-them.md)
@@ -136,3 +136,17 @@ It sits in `force_stop`, so it covers both wedge paths and the orphan-tray stop 
 **It never costs the stop.** Each part is caught on its own, and `force_stop` catches anything the capture raises, so a missing log, a command that times out or a full disk only shortens the evidence. The commands time out at 15 and 30 seconds, so a capture under memory pressure adds at most about 45 seconds to a tick, well inside the task's 10-minute limit. It reads; it never starts, resets or shuts down Docker or WSL.
 
 **Alternatives rejected.** Copying every rotated log too: on 2026-12-11 the host directory held nine rotated backend logs of about 1 MB each, which would make each capture about five times larger for lines mostly from before the stall. The trade-off is that a stall whose first lines rotated out before the stop keeps only its later retries; if a capture shows that, copying the one rotated file before the current one is the next step. Running `docker desktop diagnose`: it asks the backend that is stuck and takes minutes. Saving on a schedule rather than at the stop: most captures would be of a healthy Docker, and the bound would push out the stalls.
+
+## Amendment (2026-12-14): a session recovers a hung Docker itself, through the start task
+
+**Closes:** [dev-env#1687](https://github.com/brownm09/dev-env/issues/1687).
+
+**What went wrong.** The rule in `claude/CLAUDE.md` told sessions not to start Docker Desktop and stopped there. When the engine on ANGSTROM-B hung twice on 2026-12-14 and the watchdog didn't repair it ([dev-env#1683](https://github.com/brownm09/dev-env/issues/1683)), sessions read that as "wait for the user", and test work stood still for hours. The user then said: "As a rule, can you handle Docker issues yourself henceforth before stopping to ask me?"
+
+**Decision.** The rule goes from "don't start Docker" to "recover it through the task". A session that finds Docker hung or stopped diagnoses it, checks free memory and disk, stops the hung Docker processes, runs `ClaudeDockerStart`, waits for the engine to answer and tells the sessions that were blocked. It asks the user only when that fails. The steps are in [`docs/REFERENCE.md`](../REFERENCE.md#detail-platform-and-environment).
+
+**What doesn't change.** Decision 1: Docker is still only ever started from outside the app's tree. Stopping processes from a session is safe, because failure 1 comes from creating the sockets inside the tree, not from ending a process. "Reset to factory defaults" stays forbidden.
+
+**The tradeoff.** Stopping Docker ends every session's containers. A session says so in one line and goes ahead, since an engine that doesn't answer serves none of them. Images and named volumes survive.
+
+**Alternatives rejected.** Relying on the watchdog alone: it waits 20 minutes before acting, and its own commands can time out under the memory pressure that caused the hang. Asking before ending other sessions' containers: that wait is what cost the hours. Letting a session start Docker directly when recovering: it recreates failure 1.
