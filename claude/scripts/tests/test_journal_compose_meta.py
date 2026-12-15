@@ -177,23 +177,82 @@ def _manifest(project, name):
     ) + "\n"
 
 
+_FIXTURE_FILES = {
+    f"sessions/dev-env/{DEV_NAME}": DEV_STUB,
+    f"sessions/dev-env/{DEV_NAME[:-8]}.manifest.jsonl": _manifest("dev-env", DEV_NAME),
+    f"sessions/career-playbook/{CP_NAME}": CP_STUB,
+    f"sessions/career-playbook/{CP_NAME[:-8]}.manifest.jsonl": _manifest("career-playbook", CP_NAME),
+    f"sessions/dev-env/{TAIL_NAME}": TAIL_STUB,
+}
+_FIXTURE_DIRS = {"sessions", "sessions/dev-env", "sessions/career-playbook"}
+# Every pristine fixture file carries this old modification time, so any later write shows in a listing.
+_FIXTURE_MTIME_NS = 1_000_000_000 * 10**9
+
+
 def _populate(root):
-    _write(root, f"sessions/dev-env/{DEV_NAME}", DEV_STUB)
-    _write(root, f"sessions/dev-env/{DEV_NAME[:-8]}.manifest.jsonl", _manifest("dev-env", DEV_NAME))
-    _write(root, f"sessions/career-playbook/{CP_NAME}", CP_STUB)
-    _write(root, f"sessions/career-playbook/{CP_NAME[:-8]}.manifest.jsonl", _manifest("career-playbook", CP_NAME))
-    _write(root, f"sessions/dev-env/{TAIL_NAME}", TAIL_STUB)
+    for relpath, text in _FIXTURE_FILES.items():
+        _write(root, relpath, text)
+
+
+def _reset_tree(root):
+    """Put ``root`` back to exactly the fixture: drop what a case added, rewrite what it changed or deleted.
+
+    Unchanged files are never opened: size and modification time come from the directory listing."""
+    intact = set()
+
+    def prune(folder, prefix):
+        with os.scandir(folder) as listing:
+            entries = list(listing)
+        for entry in entries:
+            relpath = prefix + entry.name
+            if entry.is_dir(follow_symlinks=False):
+                if relpath in _FIXTURE_DIRS:
+                    prune(entry.path, relpath + "/")
+                else:
+                    shutil.rmtree(entry.path)
+                continue
+            text = _FIXTURE_FILES.get(relpath)
+            info = entry.stat(follow_symlinks=False)
+            if text is not None and (info.st_size, info.st_mtime_ns) == (len(text.encode("utf-8")), _FIXTURE_MTIME_NS):
+                intact.add(relpath)
+            else:
+                os.remove(entry.path)
+
+    prune(root, "")
+    for relpath, text in _FIXTURE_FILES.items():
+        if relpath not in intact:
+            os.utime(_write(root, relpath, text), ns=(_FIXTURE_MTIME_NS, _FIXTURE_MTIME_NS))
+
+
+_IDLE_TREES = []
+
+
+@atexit.register
+def _remove_idle_trees():
+    while _IDLE_TREES:
+        _force_rmtree(_IDLE_TREES.pop())
 
 
 @contextmanager
 def worktree():
-    """A two-project compose worktree with no ``sessions/meta/`` -- the 2026-10-01 shape."""
-    root = tempfile.mkdtemp(prefix="jcm-test-")
+    """A two-project compose worktree with no ``sessions/meta/`` -- the 2026-10-01 shape.
+
+    The tree is reset and handed to the next case rather than rebuilt: writing and deleting it per case
+    was most of this file's file I/O, which slows sharply on a loaded machine (dev-env#1684)."""
+    if _IDLE_TREES:
+        root = _IDLE_TREES.pop()
+    else:
+        root = tempfile.mkdtemp(prefix="jcm-test-")
+        _reset_tree(root)
     try:
-        _populate(root)
         yield root
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            _reset_tree(root)
+        except OSError:  # something still holds a file: the next case builds a new tree
+            shutil.rmtree(root, ignore_errors=True)
+        else:
+            _IDLE_TREES.append(root)
 
 
 def record(**overrides):
@@ -396,7 +455,7 @@ def _build_git_worktree(base):
     main_repo = os.path.join(base, "main")
     wt = os.path.join(base, f"compose-{DATE}")
     os.makedirs(main_repo)
-    _git(main_repo, "init", "-q")
+    _git(main_repo, "init", "-q", "--template=")  # no sample hooks: 15 files every copy would carry
     _isolate_git(main_repo, base)
     _write(main_repo, "README.md", "# top\n")
     _git(main_repo, "add", "README.md")
@@ -413,7 +472,20 @@ def _build_git_worktree(base):
 _GIT_WORKTREE_TEMPLATE = []
 
 
-def _copy_repo_tree(template, base):
+def _files_naming(folder):
+    """Relative paths of the files under ``folder`` that hold its own name."""
+    name, found = os.path.basename(folder).encode(), []
+    for parent, _dirs, files in os.walk(folder):
+        for file in files:
+            path = os.path.join(parent, file)
+            with open(path, "rb") as fh:
+                if name in fh.read():
+                    found.append(os.path.relpath(path, folder))
+    assert found, "a linked worktree's fixture always names its own folder"
+    return found
+
+
+def _copy_repo_tree(template, naming, base):
     """Copy a built fixture and point every file naming the template's folder at the copy.
 
     Today that is the hooks path in the main repo's config, the worktree's .git and its gitdir,
@@ -422,19 +494,16 @@ def _copy_repo_tree(template, base):
     shutil.copytree(template, base, dirs_exist_ok=True)
     name = os.path.basename(template).encode()
     swaps = [(template.replace("\\", "/"), base.replace("\\", "/")), (template, base)]
-    for folder, _dirs, files in os.walk(base):
-        for file in files:
-            path = os.path.join(folder, file)
-            with open(path, "rb") as fh:
-                data = fh.read()
-            if name not in data:
-                continue
+    for relpath in naming:
+        path = os.path.join(base, relpath)
+        with open(path, "r+b") as fh:  # in place: Windows refuses to recreate a worktree's hidden .git
+            data = fh.read()
             for old, new in swaps:
                 data = data.replace(old.encode(), new.encode())
             assert name not in data, f"{path} still names the template after the copy"
-            with open(path, "r+b") as fh:  # in place: Windows refuses to recreate a worktree's hidden .git
-                fh.write(data)
-                fh.truncate()
+            fh.seek(0)
+            fh.write(data)
+            fh.truncate()
 
 
 @contextmanager
@@ -447,13 +516,83 @@ def git_worktree():
         template = os.path.realpath(tempfile.mkdtemp(prefix="jcm-git-template-"))
         atexit.register(_force_rmtree, template)
         _build_git_worktree(template)
-        _GIT_WORKTREE_TEMPLATE.append(template)
+        _GIT_WORKTREE_TEMPLATE.extend((template, _files_naming(template)))
     base = os.path.realpath(tempfile.mkdtemp(prefix="jcm-git-"))
     try:
-        _copy_repo_tree(_GIT_WORKTREE_TEMPLATE[0], base)
+        _copy_repo_tree(*_GIT_WORKTREE_TEMPLATE, base)
         yield os.path.join(base, f"compose-{DATE}")
     finally:
         _force_rmtree(base)
+
+
+# ---------------------------------------------------------------------------
+# The reused fixture tree: no case may see what an earlier one did
+# ---------------------------------------------------------------------------
+
+def _assert_pristine(root):
+    assert tree(root) == sorted(_FIXTURE_FILES), tree(root)
+    folders = {os.path.relpath(os.path.join(base, name), root).replace(os.sep, "/")
+               for base, dirs, _files in os.walk(root) for name in dirs}
+    assert folders == _FIXTURE_DIRS, folders
+    for relpath, text in _FIXTURE_FILES.items():
+        assert _read(root, relpath) == text, relpath
+
+
+def test_a_reused_tree_is_reset_after_every_kind_of_change():
+    dev, tail = f"sessions/dev-env/{DEV_NAME}", f"sessions/dev-env/{TAIL_NAME}"
+    cp = f"sessions/career-playbook/{CP_NAME}"
+
+    def same_size_edit(root):
+        with open(os.path.join(root, *dev.split("/")), "r+b") as handle:
+            handle.write(b"@@")  # in place, same length: only the modification time gives it away
+
+    def added(root):
+        _write(root, "sessions/meta/deep/extra.md", "x")
+        _write(root, "sessions/dev-env/extra.md", "x")
+        _write(root, "records.jsonl", "x")
+
+    def replaced_by_a_folder(root):
+        os.remove(os.path.join(root, *tail.split("/")))
+        _write(root, f"{tail}/inside.md", "x")
+
+    changes = {
+        "same-size edit": same_size_edit,
+        "rewritten": lambda root: _write(root, cp, "shorter"),
+        "deleted": lambda root: os.remove(os.path.join(root, *cp.split("/"))),
+        "project deleted": lambda root: shutil.rmtree(os.path.join(root, "sessions", "dev-env")),
+        "everything deleted": lambda root: shutil.rmtree(os.path.join(root, "sessions")),
+        "added": added,
+        "file replaced by a folder": replaced_by_a_folder,
+    }
+    for name, change in changes.items():
+        with worktree() as first:
+            change(first)
+        with worktree() as second:
+            assert second == first, f"{name}: the tree was not reused"
+            _assert_pristine(second)
+
+
+def test_nested_fixtures_get_separate_trees_and_one_that_cannot_be_reset_is_never_reused():
+    with worktree() as outer, worktree() as inner:
+        assert outer != inner
+    real_remove = os.remove
+
+    def locked(path, *args, **kwargs):
+        if os.path.basename(path) == "locked.md":
+            raise PermissionError("locked by the indexer")
+        return real_remove(path, *args, **kwargs)
+
+    try:
+        with worktree() as stuck:
+            _write(stuck, "locked.md", "x")
+            os.remove = locked
+    finally:
+        os.remove = real_remove
+        shutil.rmtree(stuck, ignore_errors=True)
+    assert stuck not in _IDLE_TREES
+    with worktree() as root:
+        assert root != stuck
+        _assert_pristine(root)
 
 
 # ---------------------------------------------------------------------------
@@ -1482,7 +1621,7 @@ def test_an_empty_or_relative_worktree_argument_never_means_the_current_director
 def test_a_primary_checkout_is_refused_but_a_linked_worktree_is_not():
     base = tempfile.mkdtemp(prefix="jcm-primary-")
     try:
-        _git(base, "init", "-q")
+        _git(base, "init", "-q", "--template=")
         _write(base, f"sessions/dev-env/{DEV_NAME}", DEV_STUB)
         rc, _out, err = run("check-clean", base, DATE)
         assert rc == 1 and "primary checkout" in err
@@ -1749,8 +1888,8 @@ def compose_day(projects):
     branch = f"draft/{DATE}-recovery"
     try:
         os.makedirs(main_repo)
-        subprocess.run(["git", "init", "-q", "--bare", origin], check=True, capture_output=True)
-        _git(main_repo, "init", "-q")
+        subprocess.run(["git", "init", "-q", "--template=", "--bare", origin], check=True, capture_output=True)
+        _git(main_repo, "init", "-q", "--template=")
         _isolate_git(main_repo, base)
         _git(main_repo, "remote", "add", "origin", origin.replace("\\", "/"))
         _write(main_repo, "README.md", "# top\n")
