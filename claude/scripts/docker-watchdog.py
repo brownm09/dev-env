@@ -128,8 +128,16 @@ def force_stop(cause: str, before: lifecycle.DockerState, runner=lifecycle.run, 
         reason = lifecycle.came_back(before, after)
         if reason and reason != lifecycle.UNREADABLE:
             return spare(reason, after)
-        pids = [arg for pid in sorted(before.backends | before.windows) for arg in ("/PID", str(pid))]
-        killed, _ = runner(["taskkill", "/F", "/T"] + pids, timeout=30)
+        # Windows reuses process IDs, so drop the ones that have ended since.
+        pids = before.backends | before.windows
+        if not reason:
+            pids &= after.backends | after.windows
+        created = {pid: lifecycle.process_created(pid) for pid in pids}
+        pids = [arg for pid in sorted(pids) if created[pid] is not None and created[pid] <= decided
+                for arg in ("/PID", str(pid))]
+        killed = "not run"
+        if pids:
+            killed, _ = runner(["taskkill", "/F", "/T"] + pids, timeout=30)
         if not lifecycle.wait_for_exit(runner, clock, sleep):
             lifecycle.log(f"Docker is still running after the stop and taskkill (rc={killed}); "
                           "the next check tries again")
@@ -148,6 +156,7 @@ def spare(reason: str, after: lifecycle.DockerState) -> str:
     if reason != lifecycle.UNREADABLE:
         lifecycle.unhealthy_for(time.time(), False)
         lifecycle.forget_window()
+        lifecycle.count_from(time.time())
     return SPARED
 
 
@@ -186,8 +195,9 @@ def stop_stuck(engine, silent: float, state: lifecycle.DockerState, runner, cloc
 
 def launching(windows) -> bool:
     """Whether a window with no backend may still be starting one."""
-    age = lifecycle.window_age(time.time(), windows)
-    return age is None or age < lifecycle.ORPHAN_TRAY_SECONDS
+    now = time.time()
+    age = lifecycle.window_age(now, windows)
+    return age is None or lifecycle.lapsed(now) or age < lifecycle.ORPHAN_TRAY_SECONDS
 
 
 def tick(runner=lifecycle.run, now=None, clock=time.monotonic, sleep=time.sleep) -> str:
@@ -204,7 +214,7 @@ def tick(runner=lifecycle.run, now=None, clock=time.monotonic, sleep=time.sleep)
         backend = state.backends is None or bool(state.backends)
         tray = state.windows is None or bool(state.windows)
         silent = None
-        if engine or backend or not tray or lapsed:
+        if engine or state.backends or not tray or lapsed:  # An unreadable backend isn't a backend.
             lifecycle.forget_window()
         if engine or not (backend or tray):
             lifecycle.unhealthy_for(now, False)

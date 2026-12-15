@@ -1073,6 +1073,62 @@ def test_a_clock_moved_back_before_the_backend_s_start_still_counts():
         _eq(_ticks(fake, now, (0, 21)), [lifecycle.UNKNOWN, lifecycle.FORCE_STOP], "actions")
 
 
+def test_the_kill_leaves_out_processes_that_have_ended():
+    # Windows may have given their IDs to something else.
+    for failing in ((), ("tasklist",)):
+        _reset_state()
+        fake = FakeDocker(backend=True, tray=True, stop_rc=1)
+        before = lifecycle.docker_state(fake)
+        original = lifecycle.process_created
+
+        def backend_gone():
+            fake.backend, fake.failing = False, failing
+            # Read again, its ID belongs to a process that started after the stop.
+            lifecycle.process_created = lambda pid: time.time() + (5 if pid == 4242 else -60)
+
+        fake.on = {"docker desktop stop": backend_gone}
+        try:
+            watchdog.force_stop("test", before, fake, fake.clock, fake.sleep)
+        finally:
+            lifecycle.process_created = original
+        _eq([call for call in fake.calls if "/T" in call], [["taskkill", "/F", "/T", "/PID", "5151"]], f"{failing}")
+
+
+@_with_process_created
+def test_an_unreadable_backend_does_not_restart_the_window_s_clock():
+    _reset_state()
+    now = time.time()
+    _backend_started(5 * 60, now)
+    fake = FakeDocker(tray=True)
+    unreadable = FakeDocker(tray=True, failing=(f"tasklist /FI IMAGENAME eq {lifecycle.BACKEND_IMAGE}",))
+    _ticks(fake, now, (0, 5))
+    _ticks(unreadable, now, (10,))
+    _eq(_ticks(fake, now, (15, 21)), [lifecycle.WAIT, lifecycle.FORCE_STOP], "actions")
+
+
+@_with_process_created
+def test_a_called_off_stop_gives_a_silent_backend_a_new_limit():
+    _reset_state()
+    now = time.time()
+    _backend_started(25, now)  # It never answered.
+    fake = FakeDocker(backend=True, tray=True, failing=("docker version",))
+    fake.on = {"wsl --list": lambda: setattr(fake, "tray_pid", 77)}
+    _eq(_ticks(fake, now, (0, 5, 19)), [lifecycle.NOTHING] + [lifecycle.UNKNOWN] * 2, "actions")
+
+
+@_with_process_created
+def test_a_window_opened_before_a_sleep_is_still_launching():
+    for ticked in (False, True):
+        _reset_state()
+        _backend_started(8 * 60 + 2, time.time())
+        lifecycle.lapsed(time.time() - 8 * 60 * 60, record=True)
+        fake = FakeDocker(tray=True)
+        if ticked:
+            _tick(fake)
+        _eq(_start(fake), 0, "rc")
+        assert not fake.ran("docker", "desktop"), fake.calls
+
+
 def test_a_window_that_survives_the_stop_is_a_failed_stop():
     _reset_state()
     _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 5)

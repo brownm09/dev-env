@@ -29,8 +29,8 @@ State lives in `_hookutil.SCRATCH/docker-lifecycle/`:
   engine-seen          Its mtime is the last time the engine answered the hook or the
                        watchdog.
   last-tick            Its mtime is the last tick, to notice a machine that slept.
-  awake-since          Its mtime is the first tick after such a gap. No silence is
-                       counted from before it.
+  count-since          Its mtime is the first tick after such a gap, or the last stop
+                       that was called off. No silence is counted from before it.
   window-since         When Docker's window was first seen with no backend.
   unhealthy-since      When the current run of unanswered checks began. One check
                        without an answer writes it; any answer ends the run.
@@ -242,14 +242,27 @@ def process_created(pid: int) -> Optional[float]:
         kernel32.CloseHandle(handle)
 
 
+def count_from(now: float) -> None:
+    os.makedirs(state_dir(), exist_ok=True)
+    with open(_path("count-since"), "w", encoding="utf-8"):
+        pass
+    os.utime(_path("count-since"), (now, now))
+
+
+def _counted(now: float, seconds: float) -> float:
+    """`seconds`, without any time before `count-since`."""
+    since = _mtime(_path("count-since"))
+    return min(seconds, now - since) if since is not None and since <= now else seconds
+
+
 def unanswered_for(now: float, pids: Optional[set]) -> Optional[float]:
     """Call after a check without an answer: it starts the `unhealthy-since` clock if
     it isn't running. Returns the seconds the running backend, whose processes are
     `pids`, has gone without an engine answer, or None when that isn't known for certain:
     no backend, or a process that can't be read. Counted from the newest backend process,
     or, if the engine has answered since the oldest one started, from the first
-    unanswered check after that answer, whichever is later, and never from before the
-    machine woke."""
+    unanswered check after that answer, whichever is later, and never from before
+    `count-since`."""
     if not pids:
         return None
     created = [process_created(pid) for pid in pids]
@@ -259,9 +272,7 @@ def unanswered_for(now: float, pids: Optional[set]) -> Optional[float]:
     age = now - max(created)
     if age < 0:  # The clock moved back, so the process's start says nothing.
         age = silent
-    woke = _mtime(_path("awake-since"))
-    if woke is not None and woke <= now:
-        age = min(age, now - woke)
+    age = _counted(now, age)
     seen = last_answer()
     if seen is not None and seen >= min(created):
         return min(silent, age)
@@ -269,12 +280,13 @@ def unanswered_for(now: float, pids: Optional[set]) -> Optional[float]:
 
 
 def window_age(now: float, pids: Optional[set]) -> Optional[float]:
-    """Seconds since Docker's window process started; None when it can't be read. The
-    oldest process, because the window keeps starting helpers under the same name."""
+    """Seconds since Docker's window process started, without any time before
+    `count-since`; None when it can't be read. The oldest process, because the window
+    keeps starting helpers under the same name."""
     created = [process_created(pid) for pid in pids or ()]
     if not created or any(stamp is None for stamp in created):
         return None
-    return now - min(created)
+    return _counted(now, now - min(created))
 
 
 def lapsed(now: float, record: bool = False) -> bool:
@@ -284,10 +296,11 @@ def lapsed(now: float, record: bool = False) -> bool:
     gap = previous is not None and now - previous > LAPSE_SECONDS
     if record:
         os.makedirs(state_dir(), exist_ok=True)
-        for name in ("last-tick", "awake-since") if gap else ("last-tick",):
-            with open(_path(name), "w", encoding="utf-8"):
-                pass
-            os.utime(_path(name), (now, now))
+        with open(_path("last-tick"), "w", encoding="utf-8"):
+            pass
+        os.utime(_path("last-tick"), (now, now))
+        if gap:
+            count_from(now)
     return gap
 
 
