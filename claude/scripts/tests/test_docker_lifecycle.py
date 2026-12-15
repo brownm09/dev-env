@@ -1004,6 +1004,16 @@ def test_a_docker_opened_while_the_stop_ran_is_not_killed():
         assert fake.backend, "the new Docker was ended"
 
 
+def test_a_lone_window_opened_again_during_the_repair_is_not_stopped():
+    for moment in ("wsl --list", "docker desktop stop"):
+        _reset_state()
+        fake = FakeDocker(tray=True, stop_works=False)
+        before = lifecycle.docker_state(fake)
+        fake.on = {moment: lambda: setattr(fake, "tray_pid", 77)}
+        _eq(watchdog.force_stop("test", before, fake, fake.clock, fake.sleep), watchdog.SPARED, moment)
+        assert "opened again meanwhile" in _watchdog_log(), _watchdog_log()
+
+
 @_with_process_created
 def test_a_window_whose_backend_is_restarting_gets_its_own_limit():
     for failing in ((), ("docker version",)):
