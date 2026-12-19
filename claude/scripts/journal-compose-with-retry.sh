@@ -52,6 +52,13 @@ PROMPT="Run /journal-compose for each of these dates, one at a time and oldest f
 for attempt in $(seq 1 $MAX_RETRIES); do
     log "Attempt $attempt of $MAX_RETRIES"
 
+    # A leftover edit whose writing session has gone idle is committed to its own day's
+    # branch first, so one idle session can't stop the compose (dev-env#1699). It never
+    # touches an active session's edit, one with no recorded writer, or content changed since
+    # its writer's Stop. It always exits 0; `timeout` bounds it if git hangs anyway.
+    timeout 120 py -3 C:/Users/brown/.claude/scripts/commit-idle-journal-edits.py --repo "$EJ" >>"$LOG_FILE" 2>&1 \
+        || log "WARNING: commit-idle-journal-edits.py did not finish (exit $?); the liveness guard still runs."
+
     # Liveness guard (ADR-086): a session may still be uncommitted for $DATE's stub in the
     # shared engineering-journal checkout (dev-env#579 activated this race; see ADR-084). This
     # is a deterministic bash pre-check — no dependency on whether claude -p's own exit code

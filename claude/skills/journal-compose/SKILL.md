@@ -156,6 +156,9 @@ prose check, and one this mechanism does not claim to close; see ADR-094's Limit
 ```bash
 WT="$EJ/.claude/worktrees/compose-YYYY-MM-DD"
 
+# First, commit a leftover edit whose writing session has gone idle and push it (dev-env#1699),
+# before the fetch below, so the worktree is cut from a branch that already holds it.
+py -3 C:/Users/brown/.claude/scripts/commit-idle-journal-edits.py --repo "$EJ"
 git -C "$EJ" fetch origin
 git -C "$EJ" show-ref --verify --quiet "refs/remotes/origin/$SOURCE_BRANCH" || \
   { echo "No origin/$SOURCE_BRANCH — nothing to compose (or stubs were never pushed)"; exit 1; }

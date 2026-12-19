@@ -1,6 +1,6 @@
 # ADR-119: Day Rollover Cuts a Fresh Draft Branch; Orphaned Open-PR Shard Deletions Are Surfaced, Not Auto-Committed
 
-**Date:** 2026-07-22 (amended 2026-07-26, 2026-11-05)
+**Date:** 2026-07-22 (amended 2026-07-26, 2026-11-05, 2026-11-06, 2026-12-19)
 **Status:** Accepted
 **Tags:** journal, stubs, draft-branch, day-rollover, open-prs, sharding, hooks, UserPromptSubmit, new-day-journal-check, reconcile-open-prs, canonical-checkout, silent-failure, data-loss, global-rule, self-healing, stale-canonical, auto-recovery, concurrency, toctou, adr-017, adr-056, adr-082, adr-084, adr-071, adr-093, tiles, adr-118
 
@@ -241,3 +241,42 @@ Advisory only, so it can't block anything. Measured against the live repository 
 ### References (amendment)
 
 - [dev-env#1262](https://github.com/brownm09/dev-env/issues/1262) — the originating issue
+
+---
+
+## Amendment 4 (2026-12-19, dev-env#1699) — A leftover edit is caught at its session's Stop, and committed once that session is idle
+
+### The gap
+
+Amendment 2's 24-hour limit is longer than the time to the next day's stubs and the next compose. At 14:56 on 2026-12-14 a session rewrote its manifest just after committing it and stopped. After midnight git refused to move the canonical off `draft/2026-12-14`, the 24-hour rule called the edit live, and by 08:45 nine 2026-12-15 stubs existed only on disk. The 07:03 compose stopped at its liveness check (ADR-086) on the same file. The user cleared it by hand.
+
+### The decision
+
+1. **The session that made the edit is told at its own Stop.** `journal-stop-check.py` Check 0 reads the session's transcript and its subagents' transcripts (`<session-id>/subagents/agent-*.jsonl`), finds the dated stubs and manifests they wrote with Write or Edit, and blocks the stop (exit 2) when any is still uncommitted in the canonical, giving the commands for each file's own `draft/<D>`, including how to get there when the canonical is on another branch. It blocks once per content: a file unchanged since the session's last Stop doesn't block again, so a session that deliberately leaves a file isn't stopped at every turn end.
+2. **That Stop records the session as the file's writer**, with the transcript's size and the file's SHA-256 at that moment, on every Stop including the continuation. It claims a file only when the file's mtime is no later than the tool result of the session's own last successful write to it (plus 60 seconds of slack), so a session that wrote a file earlier never claims content another session wrote since. A record whose file is clean again is dropped. Searching every transcript for a path instead took over two minutes on this machine, far past a hook's budget, so the writer has to identify itself.
+3. **A writer is idle when its transcript has no `user` or `assistant` record after that offset, none of its subagent transcripts changed since the Stop, and the Stop is at least 15 minutes old.** Claude Code appends housekeeping records after a Stop (titles, hook summaries, queue entries); they don't count. Any session activity does, including a wait inside a turn.
+4. **An idle writer's file is committed for it, only on its own day's branch, and only with the content it left.** `_journal_leftover.commit_idle_edits` commits with an explicit pathspec when the canonical is on `draft/<D>` for the file's date, that project's `<D>` isn't composed, no merge, rebase, cherry-pick or revert is in progress, and the file's SHA-256 still matches the record; it unstages the files again if the commit fails. It pushes only when `draft/<D>` still exists on origin, so a branch deleted after its compose merged is never re-created, and never prompts for credentials. It stays within a caller's time budget (10 seconds in the new-day hook). `new-day-journal-check.py` runs it before check 5, and `journal-compose-with-retry.sh` and `/journal-compose` run it (as `commit-idle-journal-edits.py`) before the liveness check. A file with no recorded writer, an unreadable transcript, the canonical on another branch, or a composed day: nothing is committed, moved or switched, and the 24-hour rule of Amendment 2 still applies.
+
+This narrows Amendment 2's "the hooks still never commit": Decision 3's objections were that a hook would commit onto whichever branch the canonical holds, in a shared index, without knowing whether the owner is running. Here the branch must match the file's date, the pathspec commit takes only the named files whatever else is staged, and the owner has identified itself.
+
+### Alternatives considered
+
+- **Stop check only.** Smallest and never commits for anyone, but an edit whose session is closed right after the block still waits out 24 hours, which is the incident.
+- **A writer registry on every Write and Edit** (a PostToolUse hook). Also covers a session that crashes before its Stop, at the cost of a hook on every edit. The incident's session stopped normally. Rejected for now.
+- **Shorten the age limit.** Rejected by measurement: across 36 transcripts from the three days to 2026-12-19, 14 silences inside a turn exceeded 60 minutes and the longest was 706 minutes (sessions waiting on a question). No age separates a paused session from a gone one.
+- **Let the compose commit any edit for the day it composes.** Fixes the compose but not the other sessions' stubs, and would commit a running session's edit.
+
+### Calibration
+
+The property: no session activity after the writer's last Stop. Checked in `test_journal_leftover_edits.py` against the real hook and script on a throwaway clone. Known bad (must be committed): the incident shape, a manifest committed and then rewritten on `draft/2026-12-14`, Stop recorded, only housekeeping records after it. Known good (must be left): a session that resumed after its Stop (a new prompt) even 10 hours later, a subagent still writing, content another session wrote after the writer's last write or after its Stop, a merge in progress, a branch deleted on origin (committed but not pushed), a Stop under 15 minutes old, no recorded writer, an unreadable transcript, the canonical on another day's branch, a composed day, a file the session never wrote, an edit already committed, and a staged file of another session's (not swept into the commit). The housekeeping records after a Stop are the sequence read from a real transcript (`stop_hook_summary`, `subagent_file_changes`, `data-flow-records`, `queue-operation`, `last-prompt`, `custom-title`, `api-request`, `bridge-session`); in it, the next `user` or `assistant` record arrives only with the next prompt. On the real incident transcript (session `7bdd0cb3`, last written at 20:18 on 2026-12-14), `paths_written` finds `2026-12-14_145527.manifest.jsonl`, written with Write before and after the commit, with its last successful write's tool result time, so the session would have been blocked at its next Stop and its file committed about 15 minutes after its last one, hours before midnight. The 15 minutes is not a liveness limit: it is headroom for the blocked session to commit before it's done for it, reused from Amendment 1's window (measured legitimate hops took 9 seconds to 6 minutes).
+
+### Consequences (amendment)
+
+**Positive.** An idle session's forgotten edit stops blocking other stubs and the compose within about 15 minutes of its last Stop, and a running session's edit is never touched.
+
+**Negative / accepted.** A session that crashes before any Stop with the file dirty has no writer record, so its edit still waits for the 24-hour rule. A session idle at a turn end can find its file committed when it comes back; the content is unchanged on the right branch and its own commit simply carries less. Writer records live in `~/.claude/scratch/journal-writers/` and expire after 14 days.
+
+### References (amendment)
+
+- [dev-env#1699](https://github.com/brownm09/dev-env/issues/1699) — the originating issue
+- [Claude Code hooks reference: Stop](https://code.claude.com/docs/en/hooks#stop) — exit 2 blocks the stop and feeds stderr to Claude; `stop_hook_active` marks the continuation

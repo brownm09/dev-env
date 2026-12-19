@@ -38,6 +38,10 @@ Six checks:
    to it, never force-pushing over it. Reads the last fetch's remote-tracking ref, so
    no network call.
 
+Before check 5 runs, an idle session's leftover journal edit is committed to its own
+draft/<D> branch and pushed (dev-env#1699, `_journal_leftover.commit_idle_edits`), so
+one session's forgotten edit doesn't keep the tree dirty for everyone else.
+
 Checks 2, 4, 5 and 6 also run in Claude-managed worktree sessions: those write
 stubs into the canonical via `git -C`, so they are exactly who needs the warning
 (and who benefits from the auto-recovery). Check 2 reports, together with the open
@@ -63,6 +67,7 @@ from pathlib import Path
 import _hookutil
 from _journal_late import CONTENT_PATHS, DRAFT_BRANCH, RECONCILED_TAG_PREFIX, late_commits
 
+import _journal_leftover  # dev-env#1699: commit an idle session's leftover edit
 import _journal_canon  # dev-env#1409: one journal-path resolver
 JOURNAL_REPO = _journal_canon.home_journal_repo()
 SCRATCH = Path.home() / ".claude" / "scratch"
@@ -972,6 +977,18 @@ def main() -> None:
     messages = []
 
     if rollover_flag is None or not flag_fresh(rollover_flag):
+        # Leftover edits first (dev-env#1699): committing an idle session's file is what lets
+        # check 5 find a clean tree and the next session move to today's branch.
+        # At most 10 of the hook's 25 seconds, so the checks after it keep their time.
+        try:
+            leftover = _journal_leftover.commit_idle_edits(JOURNAL_REPO, budget=min(10, seconds_left()))
+        except TimeoutError:
+            leftover = []  # budget already spent: the next prompt's run commits it
+        if leftover:
+            messages.append("[journal-hook] Leftover journal edits of idle sessions "
+                            "(for information; no action needed — a file left alone belongs "
+                            "to a session that is still working, and its own Stop tells it): "
+                            + "; ".join(leftover))
         recovery = stale_canonical_recovery_message()
         if recovery:
             messages.append(recovery)
