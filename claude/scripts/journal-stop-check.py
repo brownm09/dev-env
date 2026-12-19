@@ -5,10 +5,12 @@ and (non-blocking) remind the user of stale journal work at session end.
 
 Check 0 — leftover journal edit (CLAUDE-facing, BLOCKING via exit 2 + stderr,
   dev-env#1699): when this session's own transcript shows it wrote a dated stub or
-  manifest with Write/Edit that is still uncommitted in the canonical, block and say
-  to commit it. On every Stop, continuation included, record this session as that
-  file's writer (_journal_leftover.record_writer), so commit_idle_edits can commit
-  the file once the session is idle. Its message joins Check 1's in one exit 2.
+  manifest with Write/Edit (itself or through a subagent) that is still uncommitted in
+  the canonical, with no later change by anyone else, block and say to commit it. It
+  blocks once per content: a file unchanged since the last Stop doesn't block again. On
+  every Stop, continuation included, record this session as that file's writer with its
+  content hash (_journal_leftover.claim_own_edits), so commit_idle_edits can commit the
+  file once the session is idle. Its message joins Check 1's in one exit 2.
 
 Check 1 — stub-push sentinel (CLAUDE-facing, BLOCKING via exit 2 + stderr):
   If stub-push-archive-reminder.py wrote a sentinel flag (meaning a stub was
@@ -580,51 +582,78 @@ def parse_transcript_path(raw: str) -> str:
         return ""
 
 
-def own_leftover_edits(transcript_path_str: str, session_id: str,
-                       writers_dir: Path | None = None) -> list[str]:
-    """Dated journal files this session wrote that are still uncommitted in the canonical,
-    recording this session as each one's writer as of this Stop (dev-env#1699). Empty on
-    any failure: the check fails open, and the writer record is only ever additive."""
+def own_leftover_edits(transcript_path_str: str, session_id: str) -> tuple[list[str], bool]:
+    """(Dated journal files this session wrote that are still uncommitted in the canonical,
+    whether any is new or changed since its last Stop), recording this session as each one's
+    writer (dev-env#1699, _journal_leftover.claim_own_edits). Empty on any failure: the
+    check fails open."""
     try:
         path = _hookutil.resolve_transcript(transcript_path_str, session_id)
         if path is None or not session_id:
-            return []
-        written = _journal_leftover.paths_written(_hookutil.load_records(path), JOURNAL_REPO)
-        if not written:
-            return []
-        status = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=all", "--", "sessions"],
-            cwd=JOURNAL_REPO, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=10,
-        )
-        if status.returncode != 0:
-            return []
-        dirty = [p for p in _journal_leftover.dirty_dated_files(status.stdout) if p in written]
-        target = writers_dir or _journal_leftover.default_writers_dir()
-        for p in dirty:
-            _journal_leftover.record_writer(p, session_id, path, target)
-        return sorted(dirty)
+            return [], False
+        return _journal_leftover.claim_own_edits(path, session_id, JOURNAL_REPO)
     except Exception:
-        return []
+        return [], False
 
 
-def leftover_message(paths: list[str]) -> str:
-    """The Claude-facing instruction to commit this session's own leftover journal edits."""
+def current_journal_branch() -> str | None:
+    try:
+        r = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=JOURNAL_REPO,
+                           capture_output=True, text=True, timeout=10)
+        return r.stdout.strip() if r.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def leftover_message(paths: list[str], branch: str | None) -> str:
+    """The Claude-facing instruction to commit this session's own leftover journal edits,
+    one set of commands per date, since each date's files belong on draft/<that date>."""
     ej = JOURNAL_REPO.as_posix()
-    date = _journal_leftover.file_date(paths[0])
-    quoted = " ".join(paths)
-    return (
-        f"This session wrote journal file(s) that are still uncommitted in the shared "
-        f"engineering-journal checkout: {', '.join(paths)}. An uncommitted edit there keeps "
-        f"the checkout on its draft branch, so other sessions can't commit their stubs and "
-        f"the daily compose stops (dev-env#1699). Commit them now on draft/{date} with an "
-        f"explicit pathspec and push: git -C {ej} add -- {quoted} && "
-        f"git -C {ej} commit -m \"draft: {date} update\" -- {quoted} && git -C {ej} push. If "
-        f"the canonical is on another branch, follow the Stub file workflow in the global "
-        f"CLAUDE.md. If you have stopped and don't commit them, they are committed for you "
-        f"on draft/{date} once this session has been idle "
-        f"{_journal_leftover.LEFTOVER_IDLE_MINUTES} minutes."
-    )
+    by_date: dict[str, list[str]] = {}
+    for p in paths:
+        by_date.setdefault(_journal_leftover.file_date(p), []).append(p)
+    one = len(paths) == 1
+    parts = [
+        f"This session wrote {'a journal file that is' if one else 'journal files that are'} "
+        f"still uncommitted in the shared engineering-journal checkout ({ej}): "
+        f"{', '.join(paths)}. Until {'it is' if one else 'they are'} committed, git can't move "
+        f"that shared checkout to another day's branch, so other sessions can't commit their "
+        f"stubs and the daily compose stops (dev-env#1699). Commit and push now, on the draft "
+        f"branch matching the date in the filename:"
+    ]
+    for date, files in sorted(by_date.items()):
+        target = f"draft/{date}"
+        quoted = " ".join(files)
+        commit = (f"git -C {ej} add -- {quoted} && git -C {ej} commit -m \"draft: {date} "
+                  f"update\" -- {quoted}, then, as its own command (also when commit says "
+                  f"nothing to commit), git -C {ej} push origin {target}")
+        rejected = (f"If the push is rejected, run git -C {ej} fetch origin {target} && "
+                    f"git -C {ej} merge --no-edit origin/{target} && git -C {ej} push origin "
+                    f"{target}, once. On a merge conflict, run git -C {ej} merge --abort: your commit "
+                    f"then stays local and unpushed on {target}, so tell the user that, with the "
+                    f"file path and the conflict.")
+        if branch == target:
+            parts.append(
+                f"For {target}, the branch the checkout is on (confirm with git -C {ej} branch "
+                f"--show-current; if it has moved, check out {target} first and go back after): "
+                f"{commit}. {rejected} If this turn ends "
+                f"with it uncommitted, a hook commits and pushes it for you "
+                f"{_journal_leftover.LEFTOVER_IDLE_MINUTES} minutes after the turn ends, if the "
+                f"checkout is still on {target} and this session hasn't started working again; "
+                f"don't rely on that, commit now."
+            )
+        else:
+            back = f"git -C {ej} checkout {branch}" if branch else "check out the branch it was on"
+            parts.append(
+                f"For {target}: the checkout is on {branch or 'no branch'}, not {target}. Run "
+                f"git -C {ej} checkout {target} (git carries the uncommitted edit across; if it "
+                f"fails, stay where you are and tell the user the file path and git's error), "
+                f"then {commit}. {rejected} Then {back}, and always finish there, even if a step "
+                f"failed; if that last checkout fails, report git's error and don't force it. Do these steps back to back: other sessions share this checkout. This "
+                f"file will NOT be committed automatically while the checkout is on another "
+                f"branch, and you won't be reminded again, so do it now or tell the user."
+            )
+    return " ".join(parts)
 
 
 def main() -> None:
@@ -644,13 +673,15 @@ def main() -> None:
     # session. Best-effort; swallows its own errors, never raises.
     _hookutil.cleanup_stale_sentinels(SENTINEL_PREFIX)
 
-    # Check 0 — leftover journal edit (dev-env#1699, BLOCKING on a first Stop). Runs on every
-    # Stop, continuation included, so the writer record always holds this session's latest
-    # turn end: that record is what lets commit_idle_edits act once the session is idle.
-    leftover = own_leftover_edits(transcript_path_str, session_id)
+    # Check 0 — leftover journal edit (dev-env#1699, BLOCKING on a first Stop, once per
+    # content). Runs on every Stop, continuation included, so the writer record always holds
+    # this session's latest turn end: that record is what lets commit_idle_edits act once the
+    # session is idle. It blocks only when a claimed file is new or changed since the last
+    # Stop, so a session that leaves a file uncommitted isn't stopped at every turn end.
+    leftover, changed = own_leftover_edits(transcript_path_str, session_id)
     blocks = []
-    if leftover and not stop_hook_active:
-        blocks.append(leftover_message(leftover))
+    if leftover and changed and not stop_hook_active:
+        blocks.append(leftover_message(leftover, current_journal_branch()))
 
     # Check 1 — stub-push sentinel (CLAUDE-facing archive instruction, BLOCKING).
     # A stub was pushed this session, so Claude must archive it by calling the

@@ -23,6 +23,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -72,20 +73,32 @@ class Fixture:
         git(self.repo, "fetch", "-q", "origin")
         self.transcript = self.home / ".claude" / "projects" / "C--proj" / f"{SID}.jsonl"
         self.transcript.parent.mkdir(parents=True)
-        # The session wrote the manifest with Write, then rewrote it with Edit.
-        self.append({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "id": "t1", "name": "Write",
-             "input": {"file_path": str(self.repo / MANIFEST).replace("/", "\\")}}]}})
-        self.append({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "id": "t2", "name": "Edit",
-             "input": {"file_path": (self.repo / MANIFEST).as_posix()}}]}})
-        # The rewrite left uncommitted, as in the incident.
-        self.write(MANIFEST, '{"stub": "a", "tokens": {"input": 0}}\n')
+        self.tool_ids = 0
+        # The session wrote the manifest with Write (a backslash path), committed it, then
+        # rewrote it with Edit (a posix path) and left the rewrite uncommitted, as in the incident.
+        self.session_write(MANIFEST, '{"stub": "a", "tokens": null}\n', "Write", backslash=True,
+                           touch=False)
+        self.session_write(MANIFEST, '{"stub": "a", "tokens": {"input": 0}}\n', "Edit")
+
+    def session_write(self, rel, text, tool="Edit", transcript=None, backslash=False, touch=True):
+        """The session writes `rel` with a Write/Edit tool call: the file changes, then the
+        transcript gets the tool_use and its successful tool_result, as Claude Code records them."""
+        transcript = transcript or self.transcript
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        if touch:
+            self.write(rel, text)
+        self.tool_ids += 1
+        tid = f"t{self.tool_ids}"
+        fp = str(self.repo / rel).replace("/", "\\") if backslash else (self.repo / rel).as_posix()
+        stamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        self.append({"type": "assistant", "timestamp": stamp, "message": {"content": [
+            {"type": "tool_use", "id": tid, "name": tool, "input": {"file_path": fp}}]}}, transcript)
+        self.append({"type": "user", "timestamp": stamp, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}}, transcript)
 
     def env(self):
         env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
         env.pop("DEV_ENV_JOURNAL_PATH", None)
-        env.pop("JOURNAL_WRITERS_DIR", None)
         env["HOOK_HEARTBEAT_DIR_OVERRIDE"] = str(self.home / "heartbeat")
         return env
 
@@ -94,8 +107,10 @@ class Fixture:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8", newline="\n")
 
-    def append(self, record):
-        with open(self.transcript, "a", encoding="utf-8") as fh:
+    def append(self, record, transcript=None):
+        target = transcript or self.transcript
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record) + "\n")
 
     def stop(self, active=False):
@@ -147,12 +162,17 @@ class IncidentTests(unittest.TestCase):
         self.assertEqual(rc, 2, err)
         self.assertIn(MANIFEST, err)
         self.assertIn(f"draft/{DAY}", err)
-        # Claude Code appends housekeeping records after a Stop; they are not activity.
-        self.f.append({"type": "system", "subtype": "stop_hook_summary"})
-        self.f.append({"type": "custom-title", "title": "x"})
+        # Claude Code appends housekeeping records after a Stop; they are not activity. This
+        # is the sequence seen in a real transcript after a turn ended.
+        for rec in ({"type": "system", "subtype": "stop_hook_summary"},
+                    {"type": "system", "subtype": "subagent_file_changes"},
+                    {"type": "data-flow-records"}, {"type": "queue-operation"},
+                    {"type": "last-prompt"}, {"type": "custom-title", "title": "x"},
+                    {"type": "api-request"}, {"type": "bridge-session"}):
+            self.f.append(rec)
         self.f.age_record(MANIFEST, jl.LEFTOVER_IDLE_MINUTES + 1)
         out = self.f.commit_idle()
-        self.assertIn("committed to draft/" + DAY, out)
+        self.assertIn("committed and pushed to draft/" + DAY, out)
         self.assertEqual(self.f.dirty(), "")
         self.assertTrue(self.f.liveness_passes())
         pushed = git(self.f.repo, "show", f"origin/draft/{DAY}:{MANIFEST}")
@@ -241,6 +261,94 @@ class IncidentTests(unittest.TestCase):
         self.assertEqual(rc, 0, err)
 
 
+    def test_blocks_once_per_content(self):
+        """A file left uncommitted blocks the Stop that first sees it, not every later Stop;
+        a new edit blocks again."""
+        self.assertEqual(self.f.stop()[0], 2)
+        self.assertEqual(self.f.stop()[0], 0)
+        self.f.session_write(MANIFEST, '{"stub": "b"}\n')
+        self.assertEqual(self.f.stop()[0], 2)
+
+    def test_off_branch_message_says_how_to_get_there(self):
+        """With the canonical on another day's branch, the message says to check out the
+        file's own branch, commit, and go back, and that the hook won't commit it."""
+        git(self.f.repo, "checkout", "-q", "-b", "draft/2026-12-15")
+        rc, err = self.f.stop()
+        self.assertEqual(rc, 2, err)
+        self.assertIn(f"checkout draft/{DAY}", err)
+        self.assertIn("checkout draft/2026-12-15", err)
+        self.assertIn("NOT be committed automatically", err)
+
+    def test_later_content_by_another_session_not_claimed(self):
+        """A file this session wrote earlier, then changed by someone else afterwards, is not
+        this session's: no block, no record (review finding: stale ownership)."""
+        later = time.time() + 600
+        os.utime(self.f.repo / MANIFEST, (later, later))
+        rc, err = self.f.stop()
+        self.assertEqual(rc, 0, err)
+        self.assertIsNone(jl.read_writer(MANIFEST, self.f.writers))
+
+    def test_content_changed_after_stop_not_committed(self):
+        """Another session rewrites the file after this one's Stop: the recorded hash no
+        longer matches, so the idle commit leaves it."""
+        self.f.stop()
+        self.f.write(MANIFEST, '{"stub": "someone else"}\n')
+        self.f.age_record(MANIFEST, 600)
+        self.assertIn("changed since its writer's Stop", self.f.commit_idle())
+        self.assertIn(MANIFEST, self.f.dirty())
+
+    def test_staged_unrelated_file_not_swept_in(self):
+        self.f.write(OTHER, "# someone else, staged\n")
+        git(self.f.repo, "add", OTHER)
+        self.f.stop()
+        self.f.age_record(MANIFEST, 600)
+        self.assertIn("committed and pushed to draft/" + DAY, self.f.commit_idle())
+        self.assertEqual(git(self.f.repo, "show", "--name-only", "--format=", "HEAD"), MANIFEST)
+        self.assertIn(f"A  {OTHER}", self.f.dirty())
+
+    def test_merge_in_progress_not_committed(self):
+        self.f.stop()
+        self.f.age_record(MANIFEST, 600)
+        git_dir = Path(git(self.f.repo, "rev-parse", "--absolute-git-dir"))
+        (git_dir / "MERGE_HEAD").write_text(git(self.f.repo, "rev-parse", "HEAD") + "\n")
+        self.assertIn("in progress", self.f.commit_idle())
+        self.assertIn(MANIFEST, self.f.dirty())
+
+    def test_subagent_activity_keeps_writer_active(self):
+        self.f.stop()
+        self.f.age_record(MANIFEST, 600)
+        sub = self.f.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl"
+        self.f.append({"type": "assistant", "message": {"content": []}}, sub)
+        self.assertIn("writer active", self.f.commit_idle())
+        self.assertIn(MANIFEST, self.f.dirty())
+
+    def test_subagent_write_is_claimed(self):
+        """A file written only by the session's subagent is the session's to commit."""
+        git(self.f.repo, "checkout", "-q", "--", MANIFEST)
+        sub = self.f.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl"
+        self.f.session_write(STUB, "# subagent edit\n", transcript=sub)
+        rc, err = self.f.stop()
+        self.assertEqual(rc, 2, err)
+        self.assertIn(STUB, err)
+
+    def test_deleted_branch_not_recreated(self):
+        """A draft branch deleted on origin (its compose merged) is not pushed back."""
+        self.f.stop()
+        self.f.age_record(MANIFEST, 600)
+        git(self.f.repo, "push", "-q", "origin", "--delete", f"draft/{DAY}")
+        out = self.f.commit_idle()
+        self.assertIn("no longer exists on origin", out)
+        self.assertEqual(git(self.f.repo, "ls-remote", "origin", f"refs/heads/draft/{DAY}"), "")
+
+    def test_unreachable_origin_reported(self):
+        self.f.stop()
+        self.f.age_record(MANIFEST, 600)
+        git(self.f.repo, "remote", "set-url", "origin", str(self.f.home / "missing.git"))
+        out = self.f.commit_idle()
+        self.assertIn("committed to draft/" + DAY, out)
+        self.assertIn("origin unreachable", out)
+
+
 class PureTests(unittest.TestCase):
     def test_dirty_dated_files(self):
         porcelain = "\n".join([
@@ -250,6 +358,8 @@ class PureTests(unittest.TestCase):
             "R  sessions/a/2026-12-14_000000.stub.md -> sessions/a/2026-12-15_000000.stub.md",
             " M README.md",
             " M sessions/lifting-logbook/open-prs/12.json",
+            "UU sessions/a/2026-12-14_000001.stub.md",
+            "AA sessions/a/2026-12-14_000002.stub.md",
         ])
         self.assertEqual(jl.dirty_dated_files(porcelain), [MANIFEST, STUB])
 

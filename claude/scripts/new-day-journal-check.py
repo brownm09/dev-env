@@ -979,9 +979,16 @@ def main() -> None:
     if rollover_flag is None or not flag_fresh(rollover_flag):
         # Leftover edits first (dev-env#1699): committing an idle session's file is what lets
         # check 5 find a clean tree and the next session move to today's branch.
-        leftover = _journal_leftover.commit_idle_edits(JOURNAL_REPO, push_timeout=10)
+        # At most 10 of the hook's 25 seconds, so the checks after it keep their time.
+        try:
+            leftover = _journal_leftover.commit_idle_edits(JOURNAL_REPO, budget=min(10, seconds_left()))
+        except TimeoutError:
+            leftover = []  # budget already spent: the next prompt's run commits it
         if leftover:
-            messages.append("[journal-hook] Leftover journal edit: " + "; ".join(leftover))
+            messages.append("[journal-hook] Leftover journal edits of idle sessions "
+                            "(for information; no action needed — a file left alone belongs "
+                            "to a session that is still working, and its own Stop tells it): "
+                            + "; ".join(leftover))
         recovery = stale_canonical_recovery_message()
         if recovery:
             messages.append(recovery)
