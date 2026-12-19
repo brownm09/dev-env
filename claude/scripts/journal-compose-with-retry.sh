@@ -67,6 +67,11 @@ for attempt in $(seq 1 $MAX_RETRIES); do
     # subshell scopes it to this one pipeline only — it doesn't leak into the rest of the script
     # (e.g. the `tee`-based log() calls elsewhere) — and wrapping the whole subshell in `2>&1`
     # (not just the last command) captures git's stderr too, not only the Python script's.
+    # A leftover edit whose writing session has gone idle is committed to its own day's
+    # branch first, so one idle session can't stop the compose (dev-env#1699). It never
+    # touches an active session's edit or one with no recorded writer, and always exits 0.
+    py -3 C:/Users/brown/.claude/scripts/commit-idle-journal-edits.py >>"$LOG_FILE" 2>&1
+
     if [ "$attempt" -lt "$MAX_RETRIES" ]; then
         LIVENESS_OUTPUT=$( (set -o pipefail; git -C "$EJ" status --porcelain | py -3 C:/Users/brown/.claude/scripts/check-journal-compose-liveness.py "$DATE") 2>&1 )
         if [ $? -ne 0 ]; then

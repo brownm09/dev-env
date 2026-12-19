@@ -185,6 +185,8 @@ fi
 # `set -o pipefail` matches journal-compose-with-retry.sh's identical fix (review finding, PR
 # #587): a bare `cmd1 | cmd2 || exit 1` only checks cmd2's exit code, so a `git status` failure
 # would otherwise feed the script empty stdin and silently pass as "clean".
+# First, commit a leftover edit whose writing session has gone idle (dev-env#1699).
+py -3 C:/Users/brown/.claude/scripts/commit-idle-journal-edits.py
 (set -o pipefail; git -C "$EJ" status --porcelain | py -3 C:/Users/brown/.claude/scripts/check-journal-compose-liveness.py "YYYY-MM-DD") || exit 1
 
 # A pre-existing compose worktree is a concurrency signal, not an error: a lock file inside

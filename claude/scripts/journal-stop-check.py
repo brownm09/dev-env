@@ -3,6 +3,13 @@
 Stop hook: after a stub push, block the stop so Claude archives the session;
 and (non-blocking) remind the user of stale journal work at session end.
 
+Check 0 — leftover journal edit (CLAUDE-facing, BLOCKING via exit 2 + stderr,
+  dev-env#1699): when this session's own transcript shows it wrote a dated stub or
+  manifest with Write/Edit that is still uncommitted in the canonical, block and say
+  to commit it. On every Stop, continuation included, record this session as that
+  file's writer (_journal_leftover.record_writer), so commit_idle_edits can commit
+  the file once the session is idle. Its message joins Check 1's in one exit 2.
+
 Check 1 — stub-push sentinel (CLAUDE-facing, BLOCKING via exit 2 + stderr):
   If stub-push-archive-reminder.py wrote a sentinel flag (meaning a stub was
   pushed to engineering-journal THIS session -- the sentinel is scoped to the
@@ -78,6 +85,7 @@ from pathlib import Path
 # serve pending_task_count()'s TaskCreate tool_result parsing.
 from _hookutil import _content_items, _result_text, _user_message_texts, iter_tool_uses
 
+import _journal_leftover  # dev-env#1699: leftover journal edits
 import _journal_canon  # dev-env#1409: one journal-path resolver
 JOURNAL_REPO = _journal_canon.home_journal_repo()
 # Must match stub-push-archive-reminder.py's SENTINEL_PREFIX -- per-session
@@ -572,6 +580,53 @@ def parse_transcript_path(raw: str) -> str:
         return ""
 
 
+def own_leftover_edits(transcript_path_str: str, session_id: str,
+                       writers_dir: Path | None = None) -> list[str]:
+    """Dated journal files this session wrote that are still uncommitted in the canonical,
+    recording this session as each one's writer as of this Stop (dev-env#1699). Empty on
+    any failure: the check fails open, and the writer record is only ever additive."""
+    try:
+        path = _hookutil.resolve_transcript(transcript_path_str, session_id)
+        if path is None or not session_id:
+            return []
+        written = _journal_leftover.paths_written(_hookutil.load_records(path), JOURNAL_REPO)
+        if not written:
+            return []
+        status = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=all", "--", "sessions"],
+            cwd=JOURNAL_REPO, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=10,
+        )
+        if status.returncode != 0:
+            return []
+        dirty = [p for p in _journal_leftover.dirty_dated_files(status.stdout) if p in written]
+        target = writers_dir or _journal_leftover.default_writers_dir()
+        for p in dirty:
+            _journal_leftover.record_writer(p, session_id, path, target)
+        return sorted(dirty)
+    except Exception:
+        return []
+
+
+def leftover_message(paths: list[str]) -> str:
+    """The Claude-facing instruction to commit this session's own leftover journal edits."""
+    ej = JOURNAL_REPO.as_posix()
+    date = _journal_leftover.file_date(paths[0])
+    quoted = " ".join(paths)
+    return (
+        f"This session wrote journal file(s) that are still uncommitted in the shared "
+        f"engineering-journal checkout: {', '.join(paths)}. An uncommitted edit there keeps "
+        f"the checkout on its draft branch, so other sessions can't commit their stubs and "
+        f"the daily compose stops (dev-env#1699). Commit them now on draft/{date} with an "
+        f"explicit pathspec and push: git -C {ej} add -- {quoted} && "
+        f"git -C {ej} commit -m \"draft: {date} update\" -- {quoted} && git -C {ej} push. If "
+        f"the canonical is on another branch, follow the Stub file workflow in the global "
+        f"CLAUDE.md. If you have stopped and don't commit them, they are committed for you "
+        f"on draft/{date} once this session has been idle "
+        f"{_journal_leftover.LEFTOVER_IDLE_MINUTES} minutes."
+    )
+
+
 def main() -> None:
     _hookutil.record_heartbeat("journal-stop-check")
     try:
@@ -588,6 +643,14 @@ def main() -> None:
     # reliable backstop for orphaned sentinels from a crashed/never-Stopped
     # session. Best-effort; swallows its own errors, never raises.
     _hookutil.cleanup_stale_sentinels(SENTINEL_PREFIX)
+
+    # Check 0 — leftover journal edit (dev-env#1699, BLOCKING on a first Stop). Runs on every
+    # Stop, continuation included, so the writer record always holds this session's latest
+    # turn end: that record is what lets commit_idle_edits act once the session is idle.
+    leftover = own_leftover_edits(transcript_path_str, session_id)
+    blocks = []
+    if leftover and not stop_hook_active:
+        blocks.append(leftover_message(leftover))
 
     # Check 1 — stub-push sentinel (CLAUDE-facing archive instruction, BLOCKING).
     # A stub was pushed this session, so Claude must archive it by calling the
@@ -610,8 +673,10 @@ def main() -> None:
             note = in_flight_work_note(transcript_path_str, session_id)
             if note:
                 reminder = f"{reminder} {note}"
-            sys.stderr.write(f"[journal-stop-hook] {reminder}\n")
-            sys.exit(2)
+            blocks.append(reminder)
+    if blocks:
+        sys.stderr.write("".join(f"[journal-stop-hook] {b}\n" for b in blocks))
+        sys.exit(2)
 
     # Checks 2–3 — genuinely user-facing advisories (NON-blocking: exit 0,
     # systemMessage via _hookout). These point at work for a LATER, dedicated
