@@ -285,7 +285,9 @@ Everything else is attended, and continues to Step 5. In particular:
   subagent, a child or deeper descendant session, or a `/workstreams` manager's stream, prints the
   same excerpt as Step 5.1 in its own chat, read from the readout comment at READOUT_URL
   (`gh api repos/<owner>/<repo>/issues/comments/<id>`), and sends the screenshots with
-  `SendUserFile`. "A sign-off is waiting" with only a link is a missed step.
+  `SendUserFile`, downloading each image the readout's Screenshots section links into the scratch
+  directory first; if it can't, it says the readout link carries them. "A sign-off is waiting" with
+  only a link is a missed step.
 
 ## Step 5 — Put it to the user
 
@@ -293,6 +295,7 @@ Everything else is attended, and continues to Step 5. In particular:
    on GitHub is a missed step. Print, as posted and without summarizing, the readout's title,
    **What changed since you approved** when present, **What this PR does** and **Design
    decisions** (every decision with its tradeoff), then one line linking READOUT_URL for the rest.
+   Leave out the Approve merge box, which does nothing in chat.
    Don't print the usability evidence, its tables, the Screenshots section or the review: the user
    opens the readout for those (their words, 2026-12-12, dev-env#1649). A session another session
    started (a child or deeper descendant) prints the excerpt in its own chat too, and puts it at
