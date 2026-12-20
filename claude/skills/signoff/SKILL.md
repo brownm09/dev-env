@@ -1,6 +1,6 @@
 ---
 name: signoff
-description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the usability evidence, then the review, disposition and tests folded away) with an Approve merge checkbox, prints it in chat, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. After an approval, a later commit that changes no design decision, no format other tools read and nothing a person sees carries the approval forward with a comment saying what changed; a substantial change is put to the user again, opening with what changed. Invoke as /signoff <PR-URL>.
+description: Put a design or UI/UX PR to the user for sign-off before merge. Posts one readout comment on the PR (design decisions and their tradeoffs first, then the usability evidence, then the review, disposition and tests folded away) with an Approve merge checkbox, prints its title, what the PR does and the design decisions in chat with a link to the rest, shows a Windows notification, and asks Approve merge / Request changes / Hold. The user approves in the session or by ticking the box on GitHub; the merge gate (pre-merge-findings-gate.py) checks the box. Only a scheduled routine or headless run, with no one to answer, records a pending sign-off and labels the PR signoff-pending. After an approval, a later commit that changes no design decision, no format other tools read and nothing a person sees carries the approval forward with a comment saying what changed; a substantial change is put to the user again, opening with what changed. Invoke as /signoff <PR-URL>.
 argument-hint: "<PR-URL>"
 allowed-tools: Bash Read Write AskUserQuestion
 ---
@@ -279,16 +279,25 @@ Everything else is attended, and continues to Step 5. In particular:
 
 - If `AskUserQuestion` is listed only as a deferred tool, load it (`ToolSearch` with
   `select:AskUserQuestion`) before deciding it isn't there.
-- A subagent never takes Step 7. Return READOUT_URL to the parent and say the sign-off is waiting;
-  the parent asks the user.
+- A subagent never takes Step 7. Return the chat excerpt (Step 5.1) and READOUT_URL to the parent
+  and say the sign-off is waiting; the parent asks the user.
+- **Relaying a sign-off.** A session that tells the user about a sign-off raised elsewhere, by a
+  subagent, a child or deeper descendant session, or a `/workstreams` manager's stream, prints the
+  same excerpt as Step 5.1 in its own chat, read from the readout comment at READOUT_URL
+  (`gh api repos/<owner>/<repo>/issues/comments/<id>`), and sends the screenshots with
+  `SendUserFile`. "A sign-off is waiting" with only a link is a missed step.
 
 ## Step 5 — Put it to the user
 
-1. **Print the readout in chat,** as posted, from its title through **Review at a glance**, without
-   summarizing: the point is that the user reads the design decisions and the usability evidence.
-   Leave every `<details>` part out (the tester's full report and the folded review), since the chat
-   may not fold it, and end with one line linking READOUT_URL, where the full
-   review, disposition and tests are folded under the readout. Then send the screenshot files with
+1. **Print the readout's first part in chat, always.** This is not optional: a readout posted only
+   on GitHub is a missed step. Print, as posted and without summarizing, the readout's title,
+   **What changed since you approved** when present, **What this PR does** and **Design
+   decisions** (every decision with its tradeoff), then one line linking READOUT_URL for the rest.
+   Don't print the usability evidence, its tables, the Screenshots section or the review: the user
+   opens the readout for those (their words, 2026-12-12, dev-env#1649). A session another session
+   started (a child or deeper descendant) prints the excerpt in its own chat too, and puts it at
+   the start of its report to the session that started it, so a relay cut short still carries the
+   link. Then send the screenshot files with
    `SendUserFile` (`display: "render"`), every theme and screen size of each changed screen and
    any GIF, so the user sees them
    where they answer; where that tool doesn't exist, the readout link carries them.

@@ -181,14 +181,22 @@ its line above the table.
    table only.
 2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a
    deploy approval, a decision, a session in `needs_input` or `failed`, a Switchyard approval or
-   escalation), each with its exact link and what to do there. **The session comes first:** when
-   a session holds the wait, its link `[Stream](#<session id>)` leads the entry, before any PR,
-   issue or readout URL; only when no session holds it, or that session is archived, does a PR
-   by its full URL lead (dev-env#1697, dev-env#1739). A Switchyard escalation gives its
-   `switchyard answer` command with the ids filled in, one command per option the user can pick. A pending question is copied verbatim with its options (read it
+   escalation), each leading with where the user acts (dev-env#1697, dev-env#1739):
+   - **Session first.** When a session holds the wait, its link `[Stream](#local_<full id>)` comes
+     first, before any PR, issue or readout URL. Only when no session holds it, or that session is
+     archived, does the PR or readout URL lead.
+   - **A deploy** links its run directly (`https://github.com/<owner>/<repo>/actions/runs/<id>`),
+     with no session link. When several deploys are queued, link the one blocking the rest and name
+     the others as behind it.
+   - **A Switchyard escalation** gives its `switchyard answer` command with the ids filled in, one
+     command per option the user can pick.
+
+   A pending question is copied verbatim with its options (read it
    with `get_session`, or the child's last report), so the user can decide from the report and
-   answer in the session (global *User-Actionable References*; dev-env#1650). Write "Nothing."
-   when empty.
+   answer in the session (global *User-Actionable References*; dev-env#1650). A sign-off also
+   carries the readout's excerpt, its title, **What this PR does** and **Design decisions**, read
+   from the readout comment, and its screenshots are sent with `SendUserFile` (`/signoff` Step 4,
+   *Relaying a sign-off*; dev-env#1649). Write "Nothing." when empty.
 
    **Then put each entry to the user through `AskUserQuestion`, one decision per call**, sending
    the next only after the answer (global *Asking the User*; the owner, 2026-12-23,
@@ -216,6 +224,9 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 
 **Waiting on you**
 1. [Grouping](#local_00000000-0000-0000-0000-000000000003): sign off lifting-logbook#1847, readout https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 (asked below).
+   <the readout's title, What this PR does and Design decisions, as posted>
+2. Approve the production deploy blocking the queue:
+   https://github.com/merickvaughn/lifting-logbook/actions/runs/1 (two runs wait behind it; asked below).
 
 **Not started**
 1. Body measurements, part 2: queued; starts at your next message once lifting-logbook#1865 has merged.
@@ -227,7 +238,7 @@ Done: row 1.
 Had row 3's session stopped on a question instead, its *Waiting on you* entry would read:
 
 ```markdown
-2. Answer [Body measurements](#local_00000000-0000-0000-0000-000000000004), which asks: "Store
+3. Answer [Body measurements](#local_00000000-0000-0000-0000-000000000004), which asks: "Store
    body-fat estimates as a percentage or as kilograms?" Options: Percentage (Recommended), which
    matches the scale's readout; Kilograms, which matches the weight log.
 ```

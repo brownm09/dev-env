@@ -287,8 +287,8 @@ const READOUT_REWORD: [string, string][] = [
   ['Request changes: reply below.', 'To request changes, type in the Request changes field above.'],
 ]
 
-/** The part of a readout the user signs: everything above its folded review, as `/signoff` Step 5
- * prints it in chat, without HTML comments, without the Approve merge box, which would draw as
+/** The part of a readout the user signs: everything above its folded review (the pane shows more
+ * than the excerpt `/signoff` Step 5 prints in chat), without HTML comments, without the Approve merge box, which would draw as
  * a checkbox that does nothing here (the Approve button above it is the one that ticks it), and with
  * its directions for the PR page reworded for the pane. */
 function readoutTop(body: string): string {
