@@ -48,7 +48,8 @@ As an interim fix for in-session merges, the user decided:
    `<!-- design-signoff-readout: sha=<head> -->`. The user asked for this layout at their first
    sign-off (PR #1463, 2026-12-06): the decisions and their tradeoffs are what they approve, and the
    review is evidence they open when they need it. In chat it prints everything above the fold and
-   links the readout for the rest, since the chat may not fold `<details>`. It starts
+   links the readout for the rest, since the chat may not fold `<details>` (Amendment 6 narrows
+   this to the title, what the PR does and the design decisions). It starts
    `signoff-notify.py` (a Windows notification that opens the Claude app through `claude:`, with a
    Read on GitHub button, repeated about every 2 minutes while there was keyboard or mouse input
    since the last, per ADR-164), and asks Approve merge / Request changes / Hold.
@@ -309,9 +310,32 @@ unembedded picture (an uncalibrated mention detector, ADR-144). Nothing enforces
 too, which the fetch-cost note above already covers. An `<img>` tag in an Evidence cell has no `|`,
 so the table parsers (Switchyard's, `deferred-followup-sweep.py`) read rows as before.
 
-## Amendment 7 (2026-12-22): the queue lists Claude sessions waiting on the user
+## Amendment 6 (2026-12-20): only the readout's first part in chat, wherever it is raised
 
-(Amendment 6 is held by the open [dev-env#1706](https://github.com/brownm09/dev-env/pull/1706).)
+**Context.** Decision item 3 had the session print everything above the fold in chat: the design
+decisions, the full usability evidence with its tables, and the screenshots section. In the
+lifting-logbook PR #2162 session on 2026-12-12 the user asked for the readout in the session every
+time, but only its first section, what was designed and the tradeoffs, with a link to the rest
+([dev-env#1649](https://github.com/brownm09/dev-env/issues/1649)). Sign-offs raised in child
+sessions also reached the user through a manager as "a sign-off is waiting" and a link.
+
+**Decision.** `/signoff` Step 5 always prints the readout's title, *What changed since you
+approved* when present, *What this PR does* and *Design decisions*, then one line linking the
+readout. The usability evidence, its tables, the screenshots section and the review stay on GitHub;
+screenshots are still sent with `SendUserFile`. A descendant session prints the excerpt in its own
+chat and puts it first in its report to the session that started it; a subagent returns it to its
+parent; any session relaying a sign-off, a `/workstreams` manager included, prints it from the
+readout comment. The readout itself and the signoff-queue pane are unchanged.
+
+**Rejected:** keeping the full above-the-fold print (the user's complaint); a summary in the
+session's own words (a paraphrase can drop a tradeoff, the thing being approved); only a link
+(the user asked for the excerpt in the session every time).
+
+**Consequences.** The user reads the usability evidence on the PR, not in chat, so a problem it
+reports is one click further away. The global sign-off rule names the excerpt, so it applies in
+sessions that never load `/signoff`.
+
+## Amendment 7 (2026-12-22): the queue lists Claude sessions waiting on the user
 
 [dev-env#1655](https://github.com/brownm09/dev-env/issues/1655), under
 [dev-env#1650](https://github.com/brownm09/dev-env/issues/1650): a sign-off is one kind of wait on the
