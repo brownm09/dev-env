@@ -530,6 +530,25 @@ saying so. Each handler sees a one-entry `sys.argv`, as it did as
 its own hook. Rollback is restoring the per-handler commands in `claude/settings.shared.json`
 ([ADR-151 Amendment 1](adr/151-in-process-hook-dispatcher.md), dev-env#1179).
 
+**One process for the PreToolUse Bash and PowerShell hooks.** The 16 PreToolUse Bash hooks and the
+15 PowerShell ones (`pre-tool-use-scratch-rm-allow.py` is Bash-only) are each wired as one command,
+`hook-dispatch.py --event PreToolUse <handlers>`, with a 190 s timeout: the `pre-tool-use-docker-start.py`
+budget of 180 s plus the start margin. The Write, Edit, NotebookEdit and Agent entries stay separate.
+Permission decisions combine most-restrictive first, as Claude Code resolves separate hooks: any
+block (exit 2, `decision: "block"` or `permissionDecision: "deny"`) denies, then an `ask`, and an
+`allow` from `pre-tool-use-scratch-rm-allow.py` passes only when no handler blocks or asks. A block
+alone still goes out as exit 2 with stderr; beside a `systemMessage` it goes out as a JSON `deny`.
+Two handlers **fail closed** (`FAIL_CLOSED`): `pre-auto-merge-checkpoint-gate.py` (ADR-083) and
+`pre-tool-use-journal-compose-force-guard.py` (ADR-096). If either crashes past its own guard (an
+import that fails, say), misses its budget or is missing, the call is blocked with a message naming
+it, and so is every call through a PreToolUse dispatcher that crashes while naming one. That is
+stricter than as separate hooks, where those three faults failed open: a gate that can't load now
+blocks every Bash and PowerShell call until it is fixed, from your own terminal if need be. Every
+other handler fails open as before. Budgets were re-derived from `hook-timing-report.py`
+(2026-12-22, ANGSTROM-B): the comment over `BUDGET_SECONDS` gives the rule and figures. Rollback is
+restoring the per-handler commands ([ADR-151 Amendment 2](adr/151-in-process-hook-dispatcher.md),
+dev-env#1180).
+
 > **Inert sessions:** every PostToolUse hook below can be **silently inert** in a session, while the
 > `UserPromptSubmit`, `PreToolUse`, and `Stop` hooks from the same `settings.json` still fire. This is
 > rare and has not been seen since 2026-10-14. It is an upstream Claude Code Desktop limitation, not a

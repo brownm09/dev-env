@@ -179,6 +179,58 @@ per event. The PostToolUse behavior above is unchanged.
 **Alternative rejected:** a separate dispatcher script per event. It would duplicate the threading,
 routing and budget logic stage 1 tested, for a difference that is only in how output is combined.
 
+## Amendment 2 (2026-12-22): stage 3, PreToolUse gates, fail direction per handler
+
+dev-env#1180 wires the PreToolUse Bash hooks (16) and PowerShell hooks (15) as one
+`hook-dispatch.py --event PreToolUse` command each, so every Bash call starts one hook process
+instead of 16. Write, Edit, NotebookEdit and Agent keep their own commands. Two things differ from
+stages 1 and 2, where every handler is advisory or fails open.
+
+1. **Fail direction is per handler.** `FAIL_CLOSED` names the two gates that fail closed:
+   `pre-auto-merge-checkpoint-gate` (ADR-083) and `pre-tool-use-journal-compose-force-guard`
+   (ADR-096). For these, a crash that escapes their own guard (an exit other than 0 or 2, which in
+   practice is an import failure, since each wraps `main()`), a missed budget, or a missing file is a
+   block naming the gate, never a warning; a crash of a PreToolUse dispatcher that names one blocks
+   too. Every other handler keeps the fail-open behavior above.
+   **This is stricter than separate hooks were.** As its own process, a gate whose file was missing
+   was skipped by the launcher (ADR-148), an import failure was an exit 1 that Claude Code shows and
+   ignores, and a timeout was a non-blocking error; only a crash inside `main()` failed closed. The
+   compose guard's own comments chose that on purpose: it runs on every Bash call, so a broken import
+   should not block all Bash. Now the dispatcher is the one place that can see those faults, and the
+   choice is reversed for the two gates: a silent pass of `gh pr merge --auto` or a same-day force
+   compose is the harm they exist to prevent, while a block is loud, names the gate, and says to fix
+   it from the user's own terminal if every call is blocked. The cost is that a gate that cannot load
+   blocks every Bash and PowerShell call until fixed. Two things keep that rare: CI parses and tests
+   both gates, and the settings sync refuses to apply hooks that name a missing script (ADR-148).
+   Claude Code killing the dispatcher at its own timeout still fails open, as it did per hook.
+2. **Permission decisions merge most-restrictive first.** Claude Code lets a deny outrank an ask and
+   either outrank an allow when separate hooks disagree ([hooks reference, PreToolUse decision
+   control](https://code.claude.com/docs/en/hooks#pretooluse-decision-control)). The dispatcher does
+   the same: an exit 2, a legacy `decision: "block"` or a `permissionDecision: "deny"` from any
+   handler denies, then an `ask`, and the `allow` from `pre-tool-use-scratch-rm-allow` (ADR-147)
+   passes only when nothing blocks or asks. A block with nothing else to carry still goes out as exit
+   2 with stderr, exactly as before; beside a `systemMessage` it goes out as a JSON `deny`, whose
+   reason Claude sees, so the user's messages survive. Plain stdout stays transcript-only, as it was.
+3. **Budgets come from the timing ledger.** `hook-timing-report.py` on 2026-12-22 (ANGSTROM-B, 168 h)
+   gave run p90s of 12-556 ms. In-process a handler's run also carries its imports, so each budget is
+   the worst ledger run plus the startup p90, rounded up to 5 s and doubled for a fail-closed gate
+   (whose missed budget blocks), and never under the wiring lint's floor. Every handler lands on its
+   floor except the compose guard (20 s, from 10) and docker-start, which keeps 180 s because its own
+   wait is bounded at 150 s plus a 15 s probe. The dispatcher timeout is 190 s.
+4. **The structural gates follow.** The wiring lint accepts `--event PreToolUse`, requires it on a
+   PreToolUse dispatcher, and checks the timeout clears the largest budget plus the margin. The
+   safe-exit gate reads its fail-closed set from `hook-dispatch.FAIL_CLOSED`, pins it to the two
+   gates, and checks each entry that runs one is a PreToolUse dispatcher; the dispatcher's own guard
+   is still classified fail-open, since it blocks only through `block_for_gates`.
+5. **Measurement.** Wall time and process starts per Bash call before and after are measured after
+   merge on ANGSTROM-B under a pre-registration posted to dev-env#851, which then closes.
+
+**Alternative rejected:** a fail-closed gate that blocks only commands it could have gated (a cheap
+pattern per gate in the dispatcher, such as `gh pr merge` with `--auto`), so a broken gate would not
+block unrelated calls. It copies each gate's trigger into a second place that must be kept in step
+with the gate, and a pattern narrower than the gate's real trigger lets the gated command through,
+which is the failure this amendment exists to close.
+
 ## References
 
 - [Claude Code hooks reference](https://code.claude.com/docs/en/hooks): parallel execution of an

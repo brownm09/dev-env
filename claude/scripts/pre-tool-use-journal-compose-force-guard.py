@@ -395,10 +395,11 @@ if __name__ == "__main__":
         # Mirror _emit_block's channel: JSON reason on stderr + exit 2. json.dumps
         # (ensure_ascii=True) escapes any non-ASCII in the exception text to \uXXXX,
         # so the bytes written survive Claude Code's cp1252 stderr pipe on Windows.
-        # NB: this gate's *top-level imports* stay fail-OPEN by design -- it runs on
-        # every Bash call, so a broken _hookio must NOT exit 2 and block ALL Bash;
-        # only a crash *inside* main() (reached solely for a command that already
-        # matched a same-day compose target) fails closed here.
+        # NB: this guard only covers main(), reached solely for a command that already
+        # matched a same-day compose target. A failure in its *top-level imports* is
+        # caught by hook-dispatch.py instead, which since dev-env#1180 blocks the call
+        # for this gate (ADR-151 Amendment 2): a broken import now blocks every Bash
+        # and PowerShell call until fixed, rather than letting a force-compose through.
         reason = (
             f"[journal-compose-force-guard] BLOCKED: this guard crashed while "
             f"evaluating the command ({type(exc).__name__}: {exc}) and failed closed "
