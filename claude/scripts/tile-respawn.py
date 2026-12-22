@@ -59,7 +59,9 @@ _AUTHOR_HOME_ANY_RE = re.compile(
 )
 _WORKTREE_RE = re.compile(r"^(.*?)[/\\]\.claude[/\\]worktrees[/\\][^/\\]+[/\\]?$")
 _ABSOLUTE_RE = re.compile(r"^(?:[A-Za-z]:[/\\]|/)")
-_REPO_LINE_RE = re.compile(r"^Repo:[^\n]*\n?")
+# The shard prompt's own leading `Repo: ...` sentence only (to its first period followed by
+# whitespace or the end), never the rest of a one-line prompt.
+_REPO_LINE_RE = re.compile(r"^Repo:[^\n]*?\.(?:[ \t]+|\n|$)")
 _REMOTE_RE = re.compile(r"github\.com[/:]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$", re.IGNORECASE)
 
 

@@ -127,6 +127,13 @@ def test_card_prompt_opens_with_repo_and_claim() -> str:
     dup = mod.card_prompt("Repo: brownm09/dev-env, clone at C:/Users/brown/Git/dev-env.\nDo it.",
                           REPO, 7, cwd, OTHER_HOME)
     assert dup.count("Repo:") == 1 and dup.endswith("\n\nDo it."), dup
+    one_line = mod.card_prompt("Repo: brownm09/dev-env, clone at C:/Users/brown/Git/dev-env. Work in a "
+                               "worktree off origin/main. Implement it.", REPO, 7, cwd, OTHER_HOME)
+    assert one_line.count("Repo:") == 1, one_line
+    assert one_line.endswith("\n\nWork in a worktree off origin/main. Implement it."), \
+        "a one-line shard prompt keeps everything after its Repo: sentence"
+    no_repo = mod.card_prompt("Do the work.", REPO, 7, cwd, OTHER_HOME)
+    assert no_repo.endswith("\n\nDo the work."), no_repo
     missing = mod.card_prompt("p", REPO, 7, {"path": None, "how": "x", "clone": "gh repo clone a b"}, OTHER_HOME)
     assert missing.startswith("Repo: brownm09/dev-env, not cloned on this machine yet: gh repo clone a b")
     claim = mod.claim_commands(REPO, 7)
