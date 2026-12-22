@@ -43,6 +43,12 @@ with its question, options, URLs and the commands to paste. The queue runs only 
 commands (`waits`, `item`, `plan`); when `switchyard` is missing or fails, the sign-off entries
 still build and the Switchyard section says why. `--json` carries them under `switchyard`.
 
+Claude sessions waiting on the user's answer are listed too (dev-env#1655), shown only: each desktop
+session's open AskUserQuestion dialog, as `waiting-session-record.py` records it in
+`~/.claude/scratch/waiting-sessions/`, with its `#local_<id>` link and its questions and options as
+asked. `claude agents --json` says which sessions still wait: one it doesn't list as `waiting` has
+moved on and is left out. `--json` carries them under `sessions`.
+
 The page can write to GitHub with the user's `gh` token, so it is guarded against other web pages
 driving it: it listens on 127.0.0.1 only, every URL carries a per-run secret, a request whose Host is
 not the loopback address (DNS rebinding) or a POST from another Origin is refused, it runs no
@@ -521,6 +527,159 @@ def waits_text(waits):
 
 
 # ---------------------------------------------------------------------------------------------
+# Claude sessions waiting on the user's answer (dev-env#1655)
+#
+# `waiting-session-record.py` keeps one record per desktop session while its AskUserQuestion dialog
+# is open; `claude agents --json`, the CLI's list of live sessions, says which of them are still
+# live and gives each its name. Shown only: the user answers in the session itself.
+
+WAITING_DIR = os.path.join(os.path.expanduser("~"), ".claude", "scratch", "waiting-sessions")
+HOST_ID_RE = re.compile(r"local_[A-Za-z0-9-]{1,80}")
+MAX_RECORD = 256 * 1024  # bytes; a record holds a few questions, so anything larger isn't one
+AGENTS_TIMEOUT = 30  # seconds for `claude agents --json`
+RECORD_MAX_AGE = 7 * 24 * 3600  # seconds; waiting-session-record.py prunes records older than this
+NO_CLAUDE = "claude is not on PATH"
+
+
+class AgentsError(RuntimeError):
+    pass
+
+
+def run_agents():
+    """The live sessions `claude agents --json` lists: [{sessionId, name, status, ...}]. Raises
+    AgentsError when `claude` is missing, fails, hangs or prints something else."""
+    exe = os.environ.get("CLAUDE_CODE_EXECPATH") or ""
+    exe = exe if os.path.isfile(exe) else shutil.which("claude")
+    if not exe:
+        raise AgentsError(NO_CLAUDE)
+    try:
+        p = subprocess.Popen([exe, "agents", "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=os.name != "nt")
+    except OSError as exc:
+        raise AgentsError(f"`claude agents` did not start: {exc}") from exc
+    try:
+        stdout, stderr = p.communicate(timeout=AGENTS_TIMEOUT)
+    except subprocess.TimeoutExpired as exc:
+        _kill_tree(p)
+        raise AgentsError(f"`claude agents` did not finish in {AGENTS_TIMEOUT} s") from exc
+    try:
+        data = json.loads(stdout.decode("utf-8", "replace"))
+    except ValueError:
+        data = None
+    if p.returncode != 0 or not isinstance(data, list):
+        why = stderr.decode("utf-8", "replace").strip() or f"exit code {p.returncode}"
+        raise AgentsError(f"`claude agents --json` failed: {flat(why)[-300:]}")
+    return data
+
+
+def _text(value):
+    if not isinstance(value, str):
+        raise ValueError("not text")
+    return value
+
+
+def parse_record(record):
+    """A record as `waiting-session-record.py` writes it, checked, or ValueError. The question text
+    and options are kept as written: the user answers them verbatim."""
+    if not isinstance(record, dict) or not HOST_ID_RE.fullmatch(str(record.get("hostSessionId"))):
+        raise ValueError("no app session id")
+    questions = []
+    for q in record.get("questions") or []:
+        options = [{"label": _text(o.get("label")), "description": _text(o.get("description") or "")}
+                   for o in q.get("options") or []]
+        questions.append({"header": _text(q.get("header") or ""), "question": _text(q.get("question")),
+                          "multiSelect": bool(q.get("multiSelect")), "options": options})
+    if not questions:
+        raise ValueError("no question")
+    asked = record.get("askedAt")
+    if not isinstance(asked, (int, float)) or isinstance(asked, bool) or not 0 < asked < 4e9:
+        raise ValueError("no time")  # NaN, infinity and out-of-range times would crash localtime()
+    return {"sessionId": _text(record.get("sessionId")), "id": record["hostSessionId"],
+            "cwd": _text(record.get("cwd") or ""), "askedAt": float(asked), "questions": questions}
+
+
+def read_records(folder):
+    """(records, unreadable count) from `folder`; none when it doesn't exist."""
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+    except FileNotFoundError:
+        return [], 0
+    records, bad = [], 0
+    for name in names:
+        try:
+            with open(os.path.join(folder, name), "rb") as f:
+                raw = f.read(MAX_RECORD + 1)
+            if len(raw) > MAX_RECORD:
+                raise ValueError("too large")
+            records.append(parse_record(json.loads(raw.decode("utf-8"))))
+        except (OSError, ValueError, AttributeError, TypeError, RecursionError):
+            bad += 1
+    return records, bad
+
+
+def session_entry(record, agent):
+    """One waiting session as `--json` prints it. `link` is the app's own session link."""
+    name = flat((agent or {}).get("name")) or os.path.basename(record["cwd"].rstrip("\\/")) or record["id"]
+    return {"id": record["id"], "link": f"#{record['id']}", "title": name, "cwd": record["cwd"],
+            "askedAt": time.strftime("%Y-%m-%d %H:%M", time.localtime(record["askedAt"])),
+            "questions": record["questions"]}
+
+
+def build_sessions(agents, folder=None, log=lambda msg: None):
+    """Claude sessions waiting on the user's answer: {"entries": [...], "note": why any may be
+    missing or out of date}. A record whose session `claude agents` doesn't list as `waiting` has
+    stopped waiting and is left out; when that can't be checked, a record over a week old is.
+    Never raises."""
+    folder = folder or WAITING_DIR
+    notes = []
+    try:
+        records, bad = read_records(folder)
+    except OSError as exc:
+        records, bad = [], 0
+        notes.append(f"Waiting sessions are not listed: {folder} could not be read ({flat(exc)}).")
+    if bad:
+        notes.append(f"{bad} record{'' if bad == 1 else 's'} in {folder} could not be read, so "
+                     f"{'that session is' if bad == 1 else 'those sessions are'} not listed.")
+    live = None
+    if records:  # `claude agents` only when there is something to check
+        try:
+            live = {str(a.get("sessionId")): a for a in agents() if isinstance(a, dict)}
+        except AgentsError as exc:
+            notes.append(f"Whether these sessions still wait was not checked ({exc}), so one may "
+                         f"have been answered or closed since.")
+    entries = []
+    oldest = time.time() - RECORD_MAX_AGE
+    for r in sorted(records, key=lambda r: r["askedAt"]):
+        agent = live.get(r["sessionId"]) if live is not None else None
+        if live is not None and (agent is None or agent.get("status") != "waiting"):
+            continue  # an open AskUserQuestion dialog shows as `waiting` ("input needed")
+        if live is None and r["askedAt"] < oldest:
+            continue
+        entries.append(session_entry(r, agent))
+    for n in notes:
+        log(n)
+    return {"entries": entries, "note": " ".join(notes)}
+
+
+def sessions_text(sessions):
+    """The waiting-sessions section of `--list`."""
+    lines = [f"\nClaude sessions waiting on you ({len(sessions['entries'])}):"]
+    for i, s in enumerate(sessions["entries"], 1):
+        lines.append(f"{i:>3}  {s['title']} (asked {s['askedAt']})")
+        lines.append(f"     Session: [{s['title']}]({s['link']})  {s['cwd']}")
+        for q in s["questions"]:
+            lines.append(f"     {q['header'] + ': ' if q['header'] else ''}{q['question']}"
+                         f"{' (choose one or more)' if q['multiSelect'] else ''}")
+            lines += [f"       - {o['label']}{': ' + o['description'] if o['description'] else ''}"
+                      for o in q["options"]]
+    if not sessions["entries"]:
+        lines.append("     None.")
+    if sessions["note"]:
+        lines.append(f"     Note: {sessions['note']}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------------
 # Actions
 
 
@@ -621,9 +780,10 @@ UNWRITTEN = ("Held", "Skipped")
 
 
 class Queue:
-    def __init__(self, gh, viewer, items, token=None, waits=None):
+    def __init__(self, gh, viewer, items, token=None, waits=None, sessions=None):
         self.gh, self.viewer, self.items = gh, viewer, items
         self.waits = waits or {"entries": [], "note": ""}  # Switchyard's, shown only (dev-env#1656)
+        self.sessions = sessions or {"entries": [], "note": ""}  # Claude sessions', shown only (dev-env#1655)
         self.token = token or secrets.token_urlsafe(24)
         self.done = {}  # index -> (decision, notes, link)
         self.words = {}  # index -> the change request posted, shown when the PR is reopened
@@ -691,7 +851,7 @@ textarea{width:min(28rem,70vw);height:2.4rem;font:inherit;resize:vertical}
 .help{font-size:.8rem;color:var(--muted)}
 main{padding:1rem 1.2rem;max-width:60rem}
 table{border-collapse:collapse} td,th{border:1px solid var(--line);padding:.3rem .6rem;text-align:left}
-pre{white-space:pre-wrap;overflow-x:auto} img{max-width:100%}
+pre,.question{white-space:pre-wrap;overflow-x:auto} img{max-width:100%}
 section{overflow-wrap:anywhere}
 """
 
@@ -720,7 +880,10 @@ def _nav(q, current):
     sy_label = f"Switchyard waits ({len(q.waits['entries'])})"
     sy_link = (f"<strong>{_e(sy_label)} (current)</strong>" if current == "switchyard"
                else f'<a href="/{q.token}/switchyard">{_e(sy_label)}</a>')
-    return f'<nav aria-label="Sign-off queue">Sign-off queue: {" ".join(links)} · {sy_link}</nav>'
+    se_label = f"Claude sessions waiting ({len(q.sessions['entries'])})"
+    se_link = (f"<strong>{_e(se_label)} (current)</strong>" if current == "sessions"
+               else f'<a href="/{q.token}/sessions">{_e(se_label)}</a>')
+    return f'<nav aria-label="Sign-off queue">Sign-off queue: {" ".join(links)} · {sy_link} · {se_link}</nav>'
 
 
 def _flash(q, i):
@@ -925,8 +1088,11 @@ def render_summary(q):
     sy_line = (f'<p>Switchyard also waits on you for {n_sy} thing{"" if n_sy == 1 else "s"}: '
                f'<a href="/{q.token}/switchyard">see what, and the commands to answer them</a>.</p>'
                if n_sy else "")
+    n_se = len(q.sessions["entries"])
+    se_line = (f'<p>{n_se} Claude session{" waits" if n_se == 1 else "s wait"} for your answer: '
+               f'<a href="/{q.token}/sessions">see which, and their questions</a>.</p>' if n_se else "")
     header = (_nav(q, None) + _flash(q, None) + "<h1>Sign-off queue: done</h1>"
-              f'<p>{_e(tally(q.done, len(q.items)))}</p>' + sy_line +
+              f'<p>{_e(tally(q.done, len(q.items)))}</p>' + sy_line + se_line +
               f'<form method="post" action="/{q.token}/quit" class="actions"><div class="act">'
               '<button name="action" value="quit" aria-describedby="what-quit" accesskey="q">Stop the queue'
               '</button><span class="what" id="what-quit">What your answers wrote is already on GitHub; '
@@ -965,6 +1131,39 @@ def render_waits(q):
              'review and merge the PR on GitHub. This page runs no Switchyard command.</p>')
     return _page("Switchyard waits", _nav(q, "switchyard") + "<h1>Switchyard waits on you</h1>",
                  intro + waits_html(q.waits))
+
+
+def sessions_html(sessions):
+    """Claude sessions waiting on the user's answer: each one's name, link, folder and questions
+    with their options, as the session asked them. Nothing here acts: the user answers in the
+    session (dev-env#1655)."""
+    rows = []
+    for i, s in enumerate(sessions["entries"], 1):
+        parts = [f"<h2>{i}. {_e(s['title'])}</h2>",
+                 f'<p class="state">Asked {_e(s["askedAt"])} · {_e(s["cwd"])}</p>',
+                 f"<p>Session link, to paste whole, brackets included, into a message in the Claude app: <code>[{_e(s['title'])}]({_e(s['link'])})</code></p>"]
+        for q in s["questions"]:
+            head = f"<strong>{_e(q['header'])}:</strong> " if q["header"] else ""
+            parts.append(f'<p class="question">{head}{_e(q["question"])}'
+                         f'{" (choose one or more)" if q["multiSelect"] else ""}</p>')
+            opts = "".join(f"<li><strong>{_e(o['label'])}</strong>"
+                           f"{': ' + _e(o['description']) if o['description'] else ''}</li>" for o in q["options"])
+            if opts:
+                parts.append(f"<ul>{opts}</ul>")
+        rows.append(f"<section>{''.join(parts)}</section>")
+    if not rows:
+        rows.append("<p>No Claude session is waiting for your answer.</p>")
+    if sessions["note"]:
+        rows.append(f'<p class="help">Note: {_e(sessions["note"])}</p>')
+    return "".join(rows)
+
+
+def render_sessions(q):
+    intro = ('<p class="what">Not sign-offs: each session waits on a question it asked you. Answer it '
+             'in that session: find it by name in the Claude app\'s sidebar. Its questions and options, '
+             'a "(Recommended)" included, are the session\'s own words. This page answers nothing.</p>')
+    return _page("Waiting sessions", _nav(q, "sessions") + "<h1>Claude sessions waiting on you</h1>",
+                 intro + sessions_html(q.sessions))
 
 
 RESTART_TEXT = ("To see what still waits, run the queue again from a terminal: "
@@ -1030,6 +1229,8 @@ def make_handler(q):
                     page = render_item(q, i) if i is not None else render_summary(q)
                 elif rest == ["switchyard"]:
                     page = render_waits(q)
+                elif rest == ["sessions"]:
+                    page = render_sessions(q)
                 else:
                     i = self._index(rest)
                     page = None if i is None else render_item(q, i)
@@ -1148,7 +1349,7 @@ def table(items):
     return "\n".join(lines)
 
 
-def main(argv=None, gh=run_gh, sy=None):
+def main(argv=None, gh=run_gh, sy=None, agents=None):
     ap = argparse.ArgumentParser(description="Read and approve design sign-off readouts in succession.")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="print the queue and exit")
@@ -1210,18 +1411,21 @@ def main(argv=None, gh=run_gh, sy=None):
         return 1
     waits = build_waits(gh, sy or run_switchyard, DEFAULT_OWNERS, DEFAULT_REPOS,
                         {it["url"] for it in items}, log)
+    sessions = build_sessions(agents or run_agents, log=log)
     if args.json:
-        reply({"ok": True, "items": [as_json(it) for it in items], "switchyard": waits})
+        reply({"ok": True, "items": [as_json(it) for it in items], "switchyard": waits, "sessions": sessions})
         return 0
     if not items:
         print("Nothing awaits your sign-off.")
         print(waits_text(waits))
+        print(sessions_text(sessions))
         return 0
     print(table(items))
     print(waits_text(waits))
+    print(sessions_text(sessions))
     if args.list:
         return 0
-    q = Queue(gh, viewer, items, waits=waits)
+    q = Queue(gh, viewer, items, waits=waits, sessions=sessions)
     server, url = start_server(q)
     threading.Thread(target=_idle_watch, args=(q, server, IDLE_SECONDS), daemon=True).start()
     print(f"\nSign-off queue: {url}\nStops after {IDLE_SECONDS // 60} idle minutes, from the page, or Ctrl+C.")

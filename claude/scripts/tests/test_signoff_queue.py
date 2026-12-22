@@ -57,6 +57,19 @@ def _no_switchyard(args):
 
 sq.run_switchyard = _no_switchyard
 
+# Waiting sessions (dev-env#1655): never this machine's records or its `claude`. Tests that don't
+# pass their own see an empty records folder; the WaitingSessions tests below use fixture records.
+EMPTY_RECORDS = tempfile.mkdtemp()
+sq.WAITING_DIR = EMPTY_RECORDS
+REAL_RUN_AGENTS = sq.run_agents
+
+
+def _no_claude():
+    raise sq.AgentsError(sq.NO_CLAUDE)
+
+
+sq.run_agents = _no_claude
+
 HOOK = os.path.join(SCRIPTS, "pre-merge-findings-gate.py")
 ME, STRANGER = "me", "stranger"
 HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
@@ -1521,6 +1534,167 @@ To request changes, reply below.</p>
 <h3>Tests</h3><p><code>Tests: 27 passed, 0 skipped, 0 failed (6s)</code></p>"""
 
 
+# ---------------------------------------------------------------------------------------------
+# Claude sessions waiting on the user's answer (dev-env#1655)
+
+SID_A, HOST_A = "aaaa1111-0000-4000-8000-000000000001", "local_aaaa1111-0000-4000-8000-00000000000a"
+SID_B, HOST_B = "bbbb2222-0000-4000-8000-000000000002", "local_bbbb2222-0000-4000-8000-00000000000b"
+ASKED = [{"question": "Merge #12 now, or wait for CI?\nCI takes 9 minutes.", "header": "Merge",
+          "multiSelect": False,
+          "options": [{"label": "Merge now (Recommended)", "description": "CI passed on the last commit"},
+                      {"label": "Wait for CI", "description": ""}]}]
+
+
+def write_record(folder, sid, host, asked_at=1797959000.0, questions=None, cwd="C:/Git/dev-env"):
+    """A record as waiting-session-record.py writes it."""
+    with open(os.path.join(folder, f"{sid}.json"), "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "sessionId": sid, "hostSessionId": host, "cwd": cwd,
+                   "askedAt": asked_at, "questions": questions or ASKED}, f)
+
+
+class FakeAgents:
+    """`claude agents --json` as run_agents returns it."""
+
+    def __init__(self, sessions=(), error=None):
+        self.sessions, self.error, self.calls = list(sessions), error, 0
+
+    def __call__(self):
+        self.calls += 1
+        if self.error:
+            raise sq.AgentsError(self.error)
+        return self.sessions
+
+
+def agent(sid, status="waiting", name="dev-env#1655: waiting sessions"):
+    return {"pid": 1, "cwd": "C:/Git/dev-env", "kind": "interactive", "startedAt": 1,
+            "sessionId": sid, "name": name, "status": status}
+
+
+class WaitingSessions(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+    def json_for(self, agents):
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(sq, "WAITING_DIR", self.dir):
+            code = sq.main(["--json"], gh=world(), agents=agents)
+        self.assertEqual(code, 0)
+        return json.loads(out.getvalue())
+
+    def test_waiting_session_shows_its_link_and_question_and_options_verbatim(self):
+        write_record(self.dir, SID_A, HOST_A)
+        out = self.json_for(FakeAgents([agent(SID_A)]))
+        self.assertEqual(len(out["items"]), 6, "sign-off entries are unchanged")
+        [s] = out["sessions"]["entries"]
+        self.assertEqual((s["id"], s["link"], s["title"]), (HOST_A, f"#{HOST_A}", "dev-env#1655: waiting sessions"))
+        self.assertEqual(s["questions"], ASKED)  # verbatim, line break included
+        self.assertEqual(out["sessions"]["note"], "")
+
+    def test_a_busy_session_is_not_waiting_so_its_record_is_left_out(self):
+        # A record a clear missed (another hook blocked the call) while the session works on.
+        write_record(self.dir, SID_A, HOST_A)
+        out = self.json_for(FakeAgents([agent(SID_A, status="busy")]))
+        self.assertEqual(out["sessions"]["entries"], [])
+
+    def test_a_session_no_longer_waiting_drops_out_at_the_next_build(self):
+        write_record(self.dir, SID_A, HOST_A, asked_at=2.0)
+        write_record(self.dir, SID_B, HOST_B, asked_at=1.0)
+        both = self.json_for(FakeAgents([agent(SID_A), agent(SID_B)]))
+        self.assertEqual([s["id"] for s in both["sessions"]["entries"]], [HOST_B, HOST_A], "oldest first")
+        idle = self.json_for(FakeAgents([agent(SID_A, status="idle"), agent(SID_B)]))
+        self.assertEqual([s["id"] for s in idle["sessions"]["entries"]], [HOST_B])
+        gone = self.json_for(FakeAgents([agent(SID_B)]))
+        self.assertEqual([s["id"] for s in gone["sessions"]["entries"]], [HOST_B])
+
+    def test_no_records_does_not_run_claude(self):
+        agents = FakeAgents([agent(SID_A)])
+        out = self.json_for(agents)
+        self.assertEqual((out["sessions"], agents.calls), ({"entries": [], "note": ""}, 0))
+
+    def test_claude_missing_lists_the_records_and_says_they_were_not_checked(self):
+        write_record(self.dir, SID_A, HOST_A, asked_at=time.time(), cwd="C:/Git/lifting-logbook")
+        write_record(self.dir, SID_B, HOST_B, asked_at=time.time() - 8 * 24 * 3600)  # a week gone
+        out = self.json_for(FakeAgents(error=sq.NO_CLAUDE))
+        [s] = out["sessions"]["entries"]
+        self.assertEqual(s["title"], "lifting-logbook", "named by its folder when claude can't name it")
+        self.assertIn("still wait was not checked (claude is not on PATH)", out["sessions"]["note"])
+        self.assertEqual(len(out["items"]), 6)
+
+    def test_unreadable_records_are_skipped_and_counted(self):
+        write_record(self.dir, SID_A, HOST_A)
+        bad = {"bad1.json": "not json", "bad2.json": json.dumps({"hostSessionId": "session_x", "questions": ASKED}),
+               "bad3.json": json.dumps({"sessionId": "x", "hostSessionId": HOST_B, "askedAt": 1, "questions": []}),
+               "bad4.json": '{"sessionId": "x", "hostSessionId": "%s", "askedAt": NaN, "questions": %s}' % (HOST_B, json.dumps(ASKED)),
+               "bad5.json": json.dumps({"sessionId": "x", "hostSessionId": HOST_B, "askedAt": -1.0, "questions": ASKED}),
+               "bad6.json": "[" * 100000 + "]" * 100000}
+        for name, text in bad.items():
+            with open(os.path.join(self.dir, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        out = self.json_for(FakeAgents([agent(SID_A)]))
+        self.assertEqual([s["id"] for s in out["sessions"]["entries"]], [HOST_A])
+        self.assertIn("6 records in", out["sessions"]["note"])
+
+    def test_list_prints_each_session_with_its_link_question_and_options(self):
+        write_record(self.dir, SID_A, HOST_A)
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(sq, "WAITING_DIR", self.dir):
+            sq.main(["--list"], gh=world(), agents=FakeAgents([agent(SID_A)]))
+        text = out.getvalue()
+        self.assertIn("Claude sessions waiting on you (1):", text)
+        self.assertIn(f"Session: [dev-env#1655: waiting sessions](#{HOST_A})", text)
+        self.assertIn("Merge: Merge #12 now, or wait for CI?", text)
+        self.assertIn("- Merge now (Recommended): CI passed on the last commit", text)
+        self.assertIn("- Wait for CI\n", text)
+
+    def test_page_lists_the_sessions_escaped_and_links_them_from_every_screen(self):
+        questions = [dict(ASKED[0], question="<script>alert(1)</script> Go?")]
+        write_record(self.dir, SID_A, HOST_A, questions=questions)
+        g = world()
+        viewer, items = build(g)
+        sessions = sq.build_sessions(FakeAgents([agent(SID_A)]), self.dir)
+        q = sq.Queue(g, viewer, items, token="s3cret", sessions=sessions)
+        page = sq.render_sessions(q)
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertIn(f"<code>[dev-env#1655: waiting sessions](#{HOST_A})</code>", page)
+        self.assertIn("<li><strong>Merge now (Recommended)</strong>: CI passed on the last commit</li>", page)
+        self.assertNotIn("<form", page)  # nothing on it acts
+        self.assertIn("<strong>Claude sessions waiting (1) (current)</strong>", page)
+        self.assertIn('<a href="/s3cret/sessions">Claude sessions waiting (1)</a>', sq.render_item(q, 0))
+        for i in range(len(items)):
+            q.done[i] = ("Held", ["nothing written"], items[i]["url"])
+        self.assertIn('<a href="/s3cret/sessions">see which, and their questions</a>', sq.render_summary(q))
+        server, url = sq.start_server(q)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        host = urlsplit(url).netloc
+        conn = http.client.HTTPConnection(host, timeout=10)
+        conn.request("GET", "/s3cret/sessions", headers={"Host": host})
+        r = conn.getresponse()
+        self.assertEqual((r.status, "Claude sessions waiting on you" in r.read().decode("utf-8")), (200, True))
+        conn.close()
+
+    def test_run_agents_reads_claudes_json_and_reports_a_failure(self):
+        listed = json.dumps([agent(SID_A)]).encode("utf-8")
+        for stdout, code, want in ((listed, 0, None), (b"nope", 0, "failed"), (b"[]", 3, "failed")):
+            fake = mock.Mock(returncode=code, communicate=mock.Mock(return_value=(stdout, b"")))
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_EXECPATH": ""}), \
+                    mock.patch.object(sq.shutil, "which", return_value="C:/bin/claude.exe"), \
+                    mock.patch.object(sq.subprocess, "Popen", return_value=fake) as popen:
+                if want:
+                    with self.assertRaisesRegex(sq.AgentsError, want):
+                        REAL_RUN_AGENTS()
+                else:
+                    self.assertEqual(REAL_RUN_AGENTS()[0]["sessionId"], SID_A)
+            self.assertEqual(popen.call_args[0][0], ["C:/bin/claude.exe", "agents", "--json"])
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_EXECPATH": ""}), \
+                mock.patch.object(sq.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(sq.AgentsError, sq.NO_CLAUDE):
+                REAL_RUN_AGENTS()
+
+
 def demo():
     g = FakeGh()
     for n, title in ((1463, "Design and UI/UX PRs wait for the user's sign-off"),
@@ -1533,7 +1707,14 @@ def demo():
     viewer, items = build(g)
     waits = sq.build_waits(g, FakeSwitchyard(), ["brownm09"], ["merickvaughn/lifting-logbook"],
                            {it["url"] for it in items})
-    q = sq.Queue(g, viewer, items, waits=waits)
+    records = tempfile.mkdtemp()
+    write_record(records, SID_A, HOST_A, asked_at=time.time() - 600)
+    write_record(records, SID_B, HOST_B, cwd="C:/Git/lifting-logbook", questions=[
+        {"question": "Which screens should the new focus chart appear on?", "header": "Screens", "multiSelect": True,
+         "options": [{"label": "Dashboard", "description": "The first screen after sign-in"},
+                     {"label": "Workout log", "description": "Under each finished workout"}]}])
+    sessions = sq.build_sessions(FakeAgents([agent(SID_A), agent(SID_B, name="Focus chart (#2623)")]), records)
+    q = sq.Queue(g, viewer, items, waits=waits, sessions=sessions)
     server, url = sq.start_server(q)
     print(f"Demo queue (fixture data, nothing is written to GitHub): {url}", flush=True)
     server.serve_forever()
