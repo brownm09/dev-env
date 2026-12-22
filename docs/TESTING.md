@@ -5121,7 +5121,7 @@ For a one-line navigational map of the older tests, see
 
     Every wired hook runs as `pyw -3 ~/.claude/hook-launch.py <script>`. Without the launcher a
     missing script makes Python exit 2, which Claude Code reads as a block on every matching tool
-    call, machine-wide; that happened live on 2026-10-09. Seventeen cases, most running the launcher
+    call, machine-wide; that happened live on 2026-10-09. Eighteen cases, most running the launcher
     as a real subprocess against throwaway fixture scripts in a temp directory. Every run points
     `HOOK_LAUNCH_STATE_DIR` at a fresh temp directory, so no case touches the real
     `~/.claude/scratch` and no throttle state leaks between cases:
@@ -5135,7 +5135,9 @@ For a one-line navigational map of the older tests, see
       "NOT enforcing" warning: a missing gate has no code left to scope its block, and both are wired
       on every Bash call, so failing closed would block all Bash (the user's decision, recorded in
       ADR-148). The known-bad reference, a bare `python <missing>.py`, is asserted to exit 2, so the
-      premise is re-checked on every run.
+      premise is re-checked on every run. A missing `hook-dispatch.py` whose arguments name a gate
+      (dev-env#1180: the gates run inside it) also fails open, but warns on every run, naming the
+      gate; one naming no gate is throttled like any other script.
     - **The warning is throttled, gates excepted.** A second run within the window is silent, a
       different script has its own window, a missing gate is announced every time, and a state
       directory that cannot be created means "announce" (fail open).
@@ -5334,7 +5336,7 @@ For a one-line navigational map of the older tests, see
     py -3 claude/scripts/tests/test_hook_heartbeat_isolation.py
     ```
 
-107. **hook-dispatch test** — required when changing `claude/scripts/hook-dispatch.py`, or which hooks a dispatcher command runs in `claude/settings.shared.json` (also run items 2, 61-63, 67, 68 and 98 then). The in-process dispatcher runs a group of hooks in one process ([ADR-151](adr/151-in-process-hook-dispatcher.md), dev-env#851); stage 1 runs the ten PostToolUse Bash/PowerShell hooks through it.
+107. **hook-dispatch test** — required when changing `claude/scripts/hook-dispatch.py`, or which hooks a dispatcher command runs in `claude/settings.shared.json` (also run items 2, 61-63, 67, 68 and 98 then). The in-process dispatcher runs a group of hooks in one process ([ADR-151](adr/151-in-process-hook-dispatcher.md), dev-env#851); stage 1 runs the ten PostToolUse Bash/PowerShell hooks through it, stage 2 the UserPromptSubmit and Stop hooks, and stage 3 the PreToolUse Bash and PowerShell hooks.
 
     Offline, `combine()` pins how handler results become the one output Claude Code reads:
     blocks (exit-2 texts, or an exit-0 JSON `decision: "block"`) joined on stderr with exit 2;
@@ -5364,6 +5366,26 @@ For a one-line navigational map of the older tests, see
     survives beside a crash, and a gate that blocks just past its own 1 s budget while a sibling is
     still awaited still blocks (with the old budget check on ended handlers, that case fails). `test_settings_hook_wiring.py` checks each dispatcher's
     `--event` matches the event it is wired to, and that UserPromptSubmit and Stop name theirs.
+
+    Stage 3 (dev-env#1180) adds `--event PreToolUse` and per-handler fail direction. `FAIL_CLOSED`
+    names exactly the ADR-083 auto-merge gate and the ADR-096 compose force guard. Offline, a
+    fail-closed handler's crash (exit 1) or missed budget blocks, by exit 2 alone or as a JSON `deny`
+    beside a toast, while the same faults on a fail-open handler only warn. Permission decisions merge
+    most-restrictive first: an allow alone passes through unchanged; with an exit-2 block, a legacy
+    `decision: "block"` or a `deny` it becomes that block; with an `ask` it becomes the ask; a toast
+    rides beside an allow; an unknown decision is reported, not carried. End to end, known-bad fake
+    handlers marked fail-closed by the wrapper (an import that fails, a 20 s sleep under a 1 s budget,
+    and a file that does not exist) each exit 2 with a block naming the handler, and the same three
+    unmarked exit 0. A crash of a PreToolUse dispatcher that names a fail-closed gate exits 2, and one
+    that names none fails open. Known-bad: in a copy of the scripts tree whose `_hookout.py` raises on
+    import, a dispatcher naming the auto-merge gate exits 2 with the block, and one naming only
+    `disk-space-check` exits 1 as before. With the fail-closed branches disabled, two of these cases
+    fail; with the import-failure block disabled, the last one does.
+    `test_settings_hook_wiring.py` requires PreToolUse dispatchers to name `--event PreToolUse` and
+    their timeout to clear the docker-start budget (170 s) plus a 20 s PreToolUse margin (10 s for
+    other events), and
+    `test_hook_safe_exit_guard.py` reads its fail-closed set from `hook-dispatch.FAIL_CLOSED`, pins it
+    to the two gates, and checks every entry that runs one is a PreToolUse dispatcher.
 
     Not covered here: the real handlers' behavior, which their own items cover; the dispatcher only
     runs them. The structural gates (items 61-63 and 68), item 2 and the liveness check (item 67) read

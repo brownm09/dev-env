@@ -30,7 +30,10 @@ So every hook now runs through this launcher:
     "Throttled warnings" below. That holds for the two fail-closed
     gates too: a missing gate has no code left to scope its block to the commands it
     gates, and both are wired on every Bash call, so failing closed would block ALL Bash
-    -- the lockout this file exists to end. Their message says so loudly instead.
+    -- the lockout this file exists to end. Their message says so loudly instead, as does
+    a missing hook-dispatch.py whose arguments name a gate. (Since dev-env#1180 the gates
+    run inside hook-dispatch.py, which blocks for a missing gate file it was told to run:
+    ADR-151 Amendment 2 reverses this file's choice there, and only there.)
 
 Where it lives, and why it must stay dependency-free
 ----------------------------------------------------
@@ -112,8 +115,9 @@ def canonical_repo(script):
     return os.path.join(os.path.expanduser("~"), "Git", "dev-env").replace("\\", "/")
 
 
-def missing_message(script):
-    """The one-line warning for a wired script that is not on disk."""
+def missing_message(script, gates=()):
+    """The one-line warning for a wired script that is not on disk; `gates` are the
+    fail-closed gates it would have run (see gates_named)."""
     name = os.path.basename(script) if script else "<none>"
     where = os.path.dirname(script) if script else "<no script argument>"
     repo = canonical_repo(script) if script else canonical_repo(os.path.join(".", "x"))
@@ -126,17 +130,27 @@ def missing_message(script):
     )
     if name in GATE_SCRIPTS:
         msg += f" WARNING: {name} is a fail-closed gate and is NOT enforcing until restored."
+    elif gates:
+        which = f"gate {gates[0]}, which is" if len(gates) == 1 else f"gates {', '.join(gates)}, which are"
+        msg += f" WARNING: it runs the fail-closed {which} NOT enforcing until restored."
     return _ascii(msg)
 
 
-def should_announce(name):
+def gates_named(args):
+    """The fail-closed gates among a missing script's own arguments, sorted. A missing
+    hook-dispatch.py takes its gates with it (dev-env#1180), so it warns as a gate does."""
+    return sorted({os.path.basename(a) for a in args} & GATE_SCRIPTS)
+
+
+def should_announce(name, gates=()):
     """True when this missing script's warning should be printed now (see docstring).
 
-    Gates always announce. Others announce when their timestamp file is absent, older
-    than THROTTLE_SECONDS, or unreadable; announcing refreshes it. Every filesystem
-    error fails open (announce), since a silenced warning is the worse failure.
+    Gates, and a script that would have run one, always announce. Others announce when
+    their timestamp file is absent, older than THROTTLE_SECONDS, or unreadable;
+    announcing refreshes it. Every filesystem error fails open (announce), since a
+    silenced warning is the worse failure.
     """
-    if name in GATE_SCRIPTS:
+    if name in GATE_SCRIPTS or gates:
         return True
     import time  # missing-script path only
 
@@ -191,10 +205,11 @@ def main(argv):
     script = argv[1] if len(argv) > 1 else ""
     if not script or not os.path.isfile(script):
         name = os.path.basename(script) if script else "<none>"
-        if should_announce(name):
+        gates = gates_named(argv[2:])
+        if should_announce(name, gates):
             import json  # only on this path: it costs more than the rest of this file
 
-            sys.stdout.write(json.dumps({"systemMessage": missing_message(script)}) + "\n")
+            sys.stdout.write(json.dumps({"systemMessage": missing_message(script, gates)}) + "\n")
             sys.stdout.flush()
         return 0
     run_as_main(script, argv[2:])

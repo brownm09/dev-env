@@ -62,16 +62,18 @@ HANDLERS = {
 
 
 class _Run:
-    def __init__(self, name, code, stdout="", stderr="", kept=True, budget=30):
+    def __init__(self, name, code, stdout="", stderr="", kept=True, budget=30, fail_closed=False):
         self.name, self.code, self.stdout, self.stderr = name, code, stdout, stderr
-        self.kept, self.budget = kept, budget
+        self.kept, self.budget, self.fail_closed = kept, budget, fail_closed
 
 
-def _fire(handler_paths, budgets=None):
-    """Run the dispatcher through the launcher; with *budgets*, via a wrapper that sets them."""
+def _fire(handler_paths, budgets=None, fail_closed=None, event=None):
+    """Run the dispatcher through the launcher; with *budgets* or *fail_closed* (handler
+    names marked fail-closed), via a wrapper that sets them. *event* adds ``--event``."""
     env = dict(os.environ)
-    if budgets is None:
-        args = [sys.executable, str(LAUNCHER), str(DISPATCH)] + [str(p) for p in handler_paths]
+    head = ["--event", event] if event else []
+    if budgets is None and fail_closed is None:
+        args = [sys.executable, str(LAUNCHER), str(DISPATCH)] + head + [str(p) for p in handler_paths]
     else:
         wrapper = (
             "import importlib.util, sys\n"
@@ -79,8 +81,9 @@ def _fire(handler_paths, budgets=None):
             f"spec = importlib.util.spec_from_file_location('hook_dispatch', {str(DISPATCH)!r})\n"
             "hd = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(hd)\n"
-            f"hd.BUDGET_SECONDS.update({budgets!r})\n"
-            f"sys.argv = [{str(DISPATCH)!r}] + {[str(p) for p in handler_paths]!r}\n"
+            f"hd.BUDGET_SECONDS.update({dict(budgets or ())!r})\n"
+            f"hd.FAIL_CLOSED = frozenset({sorted(fail_closed or ())!r})\n"
+            f"sys.argv = [{str(DISPATCH)!r}] + {head!r} + {[str(p) for p in handler_paths]!r}\n"
             "hd.main()\n"
         )
         args = [sys.executable, "-c", wrapper]
@@ -407,6 +410,142 @@ def test_dispatcher_crash_fails_open_with_notice() -> str:
     return "a crash of the dispatcher itself exits 0 with one systemMessage saying so"
 
 
+# --- dev-env#1180: PreToolUse, fail-closed gates and permission decisions ----------------
+
+PRE = "PreToolUse"
+ALLOW = json.dumps({"hookSpecificOutput": {
+    "hookEventName": PRE, "permissionDecision": "allow", "permissionDecisionReason": "scratch rm"}})
+
+
+def _decision(kind, reason=""):
+    return json.dumps({"hookSpecificOutput": {
+        "hookEventName": PRE, "permissionDecision": kind, "permissionDecisionReason": reason}})
+
+
+def _pre_decision(out):
+    return json.loads(out)["hookSpecificOutput"]["permissionDecision"]
+
+
+def test_fail_closed_set_names_the_two_gates() -> str:
+    assert hd.FAIL_CLOSED == {"pre-auto-merge-checkpoint-gate", "pre-tool-use-journal-compose-force-guard"}, \
+        hd.FAIL_CLOSED
+    assert hd.parse_argv(["--event", PRE, "a.py"]) == (PRE, ["a.py"], [])
+    return "FAIL_CLOSED names exactly the ADR-083 and ADR-096 gates, and --event PreToolUse is known"
+
+
+def test_pre_tool_fail_closed_faults_block() -> str:
+    faults = {
+        "crash": _Run("gate", 1, stderr="ImportError: no _hookio", fail_closed=True),
+        "missed budget": _Run("gate", 0, kept=False, budget=20, fail_closed=True),
+    }
+    for fault, run in faults.items():
+        out, err, code = hd.combine([run, _Run("echo", 0, stdout=json.dumps({"systemMessage": "hi"}))], [], PRE)
+        assert code == 0 and _pre_decision(out) == "deny", (fault, out, err, code)
+        assert "gate is a fail-closed gate" in json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], out
+        out, err, code = hd.combine([run], [], PRE)
+        assert (out, code) == ("", 2) and "BLOCKED: gate is a fail-closed gate" in err, (fault, out, err, code)
+        run.fail_closed = False
+        out, err, code = hd.combine([run], [], PRE)
+        assert (err, code) == ("", 0) and "gate" in json.loads(out)["systemMessage"], (fault, out, err, code)
+    return "a fail-closed crash or missed budget blocks (exit 2, or JSON deny beside a toast); fail-open ones only warn"
+
+
+def test_pre_tool_permission_merge() -> str:
+    allow = _Run("pre-tool-use-scratch-rm-allow", 0, stdout=ALLOW)
+    out, err, code = hd.combine([allow, _Run("quiet", 0)], [], PRE)
+    assert code == 0 and err == "" and json.loads(out) == json.loads(ALLOW), out
+    out, err, code = hd.combine([allow, _Run("blocker", 2, stderr="[blocker] no")], [], PRE)
+    assert (out, err, code) == ("", "[blocker] no\n", 2), (out, err, code)
+    out, err, code = hd.combine([allow, _Run("legacy", 0, stdout=json.dumps({"decision": "block", "reason": "r"}))], [], PRE)
+    assert (out, err, code) == ("", "r\n", 2), (out, err, code)
+    for kind in ("deny", "ask"):
+        out, err, code = hd.combine([allow, _Run("x", 0, stdout=_decision(kind, f"{kind} it"))], [], PRE)
+        if kind == "deny":
+            assert (out, err, code) == ("", "deny it\n", 2), (kind, out, err, code)
+        else:
+            body = json.loads(out)["hookSpecificOutput"]
+            assert (code, body["permissionDecision"], body["permissionDecisionReason"]) == (0, "ask", "ask it"), body
+    toast = _Run("toast", 0, stdout=json.dumps({"systemMessage": "on branch x"}))
+    out, _, code = hd.combine([allow, toast], [], PRE)
+    assert code == 0 and _pre_decision(out) == "allow" and json.loads(out)["systemMessage"] == "on branch x", out
+    out, _, code = hd.combine([_Run("x", 0, stdout=_decision("maybe"))], [], PRE)
+    assert code == 0 and "permissionDecision='maybe'" in json.loads(out)["systemMessage"], out
+    return ("an allow alone passes; with a block or deny it gives the block, with an ask the ask; "
+            "a toast rides along; an unknown decision is reported, not carried")
+
+
+def test_end_to_end_fail_closed_known_bad_handlers() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        crash = Path(tmp) / "crash-gate.py"
+        crash.write_text("import nonexistent_module_1180\n", encoding="utf-8")
+        hang = Path(tmp) / "hang-gate.py"
+        hang.write_text("import time\ntime.sleep(20)\n", encoding="utf-8")
+        missing = Path(tmp) / "missing-gate.py"
+        cases = {"crash": crash, "missed budget": hang, "missing": missing}
+        for fault, path in cases.items():
+            for closed in (True, False):
+                proc, elapsed = _fire([path], budgets={"hang-gate": 1},
+                                      fail_closed=[path.stem] if closed else [], event=PRE)
+                assert elapsed < 15, (fault, elapsed)
+                if closed:
+                    assert proc.returncode == 2 and f"BLOCKED: {path.stem} is a fail-closed gate" in proc.stderr, \
+                        (fault, proc.returncode, proc.stdout, proc.stderr)
+                else:
+                    assert proc.returncode == 0 and proc.stderr == "", (fault, proc.returncode, proc.stderr)
+                    assert fault == "missing" or path.stem in json.loads(proc.stdout)["systemMessage"], \
+                        (fault, proc.stdout)
+    return "crash, missed budget and missing file each exit 2 naming a fail-closed handler; fail-open: exit 0"
+
+
+def test_dispatcher_crash_blocks_when_it_runs_a_gate() -> str:
+    def crash(argv):
+        wrapper = (
+            "import runpy, sys\n"
+            f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+            "import _hookutil\n"
+            "def boom(*a, **k):\n    raise RuntimeError('ledger gone')\n"
+            "_hookutil.record_heartbeat = boom\n"
+            f"sys.argv = [{str(DISPATCH)!r}] + {argv!r}\n"
+            f"runpy.run_path({str(DISPATCH)!r}, run_name='__main__')\n"
+        )
+        return subprocess.run([sys.executable, "-c", wrapper], input=PAYLOAD, capture_output=True, text=True,
+                              timeout=60)
+    gate = str(SCRIPTS / "pre-auto-merge-checkpoint-gate.py")
+    proc = crash(["--event", PRE, gate])
+    assert proc.returncode == 2 and "pre-auto-merge-checkpoint-gate is a fail-closed gate" in proc.stderr, \
+        (proc.returncode, proc.stdout, proc.stderr)
+    proc = crash(["--event", PRE, str(SCRIPTS / "disk-space-check.py")])
+    assert proc.returncode == 0 and "crashed" in json.loads(proc.stdout)["systemMessage"], (proc.returncode, proc.stdout)
+    return "a PreToolUse dispatcher crash blocks when it runs a fail-closed gate, and fails open otherwise"
+
+
+def test_broken_sibling_import_blocks_when_it_runs_a_gate() -> str:
+    """Known-bad: a scripts tree whose _hookout raises on import. Before the dispatcher, the
+    auto-merge gate blocked on this alone (its own load guard); the dispatcher imports
+    _hookout first, so it must block for a gate it names, and still fail open otherwise."""
+    import shutil
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp)
+        for script in SCRIPTS.glob("*.py"):
+            shutil.copy2(script, tree / script.name)
+        (tree / "_hookout.py").write_text("raise ImportError('broken _hookout for dev-env#1180')\n",
+                                          encoding="utf-8")
+        launch = [sys.executable, str(tree / "_hook_launch.py"), str(tree / "hook-dispatch.py"), "--event", PRE]
+        gate = subprocess.run(launch + [str(tree / "pre-auto-merge-checkpoint-gate.py")], input=PAYLOAD,
+                              capture_output=True, text=True, timeout=60)
+        plain = subprocess.run(launch + [str(tree / "disk-space-check.py")], input=PAYLOAD,
+                               capture_output=True, text=True, timeout=60)
+    assert gate.returncode == 2 and "BLOCKED: pre-auto-merge-checkpoint-gate is a fail-closed gate" in gate.stderr, \
+        (gate.returncode, gate.stdout, gate.stderr)
+    assert "broken _hookout" in gate.stderr, gate.stderr
+    # The usability test (#1724) found the old text sent the reader to the gate's file; it names
+    # the dispatcher's imports and gives the same fix commands as the launcher.
+    assert "Most likely a script hook-dispatch.py imports" in gate.stderr, gate.stderr
+    assert "checkout main; git -C" in gate.stderr and "Do not work around the block" in gate.stderr, gate.stderr
+    assert plain.returncode == 1 and "broken _hookout" in plain.stderr, (plain.returncode, plain.stderr)
+    return "a dispatcher whose _hookout import fails blocks when it names a gate; otherwise it exits 1 (fail open)"
+
+
 def main() -> int:
     tests = [
         ("exit_code mapping", test_exit_code_mapping),
@@ -435,6 +574,12 @@ def main() -> int:
         ("end to end: Stop block", test_end_to_end_stop_block),
         ("end to end: a late gate's block is kept", test_end_to_end_late_gate_block_kept),
         ("end to end: a dispatcher crash fails open with a notice", test_dispatcher_crash_fails_open_with_notice),
+        ("PreToolUse: FAIL_CLOSED names the two gates", test_fail_closed_set_names_the_two_gates),
+        ("PreToolUse: fail-closed faults block, fail-open faults warn", test_pre_tool_fail_closed_faults_block),
+        ("PreToolUse: permission decisions merge safely", test_pre_tool_permission_merge),
+        ("end to end: known-bad fail-closed handlers block", test_end_to_end_fail_closed_known_bad_handlers),
+        ("end to end: a dispatcher crash blocks when it runs a gate", test_dispatcher_crash_blocks_when_it_runs_a_gate),
+        ("known-bad: a broken _hookout blocks for a gate", test_broken_sibling_import_blocks_when_it_runs_a_gate),
     ]
     failed = 0
     for name, fn in tests:

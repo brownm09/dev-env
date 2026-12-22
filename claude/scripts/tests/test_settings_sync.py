@@ -674,7 +674,11 @@ check(_hook_wiring.HOME_PREFIX not in remapped_text,
       "calibration remap rewrote every shipped path (none still points at the real home)")
 remapped = json.loads(remapped_text)
 n_commands = len(_settings_sync._hook_commands(remapped))
-check(n_commands > 50, f"calibration extracted the shipped commands (n={n_commands}), not an empty set")
+# Counted independently of _hook_commands, so the floor tracks the wiring as dispatchers merge
+# commands (dev-env#1180 took it from 55 to 26) instead of a fixed number.
+n_shipped = sum(len(entry.get("hooks", [])) for entries in real.get("hooks", {}).values() for entry in entries)
+check(n_shipped > 0 and n_commands == n_shipped,
+      f"calibration extracted the shipped commands (n={n_commands} of {n_shipped}), not an empty set")
 check(_settings_sync.hooks_guard(remapped) is None,
       f"known-good: all {n_commands} shipped hook commands resolve in this tree")
 with Env() as env:
