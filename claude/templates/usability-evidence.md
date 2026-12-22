@@ -235,7 +235,8 @@ In the PR body, under `## Usability evidence`:
   - drops **Tester** and **Cost**, unless a tester was started (a safeguard stop);
   - has no tables;
   - puts the drafted tester prompt in a `<details>` block, for a later run, with `<URL>` where the
-    missing copy's URL would go.
+    missing copy's URL would go. Its summary line is `The tester prompt`, in place of the form's
+    `The tester's full report`.
 - **UI tested** names the commit the tester first used. When tasks were re-run at a later commit,
   add each re-run after it, for example:
 
