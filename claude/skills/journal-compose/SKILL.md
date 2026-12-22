@@ -495,8 +495,9 @@ You are composing the engineering journal for one project. Follow these steps ex
 **Compose worktree root:** C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD
 **Stub files (in order):** <stub1>, <stub2>, ...
 
-SCOPE: YOU WRITE EXACTLY ONE FILE, YOUR OWN JOURNAL, AT
-<worktree-root>/sessions/<project>/YYYY-MM-DD-<slug>.md, AND NOTHING ELSE.
+SCOPE: THE ONLY OUTPUT YOU PRODUCE IS YOUR OWN JOURNAL, AT
+<worktree-root>/sessions/<project>/YYYY-MM-DD-<slug>.md. THE ONLY OTHER FILES YOU MAY WRITE ARE YOUR
+OWN PROJECT'S .draft-compose.lock (STEP 1) AND THE SCRATCH TOKEN FILE (STEP 4).
   - DO NOT RUN STEPS 7 TO 11 OF SKILL.md. DO NOT EVEN READ THEM. READ SKILL.md ONLY FOR THE STEPS
     THIS PROMPT NAMES (1, 2, 2b, 4, 5).
   - DO NOT EDIT ANY README. DO NOT DELETE ANY STUB, MANIFEST OR SHARD.
@@ -641,7 +642,9 @@ It prints `OK`, or a `MISSING: <path>` line per absent path and exits 1. On a no
 report the missing paths: a subagent overran its scope (in the 2026-08-15 compose one ran the solo
 flow, merged the draft branch and removed this worktree, [#993](https://github.com/brownm09/dev-env/issues/993)).
 Check `git worktree list` and `gh pr list --repo brownm09/engineering-journal --state all` for what it
-did, and recover from `origin/main` on a fresh branch rather than re-running Phase 2.
+did, and recover from `origin/main` on a fresh branch rather than re-running Phase 2. A re-spawned
+subagent (below) can overrun the same way, so after any re-spawn run this check again, with every
+`OUTPUT_FILE`, before Step 6.7.
 
 **Then measure every journal, never trust the report.** A subagent's `STRUCTURE`,
 `LINE_COUNT` and `FIDELITY` lines are claims, and they have been wrong: a first pass reporting 102%
