@@ -83,6 +83,16 @@ class Hook(unittest.TestCase):
         self.run_hook(payload("PostToolUse"))
         self.assertFalse(os.path.exists(self.path))
 
+    def test_a_failed_call_removes_the_record(self):
+        self.run_hook(payload("PreToolUse"))
+        self.run_hook(payload("PostToolUseFailure"))
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_a_write_that_fails_leaves_no_temporary_file(self):
+        os.mkdir(self.path)  # the record path is taken, so the final rename fails
+        self.run_hook(payload("PreToolUse"))
+        self.assertEqual(os.listdir(self.dir), [f"{SID}.json"])
+
     def test_next_prompt_removes_the_record(self):
         self.run_hook(payload("PreToolUse"))
         self.run_hook(payload("UserPromptSubmit"))

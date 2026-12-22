@@ -46,8 +46,8 @@ still build and the Switchyard section says why. `--json` carries them under `sw
 Claude sessions waiting on the user's answer are listed too (dev-env#1655), shown only: each desktop
 session's open AskUserQuestion dialog, as `waiting-session-record.py` records it in
 `~/.claude/scratch/waiting-sessions/`, with its `#local_<id>` link and its questions and options as
-asked. `claude agents --json` says which sessions are still live; one it no longer lists, or lists
-as idle, has stopped waiting and is left out. `--json` carries them under `sessions`.
+asked. `claude agents --json` says which sessions still wait: one it doesn't list as `waiting` has
+moved on and is left out. `--json` carries them under `sessions`.
 
 The page can write to GitHub with the user's `gh` token, so it is guarded against other web pages
 driving it: it listens on 127.0.0.1 only, every URL carries a per-run secret, a request whose Host is
@@ -537,6 +537,7 @@ WAITING_DIR = os.path.join(os.path.expanduser("~"), ".claude", "scratch", "waiti
 HOST_ID_RE = re.compile(r"local_[A-Za-z0-9-]{1,80}")
 MAX_RECORD = 256 * 1024  # bytes; a record holds a few questions, so anything larger isn't one
 AGENTS_TIMEOUT = 30  # seconds for `claude agents --json`
+RECORD_MAX_AGE = 7 * 24 * 3600  # seconds; waiting-session-record.py prunes records older than this
 NO_CLAUDE = "claude is not on PATH"
 
 
@@ -591,8 +592,8 @@ def parse_record(record):
     if not questions:
         raise ValueError("no question")
     asked = record.get("askedAt")
-    if not isinstance(asked, (int, float)) or isinstance(asked, bool):
-        raise ValueError("no time")
+    if not isinstance(asked, (int, float)) or isinstance(asked, bool) or not 0 < asked < 4e9:
+        raise ValueError("no time")  # NaN, infinity and out-of-range times would crash localtime()
     return {"sessionId": _text(record.get("sessionId")), "id": record["hostSessionId"],
             "cwd": _text(record.get("cwd") or ""), "askedAt": float(asked), "questions": questions}
 
@@ -611,7 +612,7 @@ def read_records(folder):
             if len(raw) > MAX_RECORD:
                 raise ValueError("too large")
             records.append(parse_record(json.loads(raw.decode("utf-8"))))
-        except (OSError, ValueError, AttributeError, TypeError):
+        except (OSError, ValueError, AttributeError, TypeError, RecursionError):
             bad += 1
     return records, bad
 
@@ -626,8 +627,9 @@ def session_entry(record, agent):
 
 def build_sessions(agents, folder=None, log=lambda msg: None):
     """Claude sessions waiting on the user's answer: {"entries": [...], "note": why any may be
-    missing or out of date}. A record whose session `claude agents` no longer lists, or lists as
-    idle, has stopped waiting and is left out. Never raises."""
+    missing or out of date}. A record whose session `claude agents` doesn't list as `waiting` has
+    stopped waiting and is left out; when that can't be checked, a record over a week old is.
+    Never raises."""
     folder = folder or WAITING_DIR
     notes = []
     try:
@@ -646,9 +648,12 @@ def build_sessions(agents, folder=None, log=lambda msg: None):
             notes.append(f"Whether these sessions still wait was not checked ({exc}), so one may "
                          f"have been answered or closed since.")
     entries = []
+    oldest = time.time() - RECORD_MAX_AGE
     for r in sorted(records, key=lambda r: r["askedAt"]):
         agent = live.get(r["sessionId"]) if live is not None else None
-        if live is not None and (agent is None or agent.get("status") == "idle"):
+        if live is not None and (agent is None or agent.get("status") != "waiting"):
+            continue  # an open AskUserQuestion dialog shows as `waiting` ("input needed")
+        if live is None and r["askedAt"] < oldest:
             continue
         entries.append(session_entry(r, agent))
     for n in notes:

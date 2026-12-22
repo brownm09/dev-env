@@ -309,6 +309,35 @@ unembedded picture (an uncalibrated mention detector, ADR-144). Nothing enforces
 too, which the fetch-cost note above already covers. An `<img>` tag in an Evidence cell has no `|`,
 so the table parsers (Switchyard's, `deferred-followup-sweep.py`) read rows as before.
 
+## Amendment 7 (2026-12-22): the queue lists Claude sessions waiting on the user
+
+(Amendment 6 is held by the open [dev-env#1706](https://github.com/brownm09/dev-env/pull/1706).)
+
+[dev-env#1655](https://github.com/brownm09/dev-env/issues/1655), under
+[dev-env#1650](https://github.com/brownm09/dev-env/issues/1650): a sign-off is one kind of wait on the
+user, and a session stopped on an `AskUserQuestion` dialog is another. The queue (`--json`, `--list`,
+the page and the mod) now lists each such desktop session with its `#local_<id>` link and its
+questions and options verbatim. It answers nothing: the user answers in the session.
+
+**Decision.** A new hook, `waiting-session-record.py`, writes
+`~/.claude/scratch/waiting-sessions/<session id>.json` on `PreToolUse(AskUserQuestion)` (the app's
+`CLAUDE_CODE_HOST_SESSION_ID`, the folder, the time, the questions) and removes it on
+`PostToolUse` or `PostToolUseFailure` (`AskUserQuestion`), or the session's next `UserPromptSubmit`.
+The queue joins the records with `claude agents --json`: a record is listed only while its session
+shows as `waiting` (an open dialog reads `waiting`, "input needed"), so a record a clear missed
+drops out once the session moves on.
+
+**Rejected:** the mod's app API (a mod sees only its own session, and the page runs outside the
+app); `claude agents --json` alone (no question and no `local_` id); a `Notification` hook (its
+payload has no question); the app's session store on disk (undocumented internals); recording
+permission prompts too (no question to copy). The comparison is the design record on the issue.
+
+**Consequences.** Only `AskUserQuestion` waits appear, not permission prompts or a question asked in
+prose. A terminal or headless session writes no record: it has no session link. The record holds
+the question text in the scratch folder for as long as the dialog is open; writing prunes records
+older than a week. The desktop mod draws the link as text to paste, because its `Link` refuses a
+non-URL href.
+
 ## References
 
 - Bacchelli, A. and Bird, C., [Expectations, Outcomes, and Challenges of Modern Code Review](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/), ICSE 2013 (read from a search summary only).

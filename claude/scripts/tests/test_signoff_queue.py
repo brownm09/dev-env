@@ -1591,10 +1591,11 @@ class WaitingSessions(unittest.TestCase):
         self.assertEqual(s["questions"], ASKED)  # verbatim, line break included
         self.assertEqual(out["sessions"]["note"], "")
 
-    def test_a_session_whose_dialog_is_still_in_its_turn_stays_listed(self):
+    def test_a_busy_session_is_not_waiting_so_its_record_is_left_out(self):
+        # A record a clear missed (another hook blocked the call) while the session works on.
         write_record(self.dir, SID_A, HOST_A)
         out = self.json_for(FakeAgents([agent(SID_A, status="busy")]))
-        self.assertEqual([s["id"] for s in out["sessions"]["entries"]], [HOST_A])
+        self.assertEqual(out["sessions"]["entries"], [])
 
     def test_a_session_no_longer_waiting_drops_out_at_the_next_build(self):
         write_record(self.dir, SID_A, HOST_A, asked_at=2.0)
@@ -1612,7 +1613,8 @@ class WaitingSessions(unittest.TestCase):
         self.assertEqual((out["sessions"], agents.calls), ({"entries": [], "note": ""}, 0))
 
     def test_claude_missing_lists_the_records_and_says_they_were_not_checked(self):
-        write_record(self.dir, SID_A, HOST_A, cwd="C:/Git/lifting-logbook")
+        write_record(self.dir, SID_A, HOST_A, asked_at=time.time(), cwd="C:/Git/lifting-logbook")
+        write_record(self.dir, SID_B, HOST_B, asked_at=time.time() - 8 * 24 * 3600)  # a week gone
         out = self.json_for(FakeAgents(error=sq.NO_CLAUDE))
         [s] = out["sessions"]["entries"]
         self.assertEqual(s["title"], "lifting-logbook", "named by its folder when claude can't name it")
@@ -1622,13 +1624,16 @@ class WaitingSessions(unittest.TestCase):
     def test_unreadable_records_are_skipped_and_counted(self):
         write_record(self.dir, SID_A, HOST_A)
         bad = {"bad1.json": "not json", "bad2.json": json.dumps({"hostSessionId": "session_x", "questions": ASKED}),
-               "bad3.json": json.dumps({"sessionId": "x", "hostSessionId": HOST_B, "askedAt": 1, "questions": []})}
+               "bad3.json": json.dumps({"sessionId": "x", "hostSessionId": HOST_B, "askedAt": 1, "questions": []}),
+               "bad4.json": '{"sessionId": "x", "hostSessionId": "%s", "askedAt": NaN, "questions": %s}' % (HOST_B, json.dumps(ASKED)),
+               "bad5.json": json.dumps({"sessionId": "x", "hostSessionId": HOST_B, "askedAt": -1.0, "questions": ASKED}),
+               "bad6.json": "[" * 100000 + "]" * 100000}
         for name, text in bad.items():
             with open(os.path.join(self.dir, name), "w", encoding="utf-8") as f:
                 f.write(text)
         out = self.json_for(FakeAgents([agent(SID_A)]))
         self.assertEqual([s["id"] for s in out["sessions"]["entries"]], [HOST_A])
-        self.assertIn("3 records in", out["sessions"]["note"])
+        self.assertIn("6 records in", out["sessions"]["note"])
 
     def test_list_prints_each_session_with_its_link_question_and_options(self):
         write_record(self.dir, SID_A, HOST_A)
