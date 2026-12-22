@@ -157,7 +157,7 @@ LAUNCHED_COMMAND_RE = re.compile(
     r"^pyw -3 " + re.escape(wiring.LAUNCHER_PATH) + " "
     + r"(?:(?!" + re.escape(wiring.SCRIPTS_PREFIX + wiring.DISPATCHER_NAME) + r"$)" + _SCRIPT_TOKEN
     + r"|" + re.escape(wiring.SCRIPTS_PREFIX + wiring.DISPATCHER_NAME)
-    + r"(?: --event (?:UserPromptSubmit|Stop))?(?: " + _SCRIPT_TOKEN + r")+)$"
+    + r"(?: --event (?:UserPromptSubmit|Stop|PreToolUse))?(?: " + _SCRIPT_TOKEN + r")+)$"
 )
 # The event a dispatcher command combines for (dev-env#1179); none means PostToolUse.
 _DISPATCH_EVENT_RE = re.compile(r" --event (\S+)")
@@ -239,7 +239,8 @@ def dispatcher_problems(entry) -> list:
     named = _DISPATCH_EVENT_RE.search(entry.command)
     if named and named.group(1) != entry.event:
         problems.append(f"combines output for {named.group(1)}, but is wired to {entry.event}")
-    if not named and entry.event in ("UserPromptSubmit", "Stop"):
+    # dev-env#1180: PreToolUse needs its own contract, or a deny would go out as PostToolUse JSON.
+    if not named and entry.event in ("UserPromptSubmit", "Stop", "PreToolUse"):
         problems.append(f"wired to {entry.event} without --event {entry.event}")
     for h in handlers:
         if (wiring.SCRIPTS_DIR / h).exists() and dispatch.budget_for(h[:-3]) < min_timeout(h):
@@ -282,6 +283,15 @@ def test_dispatcher_check_flags_known_bad() -> str:
     assert not LAUNCHED_COMMAND_RE.match(
         f"pyw -3 {wiring.LAUNCHER_PATH} {wiring.SCRIPTS_PREFIX}{d} --event Bogus {wiring.SCRIPTS_PREFIX}a.py"
     ), "an unknown --event"
+    # dev-env#1180: PreToolUse dispatchers, and the docker-start budget that sets their timeout.
+    pre = [d, "pre-tool-use-docker-start.py", "pre-auto-merge-checkpoint-gate.py"]
+    assert dispatcher_problems(entry(pre, 190, "PreToolUse", f"{d} --event PreToolUse x.py")) == []
+    assert dispatcher_problems(entry(pre, 190, "PreToolUse", f"{d} x.py")), "PreToolUse wired with no --event"
+    assert dispatcher_problems(entry(pre, 180, "PreToolUse", f"{d} --event PreToolUse x.py")), \
+        "a timeout under docker-start's 180 s budget plus the margin"
+    assert LAUNCHED_COMMAND_RE.match(
+        f"pyw -3 {wiring.LAUNCHER_PATH} {wiring.SCRIPTS_PREFIX}{d} --event PreToolUse {wiring.SCRIPTS_PREFIX}a.py"
+    ), "--event PreToolUse is a known event"
     return ("no handlers, self-dispatch, a repeat, a missing margin, a missing or wrong --event and an "
             "unknown one are all flagged; good entries are not")
 

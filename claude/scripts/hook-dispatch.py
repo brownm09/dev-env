@@ -39,7 +39,10 @@ Each handler keeps what it had as its own process:
   The dispatcher itself fails open: a missing handler file is skipped with the
   launcher's own throttled warning (ADR-148), and anything unexpected here exits 0 with
   a ``systemMessage`` saying so, which also drops any Stop gate's block in that run
-  (ADR-151 Amendment 1 item 3).
+  (ADR-151 Amendment 1 item 3). The exception is the ``FAIL_CLOSED`` gates (ADR-083,
+  ADR-096; dev-env#1180): if one crashes past its own guard, misses its budget or is
+  missing, or a PreToolUse dispatcher naming one crashes, the call is blocked (ADR-151
+  Amendment 2).
 
 The handlers' results are combined into the one output Claude Code reads:
 
@@ -52,13 +55,16 @@ The handlers' results are combined into the one output Claude Code reads:
 - neither: nothing, exit 0.
 
 That is the PostToolUse contract, used with no ``--event``. A leading
-``--event UserPromptSubmit`` or ``--event Stop`` (dev-env#1179) selects that event's
-contract. On UserPromptSubmit, handlers' plain stdout and
-``hookSpecificOutput.additionalContext`` are joined into one ``additionalContext``,
-dropped when a block rejects the prompt. On Stop, plain stdout stays unseen, as it
-always was there, and ``hookSpecificOutput`` is reported, not carried (``_hookout``
-gives Stop no model context). A block with an empty reason still blocks. Each handler
-sees a one-entry ``sys.argv``, as it did as its own hook.
+``--event UserPromptSubmit`` or ``--event Stop`` (dev-env#1179), or ``--event PreToolUse``
+(dev-env#1180), selects that event's contract. On PreToolUse a deny, from exit 2,
+``decision: "block"`` or ``permissionDecision: "deny"``, outranks an ``ask``, which
+outranks an ``allow``, as Claude Code resolves separate hooks; a deny that must carry
+a ``systemMessage`` is sent as JSON ``permissionDecision: "deny"``.
+On UserPromptSubmit, handlers' plain stdout and ``hookSpecificOutput.additionalContext``
+are joined into one ``additionalContext``, dropped when a block rejects the prompt. On
+Stop, plain stdout stays unseen, as it always was there, and ``hookSpecificOutput`` is
+reported, not carried (``_hookout`` gives Stop no model context). A block with an empty
+reason still blocks. Each handler sees a one-entry ``sys.argv``, as it did as its own hook.
 
 A handler's exit 1 (an error its own guard missed) and any JSON key this cannot carry
 through become warnings instead of vanishing. See ADR-151 and its Amendment 1.
@@ -101,11 +107,49 @@ BUDGET_SECONDS = {
     "stop-journal-stub-checkpoint": 10,
     "stop-experiment-verdict-gate": 10,
     "stop-waiting-link-check": 10,
+    # PreToolUse Bash and PowerShell handlers (dev-env#1180), re-derived from the timing ledger:
+    # `hook-timing-report.py` run 2026-12-22 on ANGSTROM-B (168 h window) gave a run p90 of
+    # 12-556 ms for each; in-process a handler's run also carries its imports (startup p90
+    # 713-1040 ms). Budget = the larger of the wiring lint's floor and (worst run in the ledger
+    # + startup p90) rounded up to 5 s, doubled for a fail-closed handler, whose missed budget
+    # blocks. Worst runs: 7.0-7.7 s (one machine-wide stall), canonical-mutate-guard 21.8 s,
+    # disk-space-check 22.4 s; so every entry but the compose guard lands on its floor.
+    "pre-commit-branch-check": 30,
+    "pre-pr-create-check": 30,
+    "pre-merge-message-check": 30,
+    "pre-merge-branch-check": 30,
+    "pre-merge-findings-gate": 30,
+    "pre-auto-merge-checkpoint-gate": 30,  # fail-closed: 2 x (7.6 + 0.8) s = 17 s, under its 30 s floor
+    "pre-merge-numbering-check": 30,
+    "pre-tool-use-canonical-mutate-guard": 30,  # worst 21.8 + 0.8 s = 25 s
+    "pre-tool-use-journal-draft-worktree-guard": 30,
+    "pre-tool-use-journal-shell-write-guard": 10,  # worst 7.4 + 0.8 s
+    "pre-tool-use-shell-content-write-guard": 10,  # worst 7.4 + 0.8 s
+    "pre-tool-use-journal-compose-force-guard": 20,  # fail-closed: 2 x (7.5 + 1.0) s = 17 s
+    "disk-space-check": 30,  # worst 22.4 + 0.7 s = 25 s
+    "pre-bash-drift-check": 30,
+    # The ledger's worst is 117 s, but its own wait is bounded at 150 s plus a 15 s last probe.
+    "pre-tool-use-docker-start": 180,
+    "pre-tool-use-scratch-rm-allow": 10,  # worst 7.4 + 1.0 s
 }
 
-# The events this combines output for (dev-env#1179). PostToolUse is the default.
+# Handlers that fail closed (ADR-083, ADR-096; dev-env#1180): if one crashes past its own
+# guard, misses its budget or is missing, the dispatcher blocks instead of warning. Every
+# other handler fails open. Names are script stems, like BUDGET_SECONDS.
+FAIL_CLOSED = frozenset({
+    "pre-auto-merge-checkpoint-gate",
+    "pre-tool-use-journal-compose-force-guard",
+})
+
+# The events this combines output for (dev-env#1179, dev-env#1180). PostToolUse is the default.
 DEFAULT_EVENT = "PostToolUse"
 CONTEXT_EVENTS = ("UserPromptSubmit", "Stop")
+PRE_TOOL_EVENT = "PreToolUse"
+EVENTS = CONTEXT_EVENTS + (PRE_TOOL_EVENT,)
+# PreToolUse permission decisions, most restrictive first: Claude Code lets a deny outrank an
+# ask and either outrank an allow when separate hooks disagree (hooks reference, "PreToolUse
+# decision control"), so the combined decision is the most restrictive one given.
+_DECISION_ORDER = ("deny", "ask", "allow")
 # Claude Code saves any hook string over this to a file and shows a 2,000-character preview,
 # measured per hook, so merged handlers share one cap (hooks reference, "JSON output").
 OUTPUT_CAP = 10_000
@@ -114,6 +158,9 @@ OUTPUT_CAP = 10_000
 _CARRIED_KEYS = {"systemMessage", "decision", "reason"}
 # UserPromptSubmit also carries hookSpecificOutput's additionalContext.
 _PROMPT_CARRIED_KEYS = _CARRIED_KEYS | {"hookSpecificOutput"}
+# PreToolUse also carries hookSpecificOutput's permission decision (dev-env#1180).
+_PRE_TOOL_CARRIED_KEYS = _PROMPT_CARRIED_KEYS
+_PRE_TOOL_SPECIFIC_KEYS = {"hookEventName", "permissionDecision", "permissionDecisionReason"}
 
 
 class _Routed:
@@ -140,6 +187,7 @@ class HandlerRun:
         self.path = path
         self.name = path.stem
         self.budget = budget_for(self.name)
+        self.fail_closed = self.name in FAIL_CLOSED
         self.code = 0
         self.stdout = ""
         self.stderr = ""
@@ -193,7 +241,8 @@ def handler_paths(argv: list, own: Path) -> tuple:
 
     Skips this dispatcher and the launcher (a misconfigured command must not recurse)
     and repeats (a handler must not run twice at once). A missing file gets the
-    launcher's own warning, throttled the same way."""
+    launcher's own warning, throttled the same way. A missing fail-closed handler is kept:
+    running it fails to read its file, which blocks (dev-env#1180)."""
     paths, warnings, seen = [], [], set()
     for arg in argv:
         path = Path(arg)
@@ -201,7 +250,7 @@ def handler_paths(argv: list, own: Path) -> tuple:
         if key in seen or key in (own.name.lower(), "hook-launch.py", "_hook_launch.py"):
             continue
         seen.add(key)
-        if path.is_file():
+        if path.is_file() or path.stem in FAIL_CLOSED:
             paths.append(path)
         elif _hook_launch.should_announce(path.name):
             warnings.append(_hook_launch.missing_message(str(path)))
@@ -217,12 +266,18 @@ def read_output(run: HandlerRun, event: str = DEFAULT_EVENT) -> tuple:
 
     ``context`` is text for Claude's context, read on UserPromptSubmit only (plain stdout,
     or ``hookSpecificOutput.additionalContext``). A block with no reason text still
-    blocks, as it did as its own hook, with a placeholder naming the handler."""
+    blocks, as it did as its own hook, with a placeholder naming the handler.
+
+    On PreToolUse a ``permissionDecision`` of ``deny`` is a block, and ``ask`` or ``allow``
+    comes back in the ``context`` slot as ``(decision, reason)``. A fail-closed handler's
+    crash is a block, not a warning (dev-env#1180)."""
     no_reason = f"[hook-dispatch] {run.name} blocked with no reason."
     if run.code == 2:
         return run.stderr.strip() or no_reason, None, None, None
     if run.code != 0:
         last = run.stderr.strip().splitlines()[-1:] or [f"exit {run.code}"]
+        if run.fail_closed:
+            return fail_closed_block(run.name, f"failed (exit {run.code}): {last[0]}"), None, None, None
         return None, None, None, (
             f"[hook-dispatch] {run.name} failed (exit {run.code}): {last[0]} "
             "(a crashed handler blocks nothing; its output was dropped)"
@@ -235,6 +290,8 @@ def read_output(run: HandlerRun, event: str = DEFAULT_EVENT) -> tuple:
         plain = run.stdout.strip() if event == "UserPromptSubmit" else ""
         return None, None, plain or None, None
     block = (_text(data.get("reason")) or no_reason) if data.get("decision") == "block" else None
+    if event == PRE_TOOL_EVENT:
+        return _read_pre_tool(run, data, block, no_reason)
     prompt = event == "UserPromptSubmit"
     dropped = sorted(set(data) - (_PROMPT_CARRIED_KEYS if prompt else _CARRIED_KEYS))
     context = None
@@ -247,11 +304,43 @@ def read_output(run: HandlerRun, event: str = DEFAULT_EVENT) -> tuple:
     return block, _text(data.get("systemMessage")), context, warning
 
 
+def fail_closed_block(name: str, what: str) -> str:
+    """The block text for a fail-closed handler whose verdict could not be read (dev-env#1180)."""
+    return (
+        f"[hook-dispatch] BLOCKED: {name} is a fail-closed gate (ADR-083, ADR-096) and it {what}, "
+        "so this call is blocked rather than let through unchecked (ADR-151 Amendment 2). "
+        f"If it keeps happening, check that {name} exists in {Path(__file__).parent.as_posix()} and "
+        "imports cleanly, from your own terminal if every Bash call is blocked."
+    )
+
+
+def _read_pre_tool(run: HandlerRun, data: dict, block, no_reason: str) -> tuple:
+    """PreToolUse: a deny is a block; an ask or allow rides the context slot (dev-env#1180)."""
+    specific = data.get("hookSpecificOutput")
+    specific = specific if isinstance(specific, dict) else {}
+    decision = specific.get("permissionDecision")
+    reason = _text(specific.get("permissionDecisionReason")) or ""
+    context = None
+    if decision == "deny":
+        block = block or reason or no_reason
+    elif decision in ("ask", "allow"):
+        context = (decision, reason)
+    dropped = sorted(set(data) - _PRE_TOOL_CARRIED_KEYS)
+    dropped += [f"hookSpecificOutput.{k}" for k in sorted(set(specific) - _PRE_TOOL_SPECIFIC_KEYS)]
+    if decision is not None and decision not in _DECISION_ORDER:
+        dropped.append(f"hookSpecificOutput.permissionDecision={decision!r}")
+    warning = f"[hook-dispatch] {run.name} output keys not carried: {', '.join(dropped)}" if dropped else None
+    return block, _text(data.get("systemMessage")), context, warning
+
+
 def combine(runs: list, warnings: list, event: str = DEFAULT_EVENT) -> tuple:
     """Return ``(stdout_text, stderr_text, exit_code)`` for the kept *runs* on *event*."""
     blocks, messages, contexts = [], list(warnings), []
     for run in runs:
         if not run.kept:
+            if run.fail_closed:
+                blocks.append(fail_closed_block(run.name, f"did not finish within its {run.budget}s budget"))
+                continue
             messages.append(
                 f"[hook-dispatch] {run.name} did not finish within its {run.budget}s budget; "
                 "its output was dropped."
@@ -263,6 +352,8 @@ def combine(runs: list, warnings: list, event: str = DEFAULT_EVENT) -> tuple:
         messages += [m for m in (message, warning) if m]
     if event in CONTEXT_EVENTS:
         return _combine_context_event(event, blocks, messages, contexts)
+    if event == PRE_TOOL_EVENT:
+        return _combine_pre_tool(blocks, messages, contexts)
     reason = "\n\n".join(blocks)
     shown = "\n\n".join(messages)
     if blocks and messages:
@@ -307,6 +398,35 @@ def _combine_context_event(event: str, blocks: list, messages: list, contexts: l
     return "", "", 0
 
 
+def _combine_pre_tool(blocks: list, messages: list, decisions: list) -> tuple:
+    """PreToolUse output (dev-env#1180): the most restrictive decision wins.
+
+    Any block (exit 2, ``decision: "block"`` or ``permissionDecision: "deny"``) denies:
+    exit 2 with the joined texts on stderr, exactly as before, unless a ``systemMessage``
+    must ride along, when it is a JSON ``deny`` whose reason Claude sees. Otherwise an
+    ``ask`` outranks an ``allow``, so an allow passes only when no handler blocks or asks."""
+    shown = "\n\n".join(messages)
+    if blocks:
+        reason = "\n\n".join(blocks)
+        if not messages:
+            return "", _hookout.ascii_sanitize(reason) + "\n", 2
+        decision = ("deny", reason)
+    else:
+        decision = next(
+            ((kind, "\n\n".join(r for k, r in decisions if k == kind and r))
+             for kind in _DECISION_ORDER if any(k == kind for k, _ in decisions)),
+            None,
+        )
+    body = {"systemMessage": shown} if messages else {}
+    if decision:
+        body["hookSpecificOutput"] = {
+            "hookEventName": PRE_TOOL_EVENT,
+            "permissionDecision": decision[0],
+            "permissionDecisionReason": decision[1],
+        }
+    return (json.dumps(body, ensure_ascii=True) + "\n", "", 0) if body else ("", "", 0)
+
+
 def parse_argv(argv: list) -> tuple:
     """``(event, handler_args, warnings)`` from the dispatcher's arguments.
 
@@ -316,7 +436,7 @@ def parse_argv(argv: list) -> tuple:
     if argv[:1] != ["--event"]:
         return DEFAULT_EVENT, argv, []
     name = argv[1] if len(argv) > 1 else ""
-    if name in CONTEXT_EVENTS:
+    if name in EVENTS:
         return name, argv[2:], []
     return DEFAULT_EVENT, argv[2:], [f"[hook-dispatch] unknown --event {name!r}; combined as {DEFAULT_EVENT}."]
 
@@ -365,10 +485,32 @@ def main() -> None:
     sys.exit(code)
 
 
+def gates_in(argv: list) -> list:
+    """The fail-closed handlers a PreToolUse dispatcher command names, for its own crash guard."""
+    if argv[:2] != ["--event", PRE_TOOL_EVENT]:
+        return []
+    return sorted({Path(a).stem for a in argv[2:]} & FAIL_CLOSED)
+
+
+def block_for_gates(gates: list, exc: BaseException) -> None:
+    """A fail-closed gate never ran because the dispatcher crashed: block the call (ADR-151
+    Amendment 2). The dispatcher's own guard otherwise fails open."""
+    try:
+        what = f"could not run because the dispatcher crashed ({type(exc).__name__}: {exc})"
+        sys.__stderr__.write(_hookout.ascii_sanitize(fail_closed_block(", ".join(gates), what)) + "\n")
+        sys.__stderr__.flush()
+    except Exception:  # noqa: BLE001
+        pass
+    sys.exit(2)
+
+
 if __name__ == "__main__":
+    ARGS = sys.argv[1:]  # main() trims sys.argv before handlers run
     try:
         main()
     except Exception as exc:  # noqa: BLE001 -- fail open, but say so: a Stop gate's block is lost with it
+        if gates_in(ARGS):
+            block_for_gates(gates_in(ARGS), exc)
         try:
             notice = f"[hook-dispatch] crashed ({type(exc).__name__}: {exc}); no hook in this run blocked or reported."
             sys.__stdout__.write(json.dumps({"systemMessage": notice}, ensure_ascii=True) + "\n")

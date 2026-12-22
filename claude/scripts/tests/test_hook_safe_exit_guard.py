@@ -62,11 +62,13 @@ Exit 0 = all pass.
 """
 
 import ast
+import importlib.util
 import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # hook-dispatch's imports
 
 import _hook_wiring as wiring  # noqa: E402
 
@@ -78,10 +80,19 @@ import _hook_wiring as wiring  # noqa: E402
 # (canonical-mutate-guard, findings-gate, numbering-check, worktree-path-check,
 # the Stop gates) -- fails open. See docs/REFERENCE.md authoring rule 5.
 # ---------------------------------------------------------------------------
-FAIL_CLOSED = {
+#
+# Since dev-env#1180 the gates run inside hook-dispatch.py, which must also fail closed
+# for them (a crash past their guard, a missed budget, a missing file), so the set is
+# read from the dispatcher's own FAIL_CLOSED: this gate and the dispatcher cannot drift.
+# The pinned names below keep the dispatcher's set from being emptied or widened quietly.
+_dispatch_spec = importlib.util.spec_from_file_location("hook_dispatch", wiring.SCRIPTS_DIR / wiring.DISPATCHER_NAME)
+_dispatch = importlib.util.module_from_spec(_dispatch_spec)
+_dispatch_spec.loader.exec_module(_dispatch)
+PINNED_FAIL_CLOSED = {
     "pre-auto-merge-checkpoint-gate.py",
     "pre-tool-use-journal-compose-force-guard.py",
 }
+FAIL_CLOSED = {f"{name}.py" for name in _dispatch.FAIL_CLOSED}
 
 
 def fail_direction(script: str) -> int:
@@ -365,6 +376,23 @@ def test_fail_direction_map_covers_exactly_wired_set() -> str:
     return f"FAIL_CLOSED = {sorted(FAIL_CLOSED)}; all wired; {len(wired)} scripts each have a direction"
 
 
+def test_fail_closed_gates_run_inside_a_pre_tool_use_dispatcher() -> str:
+    """dev-env#1180: the dispatcher's FAIL_CLOSED is exactly the two pinned gates, and
+    every wired entry that runs one is a `--event PreToolUse` dispatcher, which is what
+    makes a crash, a missed budget or a missing file block instead of warn."""
+    assert FAIL_CLOSED == PINNED_FAIL_CLOSED, (
+        f"hook-dispatch.FAIL_CLOSED is {sorted(FAIL_CLOSED)}, expected {sorted(PINNED_FAIL_CLOSED)}"
+    )
+    entries = [e for e in wiring.hook_entries(wiring.load_settings()) if FAIL_CLOSED & set(e.scripts)]
+    assert entries, "no wired entry runs a fail-closed gate"
+    bad = [
+        f"{e.event}/{e.matcher}: {e.command}" for e in entries
+        if e.script != wiring.DISPATCHER_NAME or " --event PreToolUse " not in e.command
+    ]
+    assert not bad, "fail-closed gates wired outside a PreToolUse dispatcher:\n  " + "\n  ".join(bad)
+    return f"{len(entries)} entries run the {len(FAIL_CLOSED)} fail-closed gates, each through a PreToolUse dispatcher"
+
+
 def test_all_wired_commands_parse_to_a_script() -> str:
     """Fail if any wired command doesn't resolve to a `<name>.py`. This gate derives
     its scan set from wired_scripts(), which silently drops a None-script entry, so a
@@ -431,6 +459,7 @@ def main() -> int:
         ("guarded: except BaseException", test_guarded_except_baseexception),
         ('non-"__main__" dunder block is not a guard', test_non_main_dunder_block_is_not_a_guard),
         ("FAIL_CLOSED map covers only wired scripts", test_fail_direction_map_covers_exactly_wired_set),
+        ("fail-closed gates run inside a PreToolUse dispatcher", test_fail_closed_gates_run_inside_a_pre_tool_use_dispatcher),
         ("all wired commands parse to a script", test_all_wired_commands_parse_to_a_script),
         ("repo-wide safe-exit guard gate", test_repo_wide_safe_exit_guard_gate),
     ]
