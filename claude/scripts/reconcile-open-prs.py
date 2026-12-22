@@ -454,6 +454,24 @@ def safe_for_command(paths: list[str]) -> bool:
     return all(SAFE_SHARD_PATH_RE.match(p) for p in paths)
 
 
+def bookkeeping_advisory(removed: list[tuple[dict, str]], merged_deletions: list[str]) -> str | None:
+    """Point the session at post-merge-bookkeeping.py when a merge was seen (dev-env#1727).
+
+    A PR merged outside a session (merge queue, another session, a chained merge) gets none of
+    the PostToolUse merge hooks; this hook is where such a merge is first noticed. `removed`
+    holds this run's (entry, state) removals; `merged_deletions` the deleted shards confirmed
+    merged or closed (that bucket does not separate the two; the script checks). The script
+    skips any PR a session already booked, so naming it when in doubt costs nothing."""
+    if not any(state == "MERGED" for _, state in removed) and not merged_deletions:
+        return None
+    return (
+        "A tracked PR merged. If no session ran `gh pr merge` for it (a merge queue, another "
+        "session, or a chained merge), its post-merge bookkeeping never ran: run "
+        "`py -3 C:/Users/brown/.claude/scripts/post-merge-bookkeeping.py` (it skips PRs already "
+        "booked), then run the commit command it prints."
+    )
+
+
 def cap(paths: list[str], limit: int = 5) -> str:
     """Render a path list for a systemMessage, bounded. The message is injected into Claude's
     context on the first prompt of every session, so an unbounded list is a context cost paid
@@ -753,6 +771,7 @@ def main() -> None:
 
     all_surviving: list[str] = []
     all_removed: list[str] = []
+    all_removed_raw: list[tuple[dict, str]] = []
 
     # One clock for every lookup below, reconcile loop and probe block alike, so N tracked
     # shards across N projects cannot collectively exhaust the hook's settings.json timeout
@@ -785,6 +804,7 @@ def main() -> None:
             surviving = surviving + s2
             removed = removed + r2
 
+        all_removed_raw.extend(removed)
         for entry in surviving:
             all_surviving.append(f"{project}#{entry.get('pr')} ({entry.get('url', '')})")
         for entry, state in removed:
@@ -896,6 +916,9 @@ def main() -> None:
             + cap(deletions["skipped"])
             + "."
         )
+    advisory = bookkeeping_advisory(all_removed_raw, deletions["merged"])
+    if advisory:
+        parts.append(advisory)
     if dirty["other"]:
         parts.append(
             "In-flight or conflicted open-PR shard changes from a concurrent session (added, "
