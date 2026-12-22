@@ -752,7 +752,8 @@ retrospective in a fixed **v2 structure**: **§1** global cross-repo readout (+ 
 
 **Outputs:**
 - A committed report at `engineering-journal/sessions/meta/retro/YYYY-MM-DD-retro.md`, opened as a PR
-  to `main` (never auto-merged — ADR-031; the user reviews and merges).
+  to `main` that the run squash-merges itself (ADR-031's 2026-12-22 amendment, dev-env#1708), so the
+  next run's Step 3.5 window and §3 trend read it from `origin/main`.
 - **Deduped action-item issues routed to the correct repo** (label `retro-action`): each repo's §2
   findings → that repo's tracker; §1 global/cross-cutting + meta + no-remote (research-notes) →
   dev-env (engineering-journal declares no issue tracker by convention). A **dedup guard** reads each
@@ -846,7 +847,7 @@ Deletion and in-place fixes stay human-in-the-loop via the interactive `/memory-
   filed" subsection, a "Stale / drift / index-drift (report-only)" subsection, and a "Projects not
   scanned (subagent failures)" subsection (omitted when every subagent returned `scanned: true` —
   absent section means no scan failures, not that failures were silently swallowed). Opened as a PR
-  to `main` (never auto-merged — ADR-031; the user reviews and merges).
+  to `main` that the run squash-merges itself (ADR-031's 2026-12-22 amendment, dev-env#1708).
 
 Stale, drift, index-drift, and tracked-pending findings are included in the report but are **not**
 auto-actioned — they require human judgment.

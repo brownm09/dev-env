@@ -404,9 +404,8 @@ git -C "$EJ" worktree add --detach "$WT" "$START"
    If that block exits non-zero, treat it as a failed git/PR step (below): run step 6, then notify.
 
 4. Commit in the worktree and push a dedicated branch (this repo squash-merges; do **not** commit to
-   `main` directly, and do **not** auto-merge — auto-merge is disabled by ADR-031, the user reviews
-   and merges). `$WT` has its own index, so another session's staged files cannot be swept in, and
-   stays detached, so no local branch is created:
+   `main` directly: step 7 merges the PR). `$WT` has its own index, so another session's staged
+   files cannot be swept in, and stays detached, so no local branch is created:
 
 ```bash
 set -e
@@ -444,8 +443,29 @@ WT="$EJ/.claude/worktrees/memory-audit-${RUN_DATE}"
 git -C "$EJ" worktree remove --force "$WT" || { rm -rf "$WT"; git -C "$EJ" worktree prune; }
 ```
 
+7. Merge the report PR, if steps 4 and 5 succeeded. Nobody else merges it: unmerged report PRs piled
+   up for five months ([dev-env#1708](https://github.com/brownm09/dev-env/issues/1708)). The user
+   reviews through the promote issues Step 4 filed; this merge is the exception
+   [ADR-031](../../../docs/adr/031-auto-merge-disabled.md)'s 2026-12-22 amendment allows. Write the
+   URL step 5 printed in place of `<PR-URL>`: the merge gate blocks a merge whose PR is a variable.
+   The branch is deleted over REST, only once the PR reads `MERGED`, not with `--delete-branch`, the
+   same split `/journal-compose` uses.
+
+```bash
+gh pr merge <PR-URL> --repo brownm09/engineering-journal --squash
+```
+
+```bash
+set -e
+RUN_DATE=YYYY-MM-DD
+[ "$(gh pr view "memory-audit/${RUN_DATE}" --repo brownm09/engineering-journal --json state -q .state)" = MERGED ]
+gh api -X DELETE "repos/brownm09/engineering-journal/git/refs/heads/memory-audit/${RUN_DATE}"
+```
+
 If any git/PR step fails, push-notify `weekly-memory-audit: report git/PR step failed — draft at
-${STAGE}/${RUN_DATE}-audit.md` and continue to Step 6 (the draft stays in `$STAGE` for recovery).
+${STAGE}/${RUN_DATE}-audit.md` and continue to Step 6 (the draft stays in `$STAGE` for recovery). If
+only the merge or its check fails, leave the PR and its branch alone and push-notify
+`weekly-memory-audit: report PR <url> left open — merge failed: <first error line>`.
 
 ---
 
@@ -457,8 +477,12 @@ Send a push notification summarizing the run:
 weekly-memory-audit ${RUN_DATE} complete — <N> projects, <F> memory files.
 <G> never-ported durables; <I> issues filed (<D> deduped).
 <S> stale/drift findings (report-only).
-Report PR: <url>
+Report PR: <url> (merged | left open: <reason>)
 ```
+
+End the run's final message with the follow-up scan the Stop hook asks for after a merge, for
+example: `Follow-ups considered: the never-ported durables → not tiled, because Step 4 filed them as
+issues; stale and drift findings → not tiled, because they are report-only by design.`
 
 Clean up any scratch files this run created, except the `$STAGE` draft if Step 5 failed.
 
@@ -480,7 +504,8 @@ Clean up any scratch files this run created, except the `$STAGE` draft if Step 5
 - **Cadence:** weekly Monday 09:00 local trigger — **no parity gate** (runs every week).
 - **One promote issue per never-ported durable**, labelled `memory-audit`, deduped by the
   project-qualified `memory-slug`. **Never** call `AskUserQuestion`.
-- **Never** commit to `main`; open a PR. **Never** auto-merge (ADR-031).
+- **Never** commit to `main`; open a PR and merge only that PR, in Step 5.7 (ADR-031's 2026-12-22
+  amendment). **Never** `gh pr merge --auto` (ADR-031).
 - **Scratch dir:** `C:/Users/brown/.claude/scratch/` — all temp files; never `/tmp/`.
 - **No `jq`** — use `node -e` for JSON parsing.
 - **Platform:** Windows 11, Git Bash syntax.

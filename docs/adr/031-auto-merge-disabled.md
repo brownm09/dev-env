@@ -263,3 +263,36 @@ doesn't mean the budget is back. (Corrected 2026-11-06 by
 be observed after merge. If sessions keep stopping, the rule needs stronger wording or a hook.
 
 Primary source: [`gh pr checks` manual](https://cli.github.com/manual/gh_pr_checks).
+
+---
+
+## Addendum (2026-12-22) — Routine report PRs in engineering-journal merge themselves ([dev-env#1708](https://github.com/brownm09/dev-env/issues/1708))
+
+**Context.** The `biweekly-retro` and `weekly-memory-audit` routines each open a report PR in
+`brownm09/engineering-journal`, and their Step 5 cited this ADR for leaving the merge to the user.
+Nothing asked for that merge: the only signal was a push notification that scheduled runs often
+can't deliver (dev-env#1308). On 2026-12-20, 25 report PRs were open, back to July, and two had
+drifted into merge conflicts. The backlog also skewed the reports: the retro reads the previous
+retro from `origin/main` for its closure window and process-to-product trend, so every retro since
+2026-07-11 measured both from July.
+
+**Decision.** Each of those two routines squash-merges its own report PR in the same run, right
+after opening it (`gh pr merge <URL> --squash`, a `MERGED` check, then a REST delete of the branch,
+the split `/journal-compose` already uses for its own engineering-journal PR). The exception covers
+only those report PRs: a run merges the one PR it opened, never another, and never with `--auto`.
+Every other PR still follows the Decision above.
+
+**Why this is consistent with the Decision.** This is an in-session merge, not GitHub auto-merge,
+so the PostToolUse hooks still fire on it. The gates the Decision protects don't apply to a report
+PR: it changes no code, needs no ADR or doc reconciliation, has no board item, and its actionable
+content goes to issues (the retro's Step 6, the audit's Step 4). The user reviews there, and through
+the retro email `email-digest.yml` sends on the branch push. A wrong report is fixed by a later
+commit.
+
+**Alternatives rejected.** Merging (or closing) the previous run's open report PR at the start of
+each run still merges unreviewed, one cycle later, with more logic. Keeping the manual merge and
+reading baselines from unmerged report branches too, plus a reminder, lets the backlog keep growing
+and depends on the reminder being acted on, the failure that built it.
+
+**Failure.** A merge that fails leaves that one PR open and push-notifies; open engineering-journal
+PRs are also flagged to sessions (dev-env#1153, dev-env#1571).

@@ -191,9 +191,11 @@ and continue with a partial report.
 
 The window starts at the previous retro's date rather than `WINDOW_START`, so each closure is read
 once and a skipped run loses nothing. Set it in this same block, because shell state doesn't carry
-over from earlier steps. It reads `origin/main`, so a previous retro whose PR hasn't merged yet is not
-seen: this run then starts from the retro before it, and may list a closure that one already listed.
-The same applies to §3's trend baseline in Step 4.
+over from earlier steps. It reads `origin/main`, which holds the previous retro because each run merges
+its own report PR (Step 5.6, [dev-env#1708](https://github.com/brownm09/dev-env/issues/1708)). Only a
+run whose merge failed leaves its retro off `main`, and its Step 7 notice says so: this run then starts
+from the retro before it, and may list a closure that one already listed. The same applies to §3's
+trend baseline in Step 4.
 
 ```bash
 PREVIOUS_RETRO=$(git -C C:/Users/brown/Git/engineering-journal ls-tree --name-only origin/main sessions/meta/retro/ | sed 's#.*/##' | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}-retro\.md$' | sort | tail -1 | cut -c1-10)
@@ -276,9 +278,8 @@ the **correct repo** for each finding (cross-cutting → dev-env).
    (short title + the window it covers at the top).
 
 3. Commit in the worktree and push a dedicated branch (this repo squash-merges; do **not** commit to
-   `main` directly, and do **not** auto-merge — auto-merge is disabled by ADR-031, the user reviews
-   and merges). `$WT` has its own index, so another session's staged files cannot be swept in, and
-   stays detached, so no local branch is created:
+   `main` directly: step 6 merges the PR). `$WT` has its own index, so another session's staged
+   files cannot be swept in, and stays detached, so no local branch is created:
 
 ```bash
 set -e
@@ -320,9 +321,31 @@ WT="$EJ/.claude/worktrees/retro-${RUN_DATE}"
 git -C "$EJ" worktree remove --force "$WT" || { rm -rf "$WT"; git -C "$EJ" worktree prune; }
 ```
 
+6. Merge the report PR, if steps 3 and 4 succeeded. Nobody else merges it: unmerged report PRs piled
+   up for five months, and every retro meanwhile took Step 3.5's window and §3's trend from July
+   ([dev-env#1708](https://github.com/brownm09/dev-env/issues/1708)). The user reviews through the
+   filed issues and the retro email `email-digest.yml` sends on the branch push; this merge is the
+   exception [ADR-031](../../../docs/adr/031-auto-merge-disabled.md)'s 2026-12-22 amendment allows.
+   Write the URL step 4 printed in place of `<PR-URL>`: the merge gate blocks a merge whose PR is a
+   variable. The branch is deleted over REST, only once the PR reads `MERGED`, not with
+   `--delete-branch`, the same split `/journal-compose` uses.
+
+```bash
+gh pr merge <PR-URL> --repo brownm09/engineering-journal --squash
+```
+
+```bash
+set -e
+RUN_DATE=YYYY-MM-DD
+[ "$(gh pr view "retro/${RUN_DATE}" --repo brownm09/engineering-journal --json state -q .state)" = MERGED ]
+gh api -X DELETE "repos/brownm09/engineering-journal/git/refs/heads/retro/${RUN_DATE}"
+```
+
 If any git/PR step fails, push-notify `biweekly-retro: report git/PR step failed — draft at
 ${STAGE}/${RUN_DATE}-retro.md` and continue to Step 6 if possible (the draft stays in `$STAGE` for
-recovery).
+recovery). If only the merge or its check fails, leave the PR and its branch alone and push-notify
+`biweekly-retro: report PR <url> left open — merge failed: <first error line>`; the next run then reads
+the retro before this one (Step 3.5).
 
 ---
 
@@ -420,9 +443,12 @@ Send a push notification summarizing the run:
 ```
 biweekly-retro ${RUN_DATE} complete — <N> projects, <K> journals analyzed.
 Process:product ≈ <ratio>. Top items: <2–3 headline improvements>.
-Report PR: <url>   Issues filed: <repo#N, repo#N, ...>
+Report PR: <url> (merged | left open: <reason>)   Issues filed: <repo#N, repo#N, ...>
 Chain refill (dev-env#967): <A> alive, <R> refilled, <M> ambiguous — see Step 6.5 summary.
 ```
+
+End the run's final message with the follow-up scan the Stop hook asks for after a merge, for
+example: `Follow-ups considered: the action items → not tiled, because Step 6 filed them as issues.`
 
 Clean up any scratch files this run created, except the `$STAGE` draft if Step 5 failed.
 
@@ -435,8 +461,8 @@ Clean up any scratch files this run created, except the `$STAGE` draft if Step 5
   and commit in `$WT` (ADR-082, dev-env#657, dev-env#346).
 - **Window:** trailing 28 days, inclusive of `RUN_DATE`.
 - **Cadence:** weekly Sunday trigger, even-ISO-week parity gate → biweekly.
-- **Never** commit to `main`; open a PR. **Never** auto-merge (ADR-031). **Never** call
-  `AskUserQuestion`.
+- **Never** commit to `main`; open a PR and merge only that PR, in Step 5.6 (ADR-031's 2026-12-22
+  amendment). **Never** `gh pr merge --auto` (ADR-031). **Never** call `AskUserQuestion`.
 - **Scratch dir:** `C:/Users/brown/.claude/scratch/` — all temp files; never `/tmp/`.
 - **No `jq`** — use `node -e` if JSON parsing is needed.
 - **Platform:** Windows 11, Git Bash syntax.
