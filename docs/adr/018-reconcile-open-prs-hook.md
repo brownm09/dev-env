@@ -234,3 +234,41 @@ count exists so "a truncated or partial reconciliation is never reported as a cl
 **Step 5 is otherwise unchanged and remains the invariant every new path converges on:** a 404, a
 non-zero exit, a timeout, malformed JSON, a junk row, and a spent budget all yield `None` → keep.
 No path added here can drop an entry.
+
+## Amendment 2 (2026-12-22, dev-env#1727) — the hook names post-merge bookkeeping for merges it finds
+
+**Context.** Four post-merge steps ran only for a `gh pr merge` run inside a session: the usage
+snapshot and board Done (`PostToolUse` hooks on that command), and `prs_closed` and the open-PR
+shard deletion (steps the merging session takes). A merge by a merge queue, another session or a
+chained merge got none of them; the 2026-12-12 retro (dev-env#1637) found lifting-logbook,
+career-playbook and Switchyard merges all missing them. This hook is the first place such a merge
+is noticed: it already resolves every tracked shard and unlinks the merged ones.
+
+**Decision.** When a run removes a shard whose PR is MERGED, or finds a deleted shard confirmed
+merged or closed, its `systemMessage` adds one line naming the on-demand script
+`post-merge-bookkeeping.py`. For each tracked PR GitHub reports MERGED (REST `core`, like this
+hook) that no manifest dated on or after the merge lists in `prs_closed`, the script writes its own
+stub and manifest shard with `prs_closed` set, a `[usage-snapshot] Skipped:` line per PR, moves
+each `Closes #N` issue to Done with `post-pr-merge-project.py`'s own lookup and move, unlinks the
+shard, and prints the explicit-pathspec commit command. It never commits. The manifest listing is
+the idempotency key, so a second run, or a merge its session booked, changes nothing; the date
+condition exists because `prs_closed` also records PRs a session only reviewed.
+
+**Alternatives rejected.**
+1. *A merge-group or push-to-main GitHub workflow* — it would have to be added to every repo
+   (lifting-logbook is not under brownm09), cannot write the local journal, and costs CI minutes
+   per merge.
+2. *A daily reconciler routine* — by the time it runs this hook has already unlinked the merged
+   shard, so the signal is gone, and a routine must not commit through the shared journal
+   canonical where today's draft branch lives (ADR-082 addendum).
+3. *All four steps inside this hook* — board moves are GraphQL calls, while this hook is REST-only
+   on a 15 s budget inside a 30 s timeout and never commits; Amendment 1's contract stays intact.
+4. *Adding `prs_closed` to the opening session's manifest* — edits another session's shard, which
+   ADR-056 exists to prevent.
+
+**Consequences.** The steps now depend on a session acting on the line, as the shard-deletion
+commit already does. The snapshot is a Skipped line rather than a late reading, since a reading
+taken hours later would misstate usage at the merge. A session still between its own merge and its
+manifest may see a second manifest list the same PR; compose groups by PR number, so that is a
+duplicate line, and no grace window was added because its length would be an uncalibrated
+constant. A PR whose opening session wrote no shard stays out of reach.
