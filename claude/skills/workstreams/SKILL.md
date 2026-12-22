@@ -192,6 +192,14 @@ Every child's brief carries, besides its task:
 - the follow-on rule. The default is that the child stops when its item's PR merges and leaves
   the stream's next item to the manager, which starts it as a new session (and replaces the
   Session cell); say so when it is the other way, and mark the Session cell `carries on`.
+- the hand-over rule: "Never propose a hand-off or follow-up card for the user, and never ask the
+  user whether to continue in a fresh session. If you must stop before your task is done (context
+  full, a broken environment, a restart), write a hand-over note in the group's shared notes
+  folder (the one the app names in your first message) and
+  message the coordinator with its path and what is left; the coordinator starts the continuation.
+  Report follow-ups to the coordinator the same way." When a child's message says it has handed
+  over, start the continuation from the note like any ready item (Step 6, queued if refused), and
+  replace the Session cell.
 
 When a report arrives, apply its row line to the file (Step 2.1). Under the default rule, a report
 that its PR merged means the child has stopped, whatever `state=` says, so the stream's Next is

@@ -68,3 +68,30 @@ skills or edits of existing lines rather than new rules.
   in event turns, the queue stays empty and the rule is inert.
 - Whether real managers follow it is checked against a transcript after merge
   (dev-env#1640's third criterion), not by a hook: no gate is introduced.
+
+## Amendment 1 (2026-12-22): coordinated sessions hand over to the coordinator
+
+**Closes:** [dev-env#1730](https://github.com/brownm09/dev-env/issues/1730)
+
+On 2026-12-22 a lifting-logbook child session that ran out of context proposed a "continue in a
+fresh session" card and asked the owner where to continue, and the manager relayed it as "starting
+it takes your click" in an event turn instead of queuing the start under decision 4.
+
+**Decision.** A session a coordinator started never leaves the user a hand-off or follow-up card
+and never asks whether to continue in a fresh session. It writes a hand-over note in the group's
+shared notes folder and messages the coordinator, which starts the continuation, queuing it under
+decision 4 when the app refuses (an event turn, or over Remote Control) and starting it at the
+user's next message. The `/workstreams` brief (Step 5) carries the rule to every child, and the
+global `CLAUDE.md` hand-off bullet states it. This narrows [ADR-113](113-cross-session-handoff-tiles.md)
+for coordinated sessions only; a session nobody coordinates still hands off with a tile.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep ADR-113's card for coordinated children too | The card puts a click on the owner for work the coordinator can start, the manual step a coordinator exists to remove |
+| 2 | The child starts its own continuation session | A child's start lands outside the coordinator's file and family bookkeeping, and the app refuses it in the event turns children mostly run in |
+| 3 | A new ADR | The rule extends decision 4's queue to a new source of starts; it is reversible together with it |
+
+**Consequences.** The coordinator's Queue gains hand-overs as a source of items. Whether children
+follow it is checked against a transcript, not a hook: no gate is introduced.
