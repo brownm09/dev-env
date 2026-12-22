@@ -159,6 +159,7 @@ from _gh_issue_state import (
     MAX_ISSUE_PAGES,
     GH_CALL_TIMEOUT,
     GH_ITEM_CALL_TIMEOUT,
+    TILE_STARTED_LABEL,
     _ISSUE_PROJECTION,
     check_issue_state,
     fetch_repo_issue_states,
@@ -500,6 +501,26 @@ def resolve_states(tiles: list[dict], state_fn, lookup_fn, clock=time.monotonic)
     return {**batch, **states}
 
 
+def resolve_states_and_labels(tiles: list[dict], check=None, fetch=None) -> tuple[dict, dict]:
+    """`resolve_states`, also collecting each issue's labels as `{repo: {issue: [names]}}`.
+
+    Labels ride the same REST responses as the states (dev-env#1112): no extra call. *check*
+    and *fetch* default to the live `gh` boundaries and are injectable for an offline test.
+    """
+    check = check or check_issue_state
+    fetch = fetch or fetch_repo_issue_states
+    labels: dict = {}
+    states = resolve_states(
+        tiles,
+        lambda issue, repo: check(issue, repo, labels_out=labels.setdefault(repo, {})),
+        lambda by_repo, budget: lookup_states(
+            by_repo, budget=budget,
+            fetch=lambda repo, numbers: fetch(repo, numbers, labels_out=labels.setdefault(repo, {})),
+        ),
+    )
+    return states, labels
+
+
 def prune_empty_tile_dirs(removed: list[dict]) -> None:
     """Best-effort `rmdir` of any `tiles/` directory this run emptied.
 
@@ -518,14 +539,28 @@ def prune_empty_tile_dirs(removed: list[dict]) -> None:
             pass
 
 
+def claimed_keys(pending: list[dict], labels: dict) -> frozenset:
+    """``(repo, issue)`` of each pending tile whose issue carries ``tile-started``.
+
+    *labels* is ``{repo: {issue: [names]}}`` as gathered from the state lookups; a tile whose
+    labels were never read is simply not marked (the mark is advisory, dev-env#1112).
+    """
+    return frozenset(
+        (t["repo"], t["issue"]) for t in pending
+        if TILE_STARTED_LABEL in labels.get(t["repo"], {}).get(t["issue"], [])
+    )
+
+
 def shard_rel_path(tile: dict) -> str:
     """`sessions/<project>/tiles/<N>.json` — the path Claude reads to re-spawn."""
     return f"sessions/{tile['project']}/tiles/{tile['issue']}.json"
 
 
-def tile_index_line(tile: dict, unverified: bool = False) -> str:
-    """One index row: project, issue, title, spawned date, shard path, and an
-    ``[unverified]`` mark when GitHub couldn't confirm the issue is still open.
+def tile_index_line(tile: dict, unverified: bool = False, claimed: bool = False) -> str:
+    """One index row: project, issue, title, spawned date, shard path, an
+    ``[unverified]`` mark when GitHub couldn't confirm the issue is still open, and a
+    ``[claimed]`` mark when the issue carries ``tile-started`` (a session on some machine has
+    started the work, dev-env#1112).
 
     Deliberately not the payload — `prompt`, `tldr`, and `cwd` stay on disk until Claude
     actually re-spawns the tile, so a session with many pending tiles pays a few lines of
@@ -536,12 +571,13 @@ def tile_index_line(tile: dict, unverified: bool = False) -> str:
     if len(title) > MAX_TITLE_CHARS:
         title = title[: MAX_TITLE_CHARS - 3] + "..."
     spawned = str(entry.get("spawned") or "unknown")
-    mark = " [unverified]" if unverified else ""
+    mark = (" [unverified]" if unverified else "") + (" [claimed]" if claimed else "")
     return f'  {tile["project"]} #{tile["issue"]} "{title}" (spawned {spawned}){mark} -- {shard_rel_path(tile)}'
 
 
 def format_message(pending: list[dict], removed: list[dict], skipped: list[dict],
-                   unverified: frozenset = frozenset(), max_shown: int = MAX_SHOWN) -> str:
+                   unverified: frozenset = frozenset(), max_shown: int = MAX_SHOWN,
+                   claimed: frozenset = frozenset()) -> str:
     """Render the advisory, or "" when there is nothing worth saying.
 
     Every count is stated even when the list is capped: the header carries the true total
@@ -561,7 +597,8 @@ def format_message(pending: list[dict], removed: list[dict], skipped: list[dict]
             "these shards are the durable payload (ADR-118). Newest first."
         )
         parts.extend(
-            tile_index_line(tile, (tile["repo"], tile["issue"]) in unverified)
+            tile_index_line(tile, (tile["repo"], tile["issue"]) in unverified,
+                            (tile["repo"], tile["issue"]) in claimed)
             for tile in pending[:max_shown]
         )
         if len(pending) > max_shown:
@@ -573,12 +610,15 @@ def format_message(pending: list[dict], removed: list[dict], skipped: list[dict]
                 "they are in the same sessions/<project>/tiles/ directories."
             )
         parts.append(
-            "Before re-proposing any of these, check list_sessions for a session whose title or "
-            "branch already matches: a tile whose work has started keeps its issue open, so it "
-            "still appears here. Read a shard only when you actually re-propose one -- the full "
-            "tile payload (title/tldr/prompt/cwd) is inside it. Send title, prompt and tldr (as "
-            "background) but not cwd, since a card can't carry a folder and starts in this "
-            "project: when the shard's cwd is another repo, put that path at the top of the prompt."
+            "A [claimed] row's issue carries tile-started: a session on some machine has started "
+            "it, so don't re-propose it. Before re-proposing any other row, check list_sessions "
+            "and ListAgents (which also lists the other machine's Remote Control sessions) for a "
+            "session whose title or "
+            "branch matches: a started tile keeps its issue open, so it still appears here. To "
+            "re-propose one, run `py -3 ~/.claude/scripts/tile-respawn.py <project> <issue>` and "
+            "pass its `start_session` object as given: it resolves the shard's cwd for this "
+            "machine, checks the issue, and puts the repo path and a start claim at the top of "
+            "the prompt."
         )
 
     if removed:
@@ -1020,7 +1060,7 @@ def main() -> None:
         tiles = []
 
     lookup_started = time.monotonic()
-    states = resolve_states(tiles, check_issue_state, lookup_states)
+    states, labels = resolve_states_and_labels(tiles)
     pending, removed, skipped = reconcile_tiles(tiles, states)
     pending = rank_pending(pending)
     prune_empty_tile_dirs(removed)
@@ -1036,7 +1076,8 @@ def main() -> None:
         (tile["repo"], tile["issue"]) for tile in pending
         if states.get((tile["repo"], tile["issue"])) is None
     )
-    message = format_message(pending, removed, skipped, unverified)
+    message = format_message(pending, removed, skipped, unverified,
+                             claimed=claimed_keys(pending, labels))
 
     # The whole deletion-advisory pass below is gated on actual elapsed time, not attempted
     # unconditionally: see deletion_advisory_time_remains / the HOOK_TIMEOUT_SECONDS comment

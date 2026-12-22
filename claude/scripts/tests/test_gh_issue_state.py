@@ -321,8 +321,35 @@ def test_should_stop_paging_stops_after_crossing_the_lowest_wanted_number() -> s
     return "crossing min(wanted) ends the walk; the unfound number resolves to None"
 
 
+def test_issue_labels_from_rows_reads_labels_and_drops_prs() -> str:
+    # dev-env#1112: the `tile-started` claim rides the same rows as the state, so the label
+    # parse must apply the same PR-row rule -- a PR sharing the number must not lend its labels.
+    got = mod.issue_labels_from_rows([
+        {"number": 1, "state": "open", "labels": ["tile-started", "bug"]},
+        {"number": 2, "state": "open", "labels": ["tile-started"], "pull_request": True},
+        {"number": 3, "state": "open", "labels": []},
+        {"number": 4, "state": "open"},                       # no labels key: omitted
+        {"number": True, "state": "open", "labels": ["x"]},   # bool masquerading as #1
+        {"number": 5, "state": "open", "labels": ["ok", 7]},  # non-string name skipped
+        "junk",
+    ])
+    assert got == {1: ["tile-started", "bug"], 3: [], 5: ["ok"]}, got
+    assert mod.issue_labels_from_rows(None) == {}
+    return "labels parsed per issue; PR rows, missing lists and junk omitted"
+
+
+def test_projections_carry_labels() -> str:
+    for proj in (mod._ISSUE_PROJECTION, mod._ISSUE_ITEM_PROJECTION):
+        assert proj.count("labels: [.labels[]?.name]") == 2, \
+            f"both branches of the projection must carry labels: {proj}"
+    assert mod.TILE_STARTED_LABEL == "tile-started"
+    return "both jq projections emit label names on the issue and the PR branch"
+
+
 def main() -> int:
     tests = [
+        ("labels parsed, PR rows dropped", test_issue_labels_from_rows_reads_labels_and_drops_prs),
+        ("projections carry labels", test_projections_carry_labels),
         ("url validation accepts github.com", test_repo_from_issue_url_accepts_github),
         ("url validation rejects foreign/crafted hosts", test_repo_from_issue_url_rejects_foreign_and_crafted_hosts),
         ("url validation rejects bad owner/repo chars", test_repo_from_issue_url_rejects_bad_owner_repo_chars),
