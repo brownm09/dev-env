@@ -86,7 +86,11 @@ with tempfile.TemporaryDirectory() as tmp:
     commands = [h.get("command", "") for groups in settings.get("hooks", {}).values()
                 for g in groups for h in g.get("hooks", [])]
     prefix = f"python3 {home.as_posix()}/.claude/hook-launch.py {home.as_posix()}/.claude/scripts/"
-    check(len(commands) > 50 and all(c.startswith(prefix) for c in commands),
+    # Every shipped hook command, counted from the tracked source rather than a fixed floor,
+    # which dispatcher stages keep lowering (dev-env#1180: 55 to 26).
+    shared = json.loads((REPO / "claude" / "settings.shared.json").read_text(encoding="utf-8"))
+    shipped = sum(len(g.get("hooks", [])) for groups in shared.get("hooks", {}).values() for g in groups)
+    check(shipped > 0 and len(commands) == shipped and all(c.startswith(prefix) for c in commands),
           f"all {len(commands)} settings.json hook commands run python3 from the temporary home")
     check(not any("C:/Users/brown" in c for c in commands), "no hook command names the author home")
     check((claude / "hook-launch.py").is_file(), "the hook launcher is installed")
