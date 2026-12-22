@@ -252,10 +252,11 @@ started and archived, acting on nothing.
 3. **Route what waits on the user:** every session in `needs_input` or `failed`, every PR waiting
    on their sign-off or a deploy approval, every decision a child asked for, each with its link.
    This is the status report's Waiting on you list.
-4. **Find what can be archived:** each descendant meeting all six archive criteria in the global
-   `CLAUDE.md` (*Session Summaries & Tile Tracking*: PRs merged, deployed, follow-ups filed, cards
-   started, journaled after the last merge, children likewise). Name each unmet criterion for the
-   others. The top session is never offered. A descendant that hasn't written or updated its stub
+4. **Find what can be archived:** check each descendant against the six archive criteria the way
+   `/housekeeping` Step 1 does (`claude/skills/housekeeping/SKILL.md`: its script, then the
+   transcript), with `list_sessions {"linked": true, "limit": 500}` as the list and
+   `--descendants-of <this session's id>`, which checks only this session's descendants. Name each unmet
+   criterion for the others. The top session is never offered. A descendant that hasn't written or updated its stub
    since its last merge is asked to, without asking the user first (global `CLAUDE.md`; not on `--dry-run`).
 5. **Archive with the user's agreement:** if the user's own words in this session asked to archive
    finished descendants, that is the agreement: quote them and archive the eligible ones. Otherwise

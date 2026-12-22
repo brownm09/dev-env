@@ -257,7 +257,7 @@ The protocol for a long-running **manager session** that drives several workstre
 - **Status report:** always one numbered table of the open streams (`# | Stream | State | Open PR | Waiting on | Next`), then **Waiting on you** with a link per item, then **Not started**.
 - **Children** get the file's path and their row, and end each report with `Workstream row <n>: state=…; PR=…; waiting=…; next=…`.
 - **Starts the app refuses:** in a turn another session or an event began, the app refuses `start_session`. Work the user asked for is then queued in the file with its brief and started, with the rest of the queue, at the user's next turn, with no question and no duplicate card (the *Don't ask* tile rule's last sentence).
-- **Sweep:** starts what's ready in the `list_sessions {"linked": true}` family (a card owned by another session is started here from its tile shard or issue, then that session dismisses it), lists what waits on the user with links, and offers to archive descendants that meet all six archive criteria, asking once for the whole list unless the user's own words already asked. `--dry-run` lists without acting.
+- **Sweep:** starts what's ready in the `list_sessions {"linked": true}` family (a card owned by another session is started here from its tile shard or issue, then that session dismisses it), lists what waits on the user with links, and offers to archive descendants that meet all six archive criteria (checked as `/housekeeping` Step 1 does), asking once for the whole list unless the user's own words already asked. `--dry-run` lists without acting.
 - **Choosing the streams** is `/triage`'s job: it surveys the open backlog and can hand a chosen stream to `/workstreams init`.
 
 ---
@@ -275,6 +275,19 @@ Surveys every open issue in a GitHub repo, groups them into workstreams, ranks t
 - **Rank:** flaky (label, or "flaky" or "intermittent" in the title), High priority, `bug`, `start-here`, `retro-action`, Medium, activity, age. Issues with an open closing PR are in flight and never offered as a start. Streams rank by their High/bug/flaky count, then startable issues, then recency.
 - **Report:** a summary line, a numbered stream table (`# | Workstream | Open | High / bug / flaky | In flight | First issue | Why this rank`), then each stream's top five issues; saved as `sessions/<project>/reports/YYYY-MM-DD-triage.md` in the journal.
 - **Ask:** which stream (top three as options, any number by typing), then how to start it: here, a new session, or `/workstreams init`.
+
+---
+
+### /housekeeping
+
+```
+/housekeeping [sessions [--all] | folders] [--dry-run]
+```
+
+Finds which sessions are ready to archive and which folders under `C:/Users/brown/Git` can be deleted, then asks once before acting ([dev-env#1714](https://github.com/brownm09/dev-env/issues/1714)).
+
+- **Sessions** (pinned only, or every open session with `--all`): `housekeeping.py sessions` checks criterion 1 (PRs from the session's branch and its listed PR, read over REST), 5 (a candidate: a stub with a line naming the PR added after the merge, read with the `--all --diff-filter=AM` history command from [Detail: Session archive](#detail-session-archive)), whether a child session already fails, and whether the session is busy. It marks a criterion met only when its check ran and passed; anything else comes back "needs-transcript". The skill then reads each remaining session's events for criteria 2 to 4, for each child, for PRs opened from another branch, and to confirm the stub is the session's own. Anything it can't confirm counts as unmet. Sessions missing only a stub are asked to write one. One numbered table, then one multi-select before any `archive_session`.
+- **Folders:** `housekeeping.py folders` puts each entry of the folder in one category. Never offered: a repo's main clone, a clone named in a `~/.switchyard/*.json` config, a junction or symlink, a folder any open session works in, a worktree or clone with anything to lose (uncommitted or unpushed work, stashes, worktrees of its own, or ignored files no build recreates, such as a `.env`), and anything it doesn't recognise or can't read. Offered: empty folders, `.log` files, copies of a repo with no `.git` (most of their top-level names are tracked in a main clone), worktrees with nothing to lose whose commits are on a remote branch or whose PR merged, and GitHub clones with nothing to lose after a fresh `git fetch`. Deletion goes through `housekeeping.py delete`, which checks each path again and refuses anything not offered.
 
 ---
 
@@ -1013,6 +1026,7 @@ rows stop at the scripts that existed on 2026-11-07, so a newer utility appears 
 
 | Script | Invocation | What it does |
 |--------|-----------|-------------|
+| `housekeeping.py` | `py -3 housekeeping.py sessions --list-file F [--all \| --descendants-of ID]`<br>`py -3 housekeeping.py folders --list-file F [--root DIR] [--sizes]`<br>`py -3 housekeeping.py delete --list-file F [--root DIR] PATH...` | The checks behind [`/housekeeping`](#housekeeping): which archive criteria a session meets that a script can settle, and which entries of `~/Git` can be deleted without losing work. `delete` checks each path again and refuses anything not offered. JSON on stdout; exit 1 when `delete` refused or failed a path, 2 on bad input ([dev-env#1714](https://github.com/brownm09/dev-env/issues/1714)). |
 | `routine-host-check.py` | `py -3 routine-host-check.py [--config PATH]` | Run first by every host-only routine, and as a warning by `/journal-compose`. Exits 0 when `~/.claude/machine.json` sets `routine_host` to `true`, else 1 with the reason and how to make this machine the host ([ADR-178](adr/178-two-machine-operation.md)). |
 | `routine-findings.py save` | `py -3 routine-findings.py save --routine NAME --file PATH` | Run by a routine right after each push notification. The file holds the tool's result text on its first line and the push text after it, so no text passes through shell quoting. Saves the finding to `~/.claude/routine-findings/pending/` unless the result is one of the two "Mobile push requested." forms; an empty or unrecognised result counts as not delivered. Exits 1 if it can't save. The same script's [hook mode](#userpromptsubmit) shows saved findings ([ADR-160](adr/160-routine-findings-delivery-fallback.md)). |
 | `token-report.py` | `py -3 token-report.py [--date YYYY-MM-DD] [--days N] [--project name] [--latest] [--show-subagents]`<br>`py -3 token-report.py --attribution [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--project name] [--format json]` | Generates markdown and JSON token usage reports from `~/.claude/scratch/token-sessions.jsonl`. `--attribution` instead reads session transcripts and prices each API call, to show spend by billing bucket, model, context size, idle re-caching, starting context and tool result. It prints aggregates only, at published API prices rather than what a subscription bills (dev-env#1214). |
