@@ -519,6 +519,29 @@ def test_dispatcher_crash_blocks_when_it_runs_a_gate() -> str:
     return "a PreToolUse dispatcher crash blocks when it runs a fail-closed gate, and fails open otherwise"
 
 
+def test_broken_sibling_import_blocks_when_it_runs_a_gate() -> str:
+    """Known-bad: a scripts tree whose _hookout raises on import. Before the dispatcher, the
+    auto-merge gate blocked on this alone (its own load guard); the dispatcher imports
+    _hookout first, so it must block for a gate it names, and still fail open otherwise."""
+    import shutil
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp)
+        for script in SCRIPTS.glob("*.py"):
+            shutil.copy2(script, tree / script.name)
+        (tree / "_hookout.py").write_text("raise ImportError('broken _hookout for dev-env#1180')\n",
+                                          encoding="utf-8")
+        launch = [sys.executable, str(tree / "_hook_launch.py"), str(tree / "hook-dispatch.py"), "--event", PRE]
+        gate = subprocess.run(launch + [str(tree / "pre-auto-merge-checkpoint-gate.py")], input=PAYLOAD,
+                              capture_output=True, text=True, timeout=60)
+        plain = subprocess.run(launch + [str(tree / "disk-space-check.py")], input=PAYLOAD,
+                               capture_output=True, text=True, timeout=60)
+    assert gate.returncode == 2 and "BLOCKED: pre-auto-merge-checkpoint-gate is a fail-closed gate" in gate.stderr, \
+        (gate.returncode, gate.stdout, gate.stderr)
+    assert "broken _hookout" in gate.stderr, gate.stderr
+    assert plain.returncode == 1 and "broken _hookout" in plain.stderr, (plain.returncode, plain.stderr)
+    return "a dispatcher whose _hookout import fails blocks when it names a gate; otherwise it exits 1 (fail open)"
+
+
 def main() -> int:
     tests = [
         ("exit_code mapping", test_exit_code_mapping),
@@ -552,6 +575,7 @@ def main() -> int:
         ("PreToolUse: permission decisions merge safely", test_pre_tool_permission_merge),
         ("end to end: known-bad fail-closed handlers block", test_end_to_end_fail_closed_known_bad_handlers),
         ("end to end: a dispatcher crash blocks when it runs a gate", test_dispatcher_crash_blocks_when_it_runs_a_gate),
+        ("known-bad: a broken _hookout blocks for a gate", test_broken_sibling_import_blocks_when_it_runs_a_gate),
     ]
     failed = 0
     for name, fn in tests:

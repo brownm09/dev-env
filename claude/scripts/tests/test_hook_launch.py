@@ -45,6 +45,9 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(TESTS_DIR))
 
 import _hook_launch  # noqa: E402
+from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
+
+isolate_heartbeat()  # a case names hook-dispatch.py; none may write the real ledger
 
 PY = [sys.executable]
 
@@ -130,6 +133,31 @@ def test_missing_gate_fails_open_with_loud_warning() -> str:
         msg = _system_message(out)
         assert "fail-closed gate" in msg and "NOT enforcing" in msg, msg
     return f"both gates ({len(_hook_launch.GATE_SCRIPTS)}) fail open with the NOT-enforcing warning"
+
+
+def test_missing_dispatcher_naming_a_gate_warns_like_a_gate() -> str:
+    """dev-env#1180: the gates run inside hook-dispatch.py, so a missing dispatcher takes
+    them with it. It still fails open (ADR-148), but warns every time, naming the gates."""
+    state = Path(tempfile.mkdtemp())
+    try:
+        with Fixture() as fx:
+            dispatcher = fx.root / "hook-dispatch.py"
+            gate = sorted(_hook_launch.GATE_SCRIPTS)[0]
+            with_gate = [dispatcher, "--event", "PreToolUse", fx.root / "plain-hook.py", fx.root / gate]
+            first = run(with_gate, state_dir=state)
+            second = run(with_gate, state_dir=state)
+            plain = [dispatcher, "--event", "PreToolUse", fx.root / "plain-hook.py"]
+            third = run(plain, state_dir=state)
+            fourth = run(plain, state_dir=state)
+        assert first[0] == second[0] == third[0] == fourth[0] == 0, "a missing dispatcher still fails open"
+        for out in (first[1], second[1]):
+            msg = _system_message(out)
+            assert f"fail-closed gate(s) {gate}" in msg and "NOT enforcing" in msg, msg
+        assert "fail-closed" not in _system_message(third[1]), third[1]
+        assert fourth[1].strip() == "", f"with no gate named, the usual throttle applies: {fourth[1]!r}"
+    finally:
+        shutil.rmtree(state, ignore_errors=True)
+    return "a missing dispatcher that names a gate warns on every run, naming it; one that doesn't is throttled"
 
 
 def test_no_argument_exits_zero() -> str:
@@ -405,6 +433,7 @@ def main() -> int:
     tests = [
         ("missing script -> exit 0 + systemMessage", test_missing_script_exits_zero_with_system_message),
         ("missing gate -> still fails open, loud warning", test_missing_gate_fails_open_with_loud_warning),
+        ("missing dispatcher naming a gate -> gate warning", test_missing_dispatcher_naming_a_gate_warns_like_a_gate),
         ("no argument -> exit 0", test_no_argument_exits_zero),
         ("directory -> treated as missing", test_directory_is_treated_as_missing),
         ("known-bad: bare python on a missing file exits 2", test_known_bad_direct_invocation_blocks),

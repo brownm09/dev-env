@@ -58,6 +58,14 @@ _dispatch_spec.loader.exec_module(dispatch)
 # Claude Code's timeout runs from process spawn, the dispatcher's budgets from its own
 # start, and a start costs up to about 4.3 s under AV here (ADR-151).
 DISPATCH_START_MARGIN = 10
+# A PreToolUse dispatcher carries every gate's verdict, and output goes out only after the
+# slowest handler: if Claude Code kills it at its timeout, a deny already reached is lost.
+# So it gets twice the margin, over four times that worst start (dev-env#1180).
+PRE_TOOL_START_MARGIN = 20
+
+
+def start_margin(event: str) -> int:
+    return PRE_TOOL_START_MARGIN if event == "PreToolUse" else DISPATCH_START_MARGIN
 
 # Per-hook timeout budget (seconds). See the module docstring.
 _PURE_PYTHON_BUDGET = 10
@@ -213,7 +221,7 @@ def test_every_entry_has_timeout_at_or_above_budget() -> str:
         # budgets plus the start margin (test_dispatcher_commands_are_well_formed).
         floor = min_timeout(e.script)
         if e.script == wiring.DISPATCHER_NAME:
-            floor = max(dispatch.budget_for(s[:-3]) for s in e.scripts[1:]) + DISPATCH_START_MARGIN
+            floor = max(dispatch.budget_for(s[:-3]) for s in e.scripts[1:]) + start_margin(e.event)
         t = e.timeout
         if not isinstance(t, int) or isinstance(t, bool):
             bad.append(f"{e.event}/{e.matcher}:{e.script}: timeout is {t!r}, expected an int >= {floor}")
@@ -246,9 +254,10 @@ def dispatcher_problems(entry) -> list:
         if (wiring.SCRIPTS_DIR / h).exists() and dispatch.budget_for(h[:-3]) < min_timeout(h):
             problems.append(f"{h}: dispatcher budget {dispatch.budget_for(h[:-3])}s < its floor {min_timeout(h)}s")
     if handlers:
-        need = max(dispatch.budget_for(h[:-3]) for h in handlers) + DISPATCH_START_MARGIN
+        margin = start_margin(entry.event)
+        need = max(dispatch.budget_for(h[:-3]) for h in handlers) + margin
         if not isinstance(entry.timeout, int) or entry.timeout < need:
-            problems.append(f"timeout {entry.timeout!r} < largest budget + {DISPATCH_START_MARGIN}s = {need}s")
+            problems.append(f"timeout {entry.timeout!r} < largest budget + {margin}s = {need}s")
     return problems
 
 
@@ -287,8 +296,10 @@ def test_dispatcher_check_flags_known_bad() -> str:
     pre = [d, "pre-tool-use-docker-start.py", "pre-auto-merge-checkpoint-gate.py"]
     assert dispatcher_problems(entry(pre, 190, "PreToolUse", f"{d} --event PreToolUse x.py")) == []
     assert dispatcher_problems(entry(pre, 190, "PreToolUse", f"{d} x.py")), "PreToolUse wired with no --event"
-    assert dispatcher_problems(entry(pre, 180, "PreToolUse", f"{d} --event PreToolUse x.py")), \
-        "a timeout under docker-start's 180 s budget plus the margin"
+    assert dispatcher_problems(entry(pre, 189, "PreToolUse", f"{d} --event PreToolUse x.py")), \
+        "a timeout under docker-start's 170 s budget plus the 20 s PreToolUse margin"
+    assert dispatcher_problems(entry(pre, 180, "PostToolUse", f"{d} x.py")) == [], \
+        "other events keep the 10 s margin"
     assert LAUNCHED_COMMAND_RE.match(
         f"pyw -3 {wiring.LAUNCHER_PATH} {wiring.SCRIPTS_PREFIX}{d} --event PreToolUse {wiring.SCRIPTS_PREFIX}a.py"
     ), "--event PreToolUse is a known event"

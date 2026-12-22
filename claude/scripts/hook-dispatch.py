@@ -79,9 +79,54 @@ import threading
 import time
 from pathlib import Path
 
-import _hook_launch
-import _hookout
-import _hookutil
+import _hook_launch  # standard library only, like the launcher it is the source of
+
+# Handlers that fail closed (ADR-083, ADR-096; dev-env#1180): if one crashes past its own
+# guard, misses its budget or is missing, the dispatcher blocks instead of warning. Every
+# other handler fails open. Names are script stems, like BUDGET_SECONDS; the set is the
+# launcher's, so the two cannot drift. It is defined before the imports below so that a
+# failure in them can still block for a gate (see the try at the end of this block).
+FAIL_CLOSED = frozenset(Path(name).stem for name in _hook_launch.GATE_SCRIPTS)
+PRE_TOOL_EVENT = "PreToolUse"
+
+
+def fail_closed_block(name: str, what: str) -> str:
+    """The block text for a fail-closed handler whose verdict could not be read (dev-env#1180)."""
+    return (
+        f"[hook-dispatch] BLOCKED: {name} is a fail-closed gate (ADR-083, ADR-096) and it {what}, "
+        "so this call is blocked rather than let through unchecked (ADR-151 Amendment 2). "
+        f"If it keeps happening, check that {name} exists in {Path(__file__).parent.as_posix()} and "
+        "imports cleanly, from your own terminal if every Bash call is blocked."
+    )
+
+
+def gates_in(argv: list) -> list:
+    """The fail-closed handlers a PreToolUse dispatcher command names, for its own crash guards."""
+    if argv[:2] != ["--event", PRE_TOOL_EVENT]:
+        return []
+    return sorted({Path(a).stem for a in argv[2:]} & FAIL_CLOSED)
+
+
+def block_for_gates(gates: list, exc: BaseException) -> None:
+    """A fail-closed gate never ran because the dispatcher crashed or could not load: block the
+    call (ADR-151 Amendment 2). Standard library only, since _hookout may be what failed."""
+    try:
+        what = f"could not run because the dispatcher crashed ({type(exc).__name__}: {exc})"
+        text = fail_closed_block(", ".join(gates), what)
+        sys.__stderr__.write(text.encode("ascii", "backslashreplace").decode("ascii") + "\n")
+        sys.__stderr__.flush()
+    except Exception:  # noqa: BLE001
+        pass
+    sys.exit(2)
+
+
+try:
+    import _hookout
+    import _hookutil
+except Exception as _import_error:  # noqa: BLE001 -- a gate named here must not pass unchecked
+    if gates_in(sys.argv[1:]):
+        block_for_gates(gates_in(sys.argv[1:]), _import_error)
+    raise
 
 DISPATCH_NAME = "hook-dispatch"
 
@@ -119,32 +164,26 @@ BUDGET_SECONDS = {
     "pre-merge-message-check": 30,
     "pre-merge-branch-check": 30,
     "pre-merge-findings-gate": 30,
-    "pre-auto-merge-checkpoint-gate": 30,  # fail-closed: 2 x (7.6 + 0.8) s = 17 s, under its 30 s floor
+    "pre-auto-merge-checkpoint-gate": 30,  # fail-closed: 2 x roundup5(7.6 + 0.8) = 20 s, under its 30 s floor
     "pre-merge-numbering-check": 30,
     "pre-tool-use-canonical-mutate-guard": 30,  # worst 21.8 + 0.8 s = 25 s
     "pre-tool-use-journal-draft-worktree-guard": 30,
     "pre-tool-use-journal-shell-write-guard": 10,  # worst 7.4 + 0.8 s
     "pre-tool-use-shell-content-write-guard": 10,  # worst 7.4 + 0.8 s
-    "pre-tool-use-journal-compose-force-guard": 20,  # fail-closed: 2 x (7.5 + 1.0) s = 17 s
+    "pre-tool-use-journal-compose-force-guard": 20,  # fail-closed: 2 x roundup5(7.5 + 1.0) = 20 s
     "disk-space-check": 30,  # worst 22.4 + 0.7 s = 25 s
     "pre-bash-drift-check": 30,
     # The ledger's worst is 117 s, but its own wait is bounded at 150 s plus a 15 s last probe.
-    "pre-tool-use-docker-start": 180,
+    # 170, not its old 180: with the dispatcher's 190 s timeout that leaves 20 s, over four
+    # times the slowest dispatcher start measured (4.3 s), so the dispatcher answers before
+    # Claude Code kills it and a deny other handlers already reached is not lost.
+    "pre-tool-use-docker-start": 170,
     "pre-tool-use-scratch-rm-allow": 10,  # worst 7.4 + 1.0 s
 }
-
-# Handlers that fail closed (ADR-083, ADR-096; dev-env#1180): if one crashes past its own
-# guard, misses its budget or is missing, the dispatcher blocks instead of warning. Every
-# other handler fails open. Names are script stems, like BUDGET_SECONDS.
-FAIL_CLOSED = frozenset({
-    "pre-auto-merge-checkpoint-gate",
-    "pre-tool-use-journal-compose-force-guard",
-})
 
 # The events this combines output for (dev-env#1179, dev-env#1180). PostToolUse is the default.
 DEFAULT_EVENT = "PostToolUse"
 CONTEXT_EVENTS = ("UserPromptSubmit", "Stop")
-PRE_TOOL_EVENT = "PreToolUse"
 EVENTS = CONTEXT_EVENTS + (PRE_TOOL_EVENT,)
 # PreToolUse permission decisions, most restrictive first: Claude Code lets a deny outrank an
 # ask and either outrank an allow when separate hooks disagree (hooks reference, "PreToolUse
@@ -302,16 +341,6 @@ def read_output(run: HandlerRun, event: str = DEFAULT_EVENT) -> tuple:
         dropped += [f"hookSpecificOutput.{k}" for k in sorted(set(specific) - {"hookEventName", "additionalContext"})]
     warning = f"[hook-dispatch] {run.name} output keys not carried: {', '.join(dropped)}" if dropped else None
     return block, _text(data.get("systemMessage")), context, warning
-
-
-def fail_closed_block(name: str, what: str) -> str:
-    """The block text for a fail-closed handler whose verdict could not be read (dev-env#1180)."""
-    return (
-        f"[hook-dispatch] BLOCKED: {name} is a fail-closed gate (ADR-083, ADR-096) and it {what}, "
-        "so this call is blocked rather than let through unchecked (ADR-151 Amendment 2). "
-        f"If it keeps happening, check that {name} exists in {Path(__file__).parent.as_posix()} and "
-        "imports cleanly, from your own terminal if every Bash call is blocked."
-    )
 
 
 def _read_pre_tool(run: HandlerRun, data: dict, block, no_reason: str) -> tuple:
@@ -483,25 +512,6 @@ def main() -> None:
         _hookutil.record_duration(DISPATCH_NAME, int((time.monotonic() - start) * 1000))
         os._exit(code)
     sys.exit(code)
-
-
-def gates_in(argv: list) -> list:
-    """The fail-closed handlers a PreToolUse dispatcher command names, for its own crash guard."""
-    if argv[:2] != ["--event", PRE_TOOL_EVENT]:
-        return []
-    return sorted({Path(a).stem for a in argv[2:]} & FAIL_CLOSED)
-
-
-def block_for_gates(gates: list, exc: BaseException) -> None:
-    """A fail-closed gate never ran because the dispatcher crashed: block the call (ADR-151
-    Amendment 2). The dispatcher's own guard otherwise fails open."""
-    try:
-        what = f"could not run because the dispatcher crashed ({type(exc).__name__}: {exc})"
-        sys.__stderr__.write(_hookout.ascii_sanitize(fail_closed_block(", ".join(gates), what)) + "\n")
-        sys.__stderr__.flush()
-    except Exception:  # noqa: BLE001
-        pass
-    sys.exit(2)
 
 
 if __name__ == "__main__":
