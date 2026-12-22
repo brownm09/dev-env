@@ -664,7 +664,7 @@ def sessions_text(sessions):
         lines.append(f"     Session: [{s['title']}]({s['link']})  {s['cwd']}")
         for q in s["questions"]:
             lines.append(f"     {q['header'] + ': ' if q['header'] else ''}{q['question']}"
-                         f"{' (choose any)' if q['multiSelect'] else ''}")
+                         f"{' (choose one or more)' if q['multiSelect'] else ''}")
             lines += [f"       - {o['label']}{': ' + o['description'] if o['description'] else ''}"
                       for o in q["options"]]
     if not sessions["entries"]:
@@ -875,7 +875,7 @@ def _nav(q, current):
     sy_label = f"Switchyard waits ({len(q.waits['entries'])})"
     sy_link = (f"<strong>{_e(sy_label)} (current)</strong>" if current == "switchyard"
                else f'<a href="/{q.token}/switchyard">{_e(sy_label)}</a>')
-    se_label = f"Waiting sessions ({len(q.sessions['entries'])})"
+    se_label = f"Claude sessions waiting ({len(q.sessions['entries'])})"
     se_link = (f"<strong>{_e(se_label)} (current)</strong>" if current == "sessions"
                else f'<a href="/{q.token}/sessions">{_e(se_label)}</a>')
     return f'<nav aria-label="Sign-off queue">Sign-off queue: {" ".join(links)} · {sy_link} · {se_link}</nav>'
@@ -1136,11 +1136,11 @@ def sessions_html(sessions):
     for i, s in enumerate(sessions["entries"], 1):
         parts = [f"<h2>{i}. {_e(s['title'])}</h2>",
                  f'<p class="state">Asked {_e(s["askedAt"])} · {_e(s["cwd"])}</p>',
-                 f"<p>Session link, for a message in the Claude app: <code>[{_e(s['title'])}]({_e(s['link'])})</code></p>"]
+                 f"<p>Session link, to paste whole, brackets included, into a message in the Claude app: <code>[{_e(s['title'])}]({_e(s['link'])})</code></p>"]
         for q in s["questions"]:
             head = f"<strong>{_e(q['header'])}:</strong> " if q["header"] else ""
             parts.append(f'<p class="question">{head}{_e(q["question"])}'
-                         f'{" (choose any)" if q["multiSelect"] else ""}</p>')
+                         f'{" (choose one or more)" if q["multiSelect"] else ""}</p>')
             opts = "".join(f"<li><strong>{_e(o['label'])}</strong>"
                            f"{': ' + _e(o['description']) if o['description'] else ''}</li>" for o in q["options"])
             if opts:
@@ -1155,7 +1155,8 @@ def sessions_html(sessions):
 
 def render_sessions(q):
     intro = ('<p class="what">Not sign-offs: each session waits on a question it asked you. Answer it '
-             'in that session: find it by name in the Claude app\'s sidebar. This page answers nothing.</p>')
+             'in that session: find it by name in the Claude app\'s sidebar. Its questions and options, '
+             'a "(Recommended)" included, are the session\'s own words. This page answers nothing.</p>')
     return _page("Waiting sessions", _nav(q, "sessions") + "<h1>Claude sessions waiting on you</h1>",
                  intro + sessions_html(q.sessions))
 

@@ -431,7 +431,7 @@ export const register: Register = on => {
         <Box flexDirection="column">
           {head}
           <Text bold>Claude sessions waiting on you</Text>
-          <Text>Not sign-offs: each session waits on a question it asked you. Answer it in that session: find it by name in the sidebar. This pane answers nothing.</Text>
+          <Text>Not sign-offs: each session waits on a question it asked you. Answer it in that session: find it by name in the sidebar. Its questions and options are the session's own words. This pane answers nothing.</Text>
           {(asking?.entries ?? []).map((s, n) => (
             <Box key={`session-${n}`} flexDirection="column">
               <Text bold>{n + 1}. {s.title}</Text>
@@ -440,7 +440,7 @@ export const register: Register = on => {
               <Text dimColor>Session link: [{s.title}]({s.link}) · asked {s.askedAt} · {s.cwd}</Text>
               {s.questions.map((q, k) => (
                 <Box key={`q-${n}-${k}`} flexDirection="column">
-                  <Text>{q.header ? `${q.header}: ` : ''}{q.question}{q.multiSelect ? ' (choose any)' : ''}</Text>
+                  <Text>{q.header ? `${q.header}: ` : ''}{q.question}{q.multiSelect ? ' (choose one or more)' : ''}</Text>
                   {q.options.map((o, j) => (
                     <Text key={`o-${n}-${k}-${j}`}>  - {o.label}{o.description ? `: ${o.description}` : ''}</Text>
                   ))}

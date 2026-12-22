@@ -1655,8 +1655,8 @@ class WaitingSessions(unittest.TestCase):
         self.assertIn(f"<code>[dev-env#1655: waiting sessions](#{HOST_A})</code>", page)
         self.assertIn("<li><strong>Merge now (Recommended)</strong>: CI passed on the last commit</li>", page)
         self.assertNotIn("<form", page)  # nothing on it acts
-        self.assertIn("<strong>Waiting sessions (1) (current)</strong>", page)
-        self.assertIn('<a href="/s3cret/sessions">Waiting sessions (1)</a>', sq.render_item(q, 0))
+        self.assertIn("<strong>Claude sessions waiting (1) (current)</strong>", page)
+        self.assertIn('<a href="/s3cret/sessions">Claude sessions waiting (1)</a>', sq.render_item(q, 0))
         for i in range(len(items)):
             q.done[i] = ("Held", ["nothing written"], items[i]["url"])
         self.assertIn('<a href="/s3cret/sessions">see which, and their questions</a>', sq.render_summary(q))
