@@ -1,11 +1,11 @@
 {
-  "comment": "Machine-local installs every dev-env machine needs (dev-env#1397). One entry per claude/scripts/register-*.ps1. _machine_installs.py reads this file for dev-env-doctor.py, setup.sh and the daily drift nudge; test_machine_installs.py fails when a register script has no entry. A machine opts out of one with \"skip_installs\": [\"<name>\"] in ~/.claude/machine.json.",
+  "comment": "Machine-local installs every dev-env machine needs (dev-env#1397). One entry per claude/scripts/register-*.ps1. _machine_installs.py reads this file for dev-env-doctor.py, setup.sh and the daily drift nudge; test_machine_installs.py fails when a register script has no entry. A machine opts out of one with \"skip_installs\": [\"<name>\"] in ~/.claude/machine.json. A task's time_limit_minutes is the -ExecutionTimeLimit its register script sets (0 for none); the doctor reports a registered task with another limit, and test_machine_installs.py fails when the two files disagree (dev-env#1696).",
   "installs": [
     {
       "name": "auto-resume",
       "register": "register-auto-resume.ps1",
       "tasks": [
-        {"name": "ClaudeAutoResumeLauncher", "script": "auto-resume-launcher.py"}
+        {"name": "ClaudeAutoResumeLauncher", "script": "auto-resume-launcher.py", "time_limit_minutes": 10}
       ],
       "config": "auto-resume.json",
       "outside_app": false,
@@ -15,8 +15,8 @@
       "name": "docker-watchdog",
       "register": "register-docker-watchdog.ps1",
       "tasks": [
-        {"name": "ClaudeDockerWatchdog", "script": "docker-watchdog.py"},
-        {"name": "ClaudeDockerStart", "script": "docker-watchdog.py"}
+        {"name": "ClaudeDockerWatchdog", "script": "docker-watchdog.py", "time_limit_minutes": 10},
+        {"name": "ClaudeDockerStart", "script": "docker-watchdog.py", "time_limit_minutes": 30}
       ],
       "outside_app": false,
       "why": "starts Docker Desktop outside the app's process tree and stops it when sessions are done (ADR-158)"
@@ -25,7 +25,7 @@
       "name": "window-flash-monitor",
       "register": "register-window-flash-monitor.ps1",
       "tasks": [
-        {"name": "ClaudeWindowFlashMonitor", "script": "window-flash-monitor.py"}
+        {"name": "ClaudeWindowFlashMonitor", "script": "window-flash-monitor.py", "time_limit_minutes": 0}
       ],
       "outside_app": false,
       "why": "records console-window flashes (ADR-155)"
@@ -34,7 +34,7 @@
       "name": "deploy-approval-notifier",
       "register": "register-deploy-approval-notifier.ps1",
       "tasks": [
-        {"name": "ClaudeDeployApprovalNotifier", "script": "deploy-approval-notifier.py"}
+        {"name": "ClaudeDeployApprovalNotifier", "script": "deploy-approval-notifier.py", "time_limit_minutes": 5}
       ],
       "outside_app": true,
       "why": "shows a toast for each production deploy waiting on your approval (ADR-163)"

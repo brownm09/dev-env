@@ -10,8 +10,10 @@ remember on each machine, and on LETHEON three of four had never been run. The m
 every installer, and this module answers the question for one machine:
 
 - `evaluate()` is the pure decision. Each install is `ok`, a `problem` (a task missing, disabled,
-  or running a script other than the junctioned `~/.claude/scripts/<script>`, or its config file
-  missing or unreadable), `skipped` (named in `skip_installs` in ~/.claude/machine.json, or its
+  or running a script other than the junctioned `~/.claude/scripts/<script>`, a time limit other
+  than the manifest's `time_limit_minutes` (dev-env#1696: a register script's new setting reaches
+  a machine only when the script runs again there), or its config file missing or unreadable),
+  `skipped` (named in `skip_installs` in ~/.claude/machine.json, or its
   config file has `"enabled": false`, which is how a register script's `-Unregister` turns it
   off: both are deliberate) or `unknown` (a task couldn't be read, which is never reported as
   missing).
@@ -60,6 +62,7 @@ class TaskInfo(NamedTuple):
     enabled: bool
     command: str
     arguments: str
+    time_limit: str = ""  # Settings.ExecutionTimeLimit, an ISO 8601 duration such as "PT30M"
 
 
 class TaskState(NamedTuple):
@@ -92,6 +95,10 @@ def load_manifest(path: Path = MANIFEST) -> list[dict]:
                 and isinstance(tasks, list) and tasks
                 and all(isinstance(t, dict) and t.get("name") and t.get("script") for t in tasks)):
             raise ManifestError(f"{path} has an entry without a name, register script and tasks: {entry!r}")
+        for t in tasks:
+            limit = t.get("time_limit_minutes", 0)
+            if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+                raise ManifestError(f"{path}: {t['name']} has a time_limit_minutes that isn't a whole number of minutes: {limit!r}")
     return installs
 
 
@@ -142,7 +149,8 @@ def query_script(names: Iterable[str]) -> str:
         "try { $t = $folder.GetTask($n); "
         "$exec = @($t.Definition.Actions | Where-Object { $_.Type -eq 0 })[0]; "
         "[pscustomobject]@{ name = $n; found = $true; enabled = [bool]$t.Enabled; "
-        "command = [string]$exec.Path; arguments = [string]$exec.Arguments } } "
+        "command = [string]$exec.Path; arguments = [string]$exec.Arguments; "
+        "time_limit = [string]$t.Definition.Settings.ExecutionTimeLimit } } "
         "catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "
         "[pscustomobject]@{ name = $n; found = $false; hresult = $e.HResult; error = $e.Message } } }); "
         "$json = ConvertTo-Json -InputObject $rows -Compress; "
@@ -173,7 +181,8 @@ def parse_query_output(names: list[str], stdout: str) -> dict[str, TaskState]:
             continue
         if row.get("found") is True:
             if row.get("command"):
-                info = TaskInfo(bool(row.get("enabled")), row["command"], row.get("arguments") or "")
+                info = TaskInfo(bool(row.get("enabled")), row["command"], row.get("arguments") or "",
+                                row.get("time_limit") or "")
                 states[name] = TaskState(True, info, "")
             else:
                 states[name] = TaskState(None, None, "it has no program to run")
@@ -219,6 +228,23 @@ def _same_file(a: str | Path, b: str | Path) -> bool:
         return os.path.normcase(os.path.normpath(os.path.realpath(str(p))))
 
     return norm(a) == norm(b)
+
+
+_DURATION = re.compile(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?")
+
+
+def duration_minutes(text: str) -> float | None:
+    """Minutes in a Task Scheduler ExecutionTimeLimit ("PT30M", "PT1H", "P3D", "PT0S" for no
+    limit), or None when it isn't one."""
+    m = _DURATION.fullmatch(text or "")
+    if not m or text in ("P", "PT") or text.endswith("T"):
+        return None
+    days, hours, minutes, seconds = (int(g or 0) for g in m.groups())
+    return days * 1440 + hours * 60 + minutes + seconds / 60
+
+
+def _limit_words(minutes: float) -> str:
+    return "no time limit" if minutes == 0 else f"a {minutes:g}-minute time limit"
 
 
 # ------------------------------------------------------------------ the decision
@@ -283,6 +309,16 @@ def evaluate(
                     )
                 elif not state.info.enabled:
                     problems.append(f"{task['name']} is disabled")
+                elif "time_limit_minutes" in task:
+                    want = task["time_limit_minutes"]
+                    have = duration_minutes(state.info.time_limit)
+                    if have is None:
+                        unknown.append(f"{task['name']}: its time limit {state.info.time_limit!r} could not be read")
+                    elif have != want:
+                        problems.append(
+                            f"{task['name']} has {_limit_words(have)}, but {entry['register']} sets "
+                            f"{_limit_words(want)}"
+                        )
         if config:
             cstate = configs.get(config, "unreadable")
             if cstate == "missing":

@@ -16,6 +16,7 @@ missing name containing a quote.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -78,6 +79,20 @@ class TestManifestParity(unittest.TestCase):
         names = [e["name"] for e in mi.load_manifest(MANIFEST)]
         self.assertEqual(len(names), len(set(names)))
 
+    def test_time_limits_match_the_register_scripts(self):
+        # dev-env#1696: the doctor compares a registered task's limit with the manifest's, so the
+        # manifest must say what the register script sets. Compared as a sorted list per script:
+        # register-docker-watchdog.ps1 sets 10 and 30 for its two tasks.
+        limit = re.compile(r"-ExecutionTimeLimit\s*\(\s*(?:New-TimeSpan\s+-Minutes\s+(\d+)|\[TimeSpan\]::Zero)\s*\)", re.IGNORECASE)
+        for entry in mi.load_manifest(MANIFEST):
+            with self.subTest(entry["register"]):
+                text = (SCRIPTS / entry["register"]).read_text(encoding="utf-8")
+                in_script = sorted(int(m or 0) for m in limit.findall(text))
+                self.assertTrue(in_script, f"found no -ExecutionTimeLimit in {entry['register']} -- the check would pass vacuously")
+                in_manifest = sorted(t.get("time_limit_minutes", -1) for t in entry["tasks"])
+                self.assertEqual(in_script, in_manifest,
+                                 f"time_limit_minutes in claude/machine-installs.json must match {entry['register']}")
+
 
 class TestLoadManifest(unittest.TestCase):
     def _write(self, text: str) -> Path:
@@ -92,6 +107,8 @@ class TestLoadManifest(unittest.TestCase):
             "no installs": self._write('{"installs": []}'),
             "entry with no tasks": self._write('{"installs": [{"name": "x", "register": "r.ps1", "tasks": []}]}'),
             "task with no script": self._write('{"installs": [{"name": "x", "register": "r.ps1", "tasks": [{"name": "T"}]}]}'),
+            "time limit as text": self._write('{"installs": [{"name": "x", "register": "r.ps1", "tasks": [{"name": "T", "script": "a.py", "time_limit_minutes": "30"}]}]}'),
+            "negative time limit": self._write('{"installs": [{"name": "x", "register": "r.ps1", "tasks": [{"name": "T", "script": "a.py", "time_limit_minutes": -1}]}]}'),
         }
         for label, path in cases.items():
             with self.subTest(label), self.assertRaises(mi.ManifestError):
@@ -105,6 +122,13 @@ class TestParseQueryOutput(unittest.TestCase):
     def test_found_with_action_and_enabled(self):
         state = self.parse([row("T", r'-3 "C:\x\a.py" --tick', enabled=False)])["T"]
         self.assertEqual(state, mi.TaskState(True, mi.TaskInfo(False, "pyw.exe", r'-3 "C:\x\a.py" --tick'), ""))
+
+    def test_time_limit_is_carried(self):
+        self.assertEqual(self.parse([dict(row("T"), time_limit="PT30M")])["T"].info.time_limit, "PT30M")
+        self.assertEqual(self.parse([row("T")])["T"].info.time_limit, "")
+
+    def test_query_reads_the_time_limit(self):
+        self.assertIn("Settings.ExecutionTimeLimit", mi.query_script(["T"]))
 
     def test_only_not_found_is_missing(self):
         missing = self.parse([{"name": "T", "found": False, "hresult": mi.TASK_NOT_FOUND, "error": "The system cannot find the file specified."}])["T"]
@@ -224,6 +248,56 @@ class TestEvaluate(unittest.TestCase):
     def test_outside_app_fix_says_where_to_run_it(self):
         f = self._one(mi.TaskState(False, None, "not registered"), entry=OUTSIDE)
         self.assertIn("not a Claude desktop session", f.fix)
+
+
+class TestTimeLimit(unittest.TestCase):
+    """dev-env#1696: a register script's new limit reaches a machine only when it runs there."""
+
+    START = {
+        "name": "docker-watchdog",
+        "register": "register-docker-watchdog.ps1",
+        "tasks": [{"name": "ClaudeDockerStart", "script": "docker-watchdog.py", "time_limit_minutes": 30}],
+    }
+
+    def _one(self, time_limit, entry=START):
+        info = mi.TaskInfo(True, "pyw.exe", f'-3 "{SCRIPTS_DIR / "docker-watchdog.py"}" --start', time_limit)
+        tasks = {t["name"]: mi.TaskState(True, info, "") for t in entry["tasks"]}
+        return mi.evaluate([entry], tasks, set(), {}, SCRIPTS_DIR)[0]
+
+    def test_a_10_minute_task_against_a_30_minute_script_is_a_problem_with_its_fix(self):
+        f = self._one("PT10M")
+        self.assertEqual(f.status, mi.PROBLEM)
+        self.assertIn("ClaudeDockerStart has a 10-minute time limit", f.detail)
+        self.assertIn("register-docker-watchdog.ps1 sets a 30-minute time limit", f.detail)
+        self.assertIn(str(SCRIPTS_DIR / "register-docker-watchdog.ps1"), f.fix)
+
+    def test_a_matching_limit_is_ok_however_it_is_written(self):
+        for text in ("PT30M", "PT0H30M", "PT1800S"):
+            with self.subTest(text):
+                self.assertEqual(self._one(text).status, mi.OK)
+
+    def test_no_limit_in_the_manifest_is_not_compared(self):
+        entry = dict(self.START, tasks=[{"name": "ClaudeDockerStart", "script": "docker-watchdog.py"}])
+        self.assertEqual(self._one("PT10M", entry).status, mi.OK)
+
+    def test_zero_means_no_limit(self):
+        entry = dict(self.START, tasks=[dict(self.START["tasks"][0], time_limit_minutes=0)])
+        self.assertEqual(self._one("PT0S", entry).status, mi.OK)
+        f = self._one("PT72H", entry)
+        self.assertEqual(f.status, mi.PROBLEM)
+        self.assertIn("sets no time limit", f.detail)
+
+    def test_an_unreadable_limit_is_unknown_not_a_problem(self):
+        for text in ("", "30 minutes", "PT"):
+            with self.subTest(text):
+                self.assertEqual(self._one(text).status, mi.UNKNOWN)
+
+    def test_duration_minutes(self):
+        cases = {"PT30M": 30, "PT1H": 60, "P3D": 4320, "PT0S": 0, "P1DT2H3M": 1563, "PT90S": 1.5,
+                 "": None, "P": None, "PT": None, "P1DT": None, "30": None, "PT5m": None}
+        for text, want in cases.items():
+            with self.subTest(text):
+                self.assertEqual(mi.duration_minutes(text), want)
 
 
 class TestCheck(unittest.TestCase):
