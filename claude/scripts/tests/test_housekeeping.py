@@ -239,6 +239,22 @@ class FoldersTest(unittest.TestCase):
         self.assertFalse(results["r"]["deleted"])
         self.assertTrue((self.root / "r" / ".git").exists())
 
+    def test_delete_removes_junction_not_its_target(self):
+        # npm workspaces link packages with junctions; deleting a copy must not follow one.
+        target = Path(self.tmp.name) / "linked-package"
+        target.mkdir()
+        (target / "keep.txt").write_text("x", encoding="utf-8")
+        link = self.root / "r-copy" / "node_modules" / "pkg"
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+        else:
+            link.symlink_to(target, target_is_directory=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = hk.main(["delete", "--root", str(self.root), str(self.root / "r-copy")])
+        self.assertEqual(rc, 0)
+        self.assertFalse((self.root / "r-copy").exists())
+        self.assertTrue((target / "keep.txt").exists())
+
     def test_delete_refuses_path_outside_root(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

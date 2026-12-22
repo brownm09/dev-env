@@ -2,7 +2,7 @@
 name: housekeeping
 description: Find which Claude Code sessions are ready to archive under the six archive criteria (pinned sessions first, or all with --all), and which folders under ~/Git can be deleted without losing work. Prints a numbered table for each, then asks one multi-select before archiving or deleting anything. Invoke as /housekeeping [sessions [--all] | folders] [--dry-run].
 argument-hint: "[sessions [--all] | folders] [--dry-run]"
-allowed-tools: Bash Read Write Grep AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__send_message mcp__ccd_session_mgmt__archive_session
+allowed-tools: Bash Read Write Grep AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__send_message mcp__ccd_session_mgmt__archive_session mcp__ccd_sidebar__set_pinned
 ---
 
 Checking sessions against the archive criteria, and clearing leftover folders out of ~/Git, were
@@ -70,7 +70,10 @@ manager's family.
 6. **Ask once:** a multi-select `AskUserQuestion` listing the ready sessions (four options per
    question at most, so split into consecutive questions in the same call). If the user's own
    words in this session already asked to archive ready sessions, quote them and skip the ask.
-7. **Archive** only the ticked sessions with `archive_session`, and say which. Skip on `--dry-run`.
+7. **Archive** only the ticked sessions with `archive_session`, and say which. The app refuses to
+   archive a pinned session, so unpin each ticked pinned session first (`ccd_sidebar` `set_pinned`
+   with `pinned: false`); the user's tick covers that. Report any side sessions the app archived
+   with it and any worktree it kept. Skip on `--dry-run`.
 
 ## Step 2 — Folders
 

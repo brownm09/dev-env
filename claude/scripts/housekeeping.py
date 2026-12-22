@@ -398,6 +398,14 @@ def cmd_folders(args) -> int:
 
 
 def _force_remove(func, path, _exc):
+    """rmtree error handler. A junction whose target can't be reached (an npm workspace link,
+    WinError 1920) is removed as a link: rmdir deletes the junction itself, never its target.
+    Anything else is retried after clearing the read-only bit."""
+    try:
+        os.rmdir(path)
+        return
+    except OSError:
+        pass
     os.chmod(path, stat.S_IWRITE)
     func(path)
 
@@ -409,7 +417,9 @@ def long_path(p: Path) -> str:
 
 def cmd_delete(args) -> int:
     root = Path(args.root)
-    live = live_session_cwds(args.list_file)
+    # One fresh scan for the whole call: classifying an entry needs the whole root (which entries
+    # are main clones), and a scan per path costs a minute each on a large ~/Git.
+    current = {norm(r["path"]): r for r in scan(root, live_session_cwds(args.list_file), sizes=False)}
     results, failed = [], False
     for raw in args.paths:
         p = Path(raw)
@@ -417,7 +427,7 @@ def cmd_delete(args) -> int:
             results.append({"path": raw, "deleted": False, "why": "not inside --root"})
             failed = True
             continue
-        rows = scan_one(p, root, live)
+        rows = current.get(norm(p), {"offer": False, "why": "not an entry of --root"})
         if not rows["offer"]:
             results.append({"path": raw, "deleted": False, "why": "refused: " + rows.get("why", "")})
             failed = True
@@ -439,13 +449,6 @@ def cmd_delete(args) -> int:
     json.dump(results, sys.stdout, indent=1)
     print()
     return 1 if failed else 0
-
-
-def scan_one(p: Path, root: Path, live: list[str]) -> dict:
-    for row in scan(root, live, sizes=False):
-        if norm(row["path"]) == norm(p):
-            return row
-    return {"offer": False, "why": "not found under --root"}
 
 
 def load_list(path: str) -> list[dict]:
