@@ -271,7 +271,7 @@ The protocol for a long-running **manager session** that drives several workstre
 Surveys every open issue in a GitHub repo, groups them into workstreams, ranks them, and asks which stream to start ([ADR-181](adr/181-triage-skill.md), [dev-env#1713](https://github.com/brownm09/dev-env/issues/1713)). Works in any repo with a GitHub remote; read-only on GitHub.
 
 - **Fetch:** one paginated `gh api graphql` query, shaped by `gh --jq` into one tab-separated line per issue (board `Impact` or `Priority`, open closing PRs, labels, dates, activity, title, 200-character body excerpt) in `~/.claude/scratch/`. Without board access it falls back to labels and activity and says so.
-- **Group:** component first, theme second, at most `--max-streams` (default 10) streams, every issue in exactly one, checked against the fetched list before reporting.
+- **Group:** component first, theme second, at most `--max-streams` (default 12) streams, every issue in exactly one, checked against the fetched list before reporting.
 - **Rank:** flaky (label, or "flaky" or "intermittent" in the title), High priority, `bug`, `start-here`, `retro-action`, Medium, activity, age. Issues with an open closing PR are in flight and never offered as a start. Streams rank by their High/bug/flaky count, then startable issues, then recency.
 - **Report:** a summary line, a numbered stream table (`# | Workstream | Open | High / bug / flaky | In flight | First issue | Why this rank`), then each stream's top five issues; saved as `sessions/<project>/reports/YYYY-MM-DD-triage.md` in the journal.
 - **Ask:** which stream (top three as options, any number by typing), then how to start it: here, a new session, or `/workstreams init`.

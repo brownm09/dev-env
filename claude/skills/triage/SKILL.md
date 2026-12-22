@@ -2,7 +2,7 @@
 name: triage
 description: Survey every open issue in a GitHub repo, group them into workstreams by component and theme (each issue in exactly one), rank the issues in each stream and the streams themselves, print one fixed report and save it as a journal report, then ask which workstream to start and how (here, in a new session, or through /workstreams init). Read-only on GitHub. Works in any repo with a GitHub remote. Invoke as /triage [--repo <owner/name>] [--label <name>] [--max-streams N].
 argument-hint: "[--repo <owner/name>] [--label <name>] [--max-streams N]"
-allowed-tools: Bash Read Write Grep Glob AskUserQuestion ToolSearch
+allowed-tools: Bash Read Write Grep Glob AskUserQuestion ToolSearch Skill mcp__ccd_session__start_session
 ---
 
 Choosing the next thing to work on means reading the whole backlog, and the backlog only grows.
@@ -18,12 +18,16 @@ a scratch file and the journal report (Step 5).
 |---|---|---|---|
 | 1 | `--repo <owner/name>` | `gh repo view --json nameWithOwner --jq .nameWithOwner` in the current folder | Repo to triage |
 | 2 | `--label <name>` | none | Only issues carrying this label |
-| 3 | `--max-streams N` | 10 | Upper bound on streams; aim for 4 to N |
+| 3 | `--max-streams N` | 12 | Upper bound on streams; aim for 4 to N |
 
 ## Step 1 — Fetch every open issue in one query
 
 Resolve the repo. If `gh repo view` fails (no GitHub remote), stop and say "/triage needs a GitHub
-repo: pass --repo <owner/name>." Split it into `OWNER` and `NAME`. Pick a scratch file named for this
+repo: pass --repo <owner/name>." Split it into `OWNER` and `NAME`. Note the repo's local clone: the
+current folder when it is that repo, else `~/Git/<NAME>` if it exists, else "no local clone". Steps
+2, 5 and 7 need it. Read the repo's `CLAUDE.md` (`.claude/CLAUDE.md` first, then the root one) and
+`README.md` from that clone, or, with no clone, over the API:
+`gh api "repos/$OWNER/$NAME/contents/<path>" -H "Accept: application/vnd.github.raw"`. Pick a scratch file named for this
 session (global *Scratch directory* rule): `OUT=~/.claude/scratch/<worktree-or-tag>_triage_issues.tsv`.
 
 One paginated GraphQL query returns everything, one tab-separated line per issue: number, board
@@ -46,37 +50,43 @@ gh api graphql --paginate -F owner="$OWNER" -F name="$NAME" -f query='query($own
 When the second column is `-` on every line (the fallback ran, or the repo has no board), say above
 the report: "No project-board priority found; ranked from labels and activity."
 
-With `--label`, keep only issues carrying exactly that label:
+With `--label`, keep only issues carrying exactly that label, in a separate file so the full list
+stays for a later run without the filter, then use the filtered file as `$OUT` from here on:
 
 ```bash
-awk -F'\t' -v L="<label>" '{n=split($4,a,","); for(i=1;i<=n;i++) if(a[i]==L){print; next}}' "$OUT" > "$OUT.label" && mv "$OUT.label" "$OUT"
+OUT_FULL="$OUT"; OUT="${OUT_FULL%.tsv}_<label>.tsv"
+awk -F'\t' -v L="<label>" '{n=split($4,a,","); for(i=1;i<=n;i++) if(a[i]==L){print; next}}' "$OUT_FULL" > "$OUT"
 ```
 
-Zero issues: say so and stop.
+Zero issues: say so, name the labels the open issues do carry
+(`cut -f4 "$OUT_FULL" | tr ',' '\n' | grep . | sort | uniq -c`), and stop.
 
 Read the file with the Read tool: about 330 bytes, under 100 tokens, per issue. Past about 250
-issues, read it in pages with `offset` and `limit`, grouping as you go.
+issues, read it in pages with `offset` and `limit`, grouping as you go. The Read tool puts its own
+line number and a tab before each line; the issue number is the first field after that, not the
+line number.
 
 ## Step 2 — Group into workstreams
 
-Read the repo's `CLAUDE.md` and `README.md` section headings, if present, for the names its authors
-use for components. Then put each issue in **exactly one** stream:
+Use the section headings of the `CLAUDE.md` and `README.md` read in Step 1, if any, for the names the
+repo's authors use for components. Then put each issue in **exactly one** stream:
 
 1. **Component first:** a file, script, skill, hook, module, package, screen or service the title or
    body names (`journal-compose`, `prune-merged-worktrees.py`, `apps/web`). Issues sharing one go
    together.
 2. **Theme second:** what is left groups by the problem it addresses (session coordination, journal
    integrity, CI, onboarding).
-3. **Merge small streams:** a stream of one or two issues joins its nearest neighbour unless it is
-   High priority or a bug, so the result has at most `--max-streams` streams.
+3. **Merge small streams:** a stream of one or two issues joins a stream that shares its component
+   or theme, unless it is High priority or a bug. When no stream shares either, it goes to
+   Miscellaneous only if the result would otherwise exceed `--max-streams`; else it stays.
 4. **Miscellaneous** holds whatever still fits nowhere. Nothing is dropped.
 
 Name each stream with plain descriptive words ("Journal compose and draft branches"), never a coined
 abbreviation (global *Abbreviations*).
 
 Write the grouping with the Write tool to a map file beside `$OUT`
-(`MAP=~/.claude/scratch/<tag>_triage_map.txt`), one stream per line as `Stream name|31 51 65`.
-Don't name the variable `GROUPS`: Bash reserves it.
+(`MAP=~/.claude/scratch/<tag>_triage_map.txt`), one stream per line as `Stream name|31 51 65`, with
+no `|` in the name. Don't name the variable `GROUPS`: Bash reserves it.
 
 ## Step 3 — Rank issues within each stream
 
@@ -94,6 +104,11 @@ Sort by the first rule that separates two issues:
 
 An issue with an open closing PR (column 3 not empty) is **in flight**: list it last in its stream,
 marked with its PR, and never offer it as the stream's first issue.
+
+A **tracking issue** (an umbrella, or a retro's action items: its excerpt is mostly a checklist of
+other work) is not one task. Rank it after the plain issues its rules tie with, and when it is
+still a stream's first issue, name the start as "first unchecked item of #N" (read the issue's body
+to find it) rather than the whole issue.
 
 ## Step 4 — Rank the streams
 
@@ -125,8 +140,9 @@ Then print this shape, and only this shape:
 
 Save the same report, with every stream's full issue list, to the engineering journal as
 `sessions/<project>/reports/YYYY-MM-DD-triage.md` (global *Report / analysis generated* trigger) and
-link it from the session stub. `<project>` is the project journal path from the repo's `CLAUDE.md`.
-A repo with no journal path keeps the report in chat only and says so.
+link it from the session stub. `<project>` is the project journal path named in the `CLAUDE.md`
+read in Step 1. When it names none, or there was no `CLAUDE.md`, keep the report in chat only and
+say so; never guess a journal path.
 
 ## Step 6 — Ask which stream, then how to start
 
@@ -146,9 +162,10 @@ Two `AskUserQuestion` calls, the second sent after the first is answered (global
    - **/workstreams init**: a manager with the list in its Not started table, starting child
      sessions so independent issues run in parallel.
 
-Recommend "Here" for a short list in an otherwise idle session, "New session" when this session
-has other work in flight, and "/workstreams init" when the list spans several streams or more
-than about five issues.
+Recommend, by the first that applies: "/workstreams init" when the list spans several streams or
+more than about five issues; "New session" when this session has other work in flight; else
+"Here". When the user has already said how to start (in the request or the first answer), that is
+the answer: skip question 2 and say which one you took.
 
 ## Step 7 — Act on the answers
 
@@ -159,7 +176,8 @@ Nothing starts before both answers are in.
   read it (`gh issue view <N>`), then plan it as the session's next objective, plan first.
 - **New session:** load `start_session` with `ToolSearch` if deferred, then call it with
   `initiation: "user_asked"`, `model: "claude-opus-5-5"` (the current Opus id) and a brief that
-  names the repo and its local clone path, the stream, and its issues in rank order with full URLs,
+  names the repo and its local clone from Step 1 (with "no local clone", say to clone it first),
+  the stream, and its issues in rank order with full URLs (a tracking issue as its first unchecked item),
   saying to start with the first and to check each for an open PR before implementing. Link the
   session in the reply.
 - **/workstreams init:** a manager is a long-lived session. If this session is otherwise idle, run
