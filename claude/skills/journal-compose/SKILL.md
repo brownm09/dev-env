@@ -642,7 +642,9 @@ It prints `OK`, or a `MISSING: <path>` line per absent path and exits 1. On a no
 report the missing paths: a subagent overran its scope (in the 2026-08-15 compose one ran the solo
 flow, merged the draft branch and removed this worktree, [#993](https://github.com/brownm09/dev-env/issues/993)).
 Check `git worktree list` and `gh pr list --repo brownm09/engineering-journal --state all` for what it
-did, and recover from `origin/main` on a fresh branch rather than re-running Phase 2. A re-spawned
+did. A `MISSING:` result is not a failed project: do not re-spawn a subagent into a worktree that may
+be gone. Recover as #993 did: a new branch off `origin/main`, recomposing the lost projects from their
+raw stubs wherever they now are (the draft branch, or `main` if it was merged), rather than re-running Phase 2. A re-spawned
 subagent (below) can overrun the same way, so after any re-spawn run this check again, with every
 `OUTPUT_FILE`, before Step 6.7.
 
