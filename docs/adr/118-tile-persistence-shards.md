@@ -654,3 +654,54 @@ fetch: the checkout rarely holds other days' drafts, so the check would miss the
 about its own copy. A fetch left running past its wait updates refs for the next check, not this
 one.
 
+## Amendment 10 (2026-12-22, dev-env#1112) — re-proposing on either machine: a helper and a start claim
+
+**Context.** With a second machine as a full peer (dev-env#1107), a shard written on one machine is
+read on the other. Its `cwd` is an absolute path from the writer (all ~420 shards used
+`C:/Users/brown/Git/<repo>`, three pointed into a worktree), ~128 prompts embed `C:/Users/brown/...`
+paths, re-proposing was done by hand, and the "already running?" check was `list_sessions`, which
+sees only this machine.
+
+**Decision.** `claude/scripts/tile-respawn.py <project> <issue>` prints one JSON object for a shard:
+a `start_session` payload, the checks and a verdict. It never writes the shard and never runs the
+claim.
+
+1. **`cwd` is resolved for this machine at read time.** A `.claude/worktrees/<name>` path becomes
+   its repo root (a new session takes its own worktree, so even a worktree that still exists is the
+   wrong place); a path that exists is kept; the author's home is moved to this machine's; failing
+   those, the clone under `~/Git` whose `origin` is the shard's repo; failing that, `null` and the
+   `gh repo clone` command. The prompt's `C:/Users/brown` paths, in either slash direction, are moved
+   too.
+2. **The claim is a `tile-started` label on the paired issue, and the card's prompt makes it.** The
+   prompt opens with the repo path and a step that reads the issue's labels, stops if
+   `tile-started` is there, and otherwise creates the label (`gh label create --force`, idempotent)
+   and adds it over REST (`gh api -X POST .../labels`, not GraphQL `gh issue edit`). The claim
+   therefore happens when the work starts, on whichever machine starts it, not when a card is
+   proposed.
+3. **Checks before proposing.** The issue's state and labels (one REST call) and the repo's open
+   PRs (one REST call). A PR counts as working the issue when its title names `#<issue>`, its branch
+   carries the number as a segment, or its body has a non-negated closing keyword for it
+   (`_closing_negation.closing_mentions`); a plain mention such as "filed #N" does not. Verdict, in
+   order: `closed`, `claimed`, `pr-open` (exit 1); `unverified` when the state can't be read, then
+   `ready` (exit 0). A missing or invalid shard exits 2.
+4. **`reconcile-pending-tiles.py` marks a `[claimed]` row** from labels carried by the same REST
+   responses it already reads (`_ISSUE_PROJECTION` and `_ISSUE_ITEM_PROJECTION` gain `labels`;
+   `issue_labels_from_rows` parses them under the same PR-row rule), so the mark costs no call. Its
+   hint, and `post-compact.py`'s, now name the helper.
+
+**Remote Control probe (2026-12-22, ANGSTROM-B).** `ListAgents` lists `Remote Control` rows for
+sessions on other machines (one titled for a LETHEON task was among them) with title and online
+state only, no folder, branch or machine. So the "already running?" check is `list_sessions` plus
+`ListAgents`. **Gap:** a session on the other machine with Remote Control off doesn't appear, and a
+card started without the helper's prompt makes no claim; the label is the cross-machine signal of
+record, and it holds only for cards built by the helper.
+
+**Alternatives rejected.** Rewriting every shard's `cwd` to a machine-neutral form: touches ~420
+committed shards and every writer, and old shards still need read-time resolution. A claim file in
+the journal: a commit and push per claim that races compose, where a label is one atomic call
+visible from both machines. Claiming at proposal time: marks cards that expire unclicked.
+
+**Limits.** Two sessions starting within seconds can both see no label (check then set). Only the
+first page (100) of open PRs is read. On Linux the moved prompt paths take the form
+`/home/<user>/...` but keep any backslashes after the home.
+

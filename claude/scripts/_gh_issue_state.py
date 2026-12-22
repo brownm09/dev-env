@@ -78,15 +78,20 @@ GH_ITEM_CALL_TIMEOUT = 5
 # against real API output. The `[...]` wrapper keeps each page a single `json.loads`-able
 # array.
 _ISSUE_PROJECTION = (
-    '[.[] | if has("pull_request") then {number, state, pull_request: true} '
-    'else {number, state} end]'
+    '[.[] | if has("pull_request") then {number, state, labels: [.labels[]?.name], pull_request: true} '
+    'else {number, state, labels: [.labels[]?.name]} end]'
 )
 
 # The single-issue-GET counterpart of `_ISSUE_PROJECTION` — same shape, no `[.[] | ...]`
 # wrapper since `repos/<repo>/issues/<n>` returns one object, not a page.
 _ISSUE_ITEM_PROJECTION = (
-    'if has("pull_request") then {number, state, pull_request: true} else {number, state} end'
+    'if has("pull_request") then {number, state, labels: [.labels[]?.name], pull_request: true} '
+    'else {number, state, labels: [.labels[]?.name]} end'
 )
+
+# The label a session adds to a tile's issue when it starts the tile's work, so the other
+# machine can see it has started (dev-env#1112, ADR-118 Amendment 10).
+TILE_STARTED_LABEL = "tile-started"
 
 
 def repo_from_issue_url(url) -> str | None:
@@ -237,6 +242,25 @@ def issue_states_from_rows(rows) -> dict[int, str]:
     return states
 
 
+def issue_labels_from_rows(rows) -> dict[int, list[str]]:
+    """Parsed REST issue rows -> ``{issue_number: [label names]}`` (dev-env#1112).
+
+    The same row rules as ``issue_states_from_rows``: a PR row (``pull_request`` present) is
+    dropped, and a malformed row, number or label list is omitted rather than guessed. A
+    non-string label name is skipped.
+    """
+    labels: dict[int, list[str]] = {}
+    if not isinstance(rows, list):
+        return labels
+    for item in rows:
+        if not isinstance(item, dict) or "pull_request" in item:
+            continue
+        number, names = item.get("number"), item.get("labels")
+        if isinstance(number, int) and not isinstance(number, bool) and isinstance(names, list):
+            labels[number] = [n for n in names if isinstance(n, str)]
+    return labels
+
+
 def should_stop_paging(rows, resolved, wanted, page_size: int = ISSUE_PAGE_SIZE) -> bool:
     """True when another page of ``GET /issues`` cannot usefully change the result.
 
@@ -277,7 +301,8 @@ def should_stop_paging(rows, resolved, wanted, page_size: int = ISSUE_PAGE_SIZE)
 
 def fetch_repo_issue_states(repo: str, numbers=(), page_size: int = ISSUE_PAGE_SIZE,
                             max_pages: int = MAX_ISSUE_PAGES,
-                            timeout: int = GH_CALL_TIMEOUT) -> dict[int, str] | None:
+                            timeout: int = GH_CALL_TIMEOUT,
+                            labels_out: dict | None = None) -> dict[int, str] | None:
     """REST ``GET /repos/<repo>/issues`` for *repo* -> ``{issue_number: STATE}``; ``None``
     if no page was read.
 
@@ -318,6 +343,8 @@ def fetch_repo_issue_states(repo: str, numbers=(), page_size: int = ISSUE_PAGE_S
             break
         read_a_page = True
         states.update(issue_states_from_rows(rows))
+        if labels_out is not None:
+            labels_out.update(issue_labels_from_rows(rows))
         if should_stop_paging(rows, states, wanted, page_size):
             break
     if not read_a_page:
@@ -325,7 +352,8 @@ def fetch_repo_issue_states(repo: str, numbers=(), page_size: int = ISSUE_PAGE_S
     return states
 
 
-def check_issue_state(issue_number: int, repo: str, timeout: int = GH_ITEM_CALL_TIMEOUT) -> str | None:
+def check_issue_state(issue_number: int, repo: str, timeout: int = GH_ITEM_CALL_TIMEOUT,
+                      labels_out: dict | None = None) -> str | None:
     """Return 'OPEN' or 'CLOSED' for one issue; ``None`` on any failure. One REST call.
 
     Deliberately per-item rather than routed through ``fetch_repo_issue_states``: a caller
@@ -350,4 +378,6 @@ def check_issue_state(issue_number: int, repo: str, timeout: int = GH_ITEM_CALL_
         row = json.loads(result.stdout)
     except Exception:
         return None
+    if labels_out is not None:
+        labels_out.update(issue_labels_from_rows([row]))
     return issue_states_from_rows([row]).get(issue_number)

@@ -123,10 +123,10 @@ def format_pending_tiles(entries: list[dict], max_shown: int = MAX_TILES_SHOWN) 
         return ""
     lines = [
         f"Pending tiles ({len(entries)}) -- tile cards don't last (they expire after 7 days); "
-        "these shards are the durable payload (ADR-118). Check list_sessions for a matching "
-        "title/branch before re-proposing any of them. A card can't carry a folder and starts "
-        "in this project, so when a shard's cwd is another repo, put that path at the top of "
-        "the prompt."
+        "these shards are the durable payload (ADR-118). Check list_sessions and ListAgents for a "
+        "matching title/branch before re-proposing any of them, then re-propose with the "
+        "start_session payload `py -3 ~/.claude/scripts/tile-respawn.py <project> <issue>` "
+        "prints: it resolves the shard's cwd for this machine and adds a start claim."
     ]
     for entry in entries[:max_shown]:
         title = str(entry.get("title") or "(no title)")

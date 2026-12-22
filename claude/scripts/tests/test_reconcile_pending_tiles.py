@@ -611,6 +611,22 @@ def test_format_message_mentions_list_sessions_check() -> str:
     return "the advisory directs Claude to check list_sessions before re-spawning (ADR-118 caveat)"
 
 
+def test_claimed_tiles_marked_and_hint_names_helper() -> str:
+    # dev-env#1112: a tile whose issue carries `tile-started` was started on some machine.
+    t1 = make_tile("dev-env", Path("x/tiles/1.json"), _entry(1))
+    t2 = make_tile("dev-env", Path("x/tiles/2.json"), _entry(2))
+    labels = {REPO: {1: ["tile-started"], 2: ["bug"]}}
+    claimed = mod.claimed_keys([t1, t2], labels)
+    assert claimed == frozenset({(REPO, 1)}), claimed
+    assert mod.claimed_keys([t1, t2], {}) == frozenset(), "no labels read -> nothing marked"
+    msg = format_message([t1, t2], [], [], claimed=claimed)
+    rows = [line for line in msg.splitlines() if "sessions/dev-env/tiles/" in line and line.startswith("  ")]
+    assert "[claimed]" in rows[0] and "[claimed]" not in rows[1], rows
+    assert "tile-respawn.py" in msg and "ListAgents" in msg, \
+        "the hint must point at the helper and the cross-machine listing"
+    return "a tile-started issue is marked [claimed]; the hint names tile-respawn.py and ListAgents"
+
+
 def test_format_message_reports_removals_unresolved_and_skips() -> str:
     pending = [make_tile("dev-env", Path("x/tiles/1.json"), _entry(1))]
     removed = [make_tile("dev-env", Path("x/tiles/2.json"), _entry(2))]
@@ -1278,6 +1294,7 @@ def main() -> int:
         ("rmdir is race-tolerant", test_prune_leaves_dir_when_a_shard_reappears),
         ("no removals -> nothing pruned", test_prune_with_no_removals_touches_nothing),
         ("index row is index, not payload", test_tile_index_line_is_index_not_payload),
+        ("claimed tiles marked; hint names the helper", test_claimed_tiles_marked_and_hint_names_helper),
         ("long title truncated in index", test_tile_index_line_truncates_long_title),
         ("capped list states its total", test_format_message_states_total_when_capped),
         ("advisory names the list_sessions check", test_format_message_mentions_list_sessions_check),
