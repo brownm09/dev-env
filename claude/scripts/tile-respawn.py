@@ -19,10 +19,12 @@ running?" check (`list_sessions`) sees only this machine's sessions. This helper
     open PR names it;
   - prints one JSON object on stdout: the `start_session` payload (its prompt opens with the
     repo path and the claim step, so the claim happens when the work starts, on whichever
-    machine), the checks, a verdict and the claim commands.
+    machine, and says to release the claim if the session stops without a PR), the checks, a
+    verdict, and the claim and release commands for the started session, not the caller.
 
 It never writes the shard and never runs the claim. Exit 0: `ready` or `unverified` (the
-state could not be read); 1: `closed`, `claimed` or `pr-open`; 2: missing or invalid shard.
+issue or its open PRs could not be fully read); 1: `closed`, `claimed` or `pr-open`; 2:
+missing or invalid shard.
 """
 from __future__ import annotations
 
@@ -36,29 +38,28 @@ from pathlib import Path
 
 import _journal_canon
 from _closing_negation import closing_mentions, same_repo
-from _gh_issue_state import (
-    TILE_STARTED_LABEL,
-    _ISSUE_ITEM_PROJECTION,
-    issue_labels_from_rows,
-    issue_states_from_rows,
-    repo_from_issue_url,
-)
+from _gh_issue_state import TILE_STARTED_LABEL, check_issue_state, repo_from_issue_url
 from _journal_schema import missing_tile_fields
 from _repo_scan import find_git_repos
 from _settings_sync import AUTHOR_HOME
 
-GH_TIMEOUT = 10
+PR_LIST_TIMEOUT = 10
+PR_PAGE = 100
 GIT_TIMEOUT = 5
 CLAIM_LABEL_COLOR = "FBCA04"
 CLAIM_LABEL_DESCRIPTION = "A session has started this tile's work (dev-env#1112)"
 
 # The author's home in either slash direction, any case, not followed by more of a name
-# (so `C:/Users/browning` is left alone).
+# (so `C:/Users/browning` is left alone). Looser than `_settings_sync._AUTHOR_HOME_RE`, which
+# rewrites files dev-env writes itself in one exact form; a tile prompt is free text a session
+# wrote, where backslashes and other casings occur.
 _AUTHOR_HOME_ANY_RE = re.compile(
     "".join(r"[/\\]" if c == "/" else re.escape(c) for c in AUTHOR_HOME) + r"(?![\w.-])",
     re.IGNORECASE,
 )
 _WORKTREE_RE = re.compile(r"^(.*?)[/\\]\.claude[/\\]worktrees[/\\][^/\\]+[/\\]?$")
+_ABSOLUTE_RE = re.compile(r"^(?:[A-Za-z]:[/\\]|/)")
+_REPO_LINE_RE = re.compile(r"^Repo:[^\n]*\n?")
 _REMOTE_RE = re.compile(r"github\.com[/:]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$", re.IGNORECASE)
 
 
@@ -97,30 +98,42 @@ def resolve_cwd(shard_cwd: str, repo: str, home: str, exists, clones, origin_of)
     """
     root = worktree_root(shard_cwd) or shard_cwd
     how_suffix = " (worktree mapped to its repo root)" if root != shard_cwd else ""
-    if exists(root):
-        return {"path": root, "how": "as-is" + how_suffix, "clone": None}
-    moved = relocate_home(root, home)
-    if moved != root and exists(moved):
-        return {"path": moved, "how": "author home moved to this machine's" + how_suffix, "clone": None}
+    # An empty or relative cwd names no folder: `Path("")` is the current directory.
+    if _ABSOLUTE_RE.match(root):
+        if exists(root):
+            return {"path": root, "how": "as-is" + how_suffix, "clone": None}
+        moved = relocate_home(root, home)
+        if moved != root and exists(moved):
+            return {"path": moved, "how": "author home moved to this machine's" + how_suffix, "clone": None}
     want = repo.lower()
-    for path in clones():
+    name = repo.split("/", 1)[1]
+    guess = f"{home}/Git/{name}"
+    # The usual place first, so the scan (one git call per clone) runs only when it misses.
+    def candidates():
+        if exists(guess):
+            yield guess
+        yield from (p for p in clones() if Path(p).as_posix() != guess)
+
+    for path in candidates():
         if repo_from_remote(origin_of(path) or "") == want:
             return {"path": Path(path).as_posix(), "how": "clone under ~/Git whose origin is " + repo,
                     "clone": None}
-    name = repo.split("/", 1)[1]
     return {"path": None, "how": "no clone of " + repo + " on this machine",
             "clone": f"gh repo clone {repo} {home}/Git/{name}"}
 
 
 def references_issue(pr: dict, repo: str, issue: int) -> bool:
     """True when an open PR is working on the issue: its title names `#<issue>` (this repo's
-    `fix(x): ... (#N)` convention), its branch carries the number as a whole segment, or its
-    body has a closing keyword for it that isn't negated. A plain mention in the body ("filed
-    #N") is not counted: a PR often names the follow-ups it filed."""
+    `fix(x): ... (#N)` convention), its branch starts with the number after the prefix
+    (`feat/N-slug`), or its body has a closing keyword for it that isn't negated. A plain
+    mention in the body ("filed #N") is not counted: a PR often names the follow-ups it filed.
+    Numbers elsewhere in a branch name are not counted either: dates and versions
+    (`draft/2026-12-22`, `chore/bump-node-20`) would name issues they aren't about."""
     n = str(issue)
     if re.search(rf"(?<![\w/&])#{n}\b", str(pr.get("title") or "")):
         return True
-    if re.search(rf"(?:^|[/_-]){n}(?:[/_-]|$)", str(pr.get("head") or "")):
+    head = str(pr.get("head") or "")
+    if re.match(rf"^[^/]+/{n}(?:-|$)", head) and not re.match(r"^[^/]+/\d{4}-\d{2}-\d{2}(?:\D|$)", head):
         return True
     return any(
         number == issue and same_repo(target, repo) and not negated
@@ -137,8 +150,13 @@ def claim_commands(repo: str, issue: int) -> list[str]:
     ]
 
 
+def release_command(repo: str, issue: int) -> str:
+    return f"gh api -X DELETE repos/{repo}/issues/{issue}/labels/{TILE_STARTED_LABEL}"
+
+
 def card_prompt(prompt: str, repo: str, issue: int, cwd: dict, home: str) -> str:
-    """The shard's prompt, moved to this home, behind a repo line and the claim step."""
+    """The shard's prompt, moved to this home, behind a repo line and the claim step. A
+    `Repo:` first line of the shard's own is replaced, not repeated."""
     if cwd["path"]:
         where = f"Repo: {repo}, clone at {cwd['path']}."
     else:
@@ -149,8 +167,9 @@ def card_prompt(prompt: str, repo: str, issue: int, cwd: dict, home: str) -> str
         f"{where}\n"
         f"Before anything else, check the tile is not started elsewhere: `{check}`. If it lists "
         f"{TILE_STARTED_LABEL}, stop and report that another session has started this work. "
-        f"Otherwise claim it: {claim}.\n\n"
-        f"{relocate_home(prompt, home)}"
+        f"Otherwise claim it: {claim}. If you stop without opening a PR for it, release the "
+        f"claim so the tile can be re-proposed: `{release_command(repo, issue)}`.\n\n"
+        f"{_REPO_LINE_RE.sub('', relocate_home(prompt, home), count=1)}"
     )
 
 
@@ -160,14 +179,16 @@ def background(tldr: str, shard_rel: str, url: str) -> str:
     return f"{tldr} (Re-proposed from the tile shard {shard_rel}; issue {url}.)".strip()
 
 
-def verdict(state, labels, prs) -> str:
+def verdict(state, labels, prs, prs_complete: bool = True) -> str:
+    """`prs_complete` is False when the open-PR list could not be read, or was one full page
+    that may not hold every open PR: no match is then no evidence."""
     if state == "CLOSED":
         return "closed"
     if TILE_STARTED_LABEL in (labels or []):
         return "claimed"
     if prs:
         return "pr-open"
-    if state is None:
+    if state is None or not prs_complete:
         return "unverified"
     return "ready"
 
@@ -177,14 +198,26 @@ def build_report(project: str, issue: int, entry: dict, home: str, *, exists, cl
     repo = repo_from_issue_url(entry.get("url"))
     shard_rel = f"sessions/{project}/tiles/{issue}.json"
     state, labels = fetch_issue(repo, issue)
-    prs = [p for p in (fetch_prs(repo) or []) if references_issue(p, repo, issue)]
+    # A closed or claimed issue is decided whatever its PRs, so their list isn't read.
+    decided = state == "CLOSED" or TILE_STARTED_LABEL in (labels or [])
+    rows = None if decided else fetch_prs(repo)
+    if decided:
+        prs_read = "not needed"
+    elif rows is None:
+        prs_read = "failed"
+    elif len(rows) >= PR_PAGE:
+        prs_read = f"first {PR_PAGE} only"
+    else:
+        prs_read = "all"
+    prs = [p for p in (rows or []) if references_issue(p, repo, issue)]
     cwd = resolve_cwd(str(entry["cwd"]), repo, home, exists, clones, origin_of)
     return {
-        "verdict": verdict(state, labels, prs),
+        "verdict": verdict(state, labels, prs, prs_complete=prs_read in ("all", "not needed")),
         "shard": shard_rel,
         "issue": {"repo": repo, "number": issue, "url": entry["url"], "state": state,
                   "labels": labels, "claimed": TILE_STARTED_LABEL in (labels or [])},
         "open_prs": [{"number": p.get("number"), "url": p.get("url")} for p in prs],
+        "open_prs_read": prs_read,
         "cwd": {"shard": entry["cwd"], "resolved": cwd["path"], "how": cwd["how"], "clone": cwd["clone"]},
         "start_session": {
             "initiation": "own_initiative",
@@ -193,7 +226,11 @@ def build_report(project: str, issue: int, entry: dict, home: str, *, exists, cl
             "background": background(str(entry["tldr"]), shard_rel, entry["url"]),
             "model": "claude-opus-5-5",
         },
-        "claim": claim_commands(repo, issue),
+        "for_the_started_session": {
+            "note": "Already in the prompt; the started session runs these, not the caller.",
+            "claim": claim_commands(repo, issue),
+            "release": release_command(repo, issue),
+        },
     }
 
 
@@ -223,28 +260,23 @@ def load_shard(journal_repo: Path, project: str, issue: int) -> tuple[dict | Non
 
 
 def gh_fetch_issue(repo: str, issue: int) -> tuple[str | None, list[str] | None]:
-    try:
-        r = subprocess.run(["gh", "api", f"repos/{repo}/issues/{issue}", "--jq", _ISSUE_ITEM_PROJECTION],
-                           capture_output=True, text=True, timeout=GH_TIMEOUT)
-        row = json.loads(r.stdout) if r.returncode == 0 else None
-    except Exception:
-        row = None
-    if row is None:
-        return None, None
-    return issue_states_from_rows([row]).get(issue), issue_labels_from_rows([row]).get(issue)
+    labels: dict = {}
+    state = check_issue_state(issue, repo, labels_out=labels)
+    return state, labels.get(issue)
 
 
-def gh_fetch_prs(repo: str) -> list[dict]:
-    """One page (100) of open PRs; a repo with more open PRs is checked only on its newest."""
+def gh_fetch_prs(repo: str) -> list[dict] | None:
+    """One page of open PRs (`PR_PAGE`), or None when it can't be read: a failed read must
+    not look like "no open PRs"."""
     try:
         r = subprocess.run(
-            ["gh", "api", f"repos/{repo}/pulls?state=open&per_page=100",
+            ["gh", "api", f"repos/{repo}/pulls?state=open&per_page={PR_PAGE}",
              "--jq", "[.[] | {number, title, body, head: .head.ref, url: .html_url}]"],
-            capture_output=True, text=True, timeout=GH_TIMEOUT)
-        rows = json.loads(r.stdout) if r.returncode == 0 else []
+            capture_output=True, text=True, timeout=PR_LIST_TIMEOUT)
+        rows = json.loads(r.stdout) if r.returncode == 0 else None
     except Exception:
-        rows = []
-    return rows if isinstance(rows, list) else []
+        rows = None
+    return rows if isinstance(rows, list) else None
 
 
 def git_origin(path: str) -> str | None:
@@ -276,7 +308,7 @@ def main(argv=None, *, fetch_issue=gh_fetch_issue, fetch_prs=gh_fetch_prs, origi
         origin_of=origin_of, fetch_issue=fetch_issue, fetch_prs=fetch_prs,
     )
     # ASCII escapes: a Windows console's cp1252 stdout can't encode every prompt character.
-    print(json.dumps(report, indent=2), file=out)
+    print(json.dumps(report, indent=2, ensure_ascii=True), file=out)
     return 1 if report["verdict"] in ("closed", "claimed", "pr-open") else 0
 
 

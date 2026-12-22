@@ -501,6 +501,26 @@ def resolve_states(tiles: list[dict], state_fn, lookup_fn, clock=time.monotonic)
     return {**batch, **states}
 
 
+def resolve_states_and_labels(tiles: list[dict], check=None, fetch=None) -> tuple[dict, dict]:
+    """`resolve_states`, also collecting each issue's labels as `{repo: {issue: [names]}}`.
+
+    Labels ride the same REST responses as the states (dev-env#1112): no extra call. *check*
+    and *fetch* default to the live `gh` boundaries and are injectable for an offline test.
+    """
+    check = check or check_issue_state
+    fetch = fetch or fetch_repo_issue_states
+    labels: dict = {}
+    states = resolve_states(
+        tiles,
+        lambda issue, repo: check(issue, repo, labels_out=labels.setdefault(repo, {})),
+        lambda by_repo, budget: lookup_states(
+            by_repo, budget=budget,
+            fetch=lambda repo, numbers: fetch(repo, numbers, labels_out=labels.setdefault(repo, {})),
+        ),
+    )
+    return states, labels
+
+
 def prune_empty_tile_dirs(removed: list[dict]) -> None:
     """Best-effort `rmdir` of any `tiles/` directory this run emptied.
 
@@ -591,11 +611,11 @@ def format_message(pending: list[dict], removed: list[dict], skipped: list[dict]
             )
         parts.append(
             "A [claimed] row's issue carries tile-started: a session on some machine has started "
-            "it. Before re-proposing any other row, check list_sessions and ListAgents (which also "
+            "it, so don't re-propose it. Before re-proposing any other row, check list_sessions and ListAgents (which also "
             "lists the other machine's Remote Control sessions) for a session whose title or "
             "branch matches: a started tile keeps its issue open, so it still appears here. To "
             "re-propose one, run `py -3 ~/.claude/scripts/tile-respawn.py <project> <issue>` and "
-            "pass its start_session payload as given: it resolves the shard's cwd for this "
+            "pass its `start_session` object as given: it resolves the shard's cwd for this "
             "machine, checks the issue, and puts the repo path and a start claim at the top of "
             "the prompt."
         )
@@ -1039,17 +1059,7 @@ def main() -> None:
         tiles = []
 
     lookup_started = time.monotonic()
-    # Labels ride the same REST responses as the states (dev-env#1112): no extra call.
-    labels: dict = {}
-    states = resolve_states(
-        tiles,
-        lambda issue, repo: check_issue_state(issue, repo, labels_out=labels.setdefault(repo, {})),
-        lambda by_repo, budget: lookup_states(
-            by_repo, budget=budget,
-            fetch=lambda repo, numbers: fetch_repo_issue_states(
-                repo, numbers, labels_out=labels.setdefault(repo, {})),
-        ),
-    )
+    states, labels = resolve_states_and_labels(tiles)
     pending, removed, skipped = reconcile_tiles(tiles, states)
     pending = rank_pending(pending)
     prune_empty_tile_dirs(removed)

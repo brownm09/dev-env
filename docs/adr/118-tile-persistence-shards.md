@@ -701,7 +701,14 @@ committed shards and every writer, and old shards still need read-time resolutio
 the journal: a commit and push per claim that races compose, where a label is one atomic call
 visible from both machines. Claiming at proposal time: marks cards that expire unclicked.
 
-**Limits.** Two sessions starting within seconds can both see no label (check then set). Only the
-first page (100) of open PRs is read. On Linux the moved prompt paths take the form
+**Releasing a claim.** The prompt tells the started session to remove the label if it stops without
+opening a PR, and the helper prints the remove command (`for_the_started_session.release`). A session
+that crashes can't release it, so a `claimed` verdict with no live session on either machine and no
+open PR is a stale claim: the user removes the label with that command, and the tile is re-proposable.
+
+**Limits.** Two sessions starting within seconds can both see no label (check then set). A stale
+claim is released by hand, not by age. Only the first page (100) of open PRs is read, and a full
+page, or a failed read, makes the verdict `unverified` rather than `ready`. A branch counts as naming
+the issue only when the number follows its prefix (`feat/N-slug`). On Linux the moved prompt paths take the form
 `/home/<user>/...` but keep any backslashes after the home.
 

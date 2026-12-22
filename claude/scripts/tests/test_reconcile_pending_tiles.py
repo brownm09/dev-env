@@ -627,6 +627,30 @@ def test_claimed_tiles_marked_and_hint_names_helper() -> str:
     return "a tile-started issue is marked [claimed]; the hint names tile-respawn.py and ListAgents"
 
 
+def test_resolve_states_and_labels_feeds_claimed_mark() -> str:
+    # dev-env#1112: labels travel from both gh boundaries through labels_out into [claimed].
+    tiles = [make_tile("dev-env", Path(f"x/tiles/{n}.json"), _entry(n)) for n in (1, 2, 3)]
+
+    def check(issue, repo, labels_out=None):  # the verify pass; #3's read fails
+        if issue == 3:
+            return None
+        if labels_out is not None:
+            labels_out[issue] = ["tile-started"] if issue == 1 else []
+        return "OPEN"
+
+    def fetch(repo, numbers, labels_out=None):  # the batch, for anything left
+        if labels_out is not None:
+            labels_out.update({n: ["tile-started"] for n in numbers})
+        return {n: "OPEN" for n in numbers}
+
+    states, labels = mod.resolve_states_and_labels(tiles, check=check, fetch=fetch)
+    assert all(states.get((REPO, n)) == "OPEN" for n in (1, 2, 3)), states
+    claimed = mod.claimed_keys(tiles, labels)
+    assert (REPO, 1) in claimed and (REPO, 2) not in claimed, (claimed, labels)
+    assert (REPO, 3) in claimed, "the batch read's labels must reach the mark too"
+    return "labels from the per-issue and batch reads both reach claimed_keys"
+
+
 def test_format_message_reports_removals_unresolved_and_skips() -> str:
     pending = [make_tile("dev-env", Path("x/tiles/1.json"), _entry(1))]
     removed = [make_tile("dev-env", Path("x/tiles/2.json"), _entry(2))]
@@ -1295,6 +1319,7 @@ def main() -> int:
         ("no removals -> nothing pruned", test_prune_with_no_removals_touches_nothing),
         ("index row is index, not payload", test_tile_index_line_is_index_not_payload),
         ("claimed tiles marked; hint names the helper", test_claimed_tiles_marked_and_hint_names_helper),
+        ("labels wiring reaches [claimed]", test_resolve_states_and_labels_feeds_claimed_mark),
         ("long title truncated in index", test_tile_index_line_truncates_long_title),
         ("capped list states its total", test_format_message_states_total_when_capped),
         ("advisory names the list_sessions check", test_format_message_mentions_list_sessions_check),

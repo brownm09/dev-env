@@ -3547,8 +3547,11 @@ lives in `TILE_REQUIRED_FIELDS` in `claude/scripts/_journal_schema.py`.
 else the clone under `~/Git` whose `origin` matches, else a `gh repo clone` command), moves
 `C:/Users/brown` paths in the prompt, and opens the prompt with the repo path and a **start claim**: the
 started session checks the issue for a `tile-started` label, stops if it is there, and otherwise adds
-it. Its `verdict` is `ready` or `unverified` (exit 0), or `closed`, `claimed` or `pr-open` (exit 1, don't
-propose); exit 2 is a missing or invalid shard. A card can't carry a folder, which is why the path heads
+it, and to remove it again if it stops without opening a PR. Its `verdict` is `ready` or `unverified`
+(exit 0; `unverified` when the issue or its open PRs couldn't be fully read), or `closed`, `claimed` or
+`pr-open` (exit 1, don't propose); exit 2 is a missing or invalid shard. A `claimed` tile with no live
+session on either machine and no open PR is a stale claim: remove the label with the
+`for_the_started_session.release` command it prints, then re-run. A card can't carry a folder, which is why the path heads
 the prompt.
 
 **Before re-proposing, check the work isn't already running:** `list_sessions` (this machine) and

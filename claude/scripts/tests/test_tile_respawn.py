@@ -6,8 +6,9 @@ TILE_STARTED_LABEL in _gh_issue_state.py (then also run test_gh_issue_state.py).
 Run: py -3 claude/scripts/tests/test_tile_respawn.py
 
 Offline: the gh and git boundary is injected. Covers cwd resolution (exists, worktree,
-relocated home, clone found by origin, clone missing), prompt relocation, the claim step at the
-top of the card prompt, PR matching, the verdicts and exit codes, and that the shard is never
+relocated home, clone found by origin, the usual clone tried first, clone missing, empty cwd),
+prompt relocation, the claim and release steps at the top of the card prompt, PR matching, the
+verdicts and exit codes (including an unreadable or full PR list), and that the shard is never
 written.
 """
 import importlib.util
@@ -78,6 +79,24 @@ def test_clone_found_by_origin() -> str:
     return "a differently named clone is found by its origin (https or ssh, any case)"
 
 
+def test_usual_clone_tried_before_scan() -> str:
+    guess = "C:/Users/jane/Git/dev-env"
+    def no_scan():
+        raise AssertionError("the scan must not run when the usual clone matches")
+    got = mod.resolve_cwd("D:/elsewhere/dev-env", REPO, OTHER_HOME, lambda p: p == guess, no_scan,
+                          lambda p: "https://github.com/brownm09/dev-env.git" if p == guess else None)
+    assert got["path"] == guess and "origin" in got["how"], got
+    return "~/Git/<repo name> is checked by origin before scanning every clone"
+
+
+def test_empty_or_relative_cwd_is_not_a_folder() -> str:
+    for bad in ("", "dev-env", "./x"):
+        got = mod.resolve_cwd(bad, REPO, OTHER_HOME, lambda p: True if p in ("", "dev-env", "./x") else False,
+                              _no_clones, _no_origin)
+        assert got["path"] is None and got["clone"], (bad, got)
+    return "an empty or relative cwd is never taken as-is; the clone lookup decides"
+
+
 def test_clone_missing_says_how_to_clone() -> str:
     got = mod.resolve_cwd("C:/Users/brown/Git/dev-env", REPO, OTHER_HOME, _never, _no_clones, _no_origin)
     assert got["path"] is None, got
@@ -103,7 +122,11 @@ def test_card_prompt_opens_with_repo_and_claim() -> str:
     assert "tile-started" in second and "gh api repos/brownm09/dev-env/issues/7 --jq" in second
     for cmd in mod.claim_commands(REPO, 7):
         assert cmd in second, cmd
+    assert mod.release_command(REPO, 7) in second and "without opening a PR" in second, second
     assert got.endswith("Do C:/Users/jane/Git/dev-env work."), got
+    dup = mod.card_prompt("Repo: brownm09/dev-env, clone at C:/Users/brown/Git/dev-env.\nDo it.",
+                          REPO, 7, cwd, OTHER_HOME)
+    assert dup.count("Repo:") == 1 and dup.endswith("\n\nDo it."), dup
     missing = mod.card_prompt("p", REPO, 7, {"path": None, "how": "x", "clone": "gh repo clone a b"}, OTHER_HOME)
     assert missing.startswith("Repo: brownm09/dev-env, not cloned on this machine yet: gh repo clone a b")
     claim = mod.claim_commands(REPO, 7)
@@ -121,6 +144,9 @@ def test_references_issue() -> str:
     assert not r({"title": "x", "body": "This does not close #1112"}, REPO, 1112), "negated close"
     assert not r({"title": "fix (#11120)", "head": "feat/11120-x"}, REPO, 1112), "longer number"
     assert not r({"title": "x", "body": "Closes other/repo#1112"}, REPO, 1112), "another repo"
+    for head, n in (("draft/2026-12-22", 12), ("draft/2026-12-22", 22), ("draft/2026-12-22", 2026),
+                    ("chore/bump-node-20", 20)):
+        assert not r({"title": "x", "head": head}, REPO, n), (head, n)
     return "title #N, branch segment, and non-negated closing keywords count; mentions don't"
 
 
@@ -131,6 +157,7 @@ def test_verdicts() -> str:
     assert v("OPEN", [], [{}]) == "pr-open"
     assert v(None, None, []) == "unverified"
     assert v("OPEN", [], []) == "ready"
+    assert v("OPEN", [], [], prs_complete=False) == "unverified"
     return "closed > claimed > pr-open > unverified > ready"
 
 
@@ -150,11 +177,11 @@ def _entry(**over):
     return entry
 
 
-def _run(journal, state="OPEN", labels=(), prs=()):
+def _run(journal, state="OPEN", labels=(), prs=(), fetch_prs=None):
     out, err = io.StringIO(), io.StringIO()
     code = mod.main(["dev-env", "1112", "--journal-repo", str(journal)],
                     fetch_issue=lambda repo, n: (state, list(labels) if state else None),
-                    fetch_prs=lambda repo: list(prs), origin_of=_no_origin,
+                    fetch_prs=fetch_prs or (lambda repo: list(prs)), origin_of=_no_origin,
                     exists=_never, clones=_no_clones, home=OTHER_HOME, out=out, err=err)
     return code, out.getvalue(), err.getvalue()
 
@@ -172,7 +199,9 @@ def test_main_ready_payload_and_shard_untouched() -> str:
     assert len(ss["background"]) >= 80, ss["background"]
     assert "C:/Users/jane/Git/dev-env." in ss["prompt"] and "C:/Users/brown" not in ss["prompt"]
     assert report["cwd"]["resolved"] is None and report["cwd"]["clone"], report["cwd"]
-    assert report["claim"] == mod.claim_commands(REPO, 1112)
+    started = report["for_the_started_session"]
+    assert started["claim"] == mod.claim_commands(REPO, 1112)
+    assert started["release"] == mod.release_command(REPO, 1112) and report["open_prs_read"] == "all"
     assert shard.read_bytes() == before, "the helper must never write the shard"
     return "a ready shard prints the full payload, exit 0, and the shard bytes are unchanged"
 
@@ -186,7 +215,19 @@ def test_main_blocking_verdicts_exit_1() -> str:
     assert code == 1 and json.loads(out)["open_prs"] == [{"number": 9, "url": "u"}]
     code, out, _ = _run(journal, state=None)
     assert code == 0 and json.loads(out)["verdict"] == "unverified"
-    return "closed, claimed and pr-open exit 1; an unreadable state is unverified, exit 0"
+    def no_prs(_repo):
+        raise AssertionError("a closed or claimed issue must not read the PR list")
+    assert _run(journal, state="CLOSED", fetch_prs=no_prs)[0] == 1
+    code, out, _ = _run(journal, labels=["tile-started"], fetch_prs=no_prs)
+    assert code == 1 and json.loads(out)["open_prs_read"] == "not needed"
+    code, out, _ = _run(journal, fetch_prs=lambda repo: None)
+    assert code == 0 and json.loads(out)["verdict"] == "unverified", "a failed PR read is not 'none'"
+    assert json.loads(out)["open_prs_read"] == "failed"
+    full = [{"number": i, "title": "x", "url": "u"} for i in range(mod.PR_PAGE)]
+    code, out, _ = _run(journal, prs=full)
+    assert json.loads(out)["verdict"] == "unverified" and json.loads(out)["open_prs_read"].startswith("first")
+    return ("closed, claimed and pr-open exit 1; an unreadable state or PR list, or a full PR "
+            "page, is unverified, exit 0")
 
 
 def test_main_bad_shards_exit_2() -> str:
@@ -210,6 +251,8 @@ def main() -> int:
         ("worktree path -> repo root", test_worktree_path_maps_to_repo_root),
         ("author home relocated", test_author_home_is_relocated),
         ("clone found by origin", test_clone_found_by_origin),
+        ("usual clone tried first", test_usual_clone_tried_before_scan),
+        ("empty or relative cwd", test_empty_or_relative_cwd_is_not_a_folder),
         ("clone missing -> clone command", test_clone_missing_says_how_to_clone),
         ("prompt relocation", test_prompt_relocation),
         ("card prompt: repo, then claim", test_card_prompt_opens_with_repo_and_claim),
