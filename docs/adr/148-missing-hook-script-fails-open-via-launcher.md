@@ -275,6 +275,18 @@ module's missing-script guard decides the write in the same prompt, not the next
   as one warning line, and the next prompt's sync applies it, which was the behaviour before.
 - Tests: `test_dev_env_sync.py` (Testing item 56), the `#1148` cases.
 
+## Amendment 2026-12-22: missing gates inside the PreToolUse dispatcher (dev-env#1180)
+
+The two fail-closed gates now run inside `hook-dispatch.py --event PreToolUse` (ADR-151
+Amendment 2). There, a gate file the dispatcher was told to run but cannot find **blocks** the
+call, which reverses this ADR's choice for that one case: a broken or deleted gate blocks every
+Bash and PowerShell call until it is restored, rather than letting `gh pr merge --auto` or a
+same-day force compose through. The settings sync's missing-script check covers this only at sync
+time, not a canonical checkout that drifts afterwards. The launcher itself is unchanged in
+direction: a missing script, `hook-dispatch.py` included, still exits 0. For a missing dispatcher
+whose arguments name a gate, it now warns on every call, naming the gates, as it does for a
+missing gate. Tests: `test_hook_launch.py` (Testing item 103).
+
 ---
 
 [^1]: Claude Code hooks reference, *Exit code 2 behavior*: https://code.claude.com/docs/en/hooks

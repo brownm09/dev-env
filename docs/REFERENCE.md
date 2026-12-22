@@ -533,7 +533,8 @@ its own hook. Rollback is restoring the per-handler commands in `claude/settings
 **One process for the PreToolUse Bash and PowerShell hooks.** The 16 PreToolUse Bash hooks and the
 15 PowerShell ones (`pre-tool-use-scratch-rm-allow.py` is Bash-only) are each wired as one command,
 `hook-dispatch.py --event PreToolUse <handlers>`, with a 190 s timeout: the `pre-tool-use-docker-start.py`
-budget of 180 s plus the start margin. The Write, Edit, NotebookEdit and Agent entries stay separate.
+budget of 170 s plus a 20 s start margin, so the dispatcher answers before Claude Code kills it and a
+deny is not lost. The Write, Edit, NotebookEdit and Agent entries stay separate.
 Permission decisions combine most-restrictive first, as Claude Code resolves separate hooks: any
 block (exit 2, `decision: "block"` or `permissionDecision: "deny"`) denies, then an `ask`, and an
 `allow` from `pre-tool-use-scratch-rm-allow.py` passes only when no handler blocks or asks. A block
@@ -541,11 +542,16 @@ alone still goes out as exit 2 with stderr; beside a `systemMessage` it goes out
 Two handlers **fail closed** (`FAIL_CLOSED`): `pre-auto-merge-checkpoint-gate.py` (ADR-083) and
 `pre-tool-use-journal-compose-force-guard.py` (ADR-096). If either crashes past its own guard (an
 import that fails, say), misses its budget or is missing, the call is blocked with a message naming
-it, and so is every call through a PreToolUse dispatcher that crashes while naming one. That is
-stricter than as separate hooks, where those three faults failed open: a gate that can't load now
-blocks every Bash and PowerShell call until it is fixed, from your own terminal if need be. Every
-other handler fails open as before. Budgets were re-derived from `hook-timing-report.py`
-(2026-12-22, ANGSTROM-B): the comment over `BUDGET_SECONDS` gives the rule and figures. Rollback is
+it, and so is every call through a PreToolUse dispatcher that names one and crashes or cannot import
+`_hookout` or `_hookutil`. That is stricter than as separate hooks, where a missing gate and a
+timeout failed open, and so did the compose guard's import failures: a gate that can't load now
+blocks every Bash and PowerShell call until it is fixed, from your own terminal if need be. For a
+missing gate file this reverses ADR-148's choice inside the dispatcher (the settings sync catches a
+missing script at sync time, not a checkout that drifts later). Still fail-open: a syntax error in
+`hook-dispatch.py` itself, and a missing `hook-dispatch.py`, which the launcher then reports on every
+call, naming the gates it would have run. Every other handler fails open as before. Budgets were
+re-derived from `hook-timing-report.py` (2026-12-22, ANGSTROM-B): the comment over `BUDGET_SECONDS`
+gives the rule and figures. Rollback is
 restoring the per-handler commands ([ADR-151 Amendment 2](adr/151-in-process-hook-dispatcher.md),
 dev-env#1180).
 

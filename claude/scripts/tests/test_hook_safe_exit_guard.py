@@ -21,8 +21,10 @@ This gate checks, for every script wired in claude/settings.json:
      `fail_direction()` (0 = fail open / advisory, 2 = fail closed / gate).
 
 The fail direction is a *design* decision per hook, not derivable from the code, so
-it is pinned here: `FAIL_CLOSED` is the hard-coded set of the two ADR-083/ADR-096
-gates that fail closed (exit 2); `fail_direction()` returns 0 for every other wired
+it is pinned here: `FAIL_CLOSED` is the set of the two ADR-083/ADR-096 gates that fail
+closed (exit 2), read from `hook-dispatch.FAIL_CLOSED` (which derives it from the
+launcher's `GATE_SCRIPTS`) and pinned to those two names by `PINNED_FAIL_CLOSED`, since
+dev-env#1180 runs the gates inside the dispatcher; `fail_direction()` returns 0 for every other wired
 hook (fail open). Pinning it makes a future edit that flips a hook's direction — an
 advisory that starts exiting 2, or a fail-closed gate downgraded to 0 — a hard
 failure here (the `wrong_direction` bucket below), never allowlist-able. Two

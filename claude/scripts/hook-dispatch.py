@@ -41,8 +41,8 @@ Each handler keeps what it had as its own process:
   a ``systemMessage`` saying so, which also drops any Stop gate's block in that run
   (ADR-151 Amendment 1 item 3). The exception is the ``FAIL_CLOSED`` gates (ADR-083,
   ADR-096; dev-env#1180): if one crashes past its own guard, misses its budget or is
-  missing, or a PreToolUse dispatcher naming one crashes, the call is blocked (ADR-151
-  Amendment 2).
+  missing, or a PreToolUse dispatcher naming one crashes or cannot import its siblings,
+  the call is blocked (ADR-151 Amendment 2).
 
 The handlers' results are combined into the one output Claude Code reads:
 
