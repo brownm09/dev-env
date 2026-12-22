@@ -611,8 +611,9 @@ def format_message(pending: list[dict], removed: list[dict], skipped: list[dict]
             )
         parts.append(
             "A [claimed] row's issue carries tile-started: a session on some machine has started "
-            "it, so don't re-propose it. Before re-proposing any other row, check list_sessions and ListAgents (which also "
-            "lists the other machine's Remote Control sessions) for a session whose title or "
+            "it, so don't re-propose it. Before re-proposing any other row, check list_sessions "
+            "and ListAgents (which also lists the other machine's Remote Control sessions) for a "
+            "session whose title or "
             "branch matches: a started tile keeps its issue open, so it still appears here. To "
             "re-propose one, run `py -3 ~/.claude/scripts/tile-respawn.py <project> <issue>` and "
             "pass its `start_session` object as given: it resolves the shard's cwd for this "
