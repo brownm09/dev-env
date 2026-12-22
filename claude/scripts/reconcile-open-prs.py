@@ -476,13 +476,14 @@ def bookkeeping_advisory(shard_removals: list[tuple[dict, str]], deletion_states
     if not any(state == "MERGED" for _, state in shard_removals) and "MERGED" not in deletion_states:
         return None
     return (
-        "A PR with an open-PR shard in the journal merged. If no session ran `gh pr merge` for it "
-        "(a merge queue, another session, or a chained merge), its post-merge bookkeeping never "
-        "ran. Before committing any shard deletion named below, run "
-        "`py -3 C:/Users/brown/.claude/scripts/post-merge-bookkeeping.py`. It writes a stub and "
-        "manifest with prs_closed, moves the PR's Closes issues to Done and removes the shard, "
-        "skipping PRs a manifest already lists (`--dry-run` previews); then run the "
-        "commit-and-push command it prints."
+        "At least one PR with an open-PR shard in the journal has merged. If no session ran "
+        "`gh pr merge` for it (a merge queue, another session, or a chained merge), its post-merge "
+        "bookkeeping never ran. Run `py -3 C:/Users/brown/.claude/scripts/post-merge-bookkeeping.py` "
+        "first (`--dry-run` previews). It skips PRs a manifest already books; for the rest it writes "
+        "a stub and manifest with prs_closed, moves the issues each PR closes to Done, and removes "
+        "the shard. Then run the commit-and-push command it prints INSTEAD of any shard-deletion "
+        "commit command below: it carries those deletions too. Use the command below only if the "
+        "script can't reach GitHub."
     )
 
 

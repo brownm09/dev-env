@@ -28,15 +28,19 @@ project's manifest (a coordinator books merges in its own) counts only when that
 stub names the PR as `name#N` or `owner/name/pull/N`, since PR numbers repeat across repos.
 
 A compose consumes a day's manifests. So a merge from a day whose draft branch is gone (not
-today, no `origin/draft/<date>`) can't be checked, and is reported for a hand check, not booked.
+today, no `origin/draft/<date>`) can't be checked, and is reported for a hand check, not booked;
+`--book PROJECT#N` books one after that check.
+
+The printed command also carries the uncommitted deletions of shards whose PR is settled (closed,
+already booked, or composed), so it replaces the session-start hook's deletion command.
 
 A PR whose board move fails is left unbooked, shard kept, so a rerun retries it; a repo with no
 board config, or an issue not on its board, is reported and not retried, as the merge hook does.
 
 Usage:
-    py -3 post-merge-bookkeeping.py [--dry-run]
+    py -3 post-merge-bookkeeping.py [--dry-run] [--book PROJECT#N ...]
 
-Exit 0 always; failures are reported per PR or per project. ADR-018 Amendment 2.
+Exit 0, or 2 for a malformed `--book`; failures are reported per PR or per project. ADR-018 Amendment 2.
 """
 from __future__ import annotations
 
@@ -273,7 +277,7 @@ def merge_day(merged_at: datetime | None) -> str | None:
 
 
 def book_merged(journal_repo: Path, candidates: list[dict], pr_info_fn, board_fn, listings_fn,
-                open_days: set[str], now: datetime, dry_run: bool = False) -> dict:
+                open_days: set[str], now: datetime, dry_run: bool = False, force=frozenset()) -> dict:
     """Book every unbooked merged candidate.
 
     `pr_info_fn(repo, pr) -> {state, merged_at, body} | None`; `board_fn(repo, issue) -> (ok, msg)`,
@@ -281,9 +285,11 @@ def book_merged(journal_repo: Path, candidates: list[dict], pr_info_fn, board_fn
     `open_days` are the dates whose manifests can still be read (today, and any day whose draft
     branch is not yet composed). A compose consumes a day's manifests, so an unbooked-looking
     merge from a composed day may well have been booked: it is reported as `composed`, never
-    booked. Returns what was done, for printing and tests."""
+    booked unless its (project, pr) is in `force`, after a hand check. `settled` lists the shard
+    paths whose PR is closed or merged and needs nothing more from this run, so the printed
+    command can carry their deletions too. Returns what was done, for printing and tests."""
     report = {"booked": [], "written": [], "unlinked": [], "unresolved": [], "already": [],
-              "composed": [], "board": [], "retry": [], "errors": []}
+              "composed": [], "merged_on": {}, "settled": [], "board": [], "retry": [], "errors": []}
     by_project: dict[str, list[dict]] = {}
     listings = None
     seen = set()
@@ -297,15 +303,20 @@ def book_merged(journal_repo: Path, candidates: list[dict], pr_info_fn, board_fn
             report["unresolved"].append(key)
             continue
         if info["state"] != "MERGED":
+            if info["state"] == "CLOSED":
+                report["settled"].append(cand["path"])
             continue
         if listings is None:
             listings = listings_fn()
         merged_at = parse_time(info.get("merged_at"))
         if is_booked(cand, listings, merged_at):
             report["already"].append(key)
+            report["settled"].append(cand["path"])
             continue
-        if merge_day(merged_at) not in open_days:
+        if merge_day(merged_at) not in open_days and key not in force:
             report["composed"].append(key)
+            report["merged_on"][key] = (merge_day(merged_at) or "*", cand["repo"])
+            report["settled"].append(cand["path"])
             continue
         by_project.setdefault(cand["project"], []).append({**cand, "merged_at": info.get("merged_at"),
                                                            "body": info.get("body") or "", "board": []})
@@ -376,7 +387,8 @@ def branch_advice(current: str | None, today_branch: str) -> str:
     return (f"The journal canonical is on '{rop._safe_branch_label(current)}', not today's "
             f"'{today_branch}'. Get on '{today_branch}' first, as the stub workflow's step 1 says "
             "(fetch and check it out, or cut it from origin/main if it doesn't exist yet); the "
-            "files above are uncommitted and carry across the switch. Then run:")
+            "files the command below names are uncommitted and carry across the switch. If the "
+            "checkout refuses, stop and report it: don't stash or force. Then run:")
 
 
 # --- network / git boundary (not unit-tested, the module convention) ----------
@@ -487,7 +499,16 @@ def make_board_fn():
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--dry-run", action="store_true", help="report without writing or moving anything")
+    parser.add_argument("--book", action="append", default=[], metavar="PROJECT#N",
+                        help="book this merge even though its day is composed (after checking that "
+                             "day's composed journal doesn't mention it); repeatable")
     args = parser.parse_args()
+    force = set()
+    for item in args.book:
+        project, _, number = item.partition("#")
+        if not project or not number.isdigit():
+            parser.error(f"--book takes PROJECT#N, for example lifting-logbook#2630, not {item!r}")
+        force.add((project, int(number)))
     journal = _journal_canon.home_journal_repo()
 
     if rop.merge_in_progress(journal):
@@ -501,7 +522,7 @@ def main() -> int:
     drafts = _git(journal, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/draft") or []
     open_days = {now.strftime("%Y-%m-%d")} | {r.rsplit("/", 1)[-1] for r in drafts if r}
     report = book_merged(journal, candidates, pr_info, make_board_fn(), make_listings_fn(journal),
-                         open_days, now, dry_run=args.dry_run)
+                         open_days, now, dry_run=args.dry_run, force=force)
 
     def names(keys):
         return ", ".join(f"{p}#{n}" for p, n in keys)
@@ -517,18 +538,28 @@ def main() -> int:
               f"nothing to do: {names(report['already'])}.")
     if report["composed"]:
         print("Merged on a day whose journal is already composed, so its manifests are gone and "
-              "whether a session booked it can't be told; not booked. If that day's composed journal "
-              f"doesn't mention the merge, book it by hand: {names(report['composed'])}.")
+              "whether a session booked it can't be told; not booked:")
+        for project, pr in report["composed"]:
+            day, repo = report["merged_on"][(project, pr)]
+            short = repo.split("/")[-1]
+            print(f"  {project}#{pr}, merged {day}. Search that day's composed journals (any project: a "
+                  f"coordinator records merges in its own): git -C '{journal.as_posix()}' grep -n -i -E "
+                  f"'{short}#{pr}\\b|{repo}/pull/{pr}\\b' origin/main -- 'sessions/*/{day}-*.md'. "
+                  f"No match: rerun with --book {project}#{pr}.")
     if report["unresolved"]:
         print(f"Could not read from GitHub (left for a rerun): {names(report['unresolved'])}.")
     for err in report["errors"]:
         print(f"Error: {err}")
-    if args.dry_run or not report["written"]:
+    if args.dry_run:
         return 0
 
-    # Commit what git sees changed: new files, and deletions of shards git tracks.
+    # Commit what git sees changed: new files, and the uncommitted deletions of shards whose PR is
+    # settled (booked here, already booked, composed, or closed), so this one command replaces the
+    # session-start hook's deletion command instead of overlapping it.
     deleted = set(rop.classify_dirty_open_pr_paths(rop.dirty_open_pr_status_lines(journal))["deleted"])
-    paths = report["written"] + [p for p in report["unlinked"] if p in deleted]
+    paths = report["written"] + sorted({p for p in report["unlinked"] + report["settled"] if p in deleted})
+    if not paths:
+        return 0
     today_branch = f"draft/{now:%Y-%m-%d}"
     cmd = commit_command(journal, paths, today_branch)
     print(branch_advice(rop.current_branch(journal), today_branch))

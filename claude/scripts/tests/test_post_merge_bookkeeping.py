@@ -220,6 +220,31 @@ def test_merge_on_a_composed_day_is_reported_not_booked():
         return "reported for a hand check; nothing written, no board move"
 
 
+def test_book_flag_books_a_composed_day_merge():
+    with tempfile.TemporaryDirectory() as d:
+        root = _journal(Path(d))
+        board = Board()
+        report = mod.book_merged(root, mod.present_candidates(root), _info(), board, _listings(root),
+                                 {"2026-12-22"}, NOW, force={(PROJECT, 12)})
+        assert report["booked"] == [(PROJECT, 12)] and report["composed"] == [], report
+        assert board.calls and len(_manifests(root)) == 1, report
+        return "--book lifting-logbook#12 overrides the composed-day hold after a hand check"
+
+
+def test_settled_paths_cover_every_finished_shard():
+    with tempfile.TemporaryDirectory() as d:
+        root = _journal(Path(d), shards=((12, URL_12), (13, URL_13), (14, URL_12.replace("12", "14"))))
+        _write_manifest(root, "2026-12-21_090000", [14])
+        info = {12: "OPEN", 13: "CLOSED", 14: "MERGED"}
+        report = mod.book_merged(
+            root, mod.present_candidates(root),
+            lambda repo, pr: {"state": info[pr], "merged_at": MERGED_AT if info[pr] == "MERGED" else None,
+                              "body": ""}, Board(), _listings(root), OPEN, NOW)
+        settled = sorted(report["settled"])
+        assert settled == [f"sessions/{PROJECT}/open-prs/13.json", f"sessions/{PROJECT}/open-prs/14.json"], settled
+        return "closed and already-booked shards are settled, so the printed command carries their deletions; open is not"
+
+
 def test_negated_closing_mention_is_not_moved():
     with tempfile.TemporaryDirectory() as d:
         root = _journal(Path(d))
@@ -341,6 +366,8 @@ def main() -> int:
         ("same-day review before the merge does not count", test_same_day_review_before_the_merge_does_not_count),
         ("another project's listing needs the PR named", test_another_projects_listing_counts_only_if_it_names_the_pr),
         ("composed-day merge reported, not booked", test_merge_on_a_composed_day_is_reported_not_booked),
+        ("--book books a composed-day merge", test_book_flag_books_a_composed_day_merge),
+        ("settled paths cover every finished shard", test_settled_paths_cover_every_finished_shard),
         ("negated closing mention not moved", test_negated_closing_mention_is_not_moved),
         ("failed board move left for a rerun", test_failed_board_move_is_left_for_a_rerun),
         ("deletion log keeps newest deleting commit", test_parse_deletion_log_keeps_the_newest_deleting_commit),

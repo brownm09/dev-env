@@ -259,8 +259,11 @@ same day), in the working tree or on `origin/main` or any `origin/draft/*` branc
 resurrected on a branch cut from `main`, ADR-119, isn't booked twice). A manifest in another project
 counts only when it or its stub names the PR, because a coordinator books merges in its own project
 and PR numbers repeat across repos. A compose consumes a day's manifests, so for a merge from a day
-whose draft branch is gone the script can't tell booked from unbooked: it reports it for a hand check
-rather than risk a false second booking. Candidates include shards deleted by commits on the current
+whose draft branch is gone the script can't tell booked from unbooked: it reports it, with a
+`git grep` over that day's composed journals, rather than risk a false second booking, and
+`--book PROJECT#N` books it when the search finds nothing. The printed commit-and-push command
+also carries every uncommitted deletion of a shard whose PR is settled, so it replaces this hook's
+own deletion command rather than overlapping it. Candidates include shards deleted by commits on the current
 branch that `origin/main` lacks, so a session that committed the hook's deletions first loses
 nothing. A failed board move leaves the PR unbooked with its shard kept, so a rerun retries it.
 
