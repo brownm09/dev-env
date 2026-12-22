@@ -43,6 +43,14 @@ def make_repo(path: Path, slug: str = "o/r", files=("a.txt", "b.txt", "c.txt", "
     return path
 
 
+def make_link(link: Path, target: Path) -> None:
+    """A junction on Windows (what npm workspaces make), a symlink elsewhere."""
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
 def merged_pr(n=7, when="2026-12-01T00:00:00Z"):
     return {"number": n, "state": "closed", "merged_at": when, "url": f"u/{n}"}
 
@@ -105,9 +113,15 @@ class SessionsTest(unittest.TestCase):
         self.assertFalse(r["criteria"]["6_children"]["met"])
         self.assertIn("c1", r["criteria"]["6_children"]["why"])
 
-    def test_ready_child_passes_criterion_6(self):
+    def test_child_awaiting_transcript_leaves_criterion_6_open(self):
+        # A child's criteria 2 to 4 need its transcript, so criterion 6 is never met by the script.
         child = self.session("c1", startedBy="s1")
         r = self.assess(self.session(), sessions=[child])
+        self.assertIsNone(r["criteria"]["6_children"]["met"])
+        self.assertEqual(r["criteria"]["6_children"]["children"], ["c1"])
+
+    def test_no_children_meets_criterion_6(self):
+        r = self.assess(self.session())
         self.assertTrue(r["criteria"]["6_children"]["met"])
 
     def test_child_cycle_terminates(self):
@@ -116,10 +130,43 @@ class SessionsTest(unittest.TestCase):
         r = self.assess(a, sessions=[a, b])
         self.assertIn(r["verdict"], ("check-transcript", "not-ready"))
 
-    def test_scratch_cwd_has_no_repo(self):
+    def test_scratch_cwd_leaves_criterion_1_open(self):
         r = self.assess(self.session(cwd=str(self.root / "scratch"), branch=None))
         self.assertIsNone(r["repo"])
-        self.assertTrue(r["criteria"]["1_prs_merged"]["met"])
+        self.assertIsNone(r["criteria"]["1_prs_merged"]["met"])
+
+    def test_no_branch_or_pr_leaves_criterion_1_open(self):
+        r = self.assess(self.session(branch=None))
+        self.assertEqual(r["repo"], "o/r")
+        self.assertIsNone(r["criteria"]["1_prs_merged"]["met"])
+
+    def test_unknown_state_is_not_counted_idle(self):
+        r = self.assess(self.session(state=None))
+        self.assertIsNone(r["criteria"]["busy"]["met"])
+
+    def test_descendants_of_lists_every_descendant_once(self):
+        out_cwd = str(self.root / "scratch")  # no repo: no gh call
+        sessions = [self.session("m", cwd=out_cwd, branch=None),
+                    self.session("c1", cwd=out_cwd, branch=None, startedBy="m"),
+                    self.session("g1", cwd=out_cwd, branch=None, startedBy="c1"),
+                    self.session("other", cwd=out_cwd, branch=None)]
+        f = self.root / "list.json"
+        f.write_text(json.dumps(sessions), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = hk.main(["sessions", "--list-file", str(f), "--descendants-of", "m", "--journal", str(self.root)])
+        self.assertEqual(rc, 0)
+        self.assertEqual([r["sessionId"] for r in json.loads(out.getvalue())], ["c1", "g1"])
+
+    def test_list_file_forms(self):
+        good = [self.session()]
+        self.assertEqual(hk.parse_list(json.dumps(good)), good)
+        blocks = [{"type": "text", "text": json.dumps(good)}]
+        self.assertEqual(hk.parse_list(json.dumps(blocks)), good)
+        f = self.root / "bad.json"
+        f.write_text(json.dumps([{"title": "no id"}]), encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(hk.main(["sessions", "--list-file", str(f), "--all"]), 2)
 
     def commit_at(self, repo, epoch, message):
         env = dict(os.environ, GIT_COMMITTER_DATE=f"@{epoch} +0000", GIT_AUTHOR_DATE=f"@{epoch} +0000")
@@ -127,25 +174,33 @@ class SessionsTest(unittest.TestCase):
         subprocess.run(["git", "-c", "core.hooksPath=", "-C", str(repo), "commit", "-q", "-m", message], check=True,
                        capture_output=True, env=env)
 
+    def stubs_after(self, j, pr, merge):
+        hk._JOURNAL_LOGS.clear()  # the log is cached per run; each step here is a new commit
+        return hk.journal_stubs_after(j, "r", pr, merge)
+
     def test_journal_stub_after_merge_that_names_the_pr(self):
         merge = hk.iso_epoch("2026-12-01T00:00:00Z")
         j = make_repo(self.root / "journal", files=("x",))
         d = j / "sessions" / "r"
         d.mkdir(parents=True)
-        (d / "2026-11-30_000000.stub.md").write_text("Opened PR #17.\n", encoding="utf-8")
+        opened = d / "2026-11-30_000000.stub.md"
+        opened.write_text("Opened PR #17.\n", encoding="utf-8")
         self.commit_at(j, int(merge) - 3600, "stub at PR open")
-        self.assertEqual(hk.journal_stubs_after(j, "r", 17, merge), [])  # written before the merge
+        self.assertEqual(self.stubs_after(j, 17, merge), [])  # written before the merge
+        opened.write_text("Opened PR #17.\nAlso fixed a typo.\n", encoding="utf-8")
+        self.commit_at(j, int(merge) + 1800, "unrelated edit")
+        self.assertEqual(self.stubs_after(j, 17, merge), [])  # an edit not about the merge
         (d / "2026-11-30_000000.manifest.jsonl").write_text(
             json.dumps({"prs_closed": [17]}) + "\n", encoding="utf-8")
         self.commit_at(j, int(merge) + 3600, "manifest only")
-        self.assertEqual(hk.journal_stubs_after(j, "r", 17, merge), [])  # a manifest line doesn't count
-        (d / "2026-11-30_000000.stub.md").unlink()
+        self.assertEqual(self.stubs_after(j, 17, merge), [])  # a manifest line doesn't count
+        opened.unlink()
         self.commit_at(j, int(merge) + 7200, "compose removes stub")
-        self.assertEqual(hk.journal_stubs_after(j, "r", 17, merge), [])  # deleting isn't updating
+        self.assertEqual(self.stubs_after(j, 17, merge), [])  # deleting isn't updating
         (d / "2026-12-01_000000.stub.md").write_text("Merged #170 and https://github.com/o/r/pull/17.\n", encoding="utf-8")
         self.commit_at(j, int(merge) + 9000, "stub at merge")
-        self.assertEqual(hk.journal_stubs_after(j, "r", 17, merge), ["sessions/r/2026-12-01_000000.stub.md"])
-        self.assertEqual(hk.journal_stubs_after(j, "r", 1, merge), [])  # #170 is not #1 or #17
+        self.assertEqual(self.stubs_after(j, 17, merge), ["sessions/r/2026-12-01_000000.stub.md"])
+        self.assertEqual(self.stubs_after(j, 1, merge), [])  # #170 is not #1 or #17
 
 
 class FoldersTest(unittest.TestCase):
@@ -169,27 +224,57 @@ class FoldersTest(unittest.TestCase):
         (self.root / "r-wt-dirty" / "a.txt").write_text("changed", encoding="utf-8")
         sh(canon, "worktree", "add", "-q", "-b", "merged-br", str(self.root / "r-wt-merged"))
         sh(canon, "worktree", "add", "-q", "-b", "open-br", str(self.root / "r-wt-open"))
+        # Ignored files: node_modules is rebuilt by an install, a .env is not.
+        (canon / ".git" / "info" / "exclude").write_text(".env\nnode_modules/\n", encoding="utf-8")
+        (self.root / "r-wt-merged" / "node_modules").mkdir()
+        (self.root / "r-wt-merged" / "node_modules" / "m.js").write_text("x", encoding="utf-8")
+        sh(canon, "worktree", "add", "-q", "-b", "env-br", str(self.root / "r-wt-env"))
+        (self.root / "r-wt-env" / ".env").write_text("SECRET=1", encoding="utf-8")
         extra = make_repo(self.root / "r-extra")
         (extra / "e.txt").write_text("x", encoding="utf-8")
         sh(extra, "add", ".")
         sh(extra, "commit", "-q", "-m", "local only")
+        for name in ("r-extra-clean", "r-extra-env", "r-extra-nested"):
+            clone = make_repo(self.root / name)
+            sh(clone, "update-ref", "refs/remotes/origin/main", "HEAD")  # everything pushed
+        (self.root / "r-extra-env" / ".git" / "info" / "exclude").write_text(".env\n", encoding="utf-8")
+        (self.root / "r-extra-env" / ".env").write_text("SECRET=1", encoding="utf-8")
+        nested = self.root / "r-extra-nested"
+        sh(nested, "worktree", "add", "-q", "-b", "wip", str(nested / ".claude" / "worktrees" / "wip"))
+        (nested / ".git" / "info" / "exclude").write_text(".claude/\n", encoding="utf-8")
+        self.outside = Path(self.tmp.name) / "outside"
+        self.outside.mkdir()
+        (self.outside / "keep.txt").write_text("x", encoding="utf-8")
+        make_link(self.root / "outside-link", self.outside)
         (self.root / "in-use").mkdir()
         (self.root / "in-use" / "f").write_text("x", encoding="utf-8")
         tool = make_repo(self.root / "tool-clone", slug="o/tool")
         self.cfg = Path(self.tmp.name) / "switchyard"
         self.cfg.mkdir()
         (self.cfg / "c.json").write_text(json.dumps({"p": str(tool).replace("\\", "/")}), encoding="utf-8")
-        self.old_cfgs, self.old_fetch = hk.SWITCHYARD_CONFIGS, hk.fetch_prs
+        self.list_file = Path(self.tmp.name) / "sessions.json"
+        self.list_file.write_text("[]", encoding="utf-8")
+        # delete runs scan with its defaults: never call gh, the network or the real session logs.
+        self.saved = (hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live)
         hk.SWITCHYARD_CONFIGS = (self.cfg,)
-        hk.fetch_prs = self.prs_for  # delete runs scan with its defaults: never call gh from a test
+        hk.fetch_prs = self.prs_for
+        hk.fetch_origin = lambda p: True
+        hk.worktree_session_is_live = lambda p, **kw: False
 
     def tearDown(self):
-        hk.SWITCHYARD_CONFIGS, hk.fetch_prs = self.old_cfgs, self.old_fetch
+        hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live = self.saved
         self.tmp.cleanup()
 
     @staticmethod
     def prs_for(slug, branch, n):
-        return {"merged-br": [merged_pr()], "open-br": [open_pr()]}.get(branch, [])
+        return {"merged-br": [merged_pr()], "env-br": [merged_pr()], "open-br": [open_pr()]}.get(branch, [])
+
+    def delete(self, *paths, root=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = hk.main(["delete", "--root", str(root or self.root), "--list-file", str(self.list_file),
+                          *map(str, paths)])
+        return rc, {Path(r["path"]).name: r for r in json.loads(out.getvalue())}
 
     def rows(self):
         rows = hk.scan(self.root, [str(self.root / "in-use" / "sub")], sizes=False,
@@ -214,7 +299,12 @@ class FoldersTest(unittest.TestCase):
             "r-wt-dirty": ("worktree", False),
             "r-wt-merged": ("worktree", True),
             "r-wt-open": ("worktree", False),
+            "r-wt-env": ("worktree", False),
             "r-extra": ("extra-clone", False),
+            "r-extra-clean": ("extra-clone", True),
+            "r-extra-env": ("extra-clone", False),
+            "r-extra-nested": ("extra-clone", False),
+            "outside-link": ("link", False),
             "in-use": ("in-use", False),
             "tool-clone": ("tool-clone", False),
         }
@@ -223,14 +313,40 @@ class FoldersTest(unittest.TestCase):
                 self.assertEqual(rows[name]["category"], category, rows[name])
                 self.assertEqual(rows[name]["offer"], offer, rows[name])
         self.assertIn("uncommitted", rows["r-wt-dirty"]["why"])
+        self.assertIn(".env", rows["r-wt-env"]["why"])
         self.assertIn("unpushed", rows["r-extra"]["why"])
+        self.assertIn(".env", rows["r-extra-env"]["why"])
+        self.assertIn("worktrees", rows["r-extra-nested"]["why"])
+
+    def test_failed_fetch_is_not_offered(self):
+        hk.fetch_origin = lambda p: False
+        self.assertFalse(self.rows()["r-extra-clean"]["offer"])
+
+    def test_unreadable_folder_is_not_offered_as_empty(self):
+        real = hk.top_names
+        hk.top_names = lambda p: None if p.name == "empty" else real(p)
+        try:
+            row = self.rows()["empty"]
+        finally:
+            hk.top_names = real
+        self.assertEqual((row["category"], row["offer"]), ("unknown", False))
+
+    def test_delete_refuses_a_link_and_keeps_its_target(self):
+        rc, results = self.delete(self.root / "outside-link")
+        self.assertEqual(rc, 1)
+        self.assertFalse(results["outside-link"]["deleted"])
+        self.assertTrue((self.outside / "keep.txt").exists())
+
+    def test_delete_removes_a_merged_worktree(self):
+        rc, results = self.delete(self.root / "r-wt-merged")
+        self.assertEqual(rc, 0, results)
+        self.assertFalse((self.root / "r-wt-merged").exists())
+        listed = subprocess.run(["git", "-C", str(self.root / "r"), "worktree", "list"],
+                                capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("r-wt-merged", listed)
 
     def test_delete_refuses_unoffered_and_removes_offered(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = hk.main(["delete", "--root", str(self.root),
-                          str(self.root / "r-copy"), str(self.root / "r-wt-dirty"), str(self.root / "r")])
-        results = {Path(r["path"]).name: r for r in json.loads(out.getvalue())}
+        rc, results = self.delete(self.root / "r-copy", self.root / "r-wt-dirty", self.root / "r")
         self.assertEqual(rc, 1)
         self.assertTrue(results["r-copy"]["deleted"])
         self.assertFalse((self.root / "r-copy").exists())
@@ -244,21 +360,14 @@ class FoldersTest(unittest.TestCase):
         target = Path(self.tmp.name) / "linked-package"
         target.mkdir()
         (target / "keep.txt").write_text("x", encoding="utf-8")
-        link = self.root / "r-copy" / "node_modules" / "pkg"
-        if os.name == "nt":
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
-        else:
-            link.symlink_to(target, target_is_directory=True)
-        with contextlib.redirect_stdout(io.StringIO()):
-            rc = hk.main(["delete", "--root", str(self.root), str(self.root / "r-copy")])
+        make_link(self.root / "r-copy" / "node_modules" / "pkg", target)
+        rc, _ = self.delete(self.root / "r-copy")
         self.assertEqual(rc, 0)
         self.assertFalse((self.root / "r-copy").exists())
         self.assertTrue((target / "keep.txt").exists())
 
     def test_delete_refuses_path_outside_root(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = hk.main(["delete", "--root", str(self.root / "empty"), str(self.root / "r-copy")])
+        rc, _ = self.delete(self.root / "r-copy", root=self.root / "empty")
         self.assertEqual(rc, 1)
         self.assertTrue((self.root / "r-copy").exists())
 

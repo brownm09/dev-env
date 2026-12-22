@@ -32,29 +32,39 @@ child session meets the same six. `/workstreams sweep` Step 4 uses this same che
 manager's family.
 
 1. **List:** `list_sessions` with `limit: 500`. The result is usually too big to return inline;
-   it is saved to a file, whose path the tool prints. Copy that file to the scratch directory.
+   it is saved to a file, whose path the tool prints. Copy that file to the scratch directory. If
+   it holds exactly 500 sessions, the list was cut off: run it again with a higher `limit`.
 2. **Script:** first `git -C C:/Users/brown/Git/engineering-journal fetch --tags origin`, so
    composed stubs are reachable, then
    `py -3 C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <copy> [--all]`.
-   For each session it returns `criteria` (`busy`, `1_prs_merged`, `5_journaled`, `6_children`
-   met or not with a reason; `2_deployed`, `3_followups_filed`, `4_cards_started` as
-   `needs-transcript`) and a `verdict`: `not-ready` (a criterion it checked failed) or
-   `check-transcript`. A met `5_journaled` lists candidate `stubs`: stubs added or changed after
-   the merge that name the PR, not yet known to be this session's.
-3. **Transcript, for each `check-transcript` session only:** `list_events` on the session,
-   newest first, enough to cover its last PR and its closing summary. How to check each criterion
-   is in `docs/REFERENCE.md#detail-session-archive`; follow it. Settle:
+   For each session it returns `criteria` and a `verdict`. Each criterion's `met` is `true` (the
+   script checked and it passed), `false` (it failed, with the reason) or `null`
+   ("needs-transcript": the script couldn't check it). `2_deployed`, `3_followups_filed` and
+   `4_cards_started` are always `null`; so is `6_children` whenever a child needs its own
+   transcript check, with the child ids in `children`. The verdict is `not-ready` (a checked
+   criterion failed) or `check-transcript`. A met `5_journaled` lists candidate `stubs`: stubs
+   with a line naming the PR added after the merge, not yet known to be this session's.
+3. **Transcript, for each `check-transcript` session only:** `list_events` on the session. It
+   returns the most recent messages last, 40 by default: raise `limit`, or page back with
+   `before_uuid`, until you reach its last `gh pr create` and its closing summary. How to check
+   each criterion is in `docs/REFERENCE.md#detail-session-archive`; follow it. Settle every
+   `null` criterion:
+   - **busy:** with no state reported, the session's last event shows whether it is still working.
    - **1, again:** a `gh pr create` URL the script did not list (sessions often push a branch other
      than their worktree's). Look it up; an open one fails criterion 1. Name any PR closed without
-     merging in the table: its work never landed.
+     merging in the table: its work never landed. When the script couldn't look PRs up at all
+     (no repo, no branch), the transcript's `gh pr create` URLs are the whole check.
    - **2:** the project's deploy pipeline (lifting-logbook's `Deploy` workflow, as the detail
      section shows) ran `deploy-production` successfully for a commit containing the merge. No
      pipeline: met, and say so.
    - **3 and 4:** each follow-up the session named has an issue URL, and each card it proposed was
      started (`list_sessions` shows the session) or handed off. A follow-up with no issue, or a
      card nobody started: unmet.
-   - **5, again:** one of the candidate stubs is this session's: its own `Write` of that
-     `.stub.md` after the merge. Someone else's stub doesn't count.
+   - **5, again:** one of the candidate stubs is this session's: its own `Write` or `Edit` of that
+     `.stub.md` after the merge, recording the merge. Someone else's stub doesn't count, nor does
+     a later edit about something else.
+   - **6:** each id in `6_children.children` gets this same transcript check; the parent meets 6
+     only when every child is ready.
    Anything you cannot settle from the events is **unmet**, with "could not confirm" as the
    reason. Never mark a criterion met on a guess.
 4. **Ask for missing stubs:** a session failing only criterion 5 is asked with `send_message` to
@@ -77,15 +87,19 @@ manager's family.
 
 ## Step 2 — Folders
 
-1. **Script:** `py -3 C:/Users/brown/.claude/scripts/housekeeping.py folders --sizes --list-file <copy>`
-   (the session list from Step 1, so a folder a live session uses is never offered). Each row
-   has a `category`, whether it is `offer`ed for deletion, a reason and, for offered rows,
-   `bytes`. It takes a few minutes: run it in the background.
+1. **Script:** `py -3 C:/Users/brown/.claude/scripts/housekeeping.py folders --sizes --list-file <copy>`.
+   `--list-file` is required: it is the session list, so a folder any open session works in is
+   never offered. Reuse Step 1's copy; when Step 1 didn't run (`/housekeeping folders`), do Step
+   1.1 first to make one. Each row has a `category`, whether it is `offer`ed for deletion, a
+   reason and, for offered rows, `bytes`. It takes a few minutes: run it in the background.
    - Never offered: `canonical` (a repo's main clone), `tool-clone` (named in a Switchyard config),
-     `in-use`, a dirty `worktree`, an `extra-clone` with unpushed commits or stashes,
+     `link` (a junction or symlink: deleting it could reach its target), `in-use`, a `worktree` or
+     `extra-clone` with anything to lose (uncommitted or unpushed work, stashes, worktrees of its
+     own, or ignored files no build recreates, such as a `.env`; the reason names them),
      `broken-worktree` and `unknown` (check those by hand).
    - Offered: `empty`, a `.log` `stray-file`, a `stale-copy` (a repo's files with no `.git`), a
-     clean `worktree` whose commits are on a remote branch or whose PR merged, a clean `extra-clone`.
+     `worktree` with nothing to lose whose commits are on a remote branch or whose PR merged, and
+     an `extra-clone` with nothing to lose after a fresh `git fetch`.
 2. **Report:** one numbered table, offered rows first, with sizes in MB and the total. A
    `stale-copy` row says its edits can't be checked and gives its newest file's date: say so.
 3. **Ask once:** deletion can't be undone, so the multi-select lists each offered path with its

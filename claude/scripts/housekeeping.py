@@ -6,23 +6,25 @@ sort the folders under ~/Git into keep or delete; delete only paths the user pic
 checking each one again.
 
 Usage:
-  py -3 housekeeping.py sessions --list-file <list_sessions.json> [--all] [--journal PATH]
-  py -3 housekeeping.py folders [--root C:/Users/brown/Git] [--list-file <list_sessions.json>] [--sizes]
-  py -3 housekeeping.py delete --root <dir> [--list-file <list_sessions.json>] PATH [PATH ...]
+  py -3 housekeeping.py sessions --list-file <list_sessions.json> [--all | --descendants-of ID] [--journal PATH]
+  py -3 housekeeping.py folders --list-file <list_sessions.json> [--root C:/Users/brown/Git] [--sizes]
+  py -3 housekeeping.py delete --list-file <list_sessions.json> [--root <dir>] PATH [PATH ...]
 
 `sessions` reads a saved list_sessions result (include_archived false). The six archive criteria
-are in the global CLAUDE.md (Session Summaries & Tile Tracking). This script settles three of
-them: 1 (every PR merged), 5 (a stub added or changed after the merge names the PR) and 6 (every
-child session is ready too), plus whether the session is busy. Criteria 2
-(deployed), 3 (follow-ups filed) and 4 (cards started) need the transcript, so they come back as
-"needs-transcript" for the skill to settle. Criterion 5 cannot tell which session wrote the stub;
-the skill confirms that from the transcript.
+are in the global CLAUDE.md (Session Summaries & Tile Tracking). This script checks what it can:
+1 (every PR merged, when the session's repo and branch or PR are known), 5 (a line naming the PR
+was added to a stub after the merge), whether the session is busy, and whether a child session
+already fails. `met` is true only for a check that ran and passed; anything it could not check,
+including criteria 2 (deployed), 3 (follow-ups filed), 4 (cards started) and each child's own
+transcript criteria, comes back as null "needs-transcript" for the skill to settle. Criterion 5
+cannot tell which session wrote the stub; the skill confirms that from the transcript.
 
 `folders` prints one row per entry of --root. `offer` is true only for an entry that can be deleted
 without losing work: an empty folder, a stray .log file, a copy of a repo with no .git, a clean
-worktree whose commits are pushed or merged, or an extra clone with nothing unpushed. A canonical
-clone, a clone named in a Switchyard config, anything dirty, and anything a live session is using
-are never offered.
+worktree whose commits are pushed or merged, or a GitHub clone with nothing uncommitted, unpushed
+(after a fetch), stashed, in worktrees of its own, or in ignored files a build doesn't recreate.
+A canonical clone, a clone named in a Switchyard config, a junction or symlink, a folder it can't
+read, and anything an open session is using are never offered.
 
 `delete` classifies each path again and refuses any that is not offered. A registered worktree is
 removed with `git worktree remove`; everything else with shutil.rmtree.
@@ -49,7 +51,6 @@ from _journal_canon import resolve_journal_path  # noqa: E402
 from _worktree_liveness import worktree_session_is_live  # noqa: E402
 
 BUSY_STATES = {"working", "needs_input"}
-STUB_CONTEXT_LINES = 2000  # longer than any stub, so a patch shows the whole file
 TRANSCRIPT_CRITERIA = ("2_deployed", "3_followups_filed", "4_cards_started")
 LIVE_WINDOW_SECONDS = 3600
 SWITCHYARD_CONFIGS = (
@@ -59,11 +60,16 @@ SWITCHYARD_CONFIGS = (
 # 0.6 separates the lifting-logbook copies (10 of 11 names match a later layout) from Home
 # (an Obsidian vault, 0 match) with room for a repo whose layout moved on since the copy.
 COPY_MATCH_RATIO = 0.6
-SKIP_WALK = {"node_modules", ".git", ".turbo", "dist", ".next", "coverage"}
+# Folders a build or install recreates: losing them loses no work.
+REBUILDABLE = {"node_modules", ".git", ".turbo", "dist", ".next", "coverage", "__pycache__"}
 
 
-def run(args: list[str], cwd: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=120)
+def run(args: list[str], cwd: str | None = None, timeout: float | None = 120) -> subprocess.CompletedProcess:
+    """A timeout comes back as exit code 124, so every caller treats it as a failed read."""
+    try:
+        return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 124, "", f"timed out after {timeout} s")
 
 
 def git(path: str | Path, *args: str) -> subprocess.CompletedProcess:
@@ -126,48 +132,79 @@ def iso_epoch(value: str) -> float:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
 
 
-def journal_stubs_after(journal: str | Path, project: str, pr: int, merged_epoch: float) -> list[str]:
-    """Stubs written or changed after `merged_epoch` whose text names `pr`.
+_JOURNAL_LOGS: dict[tuple[str, str], tuple[float, list[tuple[int, str, str]]]] = {}
 
-    The check docs/REFERENCE.md#detail-session-archive gives for criterion 5: `--all` reaches draft
-    branches and the composed/* tags, and `--diff-filter=AM` skips the commit that composes a
-    stub away. Whose stub it is can't be told from here; the skill confirms that.
+
+def journal_added_lines(journal: str | Path, project: str, since: float) -> list[tuple[int, str, str]]:
+    """(commit time, stub path, added line) for every stub line added since `since`.
+
+    One `git log` per project, kept for the run and re-read only when an earlier merge needs older
+    history. `--all` reaches draft branches and the composed/* tags; `--diff-filter=AM` skips the
+    commit that composes a stub away (docs/REFERENCE.md#detail-session-archive).
     """
-    # One call: each commit's patch with enough context to hold a whole stub, so a stub that
-    # already named the PR before this edit still shows the mention.
-    since = datetime.fromtimestamp(merged_epoch - 60).isoformat()
-    r = git(journal, "log", "--all", f"--since={since}", "--diff-filter=AM", "--format=@%ct",
-            "-p", f"-U{STUB_CONTEXT_LINES}", "--", f"sessions/{project}/*.stub.md")
+    key = (str(journal), project)
+    cached = _JOURNAL_LOGS.get(key)
+    if cached and cached[0] <= since:
+        return cached[1]
+    r = git(journal, "log", "--all", f"--since={datetime.fromtimestamp(since).isoformat()}",
+            "--diff-filter=AM", "--format=@%ct", "-p", "-U0", "--", f"sessions/{project}/*.stub.md")
     if r.returncode != 0:
         return []
-    mentions = re.compile(rf"(?:#|/pull/){pr}(?!\d)")
-    found: list[str] = []
-    ok, path = False, None
+    entries: list[tuple[int, str, str]] = []
+    epoch, path = 0, None
     for line in r.stdout.splitlines():
         if line.startswith("@") and line[1:].isdigit():
-            ok, path = int(line[1:]) >= merged_epoch - 60, None
+            epoch, path = int(line[1:]), None
         elif line.startswith("+++ b/"):
             path = line[6:]
-        elif ok and path and path not in found and line[:1] in (" ", "+") and mentions.search(line):
+        elif path and line.startswith("+") and not line.startswith("+++"):
+            entries.append((epoch, path, line[1:]))
+    _JOURNAL_LOGS[key] = (since, entries)
+    return entries
+
+
+def journal_stubs_after(journal: str | Path, project: str, pr: int, merged_epoch: float) -> list[str]:
+    """Stubs with a line added after `merged_epoch` that names `pr`.
+
+    Only added lines count: a stub written at PR open and later edited for something else still
+    names the PR in its unchanged lines, and that edit is not a merge update. Whose stub it is
+    can't be told from here; the skill confirms that.
+    """
+    since = merged_epoch - 60
+    mentions = re.compile(rf"(?:#|/pull/){pr}(?!\d)")
+    found: list[str] = []
+    for epoch, path, text in journal_added_lines(journal, project, since):
+        if epoch >= since and path not in found and mentions.search(text):
             found.append(path)
     return found
 
 
 def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, prs_for, journal_stubs,
-                   _seen: set | None = None) -> dict:
-    """Mechanical archive check for one session. prs_for/journal_stubs are injectable for tests."""
+                   _seen: set | None = None, _memo: dict | None = None) -> dict:
+    """Mechanical archive check for one session. prs_for/journal_stubs are injectable for tests.
+
+    `met` is True only for a check that ran and passed; anything the script could not check is
+    None (the skill settles it from the transcript), never True.
+    """
+    memo = _memo if _memo is not None else {}
+    if s["sessionId"] in memo:
+        return memo[s["sessionId"]]
     seen = _seen if _seen is not None else set()
     seen.add(s["sessionId"])
     crit: dict[str, dict] = {}
 
     state = s.get("state")
     crit["busy"] = ({"met": False, "why": f"session is {state}"} if state in BUSY_STATES
-                    else {"met": True, "why": state or "state unknown"})
+                    else {"met": None, "why": "needs-transcript: state unknown"} if not state
+                    else {"met": True, "why": state})
 
     clone = canonical_clone_for(s.get("cwd") or "")
     slug = repo_slug(clone) if clone else None
     prs: list[dict] = []
-    if slug and (s.get("branch") or s.get("prNumber")):
+    if not slug or not (s.get("branch") or s.get("prNumber")):
+        crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: " + (
+            "no GitHub repo for its folder" if not slug else "no branch or PR to look up")}
+    else:
         try:
             prs = prs_for(slug, s.get("branch"), s.get("prNumber"))
         except RuntimeError as exc:
@@ -181,7 +218,7 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
             why = f"{len(prs) - len(closed)} merged" + (f", {len(closed)} closed unmerged" if closed else "")
             crit["1_prs_merged"] = {"met": True, "why": why}
         else:
-            crit["1_prs_merged"] = {"met": True, "why": "no PR" if slug else "no repo"}
+            crit["1_prs_merged"] = {"met": True, "why": "no PR from its branch"}
 
     merged = [p for p in prs if p["merged_at"]]
     if not merged:
@@ -199,23 +236,29 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
             else {"met": True, "why": "confirm one is this session's: " + ", ".join(stubs), "stubs": stubs})
 
     children = [c for c in by_parent.get(s["sessionId"], []) if c["sessionId"] not in seen]
-    not_ready = []
+    not_ready, to_check = [], []
     for c in children:
-        sub = assess_session(c, by_parent, journal=journal, prs_for=prs_for, journal_stubs=journal_stubs, _seen=seen)
-        if sub["verdict"] == "not-ready":
-            not_ready.append(c.get("title") or c["sessionId"])
-    crit["6_children"] = ({"met": False, "why": "not ready: " + "; ".join(not_ready)} if not_ready
-                          else {"met": True, "why": f"{len(children)} open children ready" if children else "no open children"})
+        sub = assess_session(c, by_parent, journal=journal, prs_for=prs_for, journal_stubs=journal_stubs,
+                             _seen=seen, _memo=memo)
+        (not_ready if sub["verdict"] == "not-ready" else to_check).append(c["sessionId"])
+    if not_ready:
+        crit["6_children"] = {"met": False, "why": "not ready: " + "; ".join(not_ready), "children": not_ready}
+    elif to_check:
+        # A child's own criteria 2 to 4 are transcript checks too, so the skill checks each child.
+        crit["6_children"] = {"met": None, "why": "needs-transcript: check each child", "children": to_check}
+    else:
+        crit["6_children"] = {"met": True, "why": "no open children"}
 
     for name in TRANSCRIPT_CRITERIA:
         crit[name] = {"met": None, "why": "needs-transcript"}
 
     verdict = "not-ready" if any(v["met"] is False for v in crit.values()) else "check-transcript"
-    return {
+    memo[s["sessionId"]] = result = {
         "sessionId": s["sessionId"], "title": s.get("title"), "pinned": bool(s.get("pinned")),
         "state": state, "repo": slug, "branch": s.get("branch"), "prs": prs,
         "criteria": crit, "verdict": verdict,
     }
+    return result
 
 
 def cmd_sessions(args) -> int:
@@ -224,10 +267,19 @@ def cmd_sessions(args) -> int:
     for s in sessions:
         if s.get("startedBy"):
             by_parent.setdefault(s["startedBy"], []).append(s)
-    targets = sessions if args.all else [s for s in sessions if s.get("pinned")]
+    if args.descendants_of:
+        targets, queue = [], [args.descendants_of]
+        while queue:
+            for c in by_parent.get(queue.pop(), []):
+                if c not in targets:
+                    targets.append(c)
+                    queue.append(c["sessionId"])
+    else:
+        targets = sessions if args.all else [s for s in sessions if s.get("pinned")]
     journal = args.journal or resolve_journal_path()
-    out = [assess_session(s, by_parent, journal=journal, prs_for=fetch_prs, journal_stubs=journal_stubs_after)
-           for s in targets]
+    memo: dict = {}
+    out = [assess_session(s, by_parent, journal=journal, prs_for=fetch_prs, journal_stubs=journal_stubs_after,
+                          _memo=memo) for s in targets]
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0
@@ -250,17 +302,50 @@ def protected_paths() -> set[str]:
     return found
 
 
-def top_names(path: Path) -> set[str]:
+def top_names(path: Path) -> set[str] | None:
+    """The entry's top-level names, or None when it can't be read (never mistaken for empty)."""
     try:
         return {p.name for p in path.iterdir()}
     except OSError:
-        return set()
+        return None
+
+
+def is_link(path: Path) -> bool:
+    """A symlink or a Windows junction: deleting through it would reach its target."""
+    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
+    return path.is_symlink() or bool(isjunction and isjunction(path))
+
+
+def work_left(path: Path) -> list[str]:
+    """What deleting this checkout would lose: uncommitted changes, or ignored files that no build
+    recreates (a .env, a local database). Empty when nothing would be lost."""
+    r = git(path, "status", "--porcelain", "--ignored")
+    if r.returncode != 0:
+        return ["could not read git status"]
+    dirty, ignored = False, []
+    for line in r.stdout.splitlines():
+        name = line[3:].strip('"').rstrip("/")
+        if not line.startswith("!!"):
+            dirty = True
+        elif not REBUILDABLE.intersection(Path(name).parts):
+            ignored.append(name)
+    problems = ["uncommitted changes"] if dirty else []
+    if ignored:
+        more = f" and {len(ignored) - 3} more" if len(ignored) > 3 else ""
+        problems.append("ignored files that would be lost: " + ", ".join(ignored[:3]) + more)
+    return problems
+
+
+def fetch_origin(clone: Path) -> bool:
+    """Bring the clone's tracking refs up to date, so a commit on a branch deleted from the remote
+    no longer looks pushed. False when the fetch fails."""
+    return git(clone, "fetch", "--prune", "--quiet", "origin").returncode == 0
 
 
 def newest_mtime(path: Path) -> float | None:
     newest = None
     for root, dirs, files in os.walk(path):
-        dirs[:] = [d for d in dirs if d not in SKIP_WALK]
+        dirs[:] = [d for d in dirs if d not in REBUILDABLE]
         for f in files:
             try:
                 m = os.stat(os.path.join(root, f)).st_mtime
@@ -297,9 +382,13 @@ def merged_or_pushed(path: Path, slug: str | None, branch: str | None, prs_for) 
 
 
 def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str], live_cwds: list[str],
-             prs_for=None, live_check=None) -> dict:
-    """One row for one entry of the root folder. Pure apart from git/gh/filesystem reads."""
+             prs_for=None, live_check=None, describe: bool = True) -> dict:
+    """One row for one entry of the root folder. Apart from `git fetch` on an extra clone, it only
+    reads. `describe` adds a stale copy's newest-file date, which walks the whole folder."""
     row: dict = {"path": str(entry), "name": entry.name, "offer": False}
+    if is_link(entry):
+        row.update(category="link", why="a junction or symlink: deleting it could reach its target; check by hand")
+        return row
     if entry.is_file():
         row["category"] = "stray-file"
         row["offer"] = entry.suffix.lower() == ".log"
@@ -316,33 +405,48 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
     users = [c for c in live_cwds if is_under(c, entry)]
     live_check = live_check or (lambda p: worktree_session_is_live(p, window_seconds=LIVE_WINDOW_SECONDS))
     if users or live_check(entry):
-        row.update(category="in-use", why="a live session is using it")
+        row.update(category="in-use", why="an open session works in it, or one wrote to it in the last hour")
         return row
     names = top_names(entry)
+    if names is None:
+        row.update(category="unknown", why="could not read the folder: check by hand")
+        return row
     if not names:
         row.update(category="empty", offer=True, why="empty folder")
         return row
     if dot_git.is_dir():
-        dirty = git(entry, "status", "--porcelain").stdout.strip()
-        unpushed = git(entry, "log", "--branches", "--not", "--remotes", "--oneline").stdout.strip()
-        stash = git(entry, "stash", "list").stdout.strip()
+        if not slug:
+            row.update(category="unknown", why="a clone whose origin isn't on GitHub: check by hand")
+            return row
         row.update(category="extra-clone", repo=slug)
-        problems = [w for w, bad in (("uncommitted changes", dirty), ("unpushed commits", unpushed),
-                                     ("stashes", stash)) if bad]
+        problems = work_left(entry)
+        worktrees = git(entry, "worktree", "list", "--porcelain")
+        if worktrees.returncode != 0 or worktrees.stdout.count("worktree ") > 1:
+            problems.append("it has worktrees of its own")
+        if not fetch_origin(entry):
+            problems.append("could not fetch origin to check what is pushed")
+        unpushed = git(entry, "log", "--branches", "HEAD", "--not", "--remotes", "--oneline")
+        stash = git(entry, "stash", "list")
+        if unpushed.returncode != 0 or unpushed.stdout.strip():
+            problems.append("unpushed commits")
+        if stash.returncode != 0 or stash.stdout.strip():
+            problems.append("stashes")
         row["offer"] = not problems
         row["why"] = "; ".join(problems) if problems else "clean, everything pushed"
         return row
     if dot_git.is_file():
-        gitdir = dot_git.read_text(encoding="utf-8", errors="replace").replace("gitdir:", "").strip()
-        if not Path(gitdir).exists():
+        gitdir = Path(dot_git.read_text(encoding="utf-8", errors="replace").replace("gitdir:", "").strip())
+        gitdir = gitdir if gitdir.is_absolute() else (entry / gitdir).resolve()  # worktree.useRelativePaths
+        if not gitdir.exists():
             row.update(category="broken-worktree", why="its .git points at a missing folder; check by hand")
             return row
         branch = git(entry, "branch", "--show-current").stdout.strip() or None
-        main_clone = Path(gitdir).parent.parent.parent
+        main_clone = gitdir.parent.parent.parent
         slug = repo_slug(main_clone)
         row.update(category="worktree", repo=slug, branch=branch, main_clone=str(main_clone))
-        if git(entry, "status", "--porcelain").stdout.strip():
-            row["why"] = "uncommitted changes"
+        problems = work_left(entry)
+        if problems:
+            row["why"] = "; ".join(problems)
             return row
         ok, why = merged_or_pushed(entry, slug, branch, prs_for or fetch_prs)
         row.update(offer=ok, why=why)
@@ -353,7 +457,7 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
         own = names - {"node_modules"}
         shared = own & repo_names
         if len(shared) >= 3 and len(shared) >= COPY_MATCH_RATIO * len(own):
-            mtime = newest_mtime(entry)
+            mtime = newest_mtime(entry) if describe else None
             when = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d") if mtime else "unknown"
             row.update(category="stale-copy", copy_of=repo_name, offer=True,
                        why=f"copy of {repo_name} with no .git; edits can't be checked, newest file {when}")
@@ -362,7 +466,8 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
     return row
 
 
-def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_check=None) -> list[dict]:
+def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_check=None,
+         describe: bool = True) -> list[dict]:
     entries = sorted(root.iterdir(), key=lambda p: p.name.lower())
     canonicals = {}
     for e in entries:
@@ -373,7 +478,7 @@ def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_ch
                 canonicals[e.name] = set(tracked) | {".git"}
     protected = protected_paths()
     rows = [classify(e, canonicals=canonicals, protected=protected, live_cwds=live_cwds,
-                     prs_for=prs_for, live_check=live_check) for e in entries]
+                     prs_for=prs_for, live_check=live_check, describe=describe) for e in entries]
     if sizes:
         for row in rows:
             if not row["offer"]:
@@ -383,11 +488,9 @@ def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_ch
     return rows
 
 
-def live_session_cwds(list_file: str | None) -> list[str]:
-    if not list_file:
-        return []
-    return [s["cwd"] for s in load_list(list_file)
-            if s.get("cwd") and (s.get("live") or s.get("state") in BUSY_STATES)]
+def live_session_cwds(list_file: str) -> list[str]:
+    """Every open session's folder, idle ones included: deleting it would break that session."""
+    return [s["cwd"] for s in load_list(list_file) if s.get("cwd")]
 
 
 def cmd_folders(args) -> int:
@@ -411,19 +514,28 @@ def _force_remove(func, path, _exc):
 
 
 def long_path(p: Path) -> str:
-    s = str(p.resolve())
+    """The path with Windows' long-path prefix. abspath, never resolve(): resolving a link would
+    hand rmtree the link's target."""
+    s = os.path.abspath(p)
     return "\\\\?\\" + s if os.name == "nt" and not s.startswith("\\\\?\\") else s
+
+
+# rmtree's error handler is `onexc` from Python 3.12 (`onerror` is deprecated); both pass it three
+# arguments, the last of which _force_remove ignores.
+RMTREE_HANDLER = "onexc" if sys.version_info >= (3, 12) else "onerror"
 
 
 def cmd_delete(args) -> int:
     root = Path(args.root)
     # One fresh scan for the whole call: classifying an entry needs the whole root (which entries
     # are main clones), and a scan per path costs a minute each on a large ~/Git.
-    current = {norm(r["path"]): r for r in scan(root, live_session_cwds(args.list_file), sizes=False)}
+    current = {norm(r["path"]): r for r in scan(root, live_session_cwds(args.list_file), sizes=False,
+                                                    describe=False)}
     results, failed = [], False
     for raw in args.paths:
         p = Path(raw)
-        if not is_under(p, root) or norm(p) == norm(root):
+        if (not is_under(p, root) or norm(p) == norm(root)
+                or not is_under(os.path.realpath(p), os.path.realpath(root))):
             results.append({"path": raw, "deleted": False, "why": "not inside --root"})
             failed = True
             continue
@@ -434,13 +546,15 @@ def cmd_delete(args) -> int:
             continue
         try:
             if rows["category"] == "worktree":
-                r = git(rows["main_clone"], "worktree", "remove", str(p))
+                # No timeout: a worktree with a large node_modules takes minutes, and killing it
+                # halfway leaves a half-removed worktree.
+                r = run(["git", "-C", rows["main_clone"], "worktree", "remove", str(p)], timeout=None)
                 if r.returncode != 0:
                     raise OSError(r.stderr.strip())
             elif p.is_file():
                 p.unlink()
             else:
-                shutil.rmtree(long_path(p), onerror=_force_remove)
+                shutil.rmtree(long_path(p), **{RMTREE_HANDLER: _force_remove})
             results.append({"path": raw, "deleted": not p.exists(), "category": rows["category"]})
             failed |= p.exists()
         except OSError as exc:
@@ -452,11 +566,17 @@ def cmd_delete(args) -> int:
 
 
 def load_list(path: str) -> list[dict]:
-    text = Path(path).read_text(encoding="utf-8")
+    return parse_list(Path(path).read_text(encoding="utf-8"))
+
+
+def parse_list(text: str) -> list[dict]:
     start = text.find("[")
     data = json.loads(text[start:] if start > 0 else text)
-    if not isinstance(data, list):
-        raise ValueError("list file is not a JSON array")
+    # A saved tool result can be content blocks wrapping the JSON text: unwrap it.
+    if isinstance(data, list) and data and all(isinstance(b, dict) and b.get("type") == "text" for b in data):
+        return parse_list("".join(b.get("text", "") for b in data))
+    if not isinstance(data, list) or not all(isinstance(s, dict) and "sessionId" in s for s in data):
+        raise ValueError("list file is not a list_sessions result (a JSON array of sessions with sessionId)")
     return data
 
 
@@ -467,13 +587,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--list-file", required=True)
     s.add_argument("--all", action="store_true", help="every session, not only pinned ones")
     s.add_argument("--journal")
+    s.add_argument("--descendants-of", help="check every descendant of this session id instead")
+    # folders and delete need the session list: a folder an open session uses is never offered.
     f = sub.add_parser("folders")
     f.add_argument("--root", default=str(Path.home() / "Git"))
-    f.add_argument("--list-file")
+    f.add_argument("--list-file", required=True)
     f.add_argument("--sizes", action="store_true")
     d = sub.add_parser("delete")
     d.add_argument("--root", default=str(Path.home() / "Git"))
-    d.add_argument("--list-file")
+    d.add_argument("--list-file", required=True)
     d.add_argument("paths", nargs="+")
     args = ap.parse_args(argv)
     try:
