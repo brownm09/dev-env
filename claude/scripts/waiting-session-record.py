@@ -56,7 +56,8 @@ def prune(folder: Path, now: float) -> None:
 
 def write(folder: Path, path: Path, data: dict) -> None:
     host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")
-    questions = (data.get("tool_input") or {}).get("questions")
+    tool_input = data.get("tool_input")
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
     if not host.startswith("local_") or not isinstance(questions, list) or not questions:
         return
     now = time.time()

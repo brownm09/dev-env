@@ -98,6 +98,8 @@ class Hook(unittest.TestCase):
         self.run_hook(payload("PreToolUse", agent_id="agent-1"))
         self.run_hook(payload("PreToolUse", session_id="../../evil"))
         self.run_hook({**payload("PreToolUse"), "tool_input": {"questions": []}})
+        for bad in (None, "text", ["questions"]):  # a tool_input that is not an object
+            self.run_hook({**payload("PreToolUse"), "tool_input": bad})
         self.assertEqual(os.listdir(self.dir), [])
 
     def test_another_tools_post_call_leaves_the_record(self):
