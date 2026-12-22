@@ -185,6 +185,32 @@ user asked that web UIs be checked at both sizes and mobile UIs handled
   (Amendment 1) covered one size; the second-size run is uncalibrated, so its findings stay
   non-blocking like the rest.
 
+## Amendment (2026-12-22) — the tester logs its actions instead of thinking aloud
+
+On 2026-12-15 a tester run was stopped by a safeguard that read the prompt as a request for the
+model's internal reasoning
+([Claude Code errors](https://code.claude.com/docs/en/errors#safeguards-flagged-a-request-for-claudes-reasoning)).
+The prompt asked for "one think-aloud line before and after each action", as the template said, and
+dev-env PR #1693 was left with no usability evidence for that commit
+([dev-env#1695](https://github.com/brownm09/dev-env/issues/1695)).
+
+- **Decision 1 now reads "logs its actions" for "thinks aloud".** The template asks the tester to
+  note each action, what the UI showed after it, and where it wasn't sure what to do or what a word
+  meant, and its report carries that as an action log. These are the parts of the report the form
+  uses: actions, errors, hesitations and confusing words.
+- **A safeguard stop is recorded, not retried:** `Not run`, quoting the error, with the prompt kept
+  so the wording can be fixed.
+- **No new calibration.** Amendment 1's scorer counted a defect as found only from the task table,
+  the accessibility table or "Anything confusing", never from a think-aloud line alone, and those
+  parts are unchanged. The tester's prompt did change, so Amendment 1's scope (the template at
+  `acd61e9`) no longer covers the current wording exactly; its second revisit trigger stands.
+- **Rejected: keep "think aloud" and retry when stopped.** The stop isn't every run (the same
+  words passed on 2026-12-14), so a retry would often work, but a stopped run leaves a PR without
+  evidence, and the safeguard's own documentation says to change such wording.
+- **Cost of the choice:** a tester no longer explains why it chose an action, so a wrong turn's
+  cause is inferred from the log, not read from the tester. The report form never had a place for
+  that explanation.
+
 ## References
 
 The full source list, with each source's load status and the searches run, is section 6 of the
