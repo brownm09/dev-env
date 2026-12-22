@@ -1713,7 +1713,7 @@ def demo():
         {"question": "Which screens should the new focus chart appear on?", "header": "Screens", "multiSelect": True,
          "options": [{"label": "Dashboard", "description": "The first screen after sign-in"},
                      {"label": "Workout log", "description": "Under each finished workout"}]}])
-    sessions = sq.build_sessions(FakeAgents([agent(SID_A), agent(SID_B, "busy", "Focus chart (#2623)")]), records)
+    sessions = sq.build_sessions(FakeAgents([agent(SID_A), agent(SID_B, name="Focus chart (#2623)")]), records)
     q = sq.Queue(g, viewer, items, waits=waits, sessions=sessions)
     server, url = sq.start_server(q)
     print(f"Demo queue (fixture data, nothing is written to GitHub): {url}", flush=True)
