@@ -234,3 +234,54 @@ count exists so "a truncated or partial reconciliation is never reported as a cl
 **Step 5 is otherwise unchanged and remains the invariant every new path converges on:** a 404, a
 non-zero exit, a timeout, malformed JSON, a junk row, and a spent budget all yield `None` → keep.
 No path added here can drop an entry.
+
+## Amendment 2 (2026-12-22, dev-env#1727) — the hook names post-merge bookkeeping for merges it finds
+
+**Context.** Four post-merge steps ran only for a `gh pr merge` run inside a session: the usage
+snapshot and board Done (`PostToolUse` hooks on that command), and `prs_closed` and the open-PR
+shard deletion (steps the merging session takes). A merge by a merge queue, another session or a
+chained merge got none of them; the 2026-12-12 retro (dev-env#1637) found lifting-logbook,
+career-playbook and Switchyard merges all missing them. This hook is the first place such a merge
+is noticed: it already resolves every tracked shard and unlinks the merged ones.
+
+**Decision.** When a run removes a shard whose PR is MERGED, or finds a deleted shard whose PR it
+confirms MERGED (not one closed unmerged, and not a legacy `open-prs.jsonl` line, which the script
+doesn't read), its `systemMessage` names the on-demand script `post-merge-bookkeeping.py`, ahead of
+the deletion commit command. For each tracked PR GitHub reports MERGED (REST `core`, like this hook)
+that no manifest books, the script writes its own stub and manifest shard with `prs_closed` set, a
+`[usage-snapshot] Skipped:` line per PR, moves each issue the body closes (negated mentions excluded)
+to Done with `post-pr-merge-project.py`'s own lookup and move, unlinks the shard, and prints the
+explicit-pathspec commit-and-push command for today's draft branch. It never commits.
+
+*Booked* is the idempotency key: a manifest lists the PR in `prs_closed` and was written at or after
+the merge (by time, since `prs_closed` also records PRs a session only reviewed, sometimes earlier the
+same day), in the working tree or on `origin/main` or any `origin/draft/*` branch (so a shard
+resurrected on a branch cut from `main`, ADR-119, isn't booked twice). A manifest in another project
+counts only when it or its stub names the PR, because a coordinator books merges in its own project
+and PR numbers repeat across repos. A compose consumes a day's manifests, so for a merge from a day
+whose draft branch is gone the script can't tell booked from unbooked: it reports it, with a
+`git grep` over that day's composed journals, rather than risk a false second booking, and
+`--book PROJECT#N` books it when the search finds nothing. The printed commit-and-push command
+also carries every uncommitted deletion of a shard whose PR is settled, so it replaces this hook's
+own deletion command rather than overlapping it. Candidates include shards deleted by commits on the current
+branch that `origin/main` lacks, so a session that committed the hook's deletions first loses
+nothing. A failed board move leaves the PR unbooked with its shard kept, so a rerun retries it.
+
+**Alternatives rejected.**
+1. *A merge-group or push-to-main GitHub workflow* — it would have to be added to every repo
+   (lifting-logbook is not under brownm09), cannot write the local journal, and costs CI minutes
+   per merge.
+2. *A daily reconciler routine* — by the time it runs this hook has already unlinked the merged
+   shard, so the signal is gone, and a routine must not commit through the shared journal
+   canonical where today's draft branch lives (ADR-082 addendum).
+3. *All four steps inside this hook* — board moves are GraphQL calls, while this hook is REST-only
+   on a 15 s budget inside a 30 s timeout and never commits; Amendment 1's contract stays intact.
+4. *Adding `prs_closed` to the opening session's manifest* — edits another session's shard, which
+   ADR-056 exists to prevent.
+
+**Consequences.** The steps now depend on a session acting on the line, as the shard-deletion
+commit already does. The snapshot is a Skipped line rather than a late reading, since a reading
+taken hours later would misstate usage at the merge. A session still between its own merge and its
+manifest may see a second manifest list the same PR; compose groups by PR number, so that is a
+duplicate line, and no grace window was added because its length would be an uncalibrated
+constant. A PR whose opening session wrote no shard stays out of reach, and so does one merged on a day composed before any session ran the script; on the first live run (2026-12-22) that was five PRs from the day before, all reported, against one booked (a merge-queue merge from that day).
