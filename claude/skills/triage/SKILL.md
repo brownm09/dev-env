@@ -18,14 +18,14 @@ a scratch file and the journal report (Step 5).
 |---|---|---|---|
 | 1 | `--repo <owner/name>` | `gh repo view --json nameWithOwner --jq .nameWithOwner` in the current folder | Repo to triage |
 | 2 | `--label <name>` | none | Only issues carrying this label |
-| 3 | `--max-streams N` | 12 | Upper bound on streams; aim for 4 to N |
+| 3 | `--max-streams N` | 12 | Upper bound on streams; aim for 4 to N, fewer when there are few issues |
 
 ## Step 1 — Fetch every open issue in one query
 
 Resolve the repo. If `gh repo view` fails (no GitHub remote), stop and say "/triage needs a GitHub
 repo: pass --repo <owner/name>." Split it into `OWNER` and `NAME`. Note the repo's local clone: the
 current folder when it is that repo, else `~/Git/<NAME>` if it exists, else "no local clone". Steps
-2, 5 and 7 need it. Read the repo's `CLAUDE.md` (`.claude/CLAUDE.md` first, then the root one) and
+2, 5 and 7 need it. Read the repo's `CLAUDE.md` (both `.claude/CLAUDE.md` and the root one, where present) and
 `README.md` from that clone, or, with no clone, over the API:
 `gh api "repos/$OWNER/$NAME/contents/<path>" -H "Accept: application/vnd.github.raw"`. Pick a scratch file named for this
 session (global *Scratch directory* rule): `OUT=~/.claude/scratch/<worktree-or-tag>_triage_issues.tsv`.
@@ -105,7 +105,7 @@ Sort by the first rule that separates two issues:
 An issue with an open closing PR (column 3 not empty) is **in flight**: list it last in its stream,
 marked with its PR, and never offer it as the stream's first issue.
 
-A **tracking issue** (an umbrella, or a retro's action items: its excerpt is mostly a checklist of
+A **tracking issue** (an umbrella, or a retro's action items: its title says umbrella, roadmap, tracking or action items, or its body is mostly a checklist of
 other work) is not one task. Rank it after the plain issues its rules tie with, and when it is
 still a stream's first issue, name the start as "first unchecked item of #N" (read the issue's body
 to find it) rather than the whole issue.
@@ -113,7 +113,7 @@ to find it) rather than the whole issue.
 ## Step 4 — Rank the streams
 
 Order streams by, in turn: the number of issues meeting rules 1 to 3 above, then the number of
-startable (not in flight) issues, then the most recent `updated` date. A stream whose issues are all
+startable (not in flight) issues, then the most recent `updated` date of any of its issues. A stream whose issues are all
 in flight ranks last. Write a one-line reason for each stream's place ("3 High bugs in the merge
 hooks; nothing in flight").
 
@@ -135,7 +135,7 @@ Then print this shape, and only this shape:
    `# | Workstream | Open | High / bug / flaky | In flight | First issue | Why this rank`.
    "First issue" is the top startable issue as `#N short title`.
 3. **Per stream**, in rank order, a heading `### <#>. <Workstream>` and a numbered list of its top 5
-   issues: `[#N](https://github.com/<owner>/<name>/issues/N) title — <priority>, <labels>, opened <date>`,
+   issues: `[#N](https://github.com/<owner>/<name>/issues/N) title — <priority, or "no priority">, <labels, or "no labels">, opened <date>`,
    in-flight ones suffixed `— in flight: PR #M`. Then one line: `Also: #a, #b, #c …` for the rest.
 
 Save the same report, with every stream's full issue list, to the engineering journal as
@@ -164,8 +164,8 @@ Two `AskUserQuestion` calls, the second sent after the first is answered (global
 
 Recommend, by the first that applies: "/workstreams init" when the list spans several streams or
 more than about five issues; "New session" when this session has other work in flight; else
-"Here". When the user has already said how to start (in the request or the first answer), that is
-the answer: skip question 2 and say which one you took.
+"Here". When the user has already answered either question (in the request, or along with the
+other answer), that is the answer: skip the question and say what you took.
 
 ## Step 7 — Act on the answers
 
@@ -177,7 +177,7 @@ Nothing starts before both answers are in.
 - **New session:** load `start_session` with `ToolSearch` if deferred, then call it with
   `initiation: "user_asked"`, `model: "claude-opus-5-5"` (the current Opus id) and a brief that
   names the repo and its local clone from Step 1 (with "no local clone", say to clone it first),
-  the stream, and its issues in rank order with full URLs (a tracking issue as its first unchecked item),
+  the stream, and its issues in rank order with full URLs (a tracking issue as its first unchecked item, or "find its first unchecked item" when you haven't read it),
   saying to start with the first and to check each for an open PR before implementing. Link the
   session in the reply.
 - **/workstreams init:** a manager is a long-lived session. If this session is otherwise idle, run
