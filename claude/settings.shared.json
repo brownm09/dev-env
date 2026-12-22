@@ -109,6 +109,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/waiting-session-record.py",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -155,7 +165,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/hook-dispatch.py --event UserPromptSubmit C:/Users/brown/.claude/scripts/session-mode-prompt.py C:/Users/brown/.claude/scripts/idle-refresher.py C:/Users/brown/.claude/scripts/routine-findings.py C:/Users/brown/.claude/scripts/dev-env-sync.py C:/Users/brown/.claude/scripts/journal-canonical-guard.py C:/Users/brown/.claude/scripts/new-day-journal-check.py C:/Users/brown/.claude/scripts/journal-onboard-check.py C:/Users/brown/.claude/scripts/turn-count-hook.py C:/Users/brown/.claude/scripts/multi-worktree-alert.py C:/Users/brown/.claude/scripts/worktree-npm-notice.py C:/Users/brown/.claude/scripts/disk-space-check.py C:/Users/brown/.claude/scripts/reconcile-open-prs.py C:/Users/brown/.claude/scripts/reconcile-pending-tiles.py C:/Users/brown/.claude/scripts/awake-blocker.py C:/Users/brown/.claude/scripts/hook-liveness-check.py",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/hook-dispatch.py --event UserPromptSubmit C:/Users/brown/.claude/scripts/session-mode-prompt.py C:/Users/brown/.claude/scripts/idle-refresher.py C:/Users/brown/.claude/scripts/routine-findings.py C:/Users/brown/.claude/scripts/dev-env-sync.py C:/Users/brown/.claude/scripts/journal-canonical-guard.py C:/Users/brown/.claude/scripts/new-day-journal-check.py C:/Users/brown/.claude/scripts/journal-onboard-check.py C:/Users/brown/.claude/scripts/turn-count-hook.py C:/Users/brown/.claude/scripts/multi-worktree-alert.py C:/Users/brown/.claude/scripts/worktree-npm-notice.py C:/Users/brown/.claude/scripts/disk-space-check.py C:/Users/brown/.claude/scripts/reconcile-open-prs.py C:/Users/brown/.claude/scripts/reconcile-pending-tiles.py C:/Users/brown/.claude/scripts/waiting-session-record.py C:/Users/brown/.claude/scripts/awake-blocker.py C:/Users/brown/.claude/scripts/hook-liveness-check.py",
             "timeout": 40
           },
           {
@@ -252,6 +262,16 @@
           {
             "type": "command",
             "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/skill-file-size-advisory.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pyw -3 C:/Users/brown/.claude/hook-launch.py C:/Users/brown/.claude/scripts/waiting-session-record.py",
             "timeout": 10
           }
         ]

@@ -10,17 +10,22 @@
 // Switchyard's waits on the user (dev-env#1656) are drawn too, on a view of their own: each one's
 // question, options, URLs and the commands to paste. Nothing there acts: Switchyard is answered
 // from a terminal, and `approve-fallback` spends money.
+//
+// So are the Claude sessions waiting on the user's answer (dev-env#1655), on a third view: each
+// one's link, `#local_<id>`, and its questions and options as asked. Nothing there acts either:
+// the user answers in that session.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Answer, QueueItem, Snapshot, Switchyard, View } from '../types'
+import type { Answer, QueueItem, Sessions, Snapshot, Switchyard, View } from '../types'
 
 const PANE = 'signoff-queue'
 const TITLE = 'Sign-off queue'
 // The shared build, named by its shape: sessions not yet reloaded after a change read only their own.
 // `-2` added Switchyard's waits, which a session still on `-1` would drop when it shares a build;
-// `-3` gave each wait its label and labelled links, which a `-2` build lacks.
-const STORE_KEY = 'snapshot-3'
+// `-3` gave each wait its label and labelled links, which a `-2` build lacks; `-4` added the
+// waiting sessions.
+const STORE_KEY = 'snapshot-4'
 // Each build spends 8 of GitHub's 30 searches a minute, so sessions share one build in `$.store`,
 // read it every minute (a local file), and rebuild unasked only when it is older than STALE_MS.
 const STALE_MS = 10 * 60 * 1000
@@ -35,17 +40,23 @@ const PENDING_LABEL = 'signoff-pending'
 // `latest`: the newest build this session has seen, for the row above the prompt. `snapshot`: the
 // build the pane draws, which changes only when the pane opens, on Refresh, or after the user's own
 // answer, never under the user's finger from a background read.
-const latest = atom({ plugin: 'signoff-queue', key: 'latest' } as const, null, { shape: 'snapshot-3' })
-const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-3' })
+const latest = atom({ plugin: 'signoff-queue', key: 'latest' } as const, null, { shape: 'snapshot-4' })
+const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-4' })
 const answers = atom({ plugin: 'signoff-queue', key: 'answers' } as const, {}, { shape: 'answers-1' })
 const IDLE: View = { busy: '', reading: false, flash: null }
 const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE, { shape: 'view-1' })
 
-type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem[]; item?: QueueItem | null; switchyard?: Switchyard } & Partial<Answer>
+type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem[]; item?: QueueItem | null; switchyard?: Switchyard; sessions?: Sessions } & Partial<Answer>
 
 const waitCount = (s: Snapshot | null) => s?.switchyard?.entries.length ?? 0
+const sessionCount = (s: Snapshot | null) => s?.sessions?.entries.length ?? 0
+/** What a build carries besides its PRs: Switchyard's waits and the waiting sessions, when present. */
+const extras = (s: Pick<Snapshot, 'switchyard' | 'sessions'> | null | undefined) => ({
+  ...(s?.switchyard ? { switchyard: s.switchyard } : {}),
+  ...(s?.sessions ? { sessions: s.sessions } : {}),
+})
 /** A build from the script's `--json` reply. */
-const built = (at: number, out: Reply): Snapshot => ({ at, items: out.items ?? [], ...(out.switchyard ? { switchyard: out.switchyard } : {}) })
+const built = (at: number, out: Reply): Snapshot => ({ at, items: out.items ?? [], ...extras(out) })
 
 const nameOf = (it: QueueItem) => `${it.repo}#${it.number}`
 // An answer holds for the commit it was given on; a new commit puts the PR back in the queue.
@@ -81,13 +92,14 @@ async function run($: EngineInterface, args: string[], timeoutMs: number, stdin?
 /** The shared build as stored, or null when unset or not in this version's shape. */
 function asSnapshot(value: unknown): Snapshot | null {
   if (typeof value !== 'object' || value === null) return null
-  const { at, items, switchyard, error, claimedAt } = value as Record<string, unknown>
+  const { at, items, switchyard, sessions, error, claimedAt } = value as Record<string, unknown>
   if (typeof at !== 'number' || !Array.isArray(items)) return null
   // The items are this mod's own writes of the script's `--json` items, under a key named by shape.
   return {
     at,
     items: items as QueueItem[],
     ...(typeof switchyard === 'object' && switchyard !== null ? { switchyard: switchyard as Switchyard } : {}),
+    ...(typeof sessions === 'object' && sessions !== null ? { sessions: sessions as Sessions } : {}),
     ...(typeof error === 'string' ? { error } : {}),
     ...(typeof claimedAt === 'number' ? { claimedAt } : {}),
   }
@@ -143,7 +155,7 @@ async function poll($: EngineInterface): Promise<void> {
   // The claim keeps `at`, so the data still reads as stale, and blocks other builds for BUILD_MS.
   const claim = await $.store.set(
     STORE_KEY,
-    { at: shared?.at ?? 0, items: shared?.items ?? [], ...(shared?.switchyard ? { switchyard: shared.switchyard } : {}), claimedAt: now },
+    { at: shared?.at ?? 0, items: shared?.items ?? [], ...extras(shared), claimedAt: now },
     { ifVersion: held.version },
   )
   if (!claim.isSet) return
@@ -185,7 +197,7 @@ async function refreshPane($: EngineInterface, maxAgeMs: number): Promise<void> 
       } else {
         log($, out.error ?? 'the queue could not be read')
         const prev = (await read($, snapshot)) ?? shared
-        shown = { at: now, items: prev?.items ?? [], ...(prev?.switchyard ? { switchyard: prev.switchyard } : {}), error: out.error }
+        shown = { at: now, items: prev?.items ?? [], ...extras(prev), error: out.error }
       }
     }
     if (!shown.error) await update($, latest, () => shown)
@@ -336,11 +348,13 @@ export const register: Register = on => {
     const snap = await read($, latest)
     const count = snap?.items.filter(it => it.waiting).length ?? 0
     const sy = waitCount(snap)
-    if (e.props.hasSurvey || count + sy === 0) return next(e)
+    const se = sessionCount(snap)
+    if (e.props.hasSurvey || count + sy + se === 0) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const parts = [
       ...(count ? [`Sign-off: ${count} PR${count === 1 ? ' waits' : 's wait'} for you`] : []),
       ...(sy ? [`Switchyard: ${sy} wait${sy === 1 ? '' : 's'}`] : []),
+      ...(se ? [`Claude: ${se} session${se === 1 ? ' waits' : 's wait'} for your answer`] : []),
     ]
     return (
       <Box>
@@ -355,14 +369,16 @@ export const register: Register = on => {
     const snap = await read($, snapshot)
     const newest = await read($, latest)
     const done = await read($, answers)
-    const { busy, reading, flash, open, switchyard: showWaits } = await read($, view)
+    const { busy, reading, flash, open, switchyard: showWaits, sessions: showSessions } = await read($, view)
     const items = snap?.items ?? []
     const waiting = items.filter(it => it.waiting).length
     const waits = snap?.switchyard
     const nWaits = waitCount(snap)
+    const asking = snap?.sessions
+    const nSessions = sessionCount(snap)
 
     if (e.props.placement === 'widget') {
-      return <Text>{snap ? `Sign-off: ${waiting} waiting${nWaits ? ` · Switchyard: ${nWaits}` : ''}` : 'Sign-off: reading...'}</Text>
+      return <Text>{snap ? `Sign-off: ${waiting} waiting${nWaits ? ` · Switchyard: ${nWaits}` : ''}${nSessions ? ` · Sessions: ${nSessions}` : ''}` : 'Sign-off: reading...'}</Text>
     }
 
     // The PR the user went back to, while it is still in the build drawn; else the next unanswered one.
@@ -389,16 +405,57 @@ export const register: Register = on => {
         {!showWaits && nWaits > 0 && (
           <Box>
             <Text>Switchyard also waits on you {nWaits === 1 ? 'once' : `${nWaits} times`} (not sign-offs) </Text>
-            <Button key="switchyard" label="Show Switchyard waits" hotkey="w" onPress={() => setView($, { switchyard: true, flash: null })} />
+            <Button key="switchyard" label="Show Switchyard waits" hotkey="w" onPress={() => setView($, { switchyard: true, sessions: false, flash: null })} />
           </Box>
         )}
         {!showWaits && nWaits === 0 && waits?.note && <Text dimColor>Switchyard: {waits.note}</Text>}
+        {!showSessions && nSessions > 0 && (
+          <Box>
+            <Text>{nSessions === 1 ? 'A Claude session waits' : `${nSessions} Claude sessions wait`} for your answer (not sign-offs) </Text>
+            <Button key="sessions" label="Show waiting sessions" hotkey="c" onPress={() => setView($, { sessions: true, switchyard: false, flash: null })} />
+          </Box>
+        )}
+        {!showSessions && nSessions === 0 && asking?.note && <Text dimColor>Sessions: {asking.note}</Text>}
       </Box>
     )
     const refreshButton = <Button key="refresh" label="Refresh" hotkey="r" dimColor onPress={() => refreshPaneInBackground($, 0)} />
 
     if (!snap) {
       return <Box flexDirection="column">{head}<Text>Reading the queue from GitHub...</Text></Box>
+    }
+
+    // The Claude sessions waiting on the user's answer: each one's link, then its questions and
+    // options as asked, drawn as plain text, never Markdown, since a session wrote them.
+    if (showSessions) {
+      return (
+        <Box flexDirection="column">
+          {head}
+          <Text bold>Claude sessions waiting on you</Text>
+          <Text>Not sign-offs: each session waits on a question it asked you. Answer it in that session: find it by name in the sidebar. This pane answers nothing.</Text>
+          {(asking?.entries ?? []).map((s, n) => (
+            <Box key={`session-${n}`} flexDirection="column">
+              <Text bold>{n + 1}. {s.title}</Text>
+              {/* A pane draws only URL links, and `#local_<id>` is the app's own: shown as text to find
+                  the session by, and to paste into a message, where the app links it. */}
+              <Text dimColor>Session link: [{s.title}]({s.link}) · asked {s.askedAt} · {s.cwd}</Text>
+              {s.questions.map((q, k) => (
+                <Box key={`q-${n}-${k}`} flexDirection="column">
+                  <Text>{q.header ? `${q.header}: ` : ''}{q.question}{q.multiSelect ? ' (choose any)' : ''}</Text>
+                  {q.options.map((o, j) => (
+                    <Text key={`o-${n}-${k}-${j}`}>  - {o.label}{o.description ? `: ${o.description}` : ''}</Text>
+                  ))}
+                </Box>
+              ))}
+            </Box>
+          ))}
+          {nSessions === 0 && <Text>No Claude session is waiting for your answer.</Text>}
+          {asking?.note && <Text dimColor>Note: {asking.note}</Text>}
+          <Box>
+            <Button key="back-signoff" label="Back to the sign-offs" hotkey="q" variant="primary" onPress={() => setView($, { sessions: false, flash: null })} />
+            {refreshButton}
+          </Box>
+        </Box>
+      )
     }
 
     // Switchyard's waits: text and links only. Its question comes from a worker or an issue, so it

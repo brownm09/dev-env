@@ -40,9 +40,25 @@ export type SwitchyardLink = { label: string; url: string }
 /** Switchyard's waits, and `note`: why any are missing (empty when none are). */
 export type Switchyard = { entries: SwitchyardWait[]; note: string }
 
+/** One question a waiting session asked, with its options, as `signoff-queue.py`'s `parse_record`
+ * keeps it: verbatim, since the user answers it in that session (dev-env#1655). */
+export type AskedQuestion = {
+  header: string
+  question: string
+  multiSelect: boolean
+  options: { label: string; description: string }[]
+}
+
+/** A Claude session waiting on the user's answer, as `signoff-queue.py`'s `session_entry` writes it:
+ * `link` is the app's own session link, `#local_<id>`. */
+export type WaitingSession = { id: string; link: string; title: string; cwd: string; askedAt: string; questions: AskedQuestion[] }
+
+/** The waiting sessions, and `note`: why any may be missing or out of date (empty when none are). */
+export type Sessions = { entries: WaitingSession[]; note: string }
+
 /** The queue as last built, shared across sessions through `$.store`. `at`: when it was built;
  * `claimedAt`: when a session claimed its rebuild, so others wait for it. */
-export type Snapshot = { at: number; items: QueueItem[]; switchyard?: Switchyard; error?: string; claimedAt?: number }
+export type Snapshot = { at: number; items: QueueItem[]; switchyard?: Switchyard; sessions?: Sessions; error?: string; claimedAt?: number }
 
 /** What one answer wrote, for the line after it and the summary; `text`, the change request posted,
  * shown when the PR is reopened (dev-env#1501). */
@@ -58,6 +74,8 @@ export type View = {
   open?: string | null
   /** Drawing Switchyard's waits instead of a PR (dev-env#1656). */
   switchyard?: boolean
+  /** Drawing the Claude sessions waiting on the user instead of a PR (dev-env#1655). */
+  sessions?: boolean
 }
 
 declare module 'claude-code' {

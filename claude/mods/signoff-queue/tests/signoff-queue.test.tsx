@@ -10,7 +10,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import type { QueueItem, Switchyard } from '../types'
+import type { QueueItem, Sessions, Switchyard } from '../types'
 
 const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
 const NEWER = '0f0e0d0c0b0a09080706050403020100ffeeddcc'
@@ -52,9 +52,9 @@ type Run = { argv: readonly string[]; stdin?: string }
 const printed = (stdout: string, exitCode: number) =>
   ({ exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
 
-/** The fake script: `--json` lists `items` (and Switchyard's waits, when given); the action modes
- * answer from `act` (default: success). */
-function fakeScript(on: On, items: QueueItem[], act?: (run: Run) => object, switchyard?: Switchyard) {
+/** The fake script: `--json` lists `items` (and Switchyard's waits and the waiting sessions, when
+ * given); the action modes answer from `act` (default: success). */
+function fakeScript(on: On, items: QueueItem[], act?: (run: Run) => object, switchyard?: Switchyard, sessions?: Sessions) {
   const runs: Run[] = []
   on('session.info', () => ({ value: { platform: 'windows' } as never }))
   on('process.run', (_, e) => {
@@ -62,7 +62,7 @@ function fakeScript(on: On, items: QueueItem[], act?: (run: Run) => object, swit
     runs.push(run)
     const a = e.argv
     let reply: object
-    if (a.includes('--json')) reply = { ok: true, items, ...(switchyard ? { switchyard } : {}) }
+    if (a.includes('--json')) reply = { ok: true, items, ...(switchyard ? { switchyard } : {}), ...(sessions ? { sessions } : {}) }
     else if (act) reply = act(run)
     else if (a.includes('--approve')) {
       const it = items.find(x => `${x.repo}#${x.number}` === a[a.indexOf('--approve') + 1])
@@ -349,7 +349,7 @@ test('an empty request is not posted', async ($, on) => {
 
 test('sessions share one build: a fresh one in the store is used, not rebuilt', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  mock.store(on, { 'snapshot-3': { at: 1_000_000 - 60_000, items: THREE.slice(0, 1) } })
+  mock.store(on, { 'snapshot-4': { at: 1_000_000 - 60_000, items: THREE.slice(0, 1) } })
   const runs = fakeScript(on, THREE)
   await start($, on)
   await clock.settle()
@@ -534,4 +534,71 @@ test('a queue that cannot be built says why and offers Refresh', async ($, on) =
   expect((await ui.find({ type: 'Text', text: /could not be read/ }))?.text).toContain('HTTP 401')
   expect(await ui.find({ key: 'refresh' })).toBeDefined()
   await ui.unmount()
+})
+
+// dev-env#1655: Claude sessions waiting on the user's answer, shown and never acted on.
+
+const HOST = 'local_9bdd6c9c-d229-4541-ae4e-e2f61277291b'
+const ASKING: Sessions = {
+  note: '',
+  entries: [{
+    id: HOST, link: `#${HOST}`, title: 'dev-env#1655: waiting sessions', cwd: 'C:/Git/dev-env', askedAt: '2026-12-22 14:05',
+    questions: [{
+      header: 'Merge', question: 'Merge #12 now, or wait for CI? **not markdown**', multiSelect: false,
+      options: [{ label: 'Merge now (Recommended)', description: 'CI passed on the last commit' }, { label: 'Wait for CI', description: '' }],
+    }],
+  }],
+}
+
+test('the row above the prompt counts waiting sessions apart from sign-offs', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, THREE.slice(0, 1), undefined, undefined, ASKING)
+  await start($, on)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await band.find({ type: 'Text', text: /Claude:/ }))?.text).toBe('Sign-off: 1 PR waits for you · Claude: 1 session waits for your answer ')
+  await band.unmount()
+})
+
+for (const surface of SURFACES) {
+  test(`a waiting session shows its link, question and options verbatim, and nothing acts (${surface})`, async ($, on) => {
+    mock.clock(on)
+    mock.store(on)
+    const runs = fakeScript(on, THREE.slice(0, 1), undefined, undefined, ASKING)
+    await start($, on)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ type: 'Text', text: /Claude session waits/ }))?.text).toContain('for your answer (not sign-offs)')
+    await ui.press({ key: 'sessions' })
+    expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
+    // A pane draws only URL links, so the app's session link is shown as text to paste.
+    expect((await ui.find({ type: 'Text', text: /^Session link: / }))?.text)
+      .toBe(`Session link: [dev-env#1655: waiting sessions](#${HOST}) · asked 2026-12-22 14:05 · C:/Git/dev-env`)
+    // The question is plain text, as asked: a session wrote it.
+    expect(await ui.find({ type: 'Text', text: 'Merge: Merge #12 now, or wait for CI? **not markdown**' })).toBeDefined()
+    expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: '  - Merge now (Recommended): CI passed on the last commit' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '  - Wait for CI' })).toBeDefined()
+    expect(await ui.find({ key: 'approve' })).toBeUndefined()
+    await ui.press({ key: 'back-signoff' })
+    expect((await ui.find({ type: 'Text', text: /1 of 1/ }))?.text).toContain('1 of 1')
+    expect(runs.every(r => r.argv.includes('--json'))).toBe(true)
+    await ui.unmount()
+  })
+}
+
+test('a session that stopped waiting is gone after the next build', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  let sessions: Sessions = ASKING
+  on('session.info', () => ({ value: { platform: 'windows' } as never }))
+  on('process.run', () => ({ value: printed(JSON.stringify({ ok: true, items: [], sessions }), 0) }))
+  await start($, on)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await band.find({ type: 'Text', text: /Claude:/ }))?.text).toContain('1 session waits')
+  await band.unmount()
+  sessions = { entries: [], note: '' }
+  await clock.advance(11 * 60 * 1000)
+  const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await after.find({ type: 'Text', text: /Claude:/ })).toBeUndefined()
+  await after.unmount()
 })
