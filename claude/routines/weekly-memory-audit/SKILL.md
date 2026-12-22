@@ -447,9 +447,11 @@ git -C "$EJ" worktree remove --force "$WT" || { rm -rf "$WT"; git -C "$EJ" workt
    up for five months ([dev-env#1708](https://github.com/brownm09/dev-env/issues/1708)). The user
    reviews through the promote issues Step 4 filed; this merge is the exception
    [ADR-031](../../../docs/adr/031-auto-merge-disabled.md)'s 2026-12-22 amendment allows. Write the
-   URL step 5 printed in place of `<PR-URL>`: the merge gate blocks a merge whose PR is a variable.
-   The branch is deleted over REST, only once the PR reads `MERGED`, not with `--delete-branch`, the
-   same split `/journal-compose` uses.
+   URL step 5 printed in place of `<PR-URL>` in both blocks: the merge gate blocks a merge whose PR
+   is a variable, and the branch name alone can match an earlier PR. The branch is deleted over
+   REST, only once the PR reads `MERGED`, not with `--delete-branch`, the same split
+   `/journal-compose` uses. A same-day re-run with nothing new prints the earlier run's PR, already
+   merged: skip the merge block and run only the second, which removes the branch the re-run pushed.
 
 ```bash
 gh pr merge <PR-URL> --repo brownm09/engineering-journal --squash
@@ -458,7 +460,7 @@ gh pr merge <PR-URL> --repo brownm09/engineering-journal --squash
 ```bash
 set -e
 RUN_DATE=YYYY-MM-DD
-[ "$(gh pr view "memory-audit/${RUN_DATE}" --repo brownm09/engineering-journal --json state -q .state)" = MERGED ]
+[ "$(gh pr view <PR-URL> --repo brownm09/engineering-journal --json state -q .state)" = MERGED ]
 gh api -X DELETE "repos/brownm09/engineering-journal/git/refs/heads/memory-audit/${RUN_DATE}"
 ```
 
