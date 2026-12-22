@@ -182,3 +182,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [178](178-two-machine-operation.md) | Two-Machine Operation: One Routine Host, Git and GitHub as the Only Shared State | 2026-12-10 | Accepted | routines, scheduled-tasks, machines, concurrency, journal, gate |
 | [179](179-workstream-manager-skill.md) | A Workstream Manager Skill Keeps Its State in One File and Queues Starts the App Refuses | 2026-12-12 | Accepted | skills, sessions, manager, tiles, compaction, claude-md |
 | [180](180-flaky-tests-first.md) | Flaky Tests Are Fixed Ahead of Feature Work, with a Daily Check That Shares the Card-Queue Claim | 2026-12-14 | Accepted | testing, flaky-tests, routines, scheduled-tasks, queue, coordination, claude-md |
+| [181](181-triage-skill.md) | A Standalone /triage Skill Groups the Open Backlog into Ranked Workstreams and Hands Off the Start | 2026-12-22 | Accepted | skills, issues, prioritization, workstreams, sessions |
