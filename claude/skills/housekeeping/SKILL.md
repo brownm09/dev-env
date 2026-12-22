@@ -63,10 +63,13 @@ manager's family.
    - **5, again:** one of the candidate stubs is this session's: its own `Write` or `Edit` of that
      `.stub.md` after the merge, recording the merge. Someone else's stub doesn't count, nor does
      a later edit about something else.
-   - **6:** each id in `6_children.children` gets this same transcript check; the parent meets 6
-     only when every child is ready.
+   - **6:** for a session whose `6_children` lists `children`, run the script again with
+     `--descendants-of <its id>` (same list file) for each child's own script checks, then give
+     each child this same transcript check. The parent meets 6 only when every child is ready.
    Anything you cannot settle from the events is **unmet**, with "could not confirm" as the
-   reason. Never mark a criterion met on a guess.
+   reason. Never mark a criterion met on a guess. Reaching the session's closing summary settles
+   what it says: a summary that names no follow-ups and proposes no cards meets 3 and 4. Events
+   that never reach a closing summary settle nothing.
 4. **Ask for missing stubs:** a session failing only criterion 5 is asked with `send_message` to
    update its stub after its last merge (global rule; no user approval needed). Skip on `--dry-run`.
 5. **Report:** one numbered table, ready sessions first:
@@ -89,8 +92,8 @@ manager's family.
 
 1. **Script:** `py -3 C:/Users/brown/.claude/scripts/housekeeping.py folders --sizes --list-file <copy>`.
    `--list-file` is required: it is the session list, so a folder any open session works in is
-   never offered. Reuse Step 1's copy; when Step 1 didn't run (`/housekeeping folders`), do Step
-   1.1 first to make one. Each row has a `category`, whether it is `offer`ed for deletion, a
+   never offered. Make it fresh with Step 1.1 here, after any archiving in Step 1: an archived
+   session's folders can then go, and every still-open session's folders stay protected. Each row has a `category`, whether it is `offer`ed for deletion, a
    reason and, for offered rows, `bytes`. It takes a few minutes: run it in the background.
    - Never offered: `canonical` (a repo's main clone), `tool-clone` (named in a Switchyard config),
      `link` (a junction or symlink: deleting it could reach its target), `in-use`, a `worktree` or
@@ -110,6 +113,12 @@ manager's family.
    It checks each path again and refuses anything not offered; a worktree goes through
    `git worktree remove`. Report each path's result, and any refusal with its reason. Skip on
    `--dry-run`.
+5. **A folder that wasn't offered is never deleted another way,** even when the user asks for it
+   by name: no `rm`, no `rmtree`, no `git worktree remove --force`. Tell them the row's reason and
+   what would make it offered (commit and push, move the `.env` somewhere kept, close the session
+   using it). For a `link`, say where it points (`cmd /c dir <parent>` shows a junction's
+   target) and that removing it is theirs to do by hand: `rmdir` on the link removes only the
+   link, while deleting its contents deletes the target's files.
 
 ## Notes
 
