@@ -5,24 +5,38 @@ Purpose: finish the four post-merge steps for a PR that merged without a `gh pr 
 session (a merge queue, another session, or a chained merge), which the PostToolUse merge hooks
 never see. On demand; `reconcile-open-prs.py` names it at session start when it finds a merge.
 
-For every open-PR shard in the journal canonical, present on disk or already unlinked but not yet
-committed, whose PR GitHub reports MERGED and which no manifest dated on or after the merge lists
-in `prs_closed`, it:
+Candidates are the open-PR shards in the journal canonical: present on disk, deleted but not yet
+committed, or deleted in a commit on the current branch that `origin/main` doesn't have yet (so a
+session that committed the hook's deletions first loses nothing). For each whose PR GitHub
+reports MERGED and that is not yet booked, it:
   1. writes its own manifest shard and stub for the project, with `prs_closed` set to those PRs
      (never editing another session's shard, ADR-056);
   2. puts a `[usage-snapshot] Skipped:` line per PR in that stub, since a snapshot taken now
      would not show usage at the merge;
-  3. moves each `Closes #N` issue to Done on the repo's board, with `post-pr-merge-project.py`'s
-     own lookup and move;
+  3. moves each issue the PR body closes (negated mentions excluded, `_closing_negation`) to Done
+     on the repo's board, with `post-pr-merge-project.py`'s own lookup and move;
   4. unlinks the shard;
-then prints the explicit-pathspec commit command. It never commits. A manifest listing the PR is
-the idempotency key, so a second run, or a merge its session already booked, changes nothing.
-`prs_closed` also means "reviewed", so only a manifest dated on or after the merge counts.
+then prints the explicit-pathspec commit-and-push command. It never commits.
+
+**Booked** means a manifest lists the PR in `prs_closed` and was last written at or after the
+merge: in the working tree (its modification time when uncommitted, else its last commit time),
+or on `origin/main` or another `origin/draft/*` branch (that branch's last commit to it). The
+time matters because `prs_closed` also records PRs a session only reviewed. Checking the other
+draft branches stops a shard resurrected on a branch cut from `main` (ADR-119) from being booked
+twice. So a second run, or a merge its session booked, changes nothing. A listing in another
+project's manifest (a coordinator books merges in its own) counts only when that manifest or its
+stub names the PR as `name#N` or `owner/name/pull/N`, since PR numbers repeat across repos.
+
+A compose consumes a day's manifests. So a merge from a day whose draft branch is gone (not
+today, no `origin/draft/<date>`) can't be checked, and is reported for a hand check, not booked.
+
+A PR whose board move fails is left unbooked, shard kept, so a rerun retries it; a repo with no
+board config, or an issue not on its board, is reported and not retried, as the merge hook does.
 
 Usage:
     py -3 post-merge-bookkeeping.py [--dry-run]
 
-Exit 0 always; failures are reported per PR and left for a rerun. ADR-018 Amendment 2.
+Exit 0 always; failures are reported per PR or per project. ADR-018 Amendment 2.
 """
 from __future__ import annotations
 
@@ -30,13 +44,15 @@ import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import argparse
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import _journal_canon
+from _closing_negation import closing_mentions, same_repo
 from _journal_shards import iter_pr_shards, project_dirs
 from _repo_scan import find_git_repos
 
@@ -50,13 +66,20 @@ def _load(name: str, filename: str):
     return module
 
 
+# Hook modules with hyphenated names; their helpers are covered by this script's tests too.
 rop = _load("reconcile_open_prs", "reconcile-open-prs.py")
 ppm = _load("post_pr_merge_project", "post-pr-merge-project.py")
 
-GIT_ROOT = "C:/Users/brown/Git"
 TOPIC = "Post-merge bookkeeping: PRs merged outside a session"
+GIT_TIMEOUT = 10
 _SAFE_PROJECT_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
 _SAFE_NEW_FILE_RE = re.compile(r"^sessions/[A-Za-z0-9._-]+/[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.(stub\.md|manifest\.jsonl)\Z")
+
+
+def git_root() -> str:
+    """Where repo checkouts live, for finding each repo's board config: `DEV_ENV_SCAN_DIR`, as
+    `disk-space-check.py` reads it, else `~/Git`."""
+    return os.environ.get("DEV_ENV_SCAN_DIR") or (Path.home() / "Git").as_posix()
 
 
 # --- candidates ---------------------------------------------------------------
@@ -84,10 +107,10 @@ def present_candidates(journal_repo: Path) -> list[dict]:
     return out
 
 
-def deleted_candidates(status_lines: list[str], identity_fn) -> list[dict]:
-    """Shards deleted in the working tree (` D`/`D `), identified from HEAD via identity_fn."""
+def candidates_from_paths(paths: list[str], identity_fn) -> list[dict]:
+    """Shards no longer on disk, identified by `identity_fn(path) -> (url, pr) | None` from git."""
     out = []
-    for path in rop.classify_dirty_open_pr_paths(status_lines)["deleted"]:
+    for path in paths:
         pr = rop.shard_pr_number_from_path(path)
         if pr is None or not rop.SAFE_SHARD_PATH_RE.match(path):
             continue
@@ -100,36 +123,115 @@ def deleted_candidates(status_lines: list[str], identity_fn) -> list[dict]:
     return out
 
 
-# --- booking ------------------------------------------------------------------
+def deleted_candidates(status_lines: list[str], identity_fn) -> list[dict]:
+    """Shards deleted in the working tree (` D`/`D `), identified from HEAD via identity_fn."""
+    return candidates_from_paths(rop.classify_dirty_open_pr_paths(status_lines)["deleted"], identity_fn)
 
 
-def booked_dates(project_dir: Path) -> dict[int, str]:
-    """PR number -> latest manifest date (YYYY-MM-DD) listing it in `prs_closed`."""
-    out: dict[int, str] = {}
-    for manifest in project_dir.glob("*.manifest.jsonl"):
-        date = manifest.name[:10]
-        try:
-            lines = manifest.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
-            closed = entry.get("prs_closed") if isinstance(entry, dict) else None
-            for pr in closed if isinstance(closed, list) else []:
-                if isinstance(pr, int) and date > out.get(pr, ""):
-                    out[pr] = date
+def parse_deletion_log(lines: list[str]) -> dict[str, str]:
+    """`git log --diff-filter=D --name-only --format=commit:%H` output -> {shard path: the newest
+    commit that deleted it}. Only open-PR shard paths are kept."""
+    out: dict[str, str] = {}
+    commit = None
+    for line in lines:
+        line = line.strip().replace("\\", "/")
+        if line.startswith("commit:"):
+            commit = line[len("commit:"):]
+        elif line and commit and "/open-prs/" in line:
+            out.setdefault(line, commit)
     return out
 
 
-def merged_local_date(merged_at: str | None) -> str:
-    """The merge's local calendar date; "" when unknown (then any listing counts as booked)."""
+# --- booked or not ------------------------------------------------------------
+
+
+def manifest_prs_closed(text: str) -> list[int]:
+    """Every PR number in `prs_closed` across a manifest's lines (legacy multi-line form too)."""
+    out = []
+    for line in text.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        closed = entry.get("prs_closed") if isinstance(entry, dict) else None
+        out += [pr for pr in (closed if isinstance(closed, list) else []) if isinstance(pr, int)]
+    return out
+
+
+def working_tree_listings(sessions_dir: Path, time_fn) -> list[tuple[str, int, datetime | None, str]]:
+    """(project, pr, when the manifest was last written, the manifest's and its stub's text) for
+    every working-tree manifest that lists a PR in `prs_closed`."""
+    out = []
+    for manifest in sorted(sessions_dir.glob("*/*.manifest.jsonl")):
+        try:
+            text = manifest.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        prs = manifest_prs_closed(text)
+        if not prs:
+            continue
+        stub = manifest.with_name(manifest.name.replace(".manifest.jsonl", ".stub.md"))
+        try:
+            text += "\n" + stub.read_text(encoding="utf-8")
+        except OSError:
+            pass
+        when = time_fn(manifest)
+        out += [(manifest.parent.name, pr, when, text) for pr in prs]
+    return out
+
+
+def parse_grep_listings(lines: list[str]) -> list[tuple[str, str, list[int], str]]:
+    """`git grep -n prs_closed <refs> -- <manifests>` lines (`ref:path:line:content`) ->
+    (ref, path, the PRs that line lists, the line)."""
+    out = []
+    for line in lines:
+        parts = line.split(":", 3)
+        if len(parts) == 4:
+            prs = manifest_prs_closed(parts[3])
+            if prs:
+                out.append((parts[0], parts[1], prs, parts[3]))
+    return out
+
+
+def names_pr(text: str, repo: str, pr: int) -> bool:
+    """True when `text` names this repo's PR (`name#N` or `owner/name/pull/N`). PR numbers repeat
+    across repos, so a listing in another project's manifest counts only with this."""
+    short = re.escape(repo.split("/")[-1])
+    return bool(re.search(rf"(?<![\w.-]){short}#{pr}\b|{re.escape(repo)}/pull/{pr}\b", text, re.IGNORECASE))
+
+
+def parse_time(value: str | None) -> datetime | None:
+    """An ISO 8601 time (GitHub's `Z` form included) as an aware datetime; None if unusable."""
     try:
-        return datetime.fromisoformat(merged_at.replace("Z", "+00:00")).astimezone().strftime("%Y-%m-%d")
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except (AttributeError, ValueError):
-        return ""
+        return None
+    return when if when.tzinfo else when.astimezone()
+
+
+def is_booked(cand: dict, listings: list[tuple[str, int, datetime | None, str]],
+              merged_at: datetime | None) -> bool:
+    """A listing written at or after the merge books it: in the PR's own project by number, in
+    another project (a coordinator books merges in its own) only if it names the repo's PR. A
+    listing with no known time counts only when the merge time is unknown too."""
+    for project, listed, when, text in listings:
+        if listed != cand["pr"]:
+            continue
+        if project != cand["project"] and not names_pr(text, cand["repo"], cand["pr"]):
+            continue
+        if merged_at is None or (when is not None and when >= merged_at):
+            return True
+    return False
+
+
+# --- booking ------------------------------------------------------------------
+
+
+def closed_issues(body: str, repo: str) -> list[int]:
+    """Issues in this repo the body says it closes; a negated mention ("does not close #5") is
+    left out, which the in-session merge gate would have caught and these merges never pass."""
+    return sorted({n for target, n, negated in closing_mentions(body or "", repo)
+                   if not negated and same_repo(target, repo)})
 
 
 def _free_stem(project_dir: Path, now: datetime) -> str:
@@ -138,7 +240,7 @@ def _free_stem(project_dir: Path, now: datetime) -> str:
         stem = stamp.strftime("%Y-%m-%d_%H%M%S")
         if not (project_dir / f"{stem}.stub.md").exists() and not (project_dir / f"{stem}.manifest.jsonl").exists():
             return stem
-        stamp = stamp.replace(second=(stamp.second + 1) % 60)
+        stamp += timedelta(seconds=1)
 
 
 def _stub_text(rows: list[dict]) -> str:
@@ -165,12 +267,25 @@ def _stub_text(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def book_merged(journal_repo: Path, candidates: list[dict], pr_info_fn, board_fn, now: datetime,
-                dry_run: bool = False) -> dict:
-    """Book every unbooked merged candidate. `pr_info_fn(repo, pr) -> {state, merged_at, body}`
-    or None; `board_fn(repo, issue) -> message`. Returns what was done, for printing and tests."""
-    report = {"booked": [], "written": [], "unlinked": [], "unresolved": [], "already": [], "board": []}
+def merge_day(merged_at: datetime | None) -> str | None:
+    """The local calendar date of a merge, the date its session's stub and manifest would carry."""
+    return merged_at.astimezone().strftime("%Y-%m-%d") if merged_at else None
+
+
+def book_merged(journal_repo: Path, candidates: list[dict], pr_info_fn, board_fn, listings_fn,
+                open_days: set[str], now: datetime, dry_run: bool = False) -> dict:
+    """Book every unbooked merged candidate.
+
+    `pr_info_fn(repo, pr) -> {state, merged_at, body} | None`; `board_fn(repo, issue) -> (ok, msg)`,
+    where ok is False only for a move worth retrying; `listings_fn() -> [(project, pr, written_at, text)]`.
+    `open_days` are the dates whose manifests can still be read (today, and any day whose draft
+    branch is not yet composed). A compose consumes a day's manifests, so an unbooked-looking
+    merge from a composed day may well have been booked: it is reported as `composed`, never
+    booked. Returns what was done, for printing and tests."""
+    report = {"booked": [], "written": [], "unlinked": [], "unresolved": [], "already": [],
+              "composed": [], "board": [], "retry": [], "errors": []}
     by_project: dict[str, list[dict]] = {}
+    listings = None
     seen = set()
     for cand in candidates:
         key = (cand["project"], cand["pr"])
@@ -183,53 +298,99 @@ def book_merged(journal_repo: Path, candidates: list[dict], pr_info_fn, board_fn
             continue
         if info["state"] != "MERGED":
             continue
-        project_dir = journal_repo / "sessions" / cand["project"]
-        dates = booked_dates(project_dir)
-        if cand["pr"] in dates and dates[cand["pr"]] >= merged_local_date(info.get("merged_at")):
+        if listings is None:
+            listings = listings_fn()
+        merged_at = parse_time(info.get("merged_at"))
+        if is_booked(cand, listings, merged_at):
             report["already"].append(key)
+            continue
+        if merge_day(merged_at) not in open_days:
+            report["composed"].append(key)
             continue
         by_project.setdefault(cand["project"], []).append({**cand, "merged_at": info.get("merged_at"),
                                                            "body": info.get("body") or "", "board": []})
 
     for project, rows in by_project.items():
+        ready = []
         for row in rows:
-            for issue in ppm.parse_closes_numbers(row["body"]):
-                msg = f"would move issue #{issue} to Done" if dry_run else board_fn(row["repo"], issue)
+            ok_all = True
+            for issue in closed_issues(row["body"], row["repo"]):
+                if dry_run:
+                    ok, msg = True, f"would move issue #{issue} to Done"
+                else:
+                    ok, msg = board_fn(row["repo"], issue)
                 row["board"].append(msg)
                 report["board"].append(f"{project}#{row['pr']}: {msg}")
-            report["booked"].append((project, row["pr"]))
+                ok_all = ok_all and ok
+            if ok_all:
+                ready.append(row)
+            else:
+                report["retry"].append((project, row["pr"]))
         if dry_run:
+            report["booked"] += [(project, row["pr"]) for row in ready]
+            continue
+        if not ready:
             continue
         project_dir = journal_repo / "sessions" / project
         stem = _free_stem(project_dir, now)
         stub_rel = f"sessions/{project}/{stem}.stub.md"
         manifest_rel = f"sessions/{project}/{stem}.manifest.jsonl"
-        (journal_repo / stub_rel).write_text(_stub_text(rows), encoding="utf-8")
         manifest = {"stub": stub_rel, "topic": TOPIC, "tokens": {"input": 0, "output": 0, "cost": 0},
-                    "prs_opened": [], "prs_closed": [row["pr"] for row in rows]}
-        (journal_repo / manifest_rel).write_text(json.dumps(manifest) + "\n", encoding="utf-8")
-        report["written"] += [stub_rel, manifest_rel]
-        for row in rows:
-            shard = journal_repo / row["path"]
-            if shard.exists():
-                shard.unlink()
-            report["unlinked"].append(row["path"])
+                    "prs_opened": [], "prs_closed": [row["pr"] for row in ready]}
+        try:
+            (journal_repo / stub_rel).write_text(_stub_text(ready), encoding="utf-8")
+            report["written"].append(stub_rel)
+            (journal_repo / manifest_rel).write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+            report["written"].append(manifest_rel)
+        except OSError as exc:
+            report["errors"].append(f"{project}: could not write the stub and manifest "
+                                    f"({type(exc).__name__}: {exc}); its PRs are left for a rerun.")
+            continue
+        report["booked"] += [(project, row["pr"]) for row in ready]
+        for row in ready:
+            try:
+                (journal_repo / row["path"]).unlink(missing_ok=True)
+                report["unlinked"].append(row["path"])
+            except OSError as exc:  # booked; the session-start hook unlinks it next time
+                report["errors"].append(f"{project}: could not remove {row['path']}: {exc}")
     return report
 
 
-def commit_command(journal_repo: Path, paths: list[str]) -> str | None:
-    """The explicit-pathspec add/commit pair, or None if any path is not a safe journal path."""
+def commit_command(journal_repo: Path, paths: list[str], branch: str) -> str | None:
+    """The explicit-pathspec add/commit/push chain for today's draft branch `branch`, or None if
+    any path is not a safe journal path. `push -u origin <branch>` works whether or not the branch
+    already has an upstream, as the stub workflow's step 4 needs."""
     if not paths or not all(rop.SAFE_SHARD_PATH_RE.match(p) or _SAFE_NEW_FILE_RE.match(p) for p in paths):
         return None
     quoted = " ".join(f"'{p}'" for p in paths)
     where = f"git -C '{journal_repo.as_posix()}'"
     return (f"{where} add -- {quoted} && "
-            f'{where} commit -m "journal: post-merge bookkeeping for PRs merged outside a session" -- {quoted}')
+            f'{where} commit -m "journal: post-merge bookkeeping for PRs merged outside a session" -- {quoted}'
+            f" && {where} push -u origin {branch}")
+
+
+def branch_advice(current: str | None, today_branch: str) -> str:
+    """The line before the commit command: run it as is on today's branch, else get there first."""
+    if current == today_branch:
+        return f"The journal canonical is on today's branch '{today_branch}'. Commit and push with:"
+    return (f"The journal canonical is on '{rop._safe_branch_label(current)}', not today's "
+            f"'{today_branch}'. Get on '{today_branch}' first, as the stub workflow's step 1 says "
+            "(fetch and check it out, or cut it from origin/main if it doesn't exist yet); the "
+            "files above are uncommitted and carry across the switch. Then run:")
 
 
 # --- network / git boundary (not unit-tested, the module convention) ----------
 
 _PROJECTION = "{state, merged, merged_at, body}"
+
+
+def _git(journal: Path, *args: str) -> list[str] | None:
+    try:
+        result = subprocess.run(["git", "-C", str(journal), *args], capture_output=True, text=True,
+                                encoding="utf-8", timeout=GIT_TIMEOUT)
+    except Exception:
+        return None
+    return result.stdout.splitlines() if result.returncode == 0 else None
 
 
 def pr_info(repo: str, pr: int) -> dict | None:
@@ -245,9 +406,55 @@ def pr_info(repo: str, pr: int) -> dict | None:
         return None
 
 
+def committed_deletion_candidates(journal: Path) -> list[dict]:
+    """Shards deleted by commits on this branch that origin/main doesn't have."""
+    log = _git(journal, "log", "origin/main..HEAD", "--diff-filter=D", "--name-only",
+               "--format=commit:%H", "--", "sessions") or []
+    commits = parse_deletion_log(log)
+
+    def identity(path):
+        shown = _git(journal, "show", f"{commits[path]}^:{path}")
+        try:
+            data = json.loads("\n".join(shown or []))
+            return (data["url"], data.get("pr")) if isinstance(data, dict) and isinstance(data.get("url"), str) else None
+        except (ValueError, KeyError):
+            return None
+
+    return candidates_from_paths(list(commits), identity)
+
+
+def make_listings_fn(journal: Path):
+    """Listings, every project, from the working tree (manifest and stub text) and from origin/main
+    and every origin/draft/* branch (the manifest line only, so on another branch a cross-project
+    listing counts only if its topic names the PR)."""
+    def fn() -> list[tuple[str, int, datetime | None, str]]:
+        dirty = {line[3:].strip().replace("\\", "/").split(" -> ")[-1]
+                 for line in _git(journal, "status", "--porcelain", "--", "sessions") or [] if len(line) > 3}
+
+        def when(manifest: Path):
+            rel = f"sessions/{manifest.parent.name}/{manifest.name}"
+            if rel in dirty:
+                return datetime.fromtimestamp(manifest.stat().st_mtime, timezone.utc)
+            return parse_time((_git(journal, "log", "-1", "--format=%cI", "--", rel) or [None])[0])
+
+        out = working_tree_listings(journal / "sessions", when)
+        refs = [r for r in (_git(journal, "for-each-ref", "--format=%(refname:short)",
+                                 "refs/remotes/origin/draft", "refs/remotes/origin/main") or []) if r]
+        if refs:
+            lines = _git(journal, "grep", "-n", "prs_closed", *refs, "--",
+                         "sessions/*/*.manifest.jsonl") or []
+            for ref, path, prs, text in parse_grep_listings(lines):
+                stamp = parse_time((_git(journal, "log", "-1", "--format=%cI", ref, "--", path) or [None])[0])
+                project = path.split("/")[1] if path.count("/") >= 2 else ""
+                out += [(project, pr, stamp, text) for pr in prs]
+        return out
+
+    return fn
+
+
 def _configs_by_repo() -> dict[str, dict]:
     out: dict[str, dict] = {}
-    for path in find_git_repos(GIT_ROOT) or []:
+    for path in find_git_repos(git_root()) or []:
         config = ppm.load_config(path)
         if isinstance(config, dict) and isinstance(config.get("repo"), str):
             out.setdefault(config["repo"].lower(), config)
@@ -256,22 +463,23 @@ def _configs_by_repo() -> dict[str, dict]:
 
 def make_board_fn():
     configs = None
+    needed = ("status_field_id", "done_option_id", "project_node_id", "project_number", "project_owner")
 
-    def move(repo: str, issue: int) -> str:
+    def move(repo: str, issue: int) -> tuple[bool, str]:
         nonlocal configs
         if configs is None:
             configs = _configs_by_repo()
         config = configs.get(repo.lower())
-        if not config or not config.get("status_field_id") or not config.get("done_option_id"):
-            return f"skipped issue #{issue}: no board config for {repo} under {GIT_ROOT}."
+        if not config or not all(config.get(k) for k in needed):
+            return True, f"skipped issue #{issue}: no board config for {repo} under {git_root()}."
         item_id = ppm.find_project_item(issue, config)
         if item_id is None:
-            return f"issue #{issue} not found on project {config.get('project_number')}; move it by hand."
+            return True, f"issue #{issue} not found on project {config['project_number']}; move it by hand if it belongs there."
         if ppm.move_to_done(item_id, config):
-            return f"issue #{issue} moved to Done (item {item_id})."
-        return (f"failed to move issue #{issue}; run: gh project item-edit --project-id "
-                f"{config['project_node_id']} --id {item_id} --field-id {config['status_field_id']} "
-                f"--single-select-option-id {config['done_option_id']}")
+            return True, f"issue #{issue} moved to Done (item {item_id})."
+        return False, (f"failed to move issue #{issue}; the PR is left for a rerun. By hand: gh project "
+                       f"item-edit --project-id {config['project_node_id']} --id {item_id} --field-id "
+                       f"{config['status_field_id']} --single-select-option-id {config['done_option_id']}")
 
     return move
 
@@ -286,29 +494,44 @@ def main() -> int:
         print("The journal canonical is mid-merge (MERGE_HEAD exists); finish or abort it first.")
         return 0
     status = rop.dirty_open_pr_status_lines(journal)
-    candidates = present_candidates(journal) + deleted_candidates(
-        status, lambda p: rop.committed_shard_identity(journal, p))
-    report = book_merged(journal, candidates, pr_info, make_board_fn(), datetime.now(), dry_run=args.dry_run)
+    candidates = (present_candidates(journal)
+                  + deleted_candidates(status, lambda p: rop.committed_shard_identity(journal, p))
+                  + committed_deletion_candidates(journal))
+    now = datetime.now()
+    drafts = _git(journal, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/draft") or []
+    open_days = {now.strftime("%Y-%m-%d")} | {r.rsplit("/", 1)[-1] for r in drafts if r}
+    report = book_merged(journal, candidates, pr_info, make_board_fn(), make_listings_fn(journal),
+                         open_days, now, dry_run=args.dry_run)
+
+    def names(keys):
+        return ", ".join(f"{p}#{n}" for p, n in keys)
 
     verb = "Would book" if args.dry_run else "Booked"
-    print(f"{verb} {len(report['booked'])} PR(s) merged outside a session: "
-          + (", ".join(f"{p}#{n}" for p, n in report["booked"]) or "none") + ".")
+    print(f"{verb} {len(report['booked'])} PR(s) merged outside a session: {names(report['booked']) or 'none'}.")
     for line in report["board"]:
         print(f"  board: {line}")
+    if report["retry"]:
+        print(f"Left for a rerun after a failed board move (shard kept): {names(report['retry'])}.")
     if report["already"]:
-        print("Already booked by a session: " + ", ".join(f"{p}#{n}" for p, n in report["already"]) + ".")
+        print("Already booked (a manifest written at or after the merge lists it in prs_closed), "
+              f"nothing to do: {names(report['already'])}.")
+    if report["composed"]:
+        print("Merged on a day whose journal is already composed, so its manifests are gone and "
+              "whether a session booked it can't be told; not booked. If that day's composed journal "
+              f"doesn't mention the merge, book it by hand: {names(report['composed'])}.")
     if report["unresolved"]:
-        print("Could not read from GitHub (left for a rerun): "
-              + ", ".join(f"{p}#{n}" for p, n in report["unresolved"]) + ".")
+        print(f"Could not read from GitHub (left for a rerun): {names(report['unresolved'])}.")
+    for err in report["errors"]:
+        print(f"Error: {err}")
     if args.dry_run or not report["written"]:
         return 0
 
-    # Only shards git tracks need committing; a never-committed shard just disappears.
+    # Commit what git sees changed: new files, and deletions of shards git tracks.
     deleted = set(rop.classify_dirty_open_pr_paths(rop.dirty_open_pr_status_lines(journal))["deleted"])
     paths = report["written"] + [p for p in report["unlinked"] if p in deleted]
-    cmd = commit_command(journal, paths)
-    branch = rop._safe_branch_label(rop.current_branch(journal))
-    print(f"The canonical is on '{branch}'; commit only on today's draft branch, then push:")
+    today_branch = f"draft/{now:%Y-%m-%d}"
+    cmd = commit_command(journal, paths, today_branch)
+    print(branch_advice(rop.current_branch(journal), today_branch))
     print(cmd or "  (a path failed the safety check; commit these by hand: " + ", ".join(paths) + ")")
     return 0
 

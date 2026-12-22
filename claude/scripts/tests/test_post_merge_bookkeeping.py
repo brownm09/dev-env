@@ -2,7 +2,7 @@
 """Tests for post-merge-bookkeeping.py (dev-env#1727).
 
 Required when changing claude/scripts/post-merge-bookkeeping.py, or the bookkeeping advisory in
-claude/scripts/reconcile-open-prs.py.
+claude/scripts/reconcile-open-prs.py, or any reconcile-open-prs.py helper the script imports.
 Run: py -3 claude/scripts/tests/test_post_merge_bookkeeping.py
 
 A PR merged without a `gh pr merge` in a session (a merge queue, another session, a chained
@@ -15,7 +15,7 @@ import importlib.util
 import json
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -39,6 +39,9 @@ URL_12 = "https://github.com/merickvaughn/lifting-logbook/pull/12"
 URL_13 = "https://github.com/merickvaughn/lifting-logbook/pull/13"
 NOW = datetime(2026, 12, 22, 16, 30, 5)
 MERGED_AT = "2026-12-20T15:00:00Z"
+# Days whose manifests are still readable (not yet composed); MERGED_AT is on 2026-12-20 in
+# any timezone from UTC-14 to UTC+8.
+OPEN = {"2026-12-20", "2026-12-21", "2026-12-22"}
 
 
 def _journal(tmp: Path, shards=((12, URL_12),)) -> Path:
@@ -63,7 +66,25 @@ class Board:
 
     def __call__(self, repo, issue):
         self.calls.append((repo, issue))
-        return f"Issue #{issue} moved to Done."
+        return True, f"Issue #{issue} moved to Done."
+
+
+def _stem_time(manifest: Path):
+    """A manifest's write time, read from its `YYYY-MM-DD_HHMMSS` stem, so tests don't depend
+    on file mtimes. The real script reads mtimes and commit times."""
+    stem = manifest.name.split(".")[0]
+    return datetime.strptime(stem, "%Y-%m-%d_%H%M%S").replace(tzinfo=timezone.utc)
+
+
+def _listings(root: Path):
+    return lambda: mod.working_tree_listings(root / "sessions", _stem_time)
+
+
+def _write_manifest(root: Path, stem: str, prs_closed):
+    (root / "sessions" / PROJECT / f"{stem}.manifest.jsonl").write_text(
+        json.dumps({"stub": "x", "topic": "t", "tokens": {}, "prs_opened": [], "prs_closed": prs_closed}),
+        encoding="utf-8",
+    )
 
 
 def _snapshot(root: Path) -> dict:
@@ -79,7 +100,7 @@ def test_merge_outside_a_session_gets_all_four_steps():
         root = _journal(Path(d))
         board = Board()
         cands = mod.present_candidates(root)
-        report = mod.book_merged(root, cands, _info(), board, NOW)
+        report = mod.book_merged(root, cands, _info(), board, _listings(root), OPEN, NOW)
 
         manifests = _manifests(root)
         assert len(manifests) == 1, f"expected one new manifest, got {manifests}"
@@ -103,13 +124,14 @@ def test_second_run_changes_nothing():
     with tempfile.TemporaryDirectory() as d:
         root = _journal(Path(d))
         cands = mod.present_candidates(root)  # the run-2 candidate is the same shard, now deleted
-        mod.book_merged(root, cands, _info(), Board(), NOW)
+        mod.book_merged(root, cands, _info(), Board(), _listings(root), OPEN, NOW)
         before = _snapshot(root)
         board = Board()
-        report = mod.book_merged(root, cands, _info(), board, NOW.replace(minute=45))
+        report = mod.book_merged(root, cands, _info(), board, _listings(root), OPEN, NOW.replace(minute=45))
         assert _snapshot(root) == before, "second run changed the journal tree"
         assert board.calls == [], f"second run moved board items: {board.calls}"
         assert report["booked"] == [] and report["written"] == [], report
+        assert report["already"] == [(PROJECT, 12)], report
         return "same files and bytes, no board call"
 
 
@@ -120,7 +142,7 @@ def test_deleted_shard_is_booked_from_its_committed_identity():
         cands = mod.deleted_candidates(status, lambda p: (URL_12, 12))
         assert [(c["project"], c["pr"]) for c in cands] == [(PROJECT, 12)], cands
         board = Board()
-        report = mod.book_merged(root, cands, _info(), board, NOW)
+        report = mod.book_merged(root, cands, _info(), board, _listings(root), OPEN, NOW)
         assert report["booked"] == [(PROJECT, 12)] and board.calls, report
         return "a ` D` shard is a candidate; an untracked one is not"
 
@@ -134,12 +156,9 @@ def test_deleted_shard_with_mismatched_identity_is_skipped():
 def test_merge_already_booked_by_its_session_is_skipped():
     with tempfile.TemporaryDirectory() as d:
         root = _journal(Path(d))
-        (root / "sessions" / PROJECT / "2026-12-21_090000.manifest.jsonl").write_text(
-            json.dumps({"stub": "x", "topic": "t", "tokens": {}, "prs_opened": [], "prs_closed": [12]}),
-            encoding="utf-8",
-        )
+        _write_manifest(root, "2026-12-21_090000", [12])
         board = Board()
-        report = mod.book_merged(root, mod.present_candidates(root), _info(), board, NOW)
+        report = mod.book_merged(root, mod.present_candidates(root), _info(), board, _listings(root), OPEN, NOW)
         assert report["booked"] == [] and report["written"] == [] and board.calls == [], report
         return "a manifest dated on or after the merge already lists #12"
 
@@ -148,13 +167,95 @@ def test_earlier_review_listing_does_not_count_as_booked():
     with tempfile.TemporaryDirectory() as d:
         root = _journal(Path(d))
         # prs_closed also means "reviewed": a listing from before the merge is not bookkeeping.
-        (root / "sessions" / PROJECT / "2026-12-18_090000.manifest.jsonl").write_text(
-            json.dumps({"stub": "x", "topic": "t", "tokens": {}, "prs_opened": [], "prs_closed": [12]}),
-            encoding="utf-8",
-        )
-        report = mod.book_merged(root, mod.present_candidates(root), _info(), Board(), NOW)
+        _write_manifest(root, "2026-12-18_090000", [12])
+        report = mod.book_merged(root, mod.present_candidates(root), _info(), Board(), _listings(root), OPEN, NOW)
         assert report["booked"] == [(PROJECT, 12)], report
         return "a listing dated before the merge is ignored"
+
+
+def test_same_day_review_before_the_merge_does_not_count():
+    with tempfile.TemporaryDirectory() as d:
+        root = _journal(Path(d))
+        _write_manifest(root, "2026-12-20_090000", [12])  # 09:00 that day; the merge was 15:00
+        report = mod.book_merged(root, mod.present_candidates(root), _info(), Board(), _listings(root), OPEN, NOW)
+        assert report["booked"] == [(PROJECT, 12)], report
+        return "the comparison is by time, not by date"
+
+
+def test_another_projects_listing_counts_only_if_it_names_the_pr():
+    with tempfile.TemporaryDirectory() as d:
+        root = _journal(Path(d))
+        coord = root / "sessions" / "career-playbook"
+        coord.mkdir(parents=True)
+        # A coordinator in another project lists #12 after the merge. Without naming the repo the
+        # number could be career-playbook's own #12, so it doesn't count.
+        (coord / "2026-12-21_090000.manifest.jsonl").write_text(
+            json.dumps({"stub": "x", "topic": "t", "tokens": {}, "prs_opened": [], "prs_closed": [12]}),
+            encoding="utf-8")
+        report = mod.book_merged(root, mod.present_candidates(root), _info(), Board(), _listings(root),
+                                 OPEN, NOW, dry_run=True)
+        assert report["booked"] == [(PROJECT, 12)], report
+        # Its stub names the PR: now it counts.
+        (coord / "2026-12-21_090000.stub.md").write_text(f"Merged {URL_12}.\n", encoding="utf-8")
+        report = mod.book_merged(root, mod.present_candidates(root), _info(), Board(), _listings(root),
+                                 OPEN, NOW, dry_run=True)
+        assert report["already"] == [(PROJECT, 12)] and report["booked"] == [], report
+        assert mod.names_pr("merged lifting-logbook#12.", "merickvaughn/lifting-logbook", 12)
+        assert not mod.names_pr("lifting-logbook#123", "merickvaughn/lifting-logbook", 12)
+        assert not mod.names_pr("old-lifting-logbook#12", "merickvaughn/lifting-logbook", 12)
+        return "a bare number elsewhere is ambiguous; a named PR is not"
+
+
+def test_merge_on_a_composed_day_is_reported_not_booked():
+    with tempfile.TemporaryDirectory() as d:
+        root = _journal(Path(d))
+        before = _snapshot(root)
+        board = Board()
+        # 2026-12-20's draft branch is gone: a compose consumed its manifests, so a session's
+        # booking of this merge would be invisible. Booking it again risks a false double.
+        report = mod.book_merged(root, mod.present_candidates(root), _info(), board, _listings(root),
+                                 {"2026-12-22"}, NOW)
+        assert report["composed"] == [(PROJECT, 12)] and report["booked"] == [], report
+        assert _snapshot(root) == before and board.calls == [], "a composed-day merge was booked"
+        return "reported for a hand check; nothing written, no board move"
+
+
+def test_negated_closing_mention_is_not_moved():
+    with tempfile.TemporaryDirectory() as d:
+        root = _journal(Path(d))
+        board = Board()
+        mod.book_merged(root, mod.present_candidates(root), _info(body="Closes #5. Does not close #7."),
+                        board, _listings(root), OPEN, NOW)
+        assert board.calls == [("merickvaughn/lifting-logbook", 5)], board.calls
+        return "#7 is named only to say it stays open"
+
+
+def test_failed_board_move_is_left_for_a_rerun():
+    with tempfile.TemporaryDirectory() as d:
+        root = _journal(Path(d))
+        before = _snapshot(root)
+        report = mod.book_merged(root, mod.present_candidates(root), _info(),
+                                 lambda repo, issue: (False, "move failed"), _listings(root), OPEN, NOW)
+        assert report["retry"] == [(PROJECT, 12)] and report["booked"] == [], report
+        assert _snapshot(root) == before, "a failed move still wrote or unlinked something"
+        return "nothing written, shard kept, so a rerun retries the move"
+
+
+def test_parse_deletion_log_keeps_the_newest_deleting_commit():
+    lines = ["commit:bbb", "", "sessions/x/open-prs/3.json", "sessions/x/2026-12-22_1.stub.md",
+             "commit:aaa", "sessions/x/open-prs/3.json", "sessions/y/open-prs/4.json"]
+    assert mod.parse_deletion_log(lines) == {"sessions/x/open-prs/3.json": "bbb",
+                                              "sessions/y/open-prs/4.json": "aaa"}
+    return "log is newest first; non-shard paths dropped"
+
+
+def test_parse_grep_listings_reads_other_branches():
+    lines = ['origin/main:sessions/x/2026-12-21_1.manifest.jsonl:1:{"prs_closed": [12, 13]}',
+             'origin/draft/2026-12-22:sessions/x/a.manifest.jsonl:1:{"prs_closed": []}',
+             "garbage"]
+    assert mod.parse_grep_listings(lines) == [("origin/main", "sessions/x/2026-12-21_1.manifest.jsonl", [12, 13],
+                                               '{"prs_closed": [12, 13]}')]
+    return "ref, path and the PRs a listing names"
 
 
 def test_open_and_closed_prs_are_not_booked():
@@ -164,7 +265,7 @@ def test_open_and_closed_prs_are_not_booked():
         board = Board()
         report = mod.book_merged(
             root, mod.present_candidates(root),
-            lambda repo, pr: {"state": states[pr], "merged_at": None, "body": "Closes #5"}, board, NOW,
+            lambda repo, pr: {"state": states[pr], "merged_at": None, "body": "Closes #5"}, board, _listings(root), OPEN, NOW,
         )
         assert report["booked"] == [] and report["written"] == [] and board.calls == [], report
         assert (root / "sessions" / PROJECT / "open-prs" / "12.json").exists(), "open PR's shard removed"
@@ -174,7 +275,7 @@ def test_open_and_closed_prs_are_not_booked():
 def test_failed_lookup_is_reported_and_left_for_a_rerun():
     with tempfile.TemporaryDirectory() as d:
         root = _journal(Path(d))
-        report = mod.book_merged(root, mod.present_candidates(root), lambda r, p: None, Board(), NOW)
+        report = mod.book_merged(root, mod.present_candidates(root), lambda r, p: None, Board(), _listings(root), OPEN, NOW)
         assert report["unresolved"] == [(PROJECT, 12)] and report["written"] == [], report
         assert (root / "sessions" / PROJECT / "open-prs" / "12.json").exists()
         return "unresolved, shard kept"
@@ -184,7 +285,7 @@ def test_two_prs_share_one_stub_and_manifest():
     with tempfile.TemporaryDirectory() as d:
         root = _journal(Path(d), shards=((12, URL_12), (13, URL_13)))
         board = Board()
-        mod.book_merged(root, mod.present_candidates(root), _info(body="Fixes #5, closes #6"), board, NOW)
+        mod.book_merged(root, mod.present_candidates(root), _info(body="Fixes #5, closes #6"), board, _listings(root), OPEN, NOW)
         manifests = _manifests(root)
         assert len(manifests) == 1, manifests
         assert json.loads(manifests[0].read_text(encoding="utf-8"))["prs_closed"] == [12, 13]
@@ -194,21 +295,37 @@ def test_two_prs_share_one_stub_and_manifest():
 
 def test_commit_command_names_exact_paths():
     cmd = mod.commit_command(Path("C:/j"), ["sessions/lifting-logbook/2026-12-22_163005.stub.md",
-                                            "sessions/lifting-logbook/open-prs/12.json"])
-    assert "add -- 'sessions/lifting-logbook/2026-12-22_163005.stub.md'" in cmd, cmd
-    commit_part = cmd.split(" && ", 1)[1]
+                                            "sessions/lifting-logbook/open-prs/12.json"], "draft/2026-12-22")
+    add_part, commit_part, push_part = cmd.split(" && ")
+    assert add_part.endswith("add -- 'sessions/lifting-logbook/2026-12-22_163005.stub.md' "
+                             "'sessions/lifting-logbook/open-prs/12.json'"), cmd
     assert "commit -m" in commit_part and commit_part.endswith(
         "-- 'sessions/lifting-logbook/2026-12-22_163005.stub.md' 'sessions/lifting-logbook/open-prs/12.json'"
     ), cmd
-    assert mod.commit_command(Path("C:/j"), ["sessions/x;rm/open-prs/1.json"]) is None
-    return "explicit pathspec; an unsafe path yields no command"
+    assert push_part == "git -C 'C:/j' push -u origin draft/2026-12-22", cmd
+    assert mod.commit_command(Path("C:/j"), ["sessions/x;rm/open-prs/1.json"], "draft/2026-12-22") is None
+    return "explicit pathspec, then push to today's branch; an unsafe path yields no command"
+
+
+def test_branch_advice_sends_a_wrong_branch_to_today_first():
+    ok = mod.branch_advice("draft/2026-12-22", "draft/2026-12-22")
+    assert "today's branch 'draft/2026-12-22'" in ok and "first" not in ok, ok
+    wrong = mod.branch_advice("draft/2026-12-21", "draft/2026-12-22")
+    assert "not today's 'draft/2026-12-22'" in wrong and "first" in wrong, wrong
+    assert "DETACHED" in mod.branch_advice(None, "draft/2026-12-22")
+    return "on today's branch: run it; elsewhere: switch first"
 
 
 def test_reconcile_open_prs_points_at_the_script_after_a_merge():
     msg = rop.bookkeeping_advisory([({"pr": 12}, "MERGED")], [])
     assert msg and "post-merge-bookkeeping.py" in msg, msg
-    assert rop.bookkeeping_advisory([], ["sessions/x/open-prs/3.json"])
+    assert rop.bookkeeping_advisory([], ["MERGED"])
+    assert rop.bookkeeping_advisory([], ["CLOSED", None]) is None
     assert rop.bookkeeping_advisory([({"pr": 12}, "CLOSED")], []) is None
+    seen = {}
+    wrapped = rop.recording_state_fn(lambda pr, repo: "MERGED" if pr == 3 else "CLOSED", seen)
+    assert wrapped(3, "o/r") == "MERGED" and wrapped(4, "o/r") == "CLOSED"
+    assert seen == {3: "MERGED", 4: "CLOSED"}, seen
     assert rop.bookkeeping_advisory([], []) is None
     return "advisory only when a merge was seen"
 
@@ -221,10 +338,18 @@ def main() -> int:
         ("deleted shard with mismatched identity skipped", test_deleted_shard_with_mismatched_identity_is_skipped),
         ("merge already booked by its session skipped", test_merge_already_booked_by_its_session_is_skipped),
         ("earlier review listing is not bookkeeping", test_earlier_review_listing_does_not_count_as_booked),
+        ("same-day review before the merge does not count", test_same_day_review_before_the_merge_does_not_count),
+        ("another project's listing needs the PR named", test_another_projects_listing_counts_only_if_it_names_the_pr),
+        ("composed-day merge reported, not booked", test_merge_on_a_composed_day_is_reported_not_booked),
+        ("negated closing mention not moved", test_negated_closing_mention_is_not_moved),
+        ("failed board move left for a rerun", test_failed_board_move_is_left_for_a_rerun),
+        ("deletion log keeps newest deleting commit", test_parse_deletion_log_keeps_the_newest_deleting_commit),
+        ("grep listings from other branches parsed", test_parse_grep_listings_reads_other_branches),
         ("OPEN and CLOSED PRs not booked", test_open_and_closed_prs_are_not_booked),
         ("failed lookup reported, left for a rerun", test_failed_lookup_is_reported_and_left_for_a_rerun),
         ("two PRs share one stub and manifest", test_two_prs_share_one_stub_and_manifest),
         ("commit command names exact paths", test_commit_command_names_exact_paths),
+        ("wrong branch is sent to today's first", test_branch_advice_sends_a_wrong_branch_to_today_first),
         ("reconcile-open-prs points at the script", test_reconcile_open_prs_points_at_the_script_after_a_merge),
     ]
     failed = 0

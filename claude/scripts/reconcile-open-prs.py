@@ -454,21 +454,35 @@ def safe_for_command(paths: list[str]) -> bool:
     return all(SAFE_SHARD_PATH_RE.match(p) for p in paths)
 
 
-def bookkeeping_advisory(removed: list[tuple[dict, str]], merged_deletions: list[str]) -> str | None:
-    """Point the session at post-merge-bookkeeping.py when a merge was seen (dev-env#1727).
+def recording_state_fn(state_fn, seen: dict):
+    """Wrap `state_fn(pr, repo)` so each answer is kept in `seen[pr]`: `classify_deletions`
+    buckets MERGED and CLOSED together, and `bookkeeping_advisory` needs them apart."""
+    def call(pr_number, repo):
+        state = state_fn(pr_number, repo)
+        seen[pr_number] = state
+        return state
+    return call
+
+
+def bookkeeping_advisory(shard_removals: list[tuple[dict, str]], deletion_states: list) -> str | None:
+    """Point the session at post-merge-bookkeeping.py when a shard's PR merged (dev-env#1727).
 
     A PR merged outside a session (merge queue, another session, a chained merge) gets none of
-    the PostToolUse merge hooks; this hook is where such a merge is first noticed. `removed`
-    holds this run's (entry, state) removals; `merged_deletions` the deleted shards confirmed
-    merged or closed (that bucket does not separate the two; the script checks). The script
-    skips any PR a session already booked, so naming it when in doubt costs nothing."""
-    if not any(state == "MERGED" for _, state in removed) and not merged_deletions:
+    the PostToolUse merge hooks; this hook is where such a merge is first noticed. `shard_removals`
+    holds this run's (entry, state) removals from per-PR shards only (the script doesn't read the
+    legacy `open-prs.jsonl`); `deletion_states` the states of already-deleted shards' PRs. Only
+    MERGED counts: a PR closed unmerged needs no bookkeeping. The script skips PRs already
+    booked, so naming it for a merge a session did book costs one command."""
+    if not any(state == "MERGED" for _, state in shard_removals) and "MERGED" not in deletion_states:
         return None
     return (
-        "A tracked PR merged. If no session ran `gh pr merge` for it (a merge queue, another "
-        "session, or a chained merge), its post-merge bookkeeping never ran: run "
-        "`py -3 C:/Users/brown/.claude/scripts/post-merge-bookkeeping.py` (it skips PRs already "
-        "booked), then run the commit command it prints."
+        "A PR with an open-PR shard in the journal merged. If no session ran `gh pr merge` for it "
+        "(a merge queue, another session, or a chained merge), its post-merge bookkeeping never "
+        "ran. Before committing any shard deletion named below, run "
+        "`py -3 C:/Users/brown/.claude/scripts/post-merge-bookkeeping.py`. It writes a stub and "
+        "manifest with prs_closed, moves the PR's Closes issues to Done and removes the shard, "
+        "skipping PRs a manifest already lists (`--dry-run` previews); then run the "
+        "commit-and-push command it prints."
     )
 
 
@@ -793,6 +807,7 @@ def main() -> None:
             surviving, removed = reconcile_shard_dir(project_dir / "open-prs", state_fn=state_fn)
         except Exception:
             surviving, removed = [], []
+        all_removed_raw.extend(removed)
 
         # Legacy format: single open-prs.jsonl (drains as its PRs merge).
         legacy = project_dir / "open-prs.jsonl"
@@ -804,7 +819,6 @@ def main() -> None:
             surviving = surviving + s2
             removed = removed + r2
 
-        all_removed_raw.extend(removed)
         for entry in surviving:
             all_surviving.append(f"{project}#{entry.get('pr')} ({entry.get('url', '')})")
         for entry, state in removed:
@@ -841,13 +855,14 @@ def main() -> None:
         dirty = {"deleted": [], "other": []}
 
     deletions: dict[str, list[str]] = {"merged": [], "open": [], "unverified": [], "skipped": []}
+    deletion_states: dict = {}
     try:
         if dirty["deleted"] and not merge_in_progress(JOURNAL_REPO):
             probe_start = time.monotonic()
             deletions = classify_deletions(
                 dirty["deleted"],
                 url_fn=lambda p: committed_shard_identity(JOURNAL_REPO, p),
-                state_fn=state_fn,
+                state_fn=recording_state_fn(state_fn, deletion_states),
                 # Whichever fires first: ADR-119's own probe-block deadline (so a slow probe
                 # block still cannot eat the rest of the hook) or the hook-wide budget the
                 # reconcile loop has already drawn on. Additive — neither guarantee is lost.
@@ -866,6 +881,11 @@ def main() -> None:
     except Exception:
         pass
 
+    # Before the deletion commit command: once those deletions are committed elsewhere than the
+    # current branch, post-merge-bookkeeping.py can no longer find the PR (dev-env#1727).
+    advisory = bookkeeping_advisory(all_removed_raw, list(deletion_states.values()))
+    if advisory:
+        parts.append(advisory)
     if deletions["merged"]:
         branch = current_branch(JOURNAL_REPO)
         if not safe_for_command(deletions["merged"]):
@@ -916,9 +936,6 @@ def main() -> None:
             + cap(deletions["skipped"])
             + "."
         )
-    advisory = bookkeeping_advisory(all_removed_raw, deletions["merged"])
-    if advisory:
-        parts.append(advisory)
     if dirty["other"]:
         parts.append(
             "In-flight or conflicted open-PR shard changes from a concurrent session (added, "
