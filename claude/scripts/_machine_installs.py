@@ -15,8 +15,8 @@ every installer, and this module answers the question for one machine:
   a machine only when the script runs again there), or its config file missing or unreadable),
   `skipped` (named in `skip_installs` in ~/.claude/machine.json, or its
   config file has `"enabled": false`, which is how a register script's `-Unregister` turns it
-  off: both are deliberate) or `unknown` (a task couldn't be read, which is never reported as
-  missing).
+  off: both are deliberate) or `unknown` (a task, or its time limit, couldn't be read, which is
+  never reported as missing or wrong).
 - `query_tasks()` reads every task in one PowerShell run through the Task Scheduler COM API,
   2 to 5 s on LETHEON, with one timeout below the hook's. Only "not found" (0x80070002) counts
   as missing.
