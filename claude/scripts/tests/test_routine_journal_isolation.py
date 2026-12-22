@@ -9,7 +9,8 @@ Two layers. A static check over every routine: nothing passes engineering-journa
 `sync-routine-worktree`, and no shell block (```bash, ```sh, ```shell or unlabelled) moves that
 checkout's branch, index or files. An end-to-end run of each report routine's own extracted blocks
 against a throwaway bare origin, with a fake `gh`: the shared checkout is byte-identical afterwards,
-the report still reaches its own branch and PR, and the leftover sweep spares worktrees it didn't make.
+the report still reaches its own branch and PR, the run merges that PR and deletes its branch only
+once it reads MERGED (dev-env#1708), and the leftover sweep spares worktrees it didn't make.
 
 Scope gaps: the static check reads only fenced shell blocks and the `REPO` parameter, and recognizes
 the checkout by its literal path (`C:/`, `/c/`, `~/` or `$HOME/` forms) or a variable assigned one of
@@ -47,6 +48,27 @@ MOVING_VERBS = {
     "checkout-index",
 }
 OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
+PR_URL = "https://example.invalid/pull/1"
+MERGE_KEYS = ("merge", "delete")  # Step 5's self-merge (dev-env#1708)
+FAKE_GH = r'''#!/usr/bin/env bash
+printf "%s\n" "$@" >> "$GH_LOG"
+S="$GH_LOG.state"
+if [ "$1 $2" = "pr create" ]; then
+  if [ "$(cat "$S" 2>/dev/null)" = OPEN ]; then echo "a pull request already exists" >&2; exit 1; fi
+  while [ $# -gt 0 ]; do [ "$1" = --head ] && printf "%s" "$2" > "$GH_LOG.head"; shift; done
+  echo OPEN > "$S"; echo "''' + PR_URL + r'''"
+elif [ "$1 $2" = "pr view" ]; then
+  [ -e "$S" ] || exit 1
+  case " $* " in *" state "*) cat "$S" ;; *) echo "''' + PR_URL + r'''" ;; esac
+elif [ "$1 $2" = "pr merge" ]; then
+  if [ "$(cat "$S" 2>/dev/null)" != OPEN ] || [ -e "$GH_LOG.refuse-merge" ]; then
+    echo "Pull request is not mergeable" >&2; exit 1
+  fi
+  git --git-dir="$ORIGIN" update-ref refs/heads/main "refs/heads/$(cat "$GH_LOG.head")" && echo MERGED > "$S"
+elif [ "$1 $2 $3" = "api -X DELETE" ]; then
+  git --git-dir="$ORIGIN" update-ref -d "refs/heads/${4#repos/brownm09/engineering-journal/git/refs/heads/}"
+fi
+'''
 
 
 def _read(path):
@@ -371,19 +393,13 @@ def _build_fixture(base):
     _git(seed, "commit", "-q", "-m", "a composed journal")
     _git(seed, "push", "-q", "origin", "HEAD:refs/heads/main")
 
-    # A fake gh that, like the real one, refuses a second PR for the same branch.
+    # A fake gh with one PR. Like the real one, it refuses a second open PR for the same branch, and
+    # its squash merge lands the branch on origin's main (a fast-forward here, the same tree).
+    # $GH_LOG.state holds OPEN or MERGED; $GH_LOG.refuse-merge makes the merge fail.
     os.makedirs(p["bin"])
     fake_gh = os.path.join(p["bin"], "gh")
     with open(fake_gh, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(
-            '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$GH_LOG"\n'
-            'if [ "$1 $2" = "pr create" ]; then\n'
-            '  if [ -e "$GH_LOG.created" ]; then echo "a pull request already exists" >&2; exit 1; fi\n'
-            '  : > "$GH_LOG.created"; echo "https://example.invalid/pull/1"\n'
-            'elif [ "$1 $2" = "pr view" ]; then\n'
-            '  [ -e "$GH_LOG.created" ] || exit 1; echo "https://example.invalid/pull/1"\n'
-            'fi\n'
-        )
+        fh.write(FAKE_GH)
     os.chmod(fake_gh, 0o755)
     return _git(seed, "rev-parse", "HEAD").strip()
 
@@ -401,6 +417,8 @@ class Routine:
             "publish": 'push origin "HEAD:refs/heads/',
             "pr": "gh pr create",
             "remove": 'worktree remove --force "$WT"',
+            "merge": "gh pr merge <PR-URL>",
+            "delete": "api -X DELETE",
         }
         text = _read(os.path.join(ROUTINES, name, "SKILL.md"))
         blocks = shell_blocks(text)
@@ -413,7 +431,7 @@ class Routine:
             positions[key] = text.index(matches[0])
         self.order = sorted(self.blocks, key=positions.get)
         for first, then in (("fetch", "create"), ("create", "publish"), ("clear", "publish"),
-                            ("publish", "pr"), ("pr", "remove")):
+                            ("publish", "pr"), ("pr", "remove"), ("pr", "merge"), ("merge", "delete")):
             if positions[first] > positions[then]:
                 raise AssertionError(f"{name}: the {first} block comes after the {then} block")
 
@@ -452,13 +470,13 @@ class EndToEnd(unittest.TestCase):
 
     def _fill(self, block):
         text = block.replace(SHARED, _posix(self.shared)).replace(SCRATCH, _posix(self.scratch))
-        text = text.replace("YYYY-MM-DD", DATE)
+        text = text.replace("YYYY-MM-DD", DATE).replace("<PR-URL>", PR_URL)  # what the run writes in
         self.assertNotIn(SHARED, text, "the real checkout path survived substitution")
         self.assertNotIn(SCRATCH, text, "the real scratch path survived substitution")
         return text
 
     def _bash(self, block):
-        env = dict(os.environ, GH_LOG=_posix(self.gh_log), PATH=self.bin + os.pathsep + os.environ.get("PATH", ""))
+        env = dict(os.environ, GH_LOG=_posix(self.gh_log), ORIGIN=_posix(self.origin), PATH=self.bin + os.pathsep + os.environ.get("PATH", ""))
         path = os.path.join(self.base, "block.sh")
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(self._fill(block))
@@ -496,11 +514,14 @@ class EndToEnd(unittest.TestCase):
         _write(self.scratch, f"{folder}/README.md", "# readme\n")
 
     def _publish_flow(self, routine, report):
-        """Every block in document order, with the Write tool's drafting step just before publish."""
+        """Every block up to the merge in document order, with the Write tool's drafting step just
+        before publish. Stopping short of the merge is also what a run whose merge failed leaves."""
         before = self._snapshot()
         _write(self.scratch, f"{routine.prefix}-{DATE}/left-by-a-failed-run.md", "stale\n")
         url = None
         for key in routine.order:
+            if key in MERGE_KEYS:
+                continue
             block = routine.blocks[key]
             if key == "readme":
                 # The fixture's main has no README in the report folder, so the routine must write one.
@@ -597,6 +618,65 @@ class EndToEnd(unittest.TestCase):
 
     def test_audit_does_not_continue_a_deleted_branch(self):
         self._check_merged_branch_is_not_continued(self.audit)
+
+    def _pr_state(self):
+        return _read(self.gh_log + ".state").strip()
+
+    def _merge(self, routine):
+        """Step 5's merge blocks, after the rest of the run (dev-env#1708)."""
+        self._run_ok(routine.blocks["merge"])
+        self._run_ok(routine.blocks["delete"])
+
+    def _check_self_merge(self, routine):
+        """The run leaves no report PR open, its report on main and its branch gone. A re-run after
+        the merge is _check_merged_branch_is_not_continued's case."""
+        branch = f"{routine.prefix}/{DATE}"
+        self._publish_flow(routine, "# report\n")
+        before = self._snapshot()
+        self._merge(routine)
+        self.assertEqual(self._pr_state(), "MERGED", "the run left its report PR open")
+        self.assertEqual(_git(self.origin, "for-each-ref", f"refs/heads/{branch}"), "",
+                         "the merged report branch was not deleted")
+        self.assertEqual(_git(self.origin, "show", f"main:{routine.folder}/{routine.report}"), "# report\n")
+        self.assertEqual(self._snapshot(), before, "the merge changed the shared checkout")
+        with open(self.gh_log, encoding="utf-8") as fh:
+            gh_args = fh.read()
+        self.assertIn("\n".join(["pr", "merge", PR_URL, "--repo", "brownm09/engineering-journal", "--squash"]),
+                      gh_args)
+        self.assertNotIn("--auto", gh_args)
+        self.assertNotIn("--delete-branch", gh_args)
+
+    def test_retro_merges_its_own_report_pr(self):
+        self._check_self_merge(self.retro)
+
+    def test_audit_merges_its_own_report_pr(self):
+        self._check_self_merge(self.audit)
+
+    def test_next_retro_reads_the_merged_retro(self):
+        """Step 3.5's window and §3's trend start from this retro, not an older one on main."""
+        self._publish_flow(self.retro, "# this retro\n")
+        self._merge(self.retro)
+        self._run_ok(self.retro.blocks["fetch"])
+        text = _read(os.path.join(ROUTINES, "biweekly-retro", "SKILL.md"))
+        line = next(ln for ln in text.splitlines() if ln.startswith("PREVIOUS_RETRO="))
+        self.assertEqual(self._run_ok(line + '\necho "$PREVIOUS_RETRO"').strip(), DATE)
+
+    def _check_failed_merge(self, routine):
+        """A refused merge leaves exactly that one PR open and its branch in place."""
+        self._publish_flow(routine, "# kept open\n")
+        _write(self.base, "gh.log.refuse-merge", "")
+        self.assertNotEqual(self._bash(routine.blocks["merge"]).returncode, 0)
+        self.assertNotEqual(self._bash(routine.blocks["delete"]).returncode, 0,
+                            "the check must stop the delete when the PR didn't merge")
+        self.assertEqual(self._pr_state(), "OPEN")
+        self.assertNotEqual(_git(self.origin, "for-each-ref", f"refs/heads/{routine.prefix}/{DATE}"), "",
+                            "an unmerged report branch was deleted")
+
+    def test_retro_failed_merge_keeps_the_pr(self):
+        self._check_failed_merge(self.retro)
+
+    def test_audit_failed_merge_keeps_the_pr(self):
+        self._check_failed_merge(self.audit)
 
     def _check_readme_found(self, routine):
         """The README check sees a README that main already has, so the draft doesn't repeat it."""
