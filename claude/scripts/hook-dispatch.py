@@ -90,13 +90,19 @@ FAIL_CLOSED = frozenset(Path(name).stem for name in _hook_launch.GATE_SCRIPTS)
 PRE_TOOL_EVENT = "PreToolUse"
 
 
-def fail_closed_block(name: str, what: str) -> str:
-    """The block text for a fail-closed handler whose verdict could not be read (dev-env#1180)."""
+def fail_closed_block(name: str, what: str, culprit: str = "") -> str:
+    """The block text for a fail-closed handler whose verdict could not be read (dev-env#1180).
+    *culprit* names what is probably broken, when it is not the gate's own file."""
+    where = Path(__file__).parent.as_posix()
+    repo = _hook_launch.canonical_repo(__file__)
+    # `;` separates commands in both Git Bash and Windows PowerShell 5.1, as in the launcher's fix.
     return (
         f"[hook-dispatch] BLOCKED: {name} is a fail-closed gate (ADR-083, ADR-096) and it {what}, "
         "so this call is blocked rather than let through unchecked (ADR-151 Amendment 2). "
-        f"If it keeps happening, check that {name} exists in {Path(__file__).parent.as_posix()} and "
-        "imports cleanly, from your own terminal if every Bash call is blocked."
+        f"Most likely {culprit or name + '.py'} in {where} is missing or broken, usually because the "
+        f"dev-env checkout is behind. Fix it in a terminal outside Claude Code, since this blocks "
+        f"every Bash and PowerShell call here until then: git -C {repo} checkout main; "
+        f"git -C {repo} pull. Then retry. Do not work around the block."
     )
 
 
@@ -112,7 +118,7 @@ def block_for_gates(gates: list, exc: BaseException) -> None:
     call (ADR-151 Amendment 2). Standard library only, since _hookout may be what failed."""
     try:
         what = f"could not run because the dispatcher crashed ({type(exc).__name__}: {exc})"
-        text = fail_closed_block(", ".join(gates), what)
+        text = fail_closed_block(", ".join(gates), what, "a script hook-dispatch.py imports")
         sys.__stderr__.write(text.encode("ascii", "backslashreplace").decode("ascii") + "\n")
         sys.__stderr__.flush()
     except Exception:  # noqa: BLE001

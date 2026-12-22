@@ -538,6 +538,10 @@ def test_broken_sibling_import_blocks_when_it_runs_a_gate() -> str:
     assert gate.returncode == 2 and "BLOCKED: pre-auto-merge-checkpoint-gate is a fail-closed gate" in gate.stderr, \
         (gate.returncode, gate.stdout, gate.stderr)
     assert "broken _hookout" in gate.stderr, gate.stderr
+    # The usability test (#1724) found the old text sent the reader to the gate's file; it names
+    # the dispatcher's imports and gives the same fix commands as the launcher.
+    assert "Most likely a script hook-dispatch.py imports" in gate.stderr, gate.stderr
+    assert "checkout main; git -C" in gate.stderr and "Do not work around the block" in gate.stderr, gate.stderr
     assert plain.returncode == 1 and "broken _hookout" in plain.stderr, (plain.returncode, plain.stderr)
     return "a dispatcher whose _hookout import fails blocks when it names a gate; otherwise it exits 1 (fail open)"
 

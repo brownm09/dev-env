@@ -131,7 +131,8 @@ def missing_message(script, gates=()):
     if name in GATE_SCRIPTS:
         msg += f" WARNING: {name} is a fail-closed gate and is NOT enforcing until restored."
     elif gates:
-        msg += f" WARNING: it runs the fail-closed gate(s) {', '.join(gates)}, NOT enforcing until restored."
+        which = f"gate {gates[0]}, which is" if len(gates) == 1 else f"gates {', '.join(gates)}, which are"
+        msg += f" WARNING: it runs the fail-closed {which} NOT enforcing until restored."
     return _ascii(msg)
 
 

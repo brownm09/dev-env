@@ -152,7 +152,7 @@ def test_missing_dispatcher_naming_a_gate_warns_like_a_gate() -> str:
         assert first[0] == second[0] == third[0] == fourth[0] == 0, "a missing dispatcher still fails open"
         for out in (first[1], second[1]):
             msg = _system_message(out)
-            assert f"fail-closed gate(s) {gate}" in msg and "NOT enforcing" in msg, msg
+            assert f"fail-closed gate {gate}, which is NOT enforcing" in msg, msg
         assert "fail-closed" not in _system_message(third[1]), third[1]
         assert fourth[1].strip() == "", f"with no gate named, the usual throttle applies: {fourth[1]!r}"
     finally:
