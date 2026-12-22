@@ -495,6 +495,19 @@ You are composing the engineering journal for one project. Follow these steps ex
 **Compose worktree root:** C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD
 **Stub files (in order):** <stub1>, <stub2>, ...
 
+SCOPE: THE ONLY OUTPUT YOU PRODUCE IS YOUR OWN JOURNAL, AT
+<worktree-root>/sessions/<project>/YYYY-MM-DD-<slug>.md. THE ONLY OTHER FILES YOU MAY WRITE ARE YOUR
+OWN PROJECT'S .draft-compose.lock (STEP 1) AND THE SCRATCH TOKEN FILE (STEP 4).
+  - DO NOT RUN STEPS 7 TO 11 OF SKILL.md. DO NOT EVEN READ THEM. READ SKILL.md ONLY FOR THE STEPS
+    THIS PROMPT NAMES (1, 2, 2b, 4, 5).
+  - DO NOT EDIT ANY README. DO NOT DELETE ANY STUB, MANIFEST OR SHARD.
+  - DO NOT RUN git add, commit, push, merge OR branch. DO NOT OPEN, MERGE OR CLOSE A PULL REQUEST.
+  - DO NOT REMOVE, PRUNE OR EXIT ANY WORKTREE. THE COMPOSE WORKTREE IS SHARED: OTHER SUBAGENTS'
+    JOURNALS ARE IN IT, AND REMOVING IT DESTROYS THEM.
+  - WHEN STEP 6.6 PASSES, STOP AND REPORT. THE COORDINATOR DOES EVERYTHING AFTER THAT.
+  (In the 2026-08-15 compose a subagent ran the whole single-project flow, merged the draft branch
+  and removed this worktree, losing two other projects' journals: dev-env#993.)
+
 <!-- mirrors Step 0.5 in main flow — keep in sync; intentional differences: item 2 scoped to skip/read (not grep), item 3 broader (all parallel tool calls, not only agent spawns) -->
 Step 0.5 — Plan-then-optimize (required). Before any tool call, write out:
   1. The steps you will execute (numbered)
@@ -593,7 +606,7 @@ Step 6.6 — Structural assertion. <!-- mirrors the main flow's Step 6.5 structu
   If STRUCTURE is not ok, fix the missing section(s) in the file you wrote — re-read SKILL.md
   Step 5 for the exact heading text and content — and re-run this check before reporting done.
 
-Do NOT do Steps 7–11 (no README edits, no git add/commit/push, no PR).
+Do NOT do Steps 7–11 (no README edits, no git add/commit/push, no PR, no worktree removal). STOP HERE.
 
 When done, report exactly this structure:
   OUTPUT_FILE=<absolute path>
@@ -620,7 +633,22 @@ does not replace its first one's (in the 2026-09-30 compose, engineering-journal
 career-playbook report listed three trigger types and the retry reported none). Step 6.7 collects
 them all and its helper dedupes.
 
-**Error check first: measure every journal, never trust the report.** A subagent's `STRUCTURE`,
+**Error check first: confirm the worktree and every output survived.** Once every subagent has
+reported, before any README edit or git command, run one call naming every `OUTPUT_FILE`:
+```bash
+py -3 C:/Users/brown/.claude/scripts/check-compose-outputs.py C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD <every OUTPUT_FILE>
+```
+It prints `OK`, or a `MISSING: <path>` line per absent path and exits 1. On a non-zero exit, stop and
+report the missing paths: a subagent overran its scope (in the 2026-08-15 compose one ran the solo
+flow, merged the draft branch and removed this worktree, [#993](https://github.com/brownm09/dev-env/issues/993)).
+Check `git worktree list` and `gh pr list --repo brownm09/engineering-journal --state all` for what it
+did. A `MISSING:` result is not a failed project: do not re-spawn a subagent into a worktree that may
+be gone. Recover as #993 did: a new branch off `origin/main`, recomposing the lost projects from their
+raw stubs wherever they now are (the draft branch, or `main` if it was merged), rather than re-running Phase 2. A re-spawned
+subagent (below) can overrun the same way, so after any re-spawn run this check again, with every
+`OUTPUT_FILE`, before Step 6.7.
+
+**Then measure every journal, never trust the report.** A subagent's `STRUCTURE`,
 `LINE_COUNT` and `FIDELITY` lines are claims, and they have been wrong: a first pass reporting 102%
 that measured 61%, `STRUCTURE=ok` on a journal missing four headings, and a re-prompt reporting a
 finished expansion that added zero lines

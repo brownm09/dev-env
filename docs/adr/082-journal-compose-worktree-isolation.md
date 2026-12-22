@@ -808,6 +808,34 @@ own disposable worktrees could use the same entry.
 
 ---
 
+## Addendum (2026-12-22): Phase 1 subagents are fenced, and Phase 2 checks the worktree survived
+
+**Context.** [dev-env#993](https://github.com/brownm09/dev-env/issues/993): in the 2026-08-15 compose the
+dev-env Phase 1 subagent (Haiku, nine stubs) ran the whole single-project flow. It merged the shared
+draft branch (engineering-journal #215) and removed `$WT`, losing the two other subagents' journals and
+landing their raw stubs on `main`, while reporting `STATUS=done`. The template's only boundary was one
+"Do NOT do Steps 7–11" line after about a hundred lines of compose steps, and it pointed the subagent at
+the whole `SKILL.md`, Steps 7 to 11 included.
+
+**Decision.** (1) The Phase 1 template opens, before its Step 0.5, with a capitals SCOPE block: its
+journal is its only output (besides its own lock and the scratch token file), it does not run or read
+Steps 7 to 11, edits no README, deletes nothing, runs no git, touches no pull request, removes no
+worktree, and stops and reports when Step 6.6 passes. (2) Phase 2's first error check runs
+`check-compose-outputs.py <WT> <every OUTPUT_FILE>` before any README edit or git command, and again
+after any re-spawn; a missing path stops the run with recovery pointers.
+
+**Alternatives rejected.** (1) Rely on `journal-compose-meta.py verify`, which also fails on a missing
+journal: it runs per project and says only "cannot read", not that `$WT` is gone. (2) Move Steps 7 to 11
+into a file the subagent never sees: a large restructuring for what the SCOPE block and the reading
+limit already give. (3) A hook blocking git in subagents: a hook cannot tell a Phase 1 subagent from the
+coordinator. (4) Excerpt the needed steps into the prompt: hundreds of duplicated lines that drift.
+
+**Consequences.** The fence on the subagent side is still text; the check is the mechanical backstop,
+and it limits damage rather than undoing it (a merged draft PR is already published when Phase 2 runs).
+If subagents keep overrunning, a tool-level restriction on Phase 1 spawns is the next step.
+
+---
+
 ## References
 
 - `claude/skills/journal-compose/SKILL.md` — Step 0.6, 9.5, 6.5/6.6, and the Phase 2 coordinator
