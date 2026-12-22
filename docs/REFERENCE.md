@@ -1193,15 +1193,7 @@ CI run ([ADR-103](adr/103-shared-hookout-emitter.md)).
 
 ## Model Selection
 
-Route tasks to the least powerful model that can handle them reliably:
-
-| Task type | Model |
-|-----------|-------|
-| Mechanical: search, format, summarize, diff, rename | Haiku |
-| Standard dev: feature implementation, debugging | Sonnet |
-| Complex: architectural decisions, novel problems, multi-file reasoning, writing test code, `/review` skill | Opus |
-
-Default to Sonnet when uncertain. Never use Opus for tasks a Haiku prompt handles correctly on the first try.
+The routing rule and its table live in one place, [`claude/CLAUDE.md` → Model Selection](../claude/CLAUDE.md#model-selection), which loads in every session; the reasoning behind it is in [Detail: Model selection](#detail-model-selection). This section records only how the defaults are configured.
 
 
 ### Configured defaults
