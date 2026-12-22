@@ -678,3 +678,17 @@ The 26 sessions already archived are left as they are.
 **The cost.** One extra push per compose and one tag per composed day in the private journal repo, which a fresh clone fetches. A stub committed only to another machine's unpushed branch is still invisible, so a coordinator that finds nothing still asks.
 
 **References:** [dev-env#1661](https://github.com/brownm09/dev-env/issues/1661).
+
+---
+
+## Amendment 10 (2026-12-22): one skill checks the criteria for any set of sessions (dev-env#1714)
+
+**The problem.** The six criteria were checked by hand whenever the user asked "which sessions can be archived?", across 157 open sessions on 2026-12-22, 20 of them pinned. `/workstreams sweep` checked them only for one manager's family.
+
+**The decision.** `/housekeeping sessions` checks pinned sessions (all of them with `--all`) in two stages. `housekeeping.py` settles what needs no judgement: criterion 1 from the PRs of the session's branch and its listed PR, criterion 5 as a candidate (a stub added or changed after the merge whose text names the PR, found with the same `--all --diff-filter=AM` history read as Amendments 7 and 9), criterion 6 recursively, and whether the session is busy. The skill then reads each remaining session's events to settle criteria 2 to 4, to find PRs opened from another branch, and to confirm the candidate stub is the session's own. Anything it cannot confirm counts as unmet. `/workstreams sweep` Step 4 now points to this check. The same skill's `folders` mode clears leftover folders out of `~/Git`; it shares only the ask-once-then-act shape.
+
+**Alternatives considered.** (1) A fully scripted verdict: criteria 2 to 4 need the transcript, so a script alone would report sessions ready that are not. (2) Extending `/workstreams`: it is scoped to one manager's family and its workstream file. (3) A manifest `prs_closed` line as evidence for criterion 5: the detail section rules that out, since a manifest line is not the stub.
+
+**The cost.** One or two REST `gh` calls per session with a repo, and an event read per session that passes the script, on the subscription.
+
+**References:** [dev-env#1714](https://github.com/brownm09/dev-env/issues/1714).
