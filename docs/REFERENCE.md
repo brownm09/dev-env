@@ -1532,6 +1532,10 @@ much of the plan's limits the run has used.
 **Limits**
 - The host must be Windows, with `py` and `claude` on `PATH`, and `ssh <host>` must work without a
   prompt.
+- An SSH logon can't read the credentials the host's desktop stored, so `gh` and `git push` fail
+  there until the owner signs in once from an SSH shell on it
+  ([Detail: User references](#detail-user-references)). Until then, brief only work that needs
+  neither. `ssh <host> gh auth status` shows which case you're in.
 - The run also loses tile cards, Auto-fix and permission prompts. It starts in `auto` permission
   mode, and `permission_denials` lists what it was refused. Pass `--permission-mode` to change that.
   The shared settings default to plan mode, which a headless run can't leave.
