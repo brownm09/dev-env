@@ -1137,6 +1137,73 @@ def test_real_default_branch_worktree_under_detached_primary_is_kept() -> str:
     return "main and master each keep their worktree; the merged claude/* worktree beside it still goes"
 
 
+# --- /signoff screenshot worktrees (dev-env#1754): the HEAD is on origin/signoff-assets, an orphan
+# branch never merged into main. They sit outside .claude/worktrees/, as the real ones do.
+
+def _add_signoff_worktree(repo: ThrowawayRepo, name: str, branch: str = "", push: bool = True) -> Path:
+    """A worktree made the way /signoff Step 2b makes one, with one screenshot committed.
+    The first call creates origin/signoff-assets as an orphan branch."""
+    if not (repo.primary / ".git" / "refs" / "remotes" / "origin" / "signoff-assets").exists():
+        seed = repo.root / "scratch" / "seed"
+        repo._git(repo.primary, "worktree", "add", "--orphan", "-b", "signoff-assets", str(seed))
+        (seed / "README.md").write_text("screenshots, never merged\n", encoding="utf-8")
+        repo._git(seed, "add", "README.md")
+        repo._git(seed, "commit", "-m", "seed")
+        repo._git(seed, "push", "origin", "HEAD:refs/heads/signoff-assets")
+        repo._git(repo.primary, "worktree", "remove", str(seed))
+        repo._git(repo.primary, "branch", "-D", "signoff-assets")
+    path = repo.root / "scratch" / name
+    checkout = ("-b", branch) if branch else ("--detach",)
+    repo._git(repo.primary, "worktree", "add", *checkout, str(path), "origin/signoff-assets")
+    (path / f"{name}.png").write_bytes(b"png")
+    repo._git(path, "add", f"{name}.png")
+    repo._git(path, "commit", "-m", name)
+    if push:
+        repo._git(path, "push", "origin", "HEAD:refs/heads/signoff-assets")
+    return path
+
+
+def test_real_signoff_assets_worktrees_are_removed() -> str:
+    """Known-good: detached or on a local branch, all pushed, clean and idle. No --include-named."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        repo = ThrowawayRepo(Path(tmp))
+        detached = _add_signoff_worktree(repo, "sa-detached")
+        branched = _add_signoff_worktree(repo, "sa-branched", branch="signoff-assets-7")
+        r = _run_aged(repo, "--dry-run")
+        repo.assert_targets_repo(r)
+        if r.stdout.count("all on origin/signoff-assets") != 2:
+            raise AssertionError(f"--dry-run should list both as removable\n{r.stdout}")
+        r = _run_aged(repo)
+        if detached.exists() or branched.exists():
+            raise AssertionError(f"a signoff-assets worktree was kept\n{r.stdout}\n{r.stderr}")
+        if repo.branch_exists("signoff-assets-7"):
+            raise AssertionError(f"its local branch was not deleted\n{r.stdout}")
+        if "WARNING" in r.stdout:
+            raise AssertionError(f"removal warned\n{r.stdout}")
+    return "a detached and a branched signoff-assets worktree are removed, and the branch deleted"
+
+
+def test_real_signoff_assets_worktrees_with_work_or_activity_are_kept() -> str:
+    """Known-bad: an unpushed commit, an uncommitted file, or recent activity keeps each one."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        repo = ThrowawayRepo(Path(tmp))
+        # Detached, so is_merged() skips its network fallback.
+        unpushed = _add_signoff_worktree(repo, "sa-unpushed", push=False)
+        dirty = _add_signoff_worktree(repo, "sa-dirty")
+        (dirty / "new.png").write_bytes(b"png")
+        r = _run_aged(repo, "--dry-run", "--include-named")
+        repo.assert_targets_repo(r)
+        recent = _add_signoff_worktree(repo, "sa-recent")  # added after aging, so it is active
+        r = _run_prune(repo, "--include-named")
+        for path in (unpushed, dirty, recent):
+            if not path.exists():
+                raise AssertionError(f"{path.name} was removed\n{r.stdout}\n{r.stderr}")
+        for reason in ("not merged into origin/main", "has uncommitted changes", "recent git activity"):
+            if reason not in r.stdout:
+                raise AssertionError(f"no skip reason {reason!r}\n{r.stdout}")
+    return "unpushed, dirty and recently active signoff-assets worktrees are all kept, each with its reason"
+
+
 # --- --scan-dir twice: print only what changed since the last run (dev-env#1307, ADR-161).
 # The real script against a throwaway repo. An unmerged detached worktree stays skipped with no
 # network, because is_merged() skips its `gh` fallback for a commit with no branch name.
@@ -2130,6 +2197,8 @@ def main() -> int:
         ("real repo: discovery failure still protects master", test_real_discovery_failure_still_protects_master),
         ("real repo: non-main squatter parked, default branch survives", test_real_non_main_squatter_is_parked_and_default_branch_survives),
         ("real repo: default-branch worktree under detached primary kept", test_real_default_branch_worktree_under_detached_primary_is_kept),
+        ("real repo: pushed, clean, idle signoff-assets worktrees removed", test_real_signoff_assets_worktrees_are_removed),
+        ("real repo: unpushed, dirty or active signoff-assets worktrees kept", test_real_signoff_assets_worktrees_with_work_or_activity_are_kept),
         ("--scan-dir repeat lists nothing, then only the new entries", test_scan_second_run_lists_nothing_then_only_the_new_entries),
         ("--scan-dir errored worktree keeps its record", test_scan_errored_worktree_keeps_its_record),
         ("--scan-dir missing or unreadable state gives the full report",test_scan_missing_or_unreadable_state_gives_full_report),
@@ -2247,6 +2316,8 @@ _POOLED = {
     test_real_discovery_failure_still_protects_master,
     test_real_non_main_squatter_is_parked_and_default_branch_survives,
     test_real_default_branch_worktree_under_detached_primary_is_kept,
+    test_real_signoff_assets_worktrees_are_removed,
+    test_real_signoff_assets_worktrees_with_work_or_activity_are_kept,
     test_scan_second_run_lists_nothing_then_only_the_new_entries,
     test_scan_missing_or_unreadable_state_gives_full_report,
     test_scan_full_and_dry_run_leave_the_state_alone,

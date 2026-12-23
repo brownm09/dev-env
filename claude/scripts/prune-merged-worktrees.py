@@ -35,6 +35,13 @@ Safe: skips the current worktree, dirty worktrees, live-session worktrees (ADR-0
       off unless a repo explicitly configures it.
 Uses git branch -d (not -D), git worktree remove (no --force), and git checkout -b (parking).
 
+Also removes a worktree `/signoff` left on its screenshot branch (dev-env#1754): one whose HEAD
+is contained in origin/signoff-assets, an orphan branch never merged into main, whatever its
+branch name or folder and with or without --include-named. It must be clean and pass the same
+liveness guards. Its local branch, if any, is deleted with -D: every commit on it is already on
+origin/signoff-assets. The remote-tracking ref is not fetched, so a stale one only keeps a
+worktree a night longer.
+
 Also scans each repo's .claude/worktrees/ for folders `git worktree list` no longer lists,
 on every run (dev-env#1104, ADR-146). On Windows, `git worktree remove` can fail part-way
 (Permission denied / Filename too long / Directory not empty): git deletes the working tree,
@@ -277,6 +284,28 @@ def resolve_detached_head(path: str, repo: str) -> "str | None":
     if r.returncode != 0 or not sha:
         return None
     return sha
+
+
+SIGNOFF_ASSETS_REF = "refs/remotes/origin/signoff-assets"
+
+
+def signoff_assets_tip(repo: str) -> "str | None":
+    """The commit origin/signoff-assets points at, or None when the repo has no such ref."""
+    r = run(["git", "rev-parse", "--verify", "--quiet", f"{SIGNOFF_ASSETS_REF}^{{commit}}"], cwd=repo)
+    if r.returncode != 0:
+        return None
+    return r.stdout.strip() or None
+
+
+def is_on_signoff_assets(path: str, repo: str, assets_tip: "str | None") -> bool:
+    """True when the worktree's HEAD is already contained in origin/signoff-assets, so removing
+    it loses no commit (dev-env#1754). Any failure answers False, which keeps the worktree."""
+    if assets_tip is None:
+        return False
+    head = resolve_detached_head(path, repo)
+    if head is None:
+        return False
+    return run(["git", "merge-base", "--is-ancestor", head, assets_tip], cwd=repo).returncode == 0
 
 
 def is_dirty(path: str) -> bool:
@@ -896,6 +925,8 @@ def prune_one(
         for wt in non_canonical_worktrees_matching(worktrees, DRAFT_BRANCH_RE)
     }
 
+    assets_tip = signoff_assets_tip(repo)
+
     pruned: list[str] = []
     skipped: list[tuple[str, str]] = []
     errors: list[str] = []
@@ -996,35 +1027,41 @@ def prune_one(
                 skipped.append((path, f"on the default branch '{branch}'"))
                 continue
 
-            if not branch.startswith(BRANCH_PREFIX) and not include_named:
+            # A /signoff screenshot worktree: every commit is on origin/signoff-assets, a branch
+            # never merged into main, so the merge checks below would keep it forever (dev-env#1754).
+            on_assets = is_on_signoff_assets(path, repo, assets_tip)
+
+            if not on_assets and not branch.startswith(BRANCH_PREFIX) and not include_named:
                 skipped.append((path, f"branch '{branch}' not in {BRANCH_PREFIX}* prefix"))
                 continue
 
-            # A detached-HEAD worktree has no branch ref -- is_merged()/diff_files() need an
-            # actual commit to compare against origin/main, not the DETACHED sentinel, which is
-            # not a resolvable git ref anywhere (dev-env#979). Resolve it once here and use the
-            # resolved SHA in place of `branch` for both merge-status checks below; `branch`
-            # itself is left untouched for display/prefix purposes elsewhere in the loop.
-            merge_ref = branch
-            is_detached = branch == DETACHED
-            if is_detached:
-                merge_ref = resolve_detached_head(path, repo)
-                if merge_ref is None:
-                    skipped.append((path, f"not merged into origin/{default_branch} (detached HEAD, commit unresolvable)"))
-                    continue
+            if not on_assets:
+                # A detached-HEAD worktree has no branch ref -- is_merged()/diff_files() need an
+                # actual commit to compare against origin/main, not the DETACHED sentinel, which is
+                # not a resolvable git ref anywhere (dev-env#979). Resolve it once here and use the
+                # resolved SHA in place of `branch` for both merge-status checks below; `branch`
+                # itself is left untouched for display/prefix purposes elsewhere in the loop.
+                merge_ref = branch
+                is_detached = branch == DETACHED
+                if is_detached:
+                    merge_ref = resolve_detached_head(path, repo)
+                    if merge_ref is None:
+                        skipped.append((path, f"not merged into origin/{default_branch} (detached HEAD, commit unresolvable)"))
+                        continue
 
-            if not is_merged(merge_ref, gh_repo, repo, default_branch, skip_pr_fallback=is_detached):
-                if not (ephemeral_patterns and files_are_all_ephemeral(diff_files(merge_ref, repo, default_branch), ephemeral_patterns)):
-                    skipped.append((path, f"not merged into origin/{default_branch}"))
-                    continue
+                if not is_merged(merge_ref, gh_repo, repo, default_branch, skip_pr_fallback=is_detached):
+                    if not (ephemeral_patterns and files_are_all_ephemeral(diff_files(merge_ref, repo, default_branch), ephemeral_patterns)):
+                        skipped.append((path, f"not merged into origin/{default_branch}"))
+                        continue
 
             if is_dirty(path):
                 skipped.append((path, "has uncommitted changes"))
                 continue
 
+            what = f"{branch}, all on origin/signoff-assets" if on_assets else branch
             if dry_run:
                 pruned.append(path)
-                print(f"  [dry-run] would remove: {path} ({branch})")
+                print(f"  [dry-run] would remove: {path} ({what})")
                 continue
 
             # Use a generous timeout: git worktree remove runs an internal untracked-file scan
@@ -1040,17 +1077,20 @@ def prune_one(
                 skipped.append((path, f"{REMOVE_FAILED}: {r.stderr.strip()}"))
                 continue
 
-            # Worktree already gone; branch delete failure is non-fatal
-            try:
-                r = run(["git", "branch", "-d", branch], cwd=repo)
-                delete_error = r.stderr.strip() if r.returncode != 0 else ""
-            except (subprocess.TimeoutExpired, OSError) as exc:
-                delete_error = f"{type(exc).__name__}: {exc}"
+            # Worktree already gone; branch delete failure is non-fatal. A signoff-assets branch is
+            # never merged into main, so -d would refuse it; its commits are all on the remote.
+            delete_error = ""
+            if not (on_assets and branch == DETACHED):
+                try:
+                    r = run(["git", "branch", "-D" if on_assets else "-d", branch], cwd=repo)
+                    delete_error = r.stderr.strip() if r.returncode != 0 else ""
+                except (subprocess.TimeoutExpired, OSError) as exc:
+                    delete_error = f"{type(exc).__name__}: {exc}"
             if delete_error:
                 print(f"  WARNING: branch delete failed for {branch} in {repo}: {delete_error}")
 
             pruned.append(path)
-            print(f"  pruned: {path} ({branch})")
+            print(f"  pruned: {path} ({what})")
         except Exception as exc:  # noqa: BLE001
             print(f"  ERROR: {path}: {type(exc).__name__}: {exc} -- stopped partway, so check its state; "
                   f"it is not in the total")
