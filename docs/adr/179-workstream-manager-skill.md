@@ -279,7 +279,8 @@ standing permission to start every continuation and queued row when ready, and a
    and releases the queue at the owner's next typed message, from the desktop app in the Remote
    Control case. A start over the per-message limit becomes a card at once, its Queue row removed;
    a card for another repo has a brief that creates a worktree there, since a card can't carry a
-   folder. Over Remote Control the manager says one line and offers no card.
+   folder. Over Remote Control the manager says one line and offers no card. The global *Don't
+   ask* rule no longer says a refused start is never a card; it points to Step 6's cases.
 3. **Step 4's Waiting on you** leads each entry with the session link
    ([dev-env#1697](https://github.com/brownm09/dev-env/issues/1697)) and puts each decision
    through `AskUserQuestion`, one per call.
