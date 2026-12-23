@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -157,6 +158,28 @@ class SessionsTest(unittest.TestCase):
             rc = hk.main(["sessions", "--list-file", str(f), "--descendants-of", "m", "--journal", str(self.root)])
         self.assertEqual(rc, 0)
         self.assertEqual([r["sessionId"] for r in json.loads(out.getvalue())], ["c1", "g1"])
+
+    def test_session_flag_and_exclude_subtree(self):
+        # The nightly sweep checks a previous manager itself (--session) and leaves the current
+        # manager's tree out of the previous manager's descendants (--exclude-subtree), dev-env#1735.
+        out_cwd = str(self.root / "scratch")
+        sessions = [self.session("old", cwd=out_cwd, branch=None),
+                    self.session("c1", cwd=out_cwd, branch=None, startedBy="old"),
+                    self.session("new", cwd=out_cwd, branch=None, startedBy="old"),
+                    self.session("n1", cwd=out_cwd, branch=None, startedBy="new")]
+        f = self.root / "list.json"
+        f.write_text(json.dumps(sessions), encoding="utf-8")
+
+        def ids(*argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = hk.main(["sessions", "--list-file", str(f), "--journal", str(self.root), *argv])
+            self.assertEqual(rc, 0)
+            return [r["sessionId"] for r in json.loads(out.getvalue())]
+
+        self.assertEqual(ids("--session", "old"), ["old"])
+        self.assertEqual(ids("--descendants-of", "old", "--exclude-subtree", "new"), ["c1"])
+        self.assertEqual(ids("--descendants-of", "old"), ["c1", "new", "n1"])
 
     def test_list_file_forms(self):
         good = [self.session()]
@@ -447,6 +470,56 @@ class AuditLogTest(unittest.TestCase):
             rc, _ = self.run_audit(bad)
             self.assertEqual(rc, 2)
         self.assertFalse(self.log.exists())
+
+    def test_wrong_types_exit_2_not_a_traceback(self):
+        for bad in ([], {**self.record([]), "sessions": {"local_e": "kept"}}, self.record(["local_e"]),
+                    self.record([{"sessionId": "local_e", "action": "kept", "criteria": {"busy": True}}])):
+            rc, _ = self.run_audit(bad)
+            self.assertEqual(rc, 2, bad)
+        self.assertFalse(self.log.exists())
+
+    def test_empty_sessions_writes_nothing_and_succeeds(self):
+        rc, _ = self.run_audit(self.record([]))
+        self.assertEqual(rc, 0)
+        self.assertFalse(self.log.exists())
+
+    def test_result_line_has_null_all_met(self):
+        self.run_audit(self.record([{"sessionId": "local_a", "action": "archived", "detail": "archived"}]))
+        [line] = self.read_log()
+        self.assertIsNone(line["all_met"])
+        self.assertEqual(line["warnings"], [])
+
+    def test_held_lock_blocks_and_stale_lock_is_taken_over(self):
+        self.log.parent.mkdir(parents=True)
+        lock = self.log.with_name(self.log.name + ".lock")
+        lock.write_text("", encoding="utf-8")
+        old = time.time() - 600
+        os.utime(lock, (old, old))
+        rc, _ = self.run_audit(self.record([{"sessionId": "local_a", "action": "archived"}]))
+        self.assertEqual(rc, 0)
+        self.assertFalse(lock.exists())
+        self.assertEqual(len(self.read_log()), 1)
+
+    def test_large_log_is_rotated(self):
+        self.log.parent.mkdir(parents=True)
+        self.log.write_text("x" * (hk.AUDIT_ROTATE_BYTES + 1), encoding="utf-8")
+        self.run_audit(self.record([{"sessionId": "local_a", "action": "archived"}]))
+        self.assertEqual(len(self.read_log()), 1)
+        self.assertEqual(len(list(self.log.parent.glob("archive-audit-*.jsonl"))), 1)
+
+    def test_audit_history_counts_actions_for_one_session(self):
+        crit = met_all()
+        crit["5_journaled"] = {"met": False, "why": "no stub"}
+        for _ in range(2):
+            self.run_audit(self.record([{"sessionId": "local_s", "action": "stub-requested", "criteria": crit},
+                                        {"sessionId": "local_t", "action": "stub-requested", "criteria": crit}]))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = hk.main(["audit-history", "--session", "local_s", "--log", str(self.log)])
+        self.assertEqual(rc, 0)
+        got = json.loads(out.getvalue())["actions"]
+        self.assertEqual(got["stub-requested"]["count"], 2)
+        self.assertIsNotNone(got["stub-requested"]["last"])
 
 
 if __name__ == "__main__":

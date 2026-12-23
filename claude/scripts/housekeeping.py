@@ -6,10 +6,12 @@ sort the folders under ~/Git into keep or delete; delete only paths the user pic
 checking each one again.
 
 Usage:
-  py -3 housekeeping.py sessions --list-file <list_sessions.json> [--all | --descendants-of ID] [--journal PATH]
+  py -3 housekeeping.py sessions --list-file <list_sessions.json>
+        [--all | --descendants-of ID [--exclude-subtree ID ...] | --session ID ...] [--journal PATH]
   py -3 housekeeping.py folders --list-file <list_sessions.json> [--root C:/Users/brown/Git] [--sizes]
   py -3 housekeeping.py delete --list-file <list_sessions.json> [--root <dir>] PATH [PATH ...]
   py -3 housekeeping.py audit --record-file <run.json> [--log ~/.claude/workstreams/archive-audit.jsonl]
+  py -3 housekeeping.py audit-history --session ID [--log ...]
 
 `sessions` reads a saved list_sessions result (include_archived false). The six archive criteria
 are in the global CLAUDE.md (Session Summaries & Tile Tracking). This script checks what it can:
@@ -31,11 +33,13 @@ read, and anything an open session is using are never offered.
 removed with `git worktree remove`; everything else with shutil.rmtree.
 
 `audit` appends one JSON line per session to the archive audit log (dev-env#1735), from a run's
-record: {run, source, actor, agreement, sessions: [{sessionId, title, action, criteria, detail}]}.
-Every path that archives writes it: before archiving (`will-archive`), after each call (`archived`
-or `archive-refused`), and for each session kept or asked for a stub. It never refuses to log an
-archive that lacks an agreement or a confirmed criterion: it writes it with a warning. To trace a
-session: grep its id in the log; `unarchive_session` restores an archived one.
+record; the record format is defined once, in the /housekeeping skill's Step 1.7. It writes a
+record's lines in one call under a lock file, and renames the log with a timestamp once it passes
+5 MB. It never refuses to log an archive that lacks an agreement or a confirmed criterion: it
+writes it with a warning. `all_met` is null on a line that carries no criteria (a result line).
+`audit-history` prints, for one session, how many lines of each action the log holds and the last
+time, e.g. how often a stub was already requested. To trace a session: grep its id in the log;
+`unarchive_session` restores an archived one.
 
 Output is JSON on stdout. Exit 0 on success, 1 when delete refused or failed for any path, 2 on bad
 input.
@@ -50,6 +54,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -275,11 +280,16 @@ def cmd_sessions(args) -> int:
     for s in sessions:
         if s.get("startedBy"):
             by_parent.setdefault(s["startedBy"], []).append(s)
-    if args.descendants_of:
+    # --exclude-subtree drops a session and everything under it, e.g. the current manager's tree
+    # from a previous manager's descendants (dev-env#1735).
+    excluded = set(args.exclude_subtree or [])
+    if args.session:
+        targets = [s for s in sessions if s["sessionId"] in set(args.session)]
+    elif args.descendants_of:
         targets, queue = [], [args.descendants_of]
         while queue:
             for c in by_parent.get(queue.pop(), []):
-                if c not in targets:
+                if c not in targets and c["sessionId"] not in excluded:
                     targets.append(c)
                     queue.append(c["sessionId"])
     else:
@@ -579,6 +589,7 @@ AUDIT_LOG = Path.home() / ".claude" / "workstreams" / "archive-audit.jsonl"
 AUDIT_SOURCES = {"nightly", "sweep", "handover", "housekeeping"}
 AUDIT_ACTIONS = {"will-archive", "archived", "archive-refused", "kept", "stub-requested"}
 ARCHIVING = {"will-archive", "archived"}
+AUDIT_ROTATE_BYTES = 5 * 1024 * 1024  # above this the log is renamed with a timestamp and restarted
 ALL_CRITERIA = ("busy", "1_prs_merged", "2_deployed", "3_followups_filed", "4_cards_started",
                 "5_journaled", "6_children")
 
@@ -589,22 +600,29 @@ def audit_lines(record: dict, now: str) -> list[dict]:
     It never refuses to log: an archive without every criterion met or without an agreement is
     written with a warning, because the log exists to trace exactly such a mistake.
     """
-    for key in ("run", "source", "actor", "sessions"):
+    if not isinstance(record, dict):
+        raise ValueError("audit record must be a JSON object")
+    for key in ("run", "source", "actor"):
         if not record.get(key):
             raise ValueError(f"audit record needs a non-empty {key!r}")
+    if not isinstance(record.get("sessions"), list):
+        raise ValueError("audit record needs a 'sessions' list (it may be empty)")
     if record["source"] not in AUDIT_SOURCES:
         raise ValueError(f"source must be one of {sorted(AUDIT_SOURCES)}")
     agreement = record.get("agreement") or ""
     lines = []
     for s in record["sessions"]:
-        if not s.get("sessionId") or s.get("action") not in AUDIT_ACTIONS:
+        if not isinstance(s, dict) or not s.get("sessionId") or s.get("action") not in AUDIT_ACTIONS:
             raise ValueError(f"each session needs a sessionId and an action in {sorted(AUDIT_ACTIONS)}: {s!r}")
         criteria = s.get("criteria") or {}
+        if not isinstance(criteria, dict) or not all(isinstance(v, dict) for v in criteria.values()):
+            raise ValueError(f"{s['sessionId']}: criteria must map each criterion to an object")
         if not criteria and s["action"] in {"will-archive", "kept", "stub-requested"}:
             raise ValueError(f"{s['sessionId']}: {s['action']} needs the criteria it was decided on")
-        all_met = bool(criteria) and all((criteria.get(k) or {}).get("met") is True for k in ALL_CRITERIA)
+        # null, not false, when a line carries no criteria (a result line): nothing was checked here.
+        all_met = all((criteria.get(k) or {}).get("met") is True for k in ALL_CRITERIA) if criteria else None
         warnings = []
-        if s["action"] in ARCHIVING and criteria and not all_met:
+        if s["action"] in ARCHIVING and all_met is False:
             warnings.append("archived without every criterion confirmed met")
         if s["action"] in ARCHIVING and not agreement:
             warnings.append("archived without a recorded agreement")
@@ -615,14 +633,69 @@ def audit_lines(record: dict, now: str) -> list[dict]:
     return lines
 
 
+class _audit_lock:
+    """An exclusive lock file beside the log, created with O_EXCL; waits up to 30 seconds."""
+
+    def __init__(self, log: Path):
+        self.path = log.with_name(log.name + ".lock")
+
+    def __enter__(self):
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return self
+            except FileExistsError:
+                # A lock older than 5 minutes was left by a writer that died: take it over.
+                try:
+                    if time.time() - self.path.stat().st_mtime > 300:
+                        self.path.unlink()
+                        continue
+                except FileNotFoundError:
+                    continue
+                if time.monotonic() > deadline:
+                    raise OSError(f"audit log is locked: {self.path}")
+                time.sleep(0.2)
+
+    def __exit__(self, *exc):
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def cmd_audit_history(args) -> int:
+    """For one session, how many lines of each action the log holds and when the last was."""
+    out: dict[str, dict] = {}
+    log = Path(args.log)
+    if log.exists():
+        for raw in log.read_text(encoding="utf-8").splitlines():
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(line, dict) and line.get("sessionId") == args.session:
+                entry = out.setdefault(line.get("action"), {"count": 0, "last": None})
+                entry["count"] += 1
+                entry["last"] = max(entry["last"] or "", line.get("ts") or "") or None
+    json.dump({"session": args.session, "actions": out}, sys.stdout)
+    print()
+    return 0
+
+
 def cmd_audit(args) -> int:
     record = json.loads(Path(args.record_file).read_text(encoding="utf-8"))
     lines = audit_lines(record, datetime.now().astimezone().isoformat(timespec="seconds"))
     log = Path(args.log)
     log.parent.mkdir(parents=True, exist_ok=True)
-    with log.open("a", encoding="utf-8") as fh:
-        for line in lines:
-            fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+    if lines:
+        # The routine, /housekeeping and /workstreams can write at once: hold a lock file and write
+        # the whole record in one call, so no two records interleave.
+        with _audit_lock(log):
+            if log.exists() and log.stat().st_size > AUDIT_ROTATE_BYTES:
+                log.rename(log.with_name(f"{log.stem}-{datetime.now():%Y%m%d-%H%M%S}{log.suffix}"))
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
     for line in lines:
         for w in line["warnings"]:
             print(f"housekeeping audit: {line['sessionId']}: {w}", file=sys.stderr)
@@ -655,6 +728,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--all", action="store_true", help="every session, not only pinned ones")
     s.add_argument("--journal")
     s.add_argument("--descendants-of", help="check every descendant of this session id instead")
+    s.add_argument("--session", action="append", help="check only this session id (repeatable)")
+    s.add_argument("--exclude-subtree", action="append",
+                   help="with --descendants-of, leave out this session and its descendants (repeatable)")
     # folders and delete need the session list: a folder an open session uses is never offered.
     f = sub.add_parser("folders")
     f.add_argument("--root", default=str(Path.home() / "Git"))
@@ -667,10 +743,13 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("audit")
     a.add_argument("--record-file", required=True)
     a.add_argument("--log", default=str(AUDIT_LOG))
+    h = sub.add_parser("audit-history")
+    h.add_argument("--session", required=True)
+    h.add_argument("--log", default=str(AUDIT_LOG))
     args = ap.parse_args(argv)
     try:
         return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete,
-                "audit": cmd_audit}[args.cmd](args)
+                "audit": cmd_audit, "audit-history": cmd_audit_history}[args.cmd](args)
     except (OSError, ValueError) as exc:
         print(f"housekeeping: {exc}", file=sys.stderr)
         return 2
