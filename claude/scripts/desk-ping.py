@@ -20,7 +20,8 @@ A wait is either
     for 15 minutes or more, whose session `claude agents --json` still lists as `waiting`.
 
   desk-ping.py start --key K --reason TEXT [--url URL]   declare a wait and ping at once
-  desk-ping.py stop --key K                               resolve it and clear its toast
+  desk-ping.py stop --key K                               resolve it and clear its toast; exits 1,
+                                                          listing the open keys, if K isn't open
 
 A declared wait stays open until `stop`; one whose session ends without it pings until its 4-hour
 cap, so stop it by key (`--status` lists the open ones). `start` with an open key updates it.
@@ -446,22 +447,22 @@ def stop(key: str, clearer=None) -> int:
         clearer(wait_id)
     elif sys.platform == "win32":
         clear(wait_id)
-    print(f"[desk-ping] wait '{key}' stopped")
+    print(f"[desk-ping] wait '{key}' stopped and its toast cleared")
     return 0
 
 
 def status() -> int:
     cfg = ntfy_config()
-    print(f"Phone pushes: {'on (topic ' + masked(cfg['topic']) + ')' if cfg else 'off (turn on with --ntfy-setup)'}")
+    print("Phone pushes: " + ("on (topic " + masked(cfg["topic"]) + ")" if cfg else
+                              "off, so waits show desktop toasts only (turn on with --ntfy-setup)"))
     waits = declared_waits()
     print(f"Declared waits ({len(waits)}):")
     for w in waits:
         print(f"  {w['id'][2:]}: {w['reason']}")
-    state = _read_json(state_dir() / "state.json", {})
-    state = state if isinstance(state, dict) else {}
-    print(f"Waits pinged at the last tick, declared and stale questions ({len(state)}):")
-    for wait_id in state:
-        print(f"  {'question in session ' + wait_id[2:] if wait_id.startswith('q:') else wait_id[2:]}")
+    questions = [k[2:] for k in _read_state() if k.startswith("q:")]
+    print(f"Unanswered questions being pinged, as of the last tick ({len(questions)}):")
+    for session in questions:
+        print(f"  a question in session {session}")
     if quiet(time.time()):
         print("Quiet hours now (22:00-06:00): nothing is pinged until 06:00.")
     print(f"Log: {state_dir() / 'desk-ping.log'}")
@@ -494,14 +495,19 @@ def ntfy_setup() -> int:
     if cfg is None or cfg["topic"] != data["ntfy"]["topic"]:
         print(f"Wrote {path} but couldn't read the topic back.")
         return 1
-    print(f"Wrote the phone topic to {path}. Pushes reach the phone only after these steps on it:\n"
-          "  1. Install ntfy: https://play.google.com/store/apps/details?id=io.heckel.ntfy\n"
+    print(f"Wrote the phone topic to {path}. Pushes reach the phone only after these steps.\n"
+          "The user, on the phone:\n"
+          "  1. Install ntfy: https://play.google.com/store/apps/details?id=io.heckel.ntfy "
+          "(iPhone: https://apps.apple.com/app/ntfy/id1625396347)\n"
           f"  2. Tap +, enter the topic {cfg['topic']}, leave 'Use another server' off (ntfy.sh), "
           "and tap Subscribe.\n"
-          f"  3. Run: py -3 {os.path.abspath(__file__)} --test\n"
-          "     The phone should show 'Needed at your desk'. If it doesn't, re-check the topic.\n"
-          f"The topic name is the only secret: anyone who has it can read these pings. To turn phone "
-          f"pushes off, delete the 'ntfy' block from {path}")
+          "Then, on this machine, whoever ran this (a session may):\n"
+          f"  3. py -3 {os.path.abspath(__file__)} --test\n"
+          "     It shows one toast and sends one push; the phone should show 'Needed at your desk'.\n"
+          "     If it doesn't, re-check the topic.\n"
+          "The topic name is the only secret: anyone who has it can read these pings. Show it to the user "
+          "only, never in a PR, issue, journal or log. --status shows it masked. To turn phone pushes off, "
+          f"delete the 'ntfy' block from {path}")
     return 0
 
 
@@ -532,14 +538,16 @@ def main(argv=None) -> int:
         return status()
     if a.action == "stop":
         if not a.key:
-            p.error("stop needs --key")
+            p.error("stop is missing --key; for example: stop --key myrepo-uac (--status lists the open keys)")
         return stop(a.key)
     if sys.platform != "win32":
         print("[desk-ping] not Windows; no ping")
         return 0
     if a.action == "start":
         if not (a.key and a.reason):
-            p.error("start needs --key and --reason")
+            missing = " and ".join(f for f, v in (("--key", a.key), ("--reason", a.reason)) if not v)
+            p.error(f"start is missing {missing}; for example: "
+                    "start --key myrepo-uac --reason \"UAC prompt for the installer on ANGSTROM-B\"")
         return start(a.key, a.reason, a.url)
     if a.test:
         return test()
