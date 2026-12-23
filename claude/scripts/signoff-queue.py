@@ -1428,7 +1428,9 @@ def main(argv=None, gh=run_gh, sy=None, agents=None):
     q = Queue(gh, viewer, items, waits=waits, sessions=sessions)
     server, url = start_server(q)
     threading.Thread(target=_idle_watch, args=(q, server, IDLE_SECONDS), daemon=True).start()
-    print(f"\nSign-off queue: {url}\nStops after {IDLE_SECONDS // 60} idle minutes, from the page, or Ctrl+C.")
+    # Flushed: under a background task stdout is a buffered pipe, and `serve_forever` blocks (#1653).
+    print(f"\nSign-off queue: {url}\nStops after {IDLE_SECONDS // 60} idle minutes, from the page, or Ctrl+C.",
+          flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     try:
