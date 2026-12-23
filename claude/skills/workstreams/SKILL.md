@@ -191,8 +191,8 @@ its line above the table.
      the others as behind it.
    - **A Switchyard escalation** gives its `switchyard answer` command with the ids filled in, one
      command per option the user can pick, led by its run's PR URL (else the escalation and run
-     ids). Copy each command's form from the escalation or `switchyard answer --help`; never
-     compose one from memory. The entry says "asked below; I run the one you pick" ("not asked:
+     ids). Copy every `switchyard` command's form (answer, status, resume) from the escalation or
+     `switchyard --help`; never compose one from memory. The entry says "asked below; I run the one you pick" ("not asked:
      dry run" under `sweep --dry-run`), so the user doesn't run one too.
 
    A pending question is copied verbatim with its options (read it
@@ -207,10 +207,11 @@ its line above the table.
    dev-env#1739). The list above is the index; the dialog is where the user decides. Each question
    stands on its own: it opens with the same lead link as its list entry (the session, else the
    PR or readout URL; a deploy, its run; a Switchyard escalation, its run's PR URL), says what is
-   being decided, and offers the real options, each with a description of what it does (a child's
-   question: its own options, copied; a Switchyard escalation: its own options, such as retry and
-   abandon, saying when one leads to a step the user must type, such as a resume that asks for
-   their token; a sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step this
+   being decided, and offers the real options, each with a description of what it does, marking
+   one "(Recommended)" only where the asker named one (a child's question: its own options and
+   descriptions, copied, any description the manager adds marked as its own; a Switchyard
+   escalation: its own options, such as retry and abandon, saying when one leads to a step the
+   user must type, such as a resume that asks for their token; a sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step this
    machine can run, such as a deploy approval: "Run it", "Not now"; a step only the user can take
    on another page: "Done", "Not now"). An answer to a child's question goes back to that child
    with `SendMessage`; write the file after each answer. Ask only what is still open: an entry the
@@ -220,17 +221,21 @@ its line above the table.
 
    **Run the user's step yourself wherever this machine can** (global *User-Actionable
    References*; dev-env#1731). A question offers choices, never a command: no command goes inside
-   an `AskUserQuestion` question or option. After the answer, the manager re-reads the wait's
-   state (an escalation may have been answered elsewhere, a deployment approved or expired), runs
-   the step (a `switchyard answer`, a resume, a `gh` command) and reports what it read back. A
-   deploy approval is two `gh api` calls on the run: `GET .../actions/runs/<id>/pending_deployments`
-   for the waiting environment's id, then `POST` to the same path with `environment_ids[]=<id>`,
-   `state=approved` and a comment; read the run's pending deployments again to confirm. When the
-   step needs a secret or other keystrokes only the user may type, start the command in the
-   user's Terminal panel (`run_in_terminal`, in the stream's folder), link the tab it returns as
-   `[<its title>](#terminal/<tab id>)`, and say in prose what to type there, such as the token at
-   a hidden prompt (nothing to choose, so no dialog). Then go on with the remaining dialogs; the
-   tab waits. Read the result with `read_terminal` when they say it's done or at their next turn.
+   an `AskUserQuestion` question or option. A child's own question is never acted on by the
+   manager: its answer goes back to the child, which acts. For any other wait, the manager reads
+   its state before the dialog (the escalation with `switchyard`, a deployment with
+   `gh api repos/<owner>/<repo>/actions/runs/<id>/pending_deployments`, which names the
+   environment and its id) and again just before acting (it may have been answered elsewhere,
+   approved or expired), runs the step (a `switchyard answer`, a resume, a `gh` command) and
+   reports what it read back. A deploy approval `POST`s to that same path with
+   `-F "environment_ids[]=<id>" -f state=approved -f comment="Approved by <owner> via /workstreams"`
+   (`-F`, since the ids are integers), then reads the pending deployments again to confirm. When
+   the step needs a secret or other keystrokes only the user may type, start the command in the
+   user's Terminal panel (`run_in_terminal`, in the folder the stream's repo is cloned to), link
+   the tab it returns as `[<its title>](#terminal/<tab id>)`, and say in prose what to type there,
+   such as the token at a hidden prompt (nothing to choose, so no dialog). Then go on with the
+   remaining dialogs; the tab waits, listed under Waiting on you with its link until read. Read
+   the result with `read_terminal` when they say it's done or at their next turn.
    A step that follows from an answer (a resume after "retry") runs only after that answer. Only
    a step the machine can't run (a page in another account, a phone) goes to the user, with its
    link and steps.
@@ -452,10 +457,10 @@ started and archived, acting on nothing.
    start the work twice. Write the file.
 3. **Route what waits on the user:** every session in `needs_input` or `failed`, every PR waiting
    on their sign-off or a deploy approval, every Switchyard approval or escalation, every decision
-   a child asked for, each with its link. This is the status report's Waiting on you list, and, as
-   there, each listable decision then goes to the user through `AskUserQuestion`, one at a time,
-   and the manager runs the chosen step itself (Step 4, item 2). Sub-step 6's report lists only
-   what is still open. With `--dry-run`, list them only.
+   a child asked for, each with its link. Print this, the status report's Waiting on you list,
+   first; then, as there, each listable decision goes to the user through `AskUserQuestion`, one
+   at a time, and the manager runs the chosen step itself (Step 4, item 2). Sub-step 6's report
+   lists only what is still open. With `--dry-run`, list them only.
 4. **Find what can be archived:** check each descendant against the six archive criteria the way
    `/housekeeping` Step 1 does (`claude/skills/housekeeping/SKILL.md`: its script, then the
    transcript, and its audit record format in Step 1.7), with `list_sessions {"limit":
