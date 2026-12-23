@@ -108,7 +108,7 @@ for one manager's family.
      closing summary's event uuid), and `detail` (why it was kept).
    - **Hand-over record** (`/workstreams` Step 7): one entry per session handing work to a
      successor, `action` `handed-off`, with `successor` (the successor's id) and `items`, a list
-     naming each PR as `#<N>` and each queued item as `queue: <title>`. It needs no `criteria`.
+     naming each PR by its full URL and each queued item as `queue: <title>`. It needs no `criteria`.
    - **Results record**, written after the calls: the **same** `run`, `source`, `actor` and
      `agreement`, and one entry per call with `action` `archived` or `archive-refused` and the
      call's result text as `detail`. Add an `archived` entry for each side session the result says

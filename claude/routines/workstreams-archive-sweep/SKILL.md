@@ -75,7 +75,8 @@ and its `Standing requests` list:
    the closing summary's event uuid. **Anything not settled is `met: null` with "could not
    confirm"**, never a guess.
 3. Sort each session into one group:
-   - **ready:** all eight entries (`busy`, `unpushed` and the six criteria) are `met: true`, and
+   - **ready:** all eight entries (`busy`, `unpushed` and the six criteria) are `met: true` (for
+     `busy`, that means it is not busy), and
      the agreement's own conditions hold. A criterion 1 left `null` by a `handed_off` PR is met
      only when Step 3.2 confirms the successor holds it;
    - **stub only:** criterion 5 is the only one not met;
