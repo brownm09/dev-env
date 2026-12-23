@@ -13,7 +13,8 @@ Two halves:
 - **The script.** Fixture journal trees in temp directories; the script runs under real `node`.
   Source 3 is exercised with `gh` deliberately absent from PATH, so no test touches the network:
   the query fails and the script must report it and carry on. Source 2's live PR-state check
-  (dev-env#891) runs against a fake `gh` (a copy of node that answers `gh pr view` from a table).
+  (dev-env#891) runs against a fake `gh` (a copy of node that answers `gh pr view` from a table),
+  which can also answer `gh issue list` to test Source 3's reserved places (dev-env#1059).
 """
 import atexit
 import importlib.util
@@ -117,19 +118,33 @@ console.log(states[url]);
 """
 
 
-def _fake_gh(work, states):
+FAKE_ISSUE_SCRIPT = """\
+const bySlug = JSON.parse(process.env.FAKE_ISSUES || '{}');
+const args = process.argv.slice(2);
+const slug = args[args.indexOf('--repo') + 1];
+if (args[0] !== 'list' || !(slug in bySlug)) process.exit(1);
+console.log(JSON.stringify(bySlug[slug]));
+"""
+
+
+def _fake_gh(work, states, issues=None):
     """Put a `gh` on PATH that answers `gh pr view <url> --json state --jq .state` from ``states``.
 
     It is a copy of node: run as `gh pr view ...` it executes the file `pr` in its working
-    directory, so the test runs the script with ``cwd=work``. Any other `gh` command (Source 3's
-    `gh issue list`) names a file that does not exist and fails, as an absent gh does.
+    directory, so the test runs the script with ``cwd=work``. When ``issues`` is given, `gh issue
+    list --repo <slug> ...` (Source 3) answers from it, keyed by slug; otherwise, and for a slug it
+    does not name, the call fails, as an absent gh does.
     """
     shutil.copy(NODE, work / ("gh.exe" if os.name == "nt" else "gh"))
     (work / "pr").write_text(FAKE_PR_SCRIPT, encoding="utf-8")
-    return {"FAKE_PR_STATES": json.dumps(states)}
+    env = {"FAKE_PR_STATES": json.dumps(states)}
+    if issues is not None:
+        (work / "issue").write_text(FAKE_ISSUE_SCRIPT, encoding="utf-8")
+        env["FAKE_ISSUES"] = json.dumps(issues)
+    return env
 
 
-def _run(root, map_payload=None, date=DATE, map_text=None, pr_states=None):
+def _run(root, map_payload=None, date=DATE, map_text=None, pr_states=None, issues=None):
     """Run the script with gh off PATH, or with a fake gh when ``pr_states`` is given.
 
     Returns (proc, items or None)."""
@@ -144,7 +159,7 @@ def _run(root, map_payload=None, date=DATE, map_text=None, pr_states=None):
     env = dict(os.environ)
     env["PATH"] = str(work)  # no gh executable in it: `gh` cannot be found
     if pr_states is not None:
-        env.update(_fake_gh(work, pr_states))
+        env.update(_fake_gh(work, pr_states, issues))
     proc = subprocess.run(
         [NODE, str(SCRIPT), str(root), date, str(mapfile), str(outfile)],
         capture_output=True, encoding="utf-8", env=env, cwd=str(work),
@@ -272,6 +287,64 @@ def test_a_record_already_listed_by_a_manifest_costs_no_gh_call():
     proc, items = _run(root, EMPTY_MAP, pr_states={})  # any gh call for #7 would print UNKNOWN
     assert [i["label"] for i in items] == ["M"], items
     assert "SOURCE2_STATE_UNKNOWN" not in proc.stderr, proc.stderr
+
+
+# dev-env#1059: Source 3 gets up to 2 reserved places, taken from Source 2 only.
+ISSUE_MAP = {"query_order": [{"slug": "brownm09/r", "project": "p"}]}
+
+
+def _issues(*numbers):
+    return {"brownm09/r": [{"number": n, "title": f"I{n}", "url": f"https://github.com/brownm09/r/issues/{n}"}
+                           for n in numbers]}
+
+
+def _open_prs(root, count):
+    states = {}
+    for n in range(1, count + 1):
+        _open_pr(root, "dev-env", n, "dev-env", f"PR{n}")
+        states[_pr_url("dev-env", n)] = "OPEN"
+    return states
+
+
+def test_issue_1059_open_prs_no_longer_starve_start_here_issues():
+    # 2026-08-25: 20 open-PR records filled all 5 places on every compose, so no labeled issue showed.
+    root = _journal()
+    states = _open_prs(root, 6)
+    proc, items = _run(root, ISSUE_MAP, pr_states=states, issues=_issues(101, 102, 103))
+    assert proc.returncode == 0, proc.stderr
+    assert [i["source"] for i in items] == ["open-prs"] * 3 + ["issue"] * 2, items
+    assert [i["label"] for i in items[3:]] == ["I101", "I102"], items
+    assert items[3]["url"] == "https://github.com/brownm09/r/issues/101"
+
+
+def test_the_reserve_never_displaces_a_flagged_priority():
+    root = _journal()
+    _manifest(root, "p", f"{DATE}_090000.manifest.jsonl", [{"label": f"L{n}", "ref": f"p#{n}"} for n in range(4)])
+    states = _open_prs(root, 3)
+    proc, items = _run(root, ISSUE_MAP, pr_states=states, issues=_issues(101, 102))
+    assert [i["source"] for i in items] == ["manifest"] * 4 + ["issue"], items
+
+
+def test_with_no_labeled_issues_open_prs_fill_every_place():
+    root = _journal()
+    states = _open_prs(root, 6)
+    proc, items = _run(root, ISSUE_MAP, pr_states=states, issues={"brownm09/r": []})
+    assert [i["source"] for i in items] == ["open-prs"] * 5, items
+
+
+def test_places_open_prs_leave_go_back_to_source_3():
+    root = _journal()
+    states = _open_prs(root, 1)
+    proc, items = _run(root, ISSUE_MAP, pr_states=states, issues=_issues(101, 102, 103))
+    assert [i["label"] for i in items] == ["PR1", "I101", "I102", "I103"], items
+
+
+def test_a_labeled_issue_already_flagged_is_listed_once_and_reserves_nothing():
+    root = _journal()
+    _manifest(root, "p", f"{DATE}_090000.manifest.jsonl", [{"label": "M", "ref": "r#101"}])
+    states = _open_prs(root, 6)
+    proc, items = _run(root, ISSUE_MAP, pr_states=states, issues=_issues(101))
+    assert [i["label"] for i in items] == ["M", "PR1", "PR2", "PR3", "PR4"], items
 
 
 def test_usage_errors_exit_2_and_write_nothing():

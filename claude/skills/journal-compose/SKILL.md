@@ -1569,7 +1569,10 @@ node C:/Users/brown/.claude/scripts/journal-start-here-aggregate.js "$WT" YYYY-M
 
 The script reads three sources in order until it has 5 entries: `priorities` in the compose
 date's manifests, then the open-PR records, then open `start-here` issues in each repo the map file
-lists. It prints `PRIORITY_COUNT=N` and writes the list to the last path. Exit 2 is a usage error:
+lists. When there are `start-here` issues, it holds a reserve of up to 2 places for them, taken from
+the open PRs only, so open PRs can no longer fill every place and starve the label; flagged
+priorities are never displaced, and places the open PRs leave empty go to the issues too
+([dev-env#1059](https://github.com/brownm09/dev-env/issues/1059)). It prints `PRIORITY_COUNT=N` and writes the list to the last path. Exit 2 is a usage error:
 a bad date or a `$WT` with no `sessions/` directory. A Source 3 problem never aborts it; it prints
 `SOURCE3_MAP_UNREADABLE`, `SOURCE3_QUERY_FAILED` or `SOURCE3_QUERY_UNPARSEABLE` on stderr and
 carries on.
@@ -1661,9 +1664,9 @@ py -3 C:/Users/brown/.claude/scripts/journal-project-repo-map.py C:/Users/brown/
 
 If the project appears on a `SOURCE3_SKIP` line, give it a `### ` section in the root `README.md`
 with `**Repo:**` and `**Journal:**` bullets (Step 8's format) — that is the canonical fix, and it
-is what makes the project visible to every later compose. Note also that Source 3 only fills the
-list once Sources 1 and 2 total fewer than 5, so a labeled issue can be correctly resolved and
-still not appear on a day with 5 flagged priorities or open PRs.
+is what makes the project visible to every later compose. Note also that the reserve comes out of
+the open PRs only: a labeled issue can be correctly resolved and still not appear on a day with 4
+or more flagged priorities, or when 2 earlier labeled issues already hold the reserve.
 
 ## Step 8b — Scan composed output for stray terminal output
 
