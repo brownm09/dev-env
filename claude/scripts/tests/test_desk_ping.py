@@ -150,7 +150,14 @@ class QuietAndCap(Base):
         self.run_minutes(start, 3, AWAY)  # reaches the cap
         self.tick(start + 3600, AWAY)
         self.assertTrue((dp.waits_dir() / "w.json").exists())
-        self.tick(start + dp.CLEANUP_AFTER + 600, AWAY)
+        orig = dp.remove_wait
+        dp.remove_wait = lambda key: False  # Windows refused the delete (the file is open elsewhere)
+        try:
+            self.tick(start + dp.CLEANUP_AFTER + 600, AWAY)
+        finally:
+            dp.remove_wait = orig
+        self.assertIn("capped_at", dp._read_state()["x:w"])  # kept, so it stays capped and silent
+        self.tick(start + dp.CLEANUP_AFTER + 1200, AWAY)
         self.assertFalse((dp.waits_dir() / "w.json").exists())
         self.assertIn("x:w", self.cleared)
 
@@ -218,6 +225,12 @@ class Phone(Base):
         log = (dp.state_dir() / "desk-ping.log").read_text(encoding="utf-8")
         self.assertEqual(log.count("phone pushes are off"), 1)
 
+    def test_unreadable_config_is_logged(self):
+        dp.config_path().write_text("{not json", encoding="utf-8")
+        self.assertIsNone(dp.ntfy_config())
+        log = (dp.state_dir() / "desk-ping.log").read_text(encoding="utf-8")
+        self.assertIn("isn't a readable JSON object", log)
+
 
 class Waits(Base):
     def start(self, key, now, idle=AWAY):
@@ -249,15 +262,38 @@ class Waits(Base):
         self.assertIn("updated (it was already open): toast and phone push sent", out)
         self.assertEqual(len(self.pushes), 1)
 
-    def test_a_stale_lock_is_taken_over(self):
-        lock = dp.state_dir() / "state.lock"
-        lock.parent.mkdir(parents=True)
-        lock.write_text("", encoding="utf-8")
-        old = time.time() - dp.LOCK_STALE - 5
-        os.utime(lock, (old, old))
-        self.tick(at(9), AWAY)
-        self.assertEqual(len(self.pushes), 1)
-        self.assertFalse(lock.exists())
+    def test_a_held_lock_makes_stop_wait_then_say_so(self):
+        self.start("k", at(9))
+        orig = dp.LOCK_WAIT
+        dp.LOCK_WAIT = 0.3
+        try:
+            with dp.state_lock():  # another process mid-write (a second handle, as across processes)
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(dp.stop("k", clearer=self.cleared.append), 1)
+                self.assertIn("couldn't stop 'k'", out.getvalue())
+                self.assertEqual([w["id"] for w in dp.declared_waits()], ["x:k"])  # nothing half-done
+        finally:
+            dp.LOCK_WAIT = orig
+        with contextlib.redirect_stdout(io.StringIO()):  # released: it works
+            self.assertEqual(dp.stop("k", clearer=self.cleared.append), 0)
+
+    def test_a_stop_while_agents_runs_is_not_undone(self):
+        self.start("k", at(9))
+
+        def slow_questions(now, known=(), queue=None):  # `claude agents` is running...
+            with contextlib.redirect_stdout(io.StringIO()):
+                dp.stop("k", clearer=self.cleared.append)  # ...when the session stops the wait
+            return [], set()
+        orig = dp.stale_questions
+        dp.stale_questions = slow_questions
+        try:
+            self.pushes.clear()
+            dp.tick(now=at(9, 10), idle=AWAY, cfg=CFG, toaster=lambda w: True,
+                    pusher=lambda c, w: self.pushes.append(w["id"]), clearer=self.cleared.append)
+        finally:
+            dp.stale_questions = orig
+        self.assertEqual(self.pushes, [])
+        self.assertNotIn("x:k", dp._read_state())
 
     def test_bad_key_refused(self):
         self.assertEqual(dp.start("../x", "r", ""), 2)
@@ -295,8 +331,8 @@ class StaleQuestions(Base):
         q = FakeQueue([record("a", now - 1000), record("b", now - 100), record("c", now - 2000)],
                       [{"sessionId": "a", "status": "waiting", "name": "Fix it"},
                        {"sessionId": "c", "status": "working"}])
-        waits, complete = dp.stale_questions(now, queue=q)
-        self.assertTrue(complete)
+        waits, keep = dp.stale_questions(now, queue=q)
+        self.assertEqual(keep, set())
         self.assertEqual([w["id"] for w in waits], ["q:local_a"])
         self.assertIn("Fix it", waits[0]["reason"])
         self.assertEqual(waits[0]["session"], "local_a")
@@ -314,14 +350,14 @@ class StaleQuestions(Base):
     def test_no_old_record_skips_claude_agents(self):
         now = at(9)
         q = FakeQueue([record("a", now - 10)], AssertionError("must not run"))
-        self.assertEqual(dp.stale_questions(now, queue=q), ([], True))
+        self.assertEqual(dp.stale_questions(now, queue=q), ([], set()))
 
     def test_agents_failure_keeps_only_questions_already_confirmed(self):
         now = at(9)
         q = FakeQueue([record("a", now - 1000), record("b", now - 1000)], FakeQueue.AgentsError("no claude"))
-        waits, complete = dp.stale_questions(now, known={"q:local_a"}, queue=q)
+        waits, keep = dp.stale_questions(now, known={"q:local_a", "q:local_gone"}, queue=q)
         self.assertEqual([w["id"] for w in waits], ["q:local_a"])
-        self.assertFalse(complete)
+        self.assertNotIn("q:local_gone", keep)  # its record is gone: answered, so its state goes
         dp.stale_questions(now, known=set(), queue=q)  # a second failing tick logs nothing more
         log = (dp.state_dir() / "desk-ping.log").read_text(encoding="utf-8")
         self.assertEqual(log.count("could not check"), 1)
@@ -330,14 +366,18 @@ class StaleQuestions(Base):
         qwait = {"id": "q:local_a", "reason": "r", "url": "", "session": "local_a"}
         orig = dp.stale_questions
         try:
-            dp.stale_questions = lambda now, known=(), queue=None: ([qwait], True)
+            dp.stale_questions = lambda now, known=(), queue=None: ([qwait], set())
             dp.tick(now=at(9), idle=AWAY, cfg=CFG, toaster=lambda w: True, pusher=lambda c, w: True,
                     clearer=self.cleared.append)
-            dp.stale_questions = lambda now, known=(), queue=None: ([], False)  # agents failed
+            dp.stale_questions = lambda now, known=(), queue=None: ([], {"q:local_a"})  # unsettled
             dp.tick(now=at(9, 1), idle=AWAY, cfg=CFG, toaster=lambda w: True, pusher=lambda c, w: True,
                     clearer=self.cleared.append)
             self.assertIn("q:local_a", dp._read_state())  # not reset, so its cap still counts
             self.assertEqual(self.cleared, [])
+            dp.stale_questions = lambda now, known=(), queue=None: ([], set())  # answered
+            dp.tick(now=at(9, 2), idle=AWAY, cfg=CFG, toaster=lambda w: True, pusher=lambda c, w: True,
+                    clearer=self.cleared.append)
+            self.assertEqual(self.cleared, ["q:local_a"])
         finally:
             dp.stale_questions = orig
 

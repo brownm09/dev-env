@@ -72,7 +72,6 @@ NTFY_TIMEOUT = 15
 CLEANUP_AFTER = 24 * 3600  # Seconds after its cap that a declared wait nobody stopped is deleted.
 LOG_MAX_BYTES = 256 * 1024
 LOCK_WAIT = 10             # Seconds to wait for the state lock.
-LOCK_STALE = 60            # A state lock older than this was left by a killed process.
 GROUP = "deskping"
 DIR_ENV = "DESK_PING_DIR_OVERRIDE"
 CONFIG_ENV = "DESK_PING_CONFIG_OVERRIDE"
@@ -113,11 +112,12 @@ def config_path() -> Path:
 
 
 def log(message: str) -> None:
+    path = state_dir() / "desk-ping.log"
+    with contextlib.suppress(OSError):  # a failed rotation must not lose the message
+        if path.stat().st_size > LOG_MAX_BYTES:
+            os.replace(path, str(path) + ".1")
     with contextlib.suppress(OSError):
         state_dir().mkdir(parents=True, exist_ok=True)
-        path = state_dir() / "desk-ping.log"
-        if path.exists() and path.stat().st_size > LOG_MAX_BYTES:
-            os.replace(path, str(path) + ".1")
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}\n")
 
@@ -152,30 +152,38 @@ def _write_json(path: Path, data) -> None:
             time.sleep(0.2)
 
 
+def _try_lock(fd: int) -> None:
+    """Lock byte 0 of `fd` without waiting; OSError if another handle holds it."""
+    if sys.platform == "win32":
+        import msvcrt
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 @contextlib.contextmanager
 def state_lock():
     """Hold the state lock across a read-modify-write of state.json, so `start`, `stop` and the tick
-    can't undo each other. A lock older than LOCK_STALE seconds is left by a killed process: take it."""
+    can't undo each other. It is an OS lock on a file that is never deleted, so the OS releases it when
+    a killed process's handle closes, and no age rule can hand it to a second holder."""
     path = state_dir() / "state.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
-    deadline = time.time() + LOCK_WAIT
-    while True:
-        try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except FileExistsError:
-            with contextlib.suppress(OSError):
-                if time.time() - path.stat().st_mtime > LOCK_STALE:
-                    path.unlink()
-                    continue
-            if time.time() > deadline:
-                raise TimeoutError(f"{path} is held by another desk-ping process")
-            time.sleep(0.1)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
     try:
+        deadline = time.time() + LOCK_WAIT
+        while True:
+            try:
+                _try_lock(fd)
+                break
+            except OSError:
+                if time.time() > deadline:
+                    raise TimeoutError(f"{path} is held by another desk-ping process") from None
+                time.sleep(0.1)
         yield
     finally:
-        with contextlib.suppress(OSError):
-            path.unlink()
+        os.close(fd)  # closing the handle releases the lock
 
 
 def _read_state() -> dict:
@@ -204,16 +212,31 @@ def declared_waits() -> "list[dict]":
     return out
 
 
-def stale_questions(now: float, known=(), queue=None) -> "tuple[list[dict], bool]":
-    """(waits, complete): session questions open for STALE_AFTER seconds or more whose session
+def remove_wait(key: str) -> bool:
+    """Delete a declared wait's file; True once it is gone."""
+    path = waits_dir() / f"{key}.json"
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log(f"could not delete {path}: {exc}")
+        return False
+    return True
+
+
+def stale_questions(now: float, known=(), queue=None) -> "tuple[list[dict], set]":
+    """(waits, keep): session questions open for STALE_AFTER seconds or more whose session
     `claude agents` still lists as waiting. When that can't be checked, only questions already in
-    `known` (checked on an earlier tick) are kept, and `complete` is False so the tick keeps the
-    other question waits' state rather than treating them as answered."""
+    `known` (checked on an earlier tick) are pinged. `keep` names question waits whose state the
+    tick keeps though they aren't in `waits`: those whose record still exists when the check failed,
+    or every known one when a record couldn't be read. A question whose record is gone was answered."""
     queue = queue or signoff_queue()
     records, unreadable = queue.read_records(queue.WAITING_DIR)
+    keep = {k for k in known if k.startswith("q:")} if unreadable else set()
     old = [r for r in records if now - r["askedAt"] >= STALE_AFTER]
     if not old:
-        return [], not unreadable
+        return [], keep
     try:
         live = {str(a.get("sessionId")): a for a in queue.run_agents() if isinstance(a, dict)}
         note("agents", False, "")
@@ -235,7 +258,9 @@ def stale_questions(now: float, known=(), queue=None) -> "tuple[list[dict], bool
                     # The phone push goes through ntfy.sh, so it never carries the question's text.
                     "phone": f"A Claude session has waited {minutes} minutes for your answer.",
                     "url": "", "session": r["id"]})
-    return out, live is not None and not unreadable
+    if live is None:
+        keep |= {"q:" + r["id"] for r in old}
+    return out, keep
 
 
 # --- Schedule ---------------------------------------------------------------
@@ -315,7 +340,9 @@ def http_post(url: str, body: str) -> "tuple[int, str]":
 def ntfy_config() -> "dict | None":
     data = _read_json(config_path(), None)
     block = data.get("ntfy") if isinstance(data, dict) else None
-    if not isinstance(block, dict):
+    if not isinstance(block, dict):  # no file, or no 'ntfy' block, is phone pushes turned off
+        note("config", config_path().exists() and not isinstance(data, dict),
+             f"{config_path()} isn't a readable JSON object; phone pushes are off")
         return None
     server = str(block.get("server") or NTFY_SERVER).rstrip("/")
     topic = block.get("topic")
@@ -356,23 +383,24 @@ def tick(now=None, idle=None, waits=None, toaster=toast, pusher=push, clearer=cl
     Returns {wait id: (toast, phone)} for the waits pinged."""
     now = time.time() if now is None else now
     idle = _notify.idle_seconds() if idle is None else idle
-    complete = True
+    questions, keep = None, set()
     if waits is None:
-        waits = declared_waits()
+        known = set(_read_state())
         try:  # outside the lock: `claude agents` can take 30 seconds
-            questions, complete = stale_questions(now, known=set(_read_state()))
-            waits += questions
+            questions, keep = stale_questions(now, known=known)
         except Exception:
-            complete = False
+            questions, keep = [], {k for k in known if k.startswith("q:")}
             log("reading stale questions crashed: " + traceback.format_exc().strip().replace("\n", " | "))
     cfg = ntfy_config() if cfg == "read" else cfg
     with state_lock():
+        if questions is not None:  # declared waits are read under the lock, so a `start` or `stop`
+            waits = declared_waits() + questions  # made while `claude agents` ran is seen
         state = _read_state()
         for wait_id in reset:
             state.pop(wait_id, None)
         open_ids = {w["id"] for w in waits}
-        # A question missing from an incomplete read may still be open, so its state is kept.
-        gone = [k for k in state if prune and k not in open_ids and (complete or not k.startswith("q:"))]
+        # A question the read couldn't settle may still be open, so its state is kept.
+        gone = [k for k in state if prune and k not in open_ids and k not in keep]
         for wait_id in gone:
             del state[wait_id]
         sends = []
@@ -380,11 +408,10 @@ def tick(now=None, idle=None, waits=None, toaster=toast, pusher=push, clearer=cl
             st = state.setdefault(wait["id"], {})
             show, phone = plan(st, now, idle)
             if wait["id"].startswith("x:") and now - st.get("capped_at", now) >= CLEANUP_AFTER:
-                with contextlib.suppress(OSError):
-                    (waits_dir() / f"{wait['id'][2:]}.json").unlink()
-                del state[wait["id"]]
-                gone.append(wait["id"])
-                log(f"deleted {wait['id']}: nobody stopped it a day after its 4-hour cap")
+                if remove_wait(wait["id"][2:]):  # else keep its state, so it stays capped, and retry
+                    del state[wait["id"]]
+                    gone.append(wait["id"])
+                    log(f"deleted {wait['id']}: nobody stopped it a day after its 4-hour cap")
             elif show or phone:
                 sends.append((wait, show, phone and bool(cfg)))
         _write_json(state_dir() / "state.json", state)
