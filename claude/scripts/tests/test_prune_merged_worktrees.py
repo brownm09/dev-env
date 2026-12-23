@@ -684,11 +684,19 @@ def _assert_repo_untouched(repo: ThrowawayRepo, label: str, result) -> None:
         raise AssertionError(f"{label}: git fetch ran before the arguments were checked")
 
 
+def _run_prune(repo: ThrowawayRepo, *args: str) -> subprocess.CompletedProcess:
+    """Run the script as a subprocess with its state in the fixture's folder: a plain run saves
+    orphan report dates beside --state-file (ADR-146), and must never reach the real one."""
+    if "--state-file" not in args:
+        args = (*args, "--state-file", str(repo.root / "last-run" / "state.json"))
+    return repo.run_script(_MODULE_PATH, *args)
+
+
 def test_cli_help_changes_nothing() -> str:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         repo = ThrowawayRepo(Path(tmp))
         for flag in ("--help", "-h"):
-            r = repo.run_script(_MODULE_PATH, flag)
+            r = _run_prune(repo, flag)
             _assert_repo_untouched(repo, flag, r)
             if r.returncode != 0:
                 raise AssertionError(f"{flag}: exit {r.returncode}, expected 0\n{r.stderr}")
@@ -704,7 +712,7 @@ def test_cli_rejects_unknown_arguments() -> str:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         repo = ThrowawayRepo(Path(tmp))
         for arg in ("--bogus", "--dryrun", "stray"):
-            r = repo.run_script(_MODULE_PATH, arg)
+            r = _run_prune(repo, arg)
             _assert_repo_untouched(repo, arg, r)
             if r.returncode == 0:
                 raise AssertionError(f"{arg}: exit 0, expected non-zero\n{r.stdout}")
@@ -716,13 +724,13 @@ def test_cli_control_dry_run_keeps_and_plain_run_prunes() -> str:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         repo = ThrowawayRepo(Path(tmp))
         repo.age_git_state()
-        r = repo.run_script(_MODULE_PATH, "--dry-run")
+        r = _run_prune(repo, "--dry-run")
         if r.returncode != 0 or "would remove" not in r.stdout or not repo.worktree.exists():
             raise AssertionError(f"--dry-run: exit {r.returncode}, should report and keep\n{r.stdout}\n{r.stderr}")
         repo.assert_targets_repo(r)
         if not repo.fetch_head.exists():
             raise AssertionError("--dry-run wrote no FETCH_HEAD, so its absence proves nothing above")
-        r = repo.run_script(_MODULE_PATH)
+        r = _run_prune(repo)
         if r.returncode != 0 or repo.worktree.exists() or repo.branch_exists():
             raise AssertionError(f"plain run: exit {r.returncode}, should prune\n{r.stdout}\n{r.stderr}")
     return "--dry-run keeps the worktree; a plain run removes it and deletes its branch"
@@ -734,11 +742,11 @@ def test_recent_git_activity_keeps_worktree_with_no_transcript() -> str:
     """The real incident shape: fresh, 0 commits ahead, so merged by ancestry, no transcript."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         repo = ThrowawayRepo(Path(tmp))
-        r = repo.run_script(_MODULE_PATH, "--dry-run")
+        r = _run_prune(repo, "--dry-run")
         repo.assert_targets_repo(r)
         if "would remove" in r.stdout or "recent git activity" not in r.stdout:
             raise AssertionError(f"--dry-run should report it as active\n{r.stdout}")
-        r = repo.run_script(_MODULE_PATH)
+        r = _run_prune(repo)
         if r.returncode != 0 or not repo.worktree.exists() or not repo.branch_exists():
             raise AssertionError(f"plain run removed a worktree in use\n{r.stdout}\n{r.stderr}")
     return "fresh worktree with no transcript: kept and reported; the control test removes it once aged"
@@ -755,7 +763,7 @@ def test_idle_zero_commit_worktree_is_still_removed() -> str:
         if ahead != "0":
             raise AssertionError(f"fixture should be 0 commits ahead, was {ahead!r}")
         repo.age_git_state(25 * 60 * 60)
-        r = repo.run_script(_MODULE_PATH, "--dry-run")
+        r = _run_prune(repo, "--dry-run")
         repo.assert_targets_repo(r)
         if "would remove" not in r.stdout:
             raise AssertionError(f"idle zero-commit worktree 25h old should be removable\n{r.stdout}")
@@ -847,10 +855,13 @@ def _run_scan(dispatch) -> tuple:
     """Run the real main() over repos A and B. Returns (stdout, exit code, what was raised)."""
     out = io.StringIO()
     code = 0
-    # --full: no last-run state, so the real state file is never read or written.
-    with unittest.mock.patch("subprocess.run", side_effect=dispatch), \
+    # --full: no last-run state. --state-file in a temporary folder: the orphan report dates are
+    # saved beside it even in a --full run, and must never reach the real one.
+    with tempfile.TemporaryDirectory() as tmp, \
+            unittest.mock.patch("subprocess.run", side_effect=dispatch), \
             unittest.mock.patch.object(prune, "find_git_repos", return_value=[_REPO_A, _REPO_B]), \
-            unittest.mock.patch.object(sys, "argv", ["prune", "--scan-dir", "/FAKE_SCAN", "--full"]), \
+            unittest.mock.patch.object(sys, "argv", ["prune", "--scan-dir", "/FAKE_SCAN", "--full",
+                                                     "--state-file", str(Path(tmp) / "s.json")]), \
             redirect_stdout(out), redirect_stderr(io.StringIO()):
         try:
             prune.main()
@@ -1006,7 +1017,7 @@ def _run_aged(repo: ThrowawayRepo, *args: str) -> subprocess.CompletedProcess:
     for admin in (repo.primary / ".git" / "worktrees").iterdir():
         for path in (admin, *admin.iterdir()):
             os.utime(path, (stamp, stamp))
-    return repo.run_script(_MODULE_PATH, *args)
+    return _run_prune(repo, *args)
 
 
 def test_real_non_main_with_origin_head_unset_is_fetched_and_pruned() -> str:
@@ -1131,7 +1142,7 @@ def test_real_default_branch_worktree_under_detached_primary_is_kept() -> str:
 
 def _scan(repo: ThrowawayRepo, state: Path, *flags: str, commit: bool = True):
     """One --scan-dir run, then the routine's commit step unless commit=False."""
-    r = repo.run_script(_MODULE_PATH, "--scan-dir", str(repo.root), "--include-named",
+    r = _run_prune(repo, "--scan-dir", str(repo.root), "--include-named",
                         "--state-file", str(state), *flags)
     if r.returncode != 0:
         raise AssertionError(f"scan: exit {r.returncode}\n{r.stdout}\n{r.stderr}")
@@ -1299,7 +1310,7 @@ def test_single_repo_mode_keeps_the_full_report() -> str:
         state = Path(tmp) / "state.json"
         kept = _add_unmerged_worktree(repo, "kept")
         for _ in range(2):
-            r = repo.run_script(_MODULE_PATH, "--include-named", "--state-file", str(state))
+            r = _run_prune(repo, "--include-named", "--state-file", str(state))
             if f"skipped {kept}" not in r.stdout or "RESULT:" in r.stdout:
                 raise AssertionError(f"--repo-path changed behaviour\n{r.stdout}\n{r.stderr}")
         if state.exists():
@@ -1348,7 +1359,7 @@ def test_scan_unreadable_scan_dir_fails() -> str:
         repo = ThrowawayRepo(Path(tmp))
         not_a_dir = Path(tmp) / "file.txt"
         not_a_dir.write_text("x", encoding="utf-8")
-        r = repo.run_script(_MODULE_PATH, "--scan-dir", str(not_a_dir),
+        r = _run_prune(repo, "--scan-dir", str(not_a_dir),
                             "--state-file", str(Path(tmp) / "state.json"))
         if r.returncode != 1 or "RESULT:" not in r.stdout or "failed" not in r.stdout:
             raise AssertionError(f"exit {r.returncode}\n{r.stdout}\n{r.stderr}")
@@ -1841,9 +1852,17 @@ def test_orphan_reports_file_round_trip_and_bad_file() -> str:
         out = io.StringIO()
         with redirect_stdout(out):
             corrupt = prune.load_orphan_reports(path)
+        blocker = Path(tmp) / "a-file"
+        blocker.write_text("x", encoding="utf-8")
+        failed_out = io.StringIO()
+        with redirect_stdout(failed_out):
+            prune.save_orphan_reports(blocker / prune.ORPHAN_REPORTS_NAME, {"c:\\x": 1.5})
+        leftovers = [p.name for p in Path(tmp).iterdir() if p.name.endswith(".tmp")]
     assert (missing, back, corrupt) == ({}, {"c:\\x": 1.5}, {}), f"got {missing}, {back}, {corrupt}"
     assert "WARNING" in out.getvalue(), "a corrupt file is reported"
-    return "report dates round-trip; a missing or corrupt file gives {} (a wait restarts, never ends early)"
+    assert "WARNING" in failed_out.getvalue(), f"a failed save warns, never raises: {failed_out.getvalue()!r}"
+    assert leftovers == [], f"a failed save leaves no temp file: {leftovers}"
+    return "report dates round-trip; a missing or corrupt file gives {}; a failed save warns and doesn't raise"
 
 
 def test_find_and_remove_orphaned_worktrees_empty_primary_short_circuits() -> str:
