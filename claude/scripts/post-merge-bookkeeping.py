@@ -427,7 +427,10 @@ def draft_refs(journal: Path) -> list[str]:
 
 def committed_deletion_candidates(journal: Path) -> list[dict]:
     """Shards deleted by commits that origin/main doesn't have, on this branch or on any
-    origin/draft/* branch, so what is found doesn't depend on the canonical's branch (dev-env#1734)."""
+    origin/draft/* branch, so what is found doesn't depend on the canonical's branch (dev-env#1734).
+    Compose squash-merges a day's draft and deletes its branch, so a composed day drops out because
+    its draft ref is gone, the same assumption main()'s open days rely on; `^origin/main` drops
+    only what a draft was cut from."""
     log = _git(journal, "log", "HEAD", *draft_refs(journal), "^origin/main", "--diff-filter=D",
                "--name-only", "--format=commit:%H", "--", "sessions") or []
     commits = parse_deletion_log(log)

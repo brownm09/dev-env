@@ -291,16 +291,21 @@ def _commit(root: Path, message: str) -> str:
 
 def test_deletion_on_a_draft_branch_the_canonical_is_not_on_is_found():
     """dev-env#1734: a shard deletion committed only on an uncomposed origin/draft/<day> branch is
-    a candidate though the canonical is on main; one already on origin/main (composed) is not."""
+    a candidate though the canonical is on main; one already on origin/main (composed) is not.
+    Compose squash-merges a draft and deletes its branch, so that is what this repo models."""
     with tempfile.TemporaryDirectory() as d:
         root = _journal(Path(d), shards=((12, URL_12), (13, URL_13)))
         _git(root, "init", "-q", "-b", "main")
         _commit(root, "open both shards")
-        # draft/2026-12-21 deleted #13's shard and has been composed into origin/main.
+        # draft/2026-12-21 deleted #13's shard; compose squash-merged it into main and deleted
+        # the draft branch, so the only deletion of #13 left is main's squash commit.
         _git(root, "checkout", "-q", "-b", "draft/2026-12-21")
         (root / "sessions" / PROJECT / "open-prs" / "13.json").unlink()
-        composed = _commit(root, "close #13")
-        _git(root, "update-ref", "refs/remotes/origin/draft/2026-12-21", composed)
+        _commit(root, "close #13")
+        _git(root, "checkout", "-q", "main")
+        _git(root, "merge", "-q", "--squash", "draft/2026-12-21")
+        composed = _commit(root, "compose 2026-12-21 (squash)")
+        _git(root, "branch", "-q", "-D", "draft/2026-12-21")
         _git(root, "update-ref", "refs/remotes/origin/main", composed)
         # draft/2026-12-22, cut from main, deleted #12's shard and is not composed yet.
         _git(root, "checkout", "-q", "-b", "draft/2026-12-22", composed)
