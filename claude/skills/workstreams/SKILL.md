@@ -342,7 +342,7 @@ nested under the successor.**
 2. **Write the hand-over note** in the group's shared notes folder (the one the app named in this
    session's first message, if any; else
    `C:/Users/brown/.claude/workstreams/handovers/`, never the workstreams folder itself, which the
-   nightly sweep reads) as `<slug>-manager-handover-<YYYY-MM-DD>.md`, holding
+   nightly sweep reads) as `<slug>-manager-handover-<YYYY-MM-DD-HHMM>.md`, holding
    what the file has no column for. That covers each scheduled task working for this manager
    (`list_scheduled_tasks`: its name and what it does), each background deploy or CI watch still
    running (its command and run URL), each child still mid-task, and replies still expected.
@@ -373,8 +373,8 @@ nested under the successor.**
    - **Only bookkeeping is left** (its stub, a deploy of a merged PR): it stays where it is, is
      sent, with the stub request if it needs one, "Your coordinator is now `<successor id>`: send
      your reports there.", and the successor's sweep archives it once it
-     is ready (successor step 4). Its stream's Next goes in the Queue for the successor (After
-     `none`); this session starts nothing new.
+     is ready (successor step 4). Its stream's Next, unless already started, goes in the Queue
+     for the successor (After `none`); this session starts nothing new.
 6. **Re-home children with work.** The tools can't move a session under another one
    (`detach_session` only moves a session to top level; "Nest under" is the user's sidebar
    action), so the **work** moves: the successor starts a continuation of each, which nests under
@@ -391,7 +391,8 @@ nested under the successor.**
    (and for this session's own Queue items) with `housekeeping.py audit`: one record, `run`
    `handover-<YYYY-MM-DD-HHMM>`, `source` `handover`, `agreement` the owner's hand-over request
    quoted and dated (or the config check's commit), holding these lines and the `kept` and
-   `stub-requested` lines of step 5. Each `handed-off` line has `successor` the successor's id
+   `stub-requested` lines of step 5 (any archive in step 5 has its own records, as Step 1.7
+   says). Each `handed-off` line has `successor` the successor's id
    and `items` each PR's full URL, branch (`branch: <name>`) and queued item (`queue: <title>`)
    it hands off (`/housekeeping` Step 1.7). That line, the child's stub line and the successor
    taking the PR over let the child be archived before the PR merges (archive criterion 1). Set

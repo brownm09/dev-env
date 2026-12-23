@@ -107,8 +107,9 @@ for one manager's family.
      `met`, `why` and the evidence you settled it on: PR URL, stub path, Deploy run URL, or the
      closing summary's event uuid), and `detail` (why it was kept).
    - **Hand-over record** (`/workstreams` Step 7): one entry per session handing work to a
-     successor, `action` `handed-off`, with `successor` (the successor's id) and `items`, a list
-     naming each PR by its full URL and each queued item as `queue: <title>`. It needs no `criteria`.
+     successor, `action` `handed-off`, with `sessionId`, `title`, `successor` (the successor's id)
+     and `items`, a list naming each PR by its full URL, each branch with no PR as
+     `branch: <name>` and each queued item as `queue: <title>`. It needs no `criteria`.
    - **Results record**, written after the calls: the **same** `run`, `source`, `actor` and
      `agreement`, and one entry per call with `action` `archived` or `archive-refused` and the
      call's result text as `detail`. Add an `archived` entry for each side session the result says
