@@ -2,7 +2,7 @@
 name: workstreams
 description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Pauses and resumes streams on the user's word, and drains a manager (finish what's running, start nothing, then hand over) on the user's word. Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover].
 argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover]"
-allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task
+allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task mcp__terminal__run_in_terminal
 ---
 
 A manager session starts child sessions, one per workstream, and stays with the user while they
@@ -189,7 +189,8 @@ its line above the table.
      with no session link. When several deploys are queued, link the one blocking the rest and name
      the others as behind it.
    - **A Switchyard escalation** gives its `switchyard answer` command with the ids filled in, one
-     command per option the user can pick.
+     command per option the user can pick. The list shows the commands; the manager runs the one
+     for the option the user picks (below).
 
    A pending question is copied verbatim with its options (read it
    with `get_session`, or the child's last report), so the user can decide from the report and
@@ -210,6 +211,15 @@ its line above the table.
    already answered in the child's session (`get_session` no longer shows it `needs_input`, or
    the readout's Approve merge box is ticked) is dropped, not asked twice. An entry with nothing to
    choose, such as a failed session to look at, stays a list line only.
+
+   **Run the user's step yourself wherever this machine can** (global *User-Actionable
+   References*; dev-env#1731). A question offers choices, never a command: no command goes inside
+   an `AskUserQuestion` question or option. After the answer, the manager runs the step (a
+   `switchyard answer`, a resume, a `gh` command) and reports the result. When the step needs a
+   secret or other keystrokes only the user may type, start the command in the user's Terminal
+   panel (`run_in_terminal`), link the tab, and ask only for the typing, such as the token at a
+   hidden prompt. Only a step the machine can't run (a page in another account, a phone) goes to
+   the user as a list line with its link and steps.
 3. **Not started**: a numbered list (its own numbering, 1..N) of the Queue and the Not started
    table, with why each waits.
 4. Only then, one line each when they apply: "Started: …" (queued items started this turn),
@@ -428,7 +438,9 @@ started and archived, acting on nothing.
    start the work twice. Write the file.
 3. **Route what waits on the user:** every session in `needs_input` or `failed`, every PR waiting
    on their sign-off or a deploy approval, every decision a child asked for, each with its link.
-   This is the status report's Waiting on you list.
+   This is the status report's Waiting on you list, and, as there, each listable decision then
+   goes to the user through `AskUserQuestion`, one at a time, and the manager runs the chosen step
+   itself (Step 4, item 2).
 4. **Find what can be archived:** check each descendant against the six archive criteria the way
    `/housekeeping` Step 1 does (`claude/skills/housekeeping/SKILL.md`: its script, then the
    transcript, and its audit record format in Step 1.7), with `list_sessions {"limit":
