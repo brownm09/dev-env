@@ -95,3 +95,55 @@ for coordinated sessions only; a session nobody coordinates still hands off with
 
 **Consequences.** The coordinator's Queue gains hand-overs as a source of items. Whether children
 follow it is checked against a transcript, not a hook: no gate is introduced.
+
+## Amendment 2 (2026-12-23): a manager hands over to a successor through `/workstreams handover`
+
+**Closes:** [dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)
+
+On 2026-12-23 the lifting-logbook manager handed the role to a new session by hand. It wrote the
+workstream and briefs files, started the successor and detached and pinned it, archive-checked 22
+children, chased missing stubs, and sent loose follow-ups in several messages. Every successor
+hand-over improvised that sequence. The owner set the rule "nest the unarchivable child sessions
+under the new session when creating a successor" and asked for the procedure as a skill, designed
+and approved before it was built. The design and the owner's three decisions are on the issue.
+
+Three platform facts shaped it. (1) No session tool re-nests a session: `detach_session` only moves
+a session the caller started to top level, and "Nest under" is a sidebar action only the user can
+take. (2) A child's turn-end notes go to the session that started it. (3) A successor started by
+another session can't start sessions in its first turn; the user's first message to it releases
+them.
+
+**Decision.** A new `handover` mode, Step 7 of the skill:
+
+1. **Trigger:** only when the owner asks, or when the config check finds a commit on dev-env's
+   `origin/main` since the manager's recorded `Config` sha that touches the skill, `/housekeeping`,
+   the global `CLAUDE.md` or this ADR. A running session keeps the rules it loaded, so such a
+   merge is otherwise invisible to it. This is the owner's choice over a context threshold.
+2. **Carry-over:** the old manager freezes the file and briefs, copies open questions verbatim,
+   files every loose follow-up as an issue with a row, and writes a hand-over note for what has no
+   column (scheduled tasks, background watches, children mid-task). It starts the successor, then
+   detaches and pins it, rewrites ids, and points any scheduled task that names it at the
+   successor.
+3. **Unarchivable children are re-homed by continuation**, the owner's choice. A child that still
+   has work finishes its current step, pushes, writes a hand-over note and stops. The successor
+   starts its continuation, which nests under the successor by construction. A child with only
+   bookkeeping left stays put, and the successor's sweep over `--descendants-of <Previous manager>`
+   archives it later, then the old manager itself.
+4. **Journal and report:** the old manager records the hand-over in its own stub. It tells the
+   owner to send the successor any message, which releases its queued starts, and then only
+   forwards stray reports.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Detach each child and ask the owner to "Nest under" the successor | One manual drag per child at every hand-over, the intervention a coordinator exists to remove; and it is unverified whether a user's nesting re-routes turn-end notes |
+| 2 | Detach and re-point only | No nesting at all, against the owner's rule, and the sidebar loses the family |
+| 3 | A separate `/successor` skill | It would duplicate or point into the file, briefs, sweep and queue this skill already owns |
+| 4 | Hand over on a context threshold (about 350k tokens) | The owner chose to keep timing in their hands, plus the config-change trigger |
+
+**Consequences.** Each hand-over costs one extra session per child that still has work
+(subscription tokens to read a note). The old children's rows stay under the old manager until
+their PRs merge. The config check costs one `git fetch` per status report or sweep. When the app
+gains a way to re-parent a session, step 3 can move the child itself instead. Whether managers
+follow the step is checked against a transcript, not a hook: no gate is introduced.
