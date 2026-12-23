@@ -13,6 +13,7 @@ board Done; and that a second run changes nothing.
 """
 import importlib.util
 import json
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -274,6 +275,50 @@ def test_parse_deletion_log_keeps_the_newest_deleting_commit():
     return "log is newest first; non-shard paths dropped"
 
 
+def _git(root: Path, *args: str) -> str:
+    result = subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t",
+                             "-c", "commit.gpgsign=false", *args],
+                            capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert result.returncode == 0, f"git {' '.join(args)}: {result.stderr}"
+    return result.stdout.strip()
+
+
+def _commit(root: Path, message: str) -> str:
+    _git(root, "add", "-A", "--", "sessions")
+    _git(root, "commit", "--no-verify", "-q", "-m", message)
+    return _git(root, "rev-parse", "HEAD")
+
+
+def test_deletion_on_a_draft_branch_the_canonical_is_not_on_is_found():
+    """dev-env#1734: a shard deletion committed only on an uncomposed origin/draft/<day> branch is
+    a candidate though the canonical is on main; one already on origin/main (composed) is not.
+    Compose squash-merges a draft and deletes its branch, so that is what this repo models."""
+    with tempfile.TemporaryDirectory() as d:
+        root = _journal(Path(d), shards=((12, URL_12), (13, URL_13)))
+        _git(root, "init", "-q", "-b", "main")
+        _commit(root, "open both shards")
+        # draft/2026-12-21 deleted #13's shard; compose squash-merged it into main and deleted
+        # the draft branch, so the only deletion of #13 left is main's squash commit.
+        _git(root, "checkout", "-q", "-b", "draft/2026-12-21")
+        (root / "sessions" / PROJECT / "open-prs" / "13.json").unlink()
+        _commit(root, "close #13")
+        _git(root, "checkout", "-q", "main")
+        _git(root, "merge", "-q", "--squash", "draft/2026-12-21")
+        composed = _commit(root, "compose 2026-12-21 (squash)")
+        _git(root, "branch", "-q", "-D", "draft/2026-12-21")
+        _git(root, "update-ref", "refs/remotes/origin/main", composed)
+        # draft/2026-12-22, cut from main, deleted #12's shard and is not composed yet.
+        _git(root, "checkout", "-q", "-b", "draft/2026-12-22", composed)
+        (root / "sessions" / PROJECT / "open-prs" / "12.json").unlink()
+        _git(root, "update-ref", "refs/remotes/origin/draft/2026-12-22", _commit(root, "close #12"))
+        # The canonical sits on main, where neither deletion is on HEAD's own history.
+        _git(root, "checkout", "-q", "-B", "main", composed)
+        found = mod.committed_deletion_candidates(root)
+    assert [(c["pr"], c["url"]) for c in found] == [(12, URL_12)], found
+    assert found[0]["path"] == f"sessions/{PROJECT}/open-prs/12.json", found
+    return "draft-branch deletion found from main; composed deletion not a candidate"
+
+
 def test_parse_grep_listings_reads_other_branches():
     lines = ['origin/main:sessions/x/2026-12-21_1.manifest.jsonl:1:{"prs_closed": [12, 13]}',
              'origin/draft/2026-12-22:sessions/x/a.manifest.jsonl:1:{"prs_closed": []}',
@@ -371,6 +416,7 @@ def main() -> int:
         ("negated closing mention not moved", test_negated_closing_mention_is_not_moved),
         ("failed board move left for a rerun", test_failed_board_move_is_left_for_a_rerun),
         ("deletion log keeps newest deleting commit", test_parse_deletion_log_keeps_the_newest_deleting_commit),
+        ("deletion on another draft branch found from main", test_deletion_on_a_draft_branch_the_canonical_is_not_on_is_found),
         ("grep listings from other branches parsed", test_parse_grep_listings_reads_other_branches),
         ("OPEN and CLOSED PRs not booked", test_open_and_closed_prs_are_not_booked),
         ("failed lookup reported, left for a rerun", test_failed_lookup_is_reported_and_left_for_a_rerun),

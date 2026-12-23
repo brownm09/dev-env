@@ -6,8 +6,9 @@ session (a merge queue, another session, or a chained merge), which the PostTool
 never see. On demand; `reconcile-open-prs.py` names it at session start when it finds a merge.
 
 Candidates are the open-PR shards in the journal canonical: present on disk, deleted but not yet
-committed, or deleted in a commit on the current branch that `origin/main` doesn't have yet (so a
-session that committed the hook's deletions first loses nothing). For each whose PR GitHub
+committed, or deleted in a commit that `origin/main` doesn't have yet, on the current branch or
+any `origin/draft/*` branch (so a session or routine that committed the hook's deletions first,
+on whichever day's branch, loses nothing; dev-env#1734). For each whose PR GitHub
 reports MERGED and that is not yet booked, it:
   1. writes its own manifest shard and stub for the project, with `prs_closed` set to those PRs
      (never editing another session's shard, ADR-056);
@@ -418,10 +419,20 @@ def pr_info(repo: str, pr: int) -> dict | None:
         return None
 
 
+def draft_refs(journal: Path) -> list[str]:
+    """Every `origin/draft/*` branch: the days not yet composed."""
+    return [r for r in (_git(journal, "for-each-ref", "--format=%(refname:short)",
+                             "refs/remotes/origin/draft") or []) if r]
+
+
 def committed_deletion_candidates(journal: Path) -> list[dict]:
-    """Shards deleted by commits on this branch that origin/main doesn't have."""
-    log = _git(journal, "log", "origin/main..HEAD", "--diff-filter=D", "--name-only",
-               "--format=commit:%H", "--", "sessions") or []
+    """Shards deleted by commits that origin/main doesn't have, on this branch or on any
+    origin/draft/* branch, so what is found doesn't depend on the canonical's branch (dev-env#1734).
+    Compose squash-merges a day's draft and deletes its branch, so a composed day drops out because
+    its draft ref is gone, the same assumption main()'s open days rely on; `^origin/main` drops
+    only what a draft was cut from."""
+    log = _git(journal, "log", "HEAD", *draft_refs(journal), "^origin/main", "--diff-filter=D",
+               "--name-only", "--format=commit:%H", "--", "sessions") or []
     commits = parse_deletion_log(log)
 
     def identity(path):
@@ -519,8 +530,7 @@ def main() -> int:
                   + deleted_candidates(status, lambda p: rop.committed_shard_identity(journal, p))
                   + committed_deletion_candidates(journal))
     now = datetime.now()
-    drafts = _git(journal, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/draft") or []
-    open_days = {now.strftime("%Y-%m-%d")} | {r.rsplit("/", 1)[-1] for r in drafts if r}
+    open_days = {now.strftime("%Y-%m-%d")} | {r.rsplit("/", 1)[-1] for r in draft_refs(journal)}
     report = book_merged(journal, candidates, pr_info, make_board_fn(), make_listings_fn(journal),
                          open_days, now, dry_run=args.dry_run, force=force)
 
