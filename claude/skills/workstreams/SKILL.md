@@ -209,12 +209,14 @@ its line above the table.
    PR or readout URL; a deploy, its run; a Switchyard escalation, its run's PR URL), says what is
    being decided, and offers the real options, each with a description of what it does, marking
    one "(Recommended)" only where the asker named one (a child's question: its own options and
-   descriptions, copied, any description the manager adds marked as its own; a Switchyard
-   escalation: its own options, such as retry and abandon, saying when one leads to a step the
-   user must type, such as a resume that asks for their token; a sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step this
-   machine can run, such as a deploy approval: "Run it", "Not now"; a step only the user can take
-   on another page: "Done", "Not now"). An answer to a child's question goes back to that child
-   with `SendMessage`; write the file after each answer. Ask only what is still open: an entry the
+   descriptions, copied, any description the manager adds starting "(manager's note)"; a
+   Switchyard escalation: its own options, such as retry and abandon, saying when one leads to a
+   step the user must type, such as a resume that asks for their token; a sign-off: Approve merge,
+   Request changes, Hold, as `/signoff` asks; a deploy approval: Approve, Reject, Not now, naming
+   the environment and the `gh` account it runs as; another step this machine can run: "Run it",
+   "Not now"; a step only the user can take on another page: "Done", "Not now"). An answer to a
+   child's question goes back to that child with `SendMessage`, quoting the question and the
+   option chosen; write the file after each answer. Ask only what is still open: an entry the
    user has already answered in the child's session (`get_session` no longer shows it
    `needs_input`, or the readout's Approve merge box is ticked) is dropped, not asked twice. An
    entry with nothing to choose, such as a failed session to look at, stays a list line only.
@@ -223,19 +225,23 @@ its line above the table.
    References*; dev-env#1731). A question offers choices, never a command: no command goes inside
    an `AskUserQuestion` question or option. A child's own question is never acted on by the
    manager: its answer goes back to the child, which acts. For any other wait, the manager reads
-   its state before the dialog (the escalation with `switchyard`, a deployment with
-   `gh api repos/<owner>/<repo>/actions/runs/<id>/pending_deployments`, which names the
-   environment and its id) and again just before acting (it may have been answered elsewhere,
-   approved or expired), runs the step (a `switchyard answer`, a resume, a `gh` command) and
+   its state while building the Waiting on you list (the escalation with `switchyard`, a
+   deployment with `gh api repos/<owner>/<repo>/actions/runs/<id>/pending_deployments`, which
+   names the environment, its id and whether this account may approve it), and again just before
+   acting. If that second read shows it answered elsewhere, approved or expired, it skips the step
+   and says so. Otherwise it runs the step (a `switchyard answer`, a resume, a `gh` command) and
    reports what it read back. A deploy approval `POST`s to that same path with
-   `-F "environment_ids[]=<id>" -f state=approved -f comment="Approved by <owner> via /workstreams"`
-   (`-F`, since the ids are integers), then reads the pending deployments again to confirm. When
-   the step needs a secret or other keystrokes only the user may type, start the command in the
-   user's Terminal panel (`run_in_terminal`, in the folder the stream's repo is cloned to), link
-   the tab it returns as `[<its title>](#terminal/<tab id>)`, and say in prose what to type there,
-   such as the token at a hidden prompt (nothing to choose, so no dialog). Then go on with the
-   remaining dialogs; the tab waits, listed under Waiting on you with its link until read. Read
-   the result with `read_terminal` when they say it's done or at their next turn.
+   `-F "environment_ids[]=<id>" -f state=approved` (or `state=rejected`)
+   `-f comment="<state> by <owner> via /workstreams"` (`-F`, since the ids are integers), then
+   reads the pending deployments again to confirm. When the step needs a secret or other
+   keystrokes only the user may type, start the command in the user's Terminal panel
+   (`run_in_terminal`, in the folder the escalation or `switchyard --help` names, else the
+   manager's own folder), link the tab it returns as `[<its title>](#terminal/<tab id>)`, and say
+   in prose what to type there, such as the token at a hidden prompt (nothing to choose, so no
+   dialog). Then go on with the remaining dialogs; the tab waits. After the last dialog, one
+   closing message says what ran, what was read back, and what still waits, the tab among it with
+   its link until read. Read the result with `read_terminal` when they say it's done or at their
+   next turn.
    A step that follows from an answer (a resume after "retry") runs only after that answer. Only
    a step the machine can't run (a page in another account, a phone) goes to the user, with its
    link and steps.
