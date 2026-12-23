@@ -350,8 +350,8 @@ nested under the successor.**
    Its brief, in full: "You are the `<slug>` workstream manager, taking over from
    `<this session's id>`. Run `/workstreams` from `C:/Users/brown/.claude/workstreams/<slug>.md`
    and follow Step 7's successor steps. Read the file, the brief files its rows name and the
-   hand-over note `<path>` first. Don't write the file until `<this session's id>` messages you that
-   the hand-over is done." `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's path in `background`. If the app refuses
+   hand-over note `<path>` first, then wait, writing nothing, until `<this session's id>` messages
+   you that the hand-over is done; then take the successor's first steps." `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's path in `background`. If the app refuses
    the start (an event turn, or over Remote Control), queue it as Step 6 does, say "Queued to start
    at your next message: successor manager.", and finish steps 4 to 8 when it has started.
 4. **Make the successor the manager.** `detach_session` it, so archiving this session leaves it
@@ -359,7 +359,7 @@ nested under the successor.**
    `Manager: <successor id> · Previous manager: <this session's id>` and put the successor's id
    in place of this session's throughout the brief files. Update every scheduled task whose
    prompt names this session's id to name the successor's (`update_scheduled_task`). This session
-   still writes the file through step 7; the successor first writes it in its first turn.
+   still writes the file through step 7; the successor first writes it after the "Hand-over done" message.
 5. **Classify the children:** run the sweep's steps 4 and 5 (Step 6) over this session's
    descendants. Archive the ready ones with the user's agreement (Step 6 step 5: asking to hand
    over is not agreement to archive), and ask the ones missing a stub to write it, logged as
@@ -374,8 +374,8 @@ nested under the successor.**
    it. Send each such child, with `SendMessage`: "Your coordinator is now `<successor id>`. Finish
    the step you are on (up to its next commit; a test still running is
    waited for, and a failure is not fixed: commit what you have and write the failure in the
-   note), then push your branch. Don't open a PR, though the global rule says to after a push: the
-   continuation does. Write or update your journal stub with what you hand off
+   note), then push your branch. Don't open a new PR, though the global rule says to after a
+   push: the continuation takes over your branch and any PR you have open. Write or update your journal stub with what you hand off
    (each PR, branch and queued item) and to whom (`<successor id>`), and record any merge in it.
    Write a hand-over note in the shared notes folder as `<stream>-handover-<YYYY-MM-DD>.md` (the
    stream name in lower case, spaces as hyphens),
@@ -389,8 +389,9 @@ nested under the successor.**
    row for its continuation: brief `the hand-over note from <id>` (the successor writes the full
    brief, Step 5's lines included, from the note before starting it), After `hand-over note from
    <id>`. The successor starts it when the note arrives (Step 5); a note that arrives in an event
-   turn stays queued until the user's next message (Step 6), and the successor's reports list it. A child that doesn't answer stays listed in the note under step 2, and the
-   successor asks it again.
+   turn stays queued until the user's next message (Step 6), and the successor's reports list it. Children answer the successor, not this session, so don't wait for them: a
+   child that doesn't answer stays listed in the note under step 2, and the successor asks it
+   again.
 7. **Journal.** Update this session's stub with the hand-over: the successor's id, the reason
    (the user's words, or the config change), what was archived, and what was re-homed and what
    stays. Commit and push it as the global workflow says. Then message the successor: "Hand-over
@@ -402,12 +403,13 @@ nested under the successor.**
    this session only passes any report that reaches it on to the successor, with
    `SendMessage`, and starts nothing.
 
-**The successor's first turn:**
+**The successor's first steps**, in the turn the old manager's "Hand-over done" message begins
+(until then it only reads; the file then already holds the continuation rows):
 
 1. Read the file, the brief files its rows name and the hand-over note. Write the `Config` line with the
    canonical checkout's `HEAD` (the commit this session loaded) and today's date as `checked`.
 2. Restart each background watch from the note in this session (`run_in_background`).
-3. Try every queued start whose After condition holds (Step 6.3). The app refuses starts in this first turn, because another
+3. Try every queued start whose After condition holds (Step 6.3). The app refuses starts in this turn, because another
    session's prompt began it, so expect the "Queued to start at your next message" line. The user's
    first message to this session releases them.
 4. From now on, each sweep also checks the previous manager's descendants, leaving out this
