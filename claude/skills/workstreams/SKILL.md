@@ -219,7 +219,7 @@ its line above the table.
    `switchyard answer`, a resume, a `gh` command) and reports the result; an answer to a child's
    question goes to the child with `SendMessage` instead. When the step needs a secret or other
    keystrokes only the user may type, start the command in the user's Terminal panel
-   (`run_in_terminal`), link the tab, and say in prose what to type there, such as the token at a
+   (`run_in_terminal`), link the tab as `[<its title>](#terminal/<tab id>)`, and say in prose what to type there, such as the token at a
    hidden prompt (nothing to choose, so no dialog); read the result with `read_terminal` once they
    say it's done. A step that follows from an answer (a resume after "retry") runs only after that
    answer. Only a step the machine can't run (a page in another account, a phone) goes to the user
@@ -441,10 +441,10 @@ started and archived, acting on nothing.
    the card under Waiting on you as "don't start: already running as [session]", so a click can't
    start the work twice. Write the file.
 3. **Route what waits on the user:** every session in `needs_input` or `failed`, every PR waiting
-   on their sign-off or a deploy approval, every decision a child asked for, each with its link.
-   This is the status report's Waiting on you list, and, as there, each listable decision then
-   goes to the user through `AskUserQuestion`, one at a time, and the manager runs the chosen step
-   itself (Step 4, item 2).
+   on their sign-off or a deploy approval, every Switchyard approval or escalation, every decision
+   a child asked for, each with its link. This is the status report's Waiting on you list, and, as
+   there, each listable decision then goes to the user through `AskUserQuestion`, one at a time,
+   and the manager runs the chosen step itself (Step 4, item 2). With `--dry-run`, list them only.
 4. **Find what can be archived:** check each descendant against the six archive criteria the way
    `/housekeeping` Step 1 does (`claude/skills/housekeeping/SKILL.md`: its script, then the
    transcript, and its audit record format in Step 1.7), with `list_sessions {"limit":
