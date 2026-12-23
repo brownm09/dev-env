@@ -290,15 +290,18 @@ started and archived, acting on nothing.
    This is the status report's Waiting on you list.
 4. **Find what can be archived:** check each descendant against the six archive criteria the way
    `/housekeeping` Step 1 does (`claude/skills/housekeeping/SKILL.md`: its script, then the
-   transcript, and its audit record format in Step 1.7), with `list_sessions {"linked": true,
-   "limit": 500}`, saved to a scratch file, as the list for `py -3
-   C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <file>` and
-   `--descendants-of <this session's id>`, which checks only this session's descendants, run again
-   while the file names a previous manager other than this session (the successor's case) with `--descendants-of <Previous manager>
-   --exclude-subtree <this session's id>` and once with `--session <Previous manager>` for that
-   session itself (Step 7, the successor's step 4). Name each unmet
+   transcript, and its audit record format in Step 1.7), with `list_sessions {"limit":
+   500}` (the full list: a previous manager's sessions aren't in this session's linked list),
+   saved to a scratch file, as the list for `py -3
+   C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <file>
+   --descendants-of <this session's id>`, which checks only this session's descendants. For each
+   previous manager on the file's line that is neither this session nor marked `(archived)` (the
+   successor's case, Step 7's successor step 4), run it again with `--session <it>
+   --descendants-of <it> --exclude-subtree <this session's id>`, which checks it and its tree in
+   one run. Name each unmet
    criterion for the others. The top session is never offered. A descendant that hasn't written or updated its stub
-   since its last merge is asked to, without asking the user first (global `CLAUDE.md`; not on `--dry-run`).
+   since its last merge is asked to, without asking the user first (global `CLAUDE.md`; not on
+   `--dry-run`), and the request is logged when sent, as `/housekeeping` Step 1.4 says.
 5. **Archive with the user's agreement:** if the user's own words in this session asked to archive
    finished descendants, that is the agreement: quote them and archive the eligible ones. Otherwise
    ask once, one multi-select `AskUserQuestion` listing the eligible sessions, not one question each.
@@ -327,7 +330,9 @@ nested under the successor.**
   is a trigger. A commit that touches only `claude/CLAUDE.md` is one only when its diff
   (`git -C C:/Users/brown/Git/dev-env show <sha> -- claude/CLAUDE.md`) changes the rules on
   coordinating sessions, tiles and hand-overs, archiving, or the journal; note any other in the
-  Log and don't hand over for it. On a trigger, hand over, quoting the commit lines as the reason.
+  Log and don't hand over for it. On a trigger, put "Hand-over due: <commit lines>" at the top
+  of the status report and hand over once the user agrees, so the successor's start runs in a
+  turn the user began.
   A missing `Config` line, or a fetch that fails or times out, is never a trigger: skip the
   `git log`, leave `checked` as it is, say so above the table, and check again at the next refresh.
 
@@ -360,14 +365,15 @@ nested under the successor.**
    at your next message: successor manager.", and finish steps 4 to 8 when it has started.
 4. **Make the successor the manager.** `detach_session` it, so archiving this session leaves it
    alone. Pin it and unpin this session (`set_pinned`). In the file's header line, keeping its
-   other fields, write `Manager: <successor id> · Previous manager: <this session's id>` and put the successor's id
+   other fields, write `Manager: <successor id>` and add this session's id to the end of
+   `Previous manager:` (a comma-separated list, `none` replaced) and put the successor's id
    in place of this session's throughout the brief files. Update every scheduled task whose
    prompt names this session's id to name the successor's (`update_scheduled_task`). This session
    still writes the file through step 7; the successor first writes it after the "Hand-over done" message.
 5. **Classify the children:** run the sweep's steps 4 and 5 (Step 6) over this session's
-   descendants. Archive the ready ones with the user's agreement (Step 6 step 5: asking to hand
+   descendants. Archive the ready ones with the user's agreement (the sweep's step 5: asking to hand
    over is not agreement to archive), and ask the ones missing a stub to write it, logged as
-   `stub-requested` like the sweep's. Each child that isn't ready falls in one of two groups:
+   logged when sent, like the sweep's. Each child that isn't ready falls in one of two groups:
    - **It still has work** (a PR open, a pushed or unpushed branch with no PR, a queued item it
      carries on to, an unstarted card, or still running): it is re-homed in step 6.
    - **Only bookkeeping is left** (its stub, a deploy of a merged PR): it stays where it is, is
@@ -384,15 +390,14 @@ nested under the successor.**
    note), then push your branch. Don't open a new PR, though the global rule says to after a
    push: the continuation takes over your branch and any PR you have open. Write or update your journal stub with what you hand off
    (each PR, branch and queued item) and to whom (`<successor id>`), and record any merge in it.
-   Write a hand-over note in the shared notes folder as `<stream>-handover-<YYYY-MM-DD>.md` (the
+   Write a hand-over note in the shared notes folder as `<stream>-handover-<YYYY-MM-DD-HHMM>.md` (the
    stream name in lower case, spaces as hyphens),
    message `<successor id>` with its path, and stop." (`SendMessage` and `send_message` reach a
    session the same way.) Log a `handed-off` line for each such child
    (and for this session's own Queue items) with `housekeeping.py audit`: one record, `run`
-   `handover-<YYYY-MM-DD-HHMM>`, `source` `handover`, `agreement` the owner's hand-over request
-   quoted and dated (or the config check's commit), holding these lines and the `kept` and
-   `stub-requested` lines of step 5 (any archive in step 5 has its own records, as Step 1.7
-   says). Each `handed-off` line has `successor` the successor's id
+   `handover-<YYYY-MM-DD-HHMM>-<slug>`, `source` `handover`, `agreement` the owner's hand-over request
+   (or their agreement to a config-check hand-over) quoted and dated, holding these lines and the `kept` lines of step 5 (its stub requests were logged when
+   sent, and any archive in step 5 has its own records, as Step 1.7 says). Each `handed-off` line has `successor` the successor's id
    and `items` each PR's full URL, branch (`branch: <name>`) and queued item (`queue: <title>`)
    it hands off (`/housekeeping` Step 1.7). That line, the child's stub line and the successor
    taking the PR over let the child be archived before the PR merges (archive criterion 1). Set
@@ -427,8 +432,8 @@ nested under the successor.**
    session's prompt began it, so expect the "Queued to start at your next message" line. The user's
    first message to this session releases them.
 4. From now on, each sweep also checks the previous manager's descendants, leaving out this
-   session's own tree, and the previous manager itself (Step 6 step 4 gives the commands). Once
+   session's own tree, and the previous manager itself (the sweep's step 4 gives the commands). Once
    every descendant of the previous manager is ready, offer the previous manager itself for
-   archiving in the same multi-select, if its own check is ready too. When it is archived, write `Previous manager: <id> (archived)`:
+   archiving in the same multi-select, if its own check is ready too. When it is archived, mark its id `(archived)` on the `Previous manager:` line:
    the nightly sweep still traces standing requests through it, but no longer checks its tree.
 5. Report in the Step 4 shape.

@@ -45,7 +45,11 @@ The scripts are at `C:/Users/brown/.claude/scripts/`; scratch files go in
    its path. Copy that file to `archive-sweep-<date>-list.json` in scratch. If it
    holds exactly 500 sessions, run it again with a higher `limit`.
 2. `git -C C:/Users/brown/Git/engineering-journal fetch --tags origin`, so composed stubs are
-   reachable.
+   reachable, and `git -C C:/Users/brown/Git/dev-env fetch origin main`. Read `/housekeeping`'s
+   Step 1 and `docs/REFERENCE.md#detail-session-archive` from `origin/main` (`git -C
+   C:/Users/brown/Git/dev-env show origin/main:<path>`), the same commit as this routine's text.
+   The script runs from the canonical checkout: when its `HEAD` differs from `origin/main`, say
+   so, with both commits, in each manager message.
 
 ## Step 2 — For each workstream file
 
@@ -53,22 +57,30 @@ The workstream files are the `C:/Users/brown/.claude/workstreams/*.md` files who
 `Manager:` line; skip every other file there (briefs files, notes). For each one, read its header
 and its `Standing requests` list:
 
-- **Manager:** the `Manager:` id. **Previous manager:** the `Previous manager:` id (without any `(archived)` mark), if not `none`.
+- **Manager:** the `Manager:` id. **Previous managers:** every id on the `Previous manager:`
+  line (comma-separated, newest last), each noted as `(archived)` or not, if not `none`.
 - **Agreement:** a standing request in the form `<date> (owner message <event uuid>): "<words>"`
   in which the owner asks for finished sessions to be archived. **Trace it** before using it:
-  `list_events` on the Manager, or else on the Previous manager (archived or not), must
-  show that event as a message the owner typed, not one from a tool, a hook or another session,
-  and it must contain the quoted words. Copy the line verbatim; any condition it adds must also
-  hold for a session to be archived. A line with no event uuid, or one you can't trace, is **no
+  `list_events` on the Manager, or else on a Previous manager (archived or not), must show that
+  event, dated `<date>`, as a user turn the owner typed: not a tool result, a hook's text, or a
+  message another session sent (the transcript shows those wrapped as a cross-session or
+  side-session message). Then judge the **whole message**, not the quote: it must ask for
+  finished sessions to be archived on future runs without asking first. A one-time agreement
+  ("archive these three"), a negation ("never archive without asking me") or a question is no
+  agreement, whatever words it contains. Copy the line verbatim; any condition the message adds
+  must also hold for a session to be archived. A line with no event uuid, or one you can't trace, is **no
   agreement**, and the report says why. With no agreement this run still checks, asks for stubs
   and reports, but archives nothing for that manager.
 
 ## Step 3 — Check the descendants
 
 1. Run `py -3 C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <copy>
-   --descendants-of <Manager>`. When there is a previous manager, run it again with
-   `--descendants-of <Previous manager> --exclude-subtree <Manager>`, and once more with
-   `--session <Previous manager>` for that session itself, unless the line marks it `(archived)`.
+   --descendants-of <Manager>`. For each previous manager not marked `(archived)`, run it again
+   with `--session <it> --descendants-of <it> --exclude-subtree <Manager>`, adding an
+   `--exclude-subtree` for each other manager on the line: that checks the previous manager and
+   its tree in one run. A previous manager marked `(archived)` gets no run. An exit of 2 (an id
+   missing from the list, an unreadable file) goes in the manager message; archive nothing for
+   that manager.
 2. For each `check-transcript` session, settle every `null` criterion from its events exactly as
    `/housekeeping` Step 1.3 says (`C:/Users/brown/Git/dev-env/claude/skills/housekeeping/SKILL.md`).
    Record for each criterion its evidence: a PR URL and state, a stub path, a Deploy run URL, or
@@ -78,7 +90,8 @@ and its `Standing requests` list:
    - **ready:** all eight entries (`busy`, `unpushed` and the six criteria) are `met: true` (for
      `busy`, that means it is not busy), and
      the agreement's own conditions hold. A criterion 1 left `null` by a `handed_off` PR is met
-     only when Step 3.2 confirms the successor holds it;
+     only when Step 3.2 confirms both of `/housekeeping` Step 1.3's checks (the successor or a
+     continuation names the PR as its work, and the stub line is the handing-off session's own);
    - **stub only:** criterion 5 is the only one not met;
    - **kept:** everything else, with each unmet or unconfirmed criterion and its reason.
 4. Move from ready to kept, with the reason, any session that is pinned, `working` or

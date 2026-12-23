@@ -57,13 +57,17 @@ for one manager's family.
    - **busy:** with no state reported, the session's last event shows whether it is still working.
    - **1, again:** a `gh pr create` URL the script did not list (sessions often push a branch other
      than their worktree's). Look it up; an open one fails criterion 1. Name any PR closed without
-     merging in the table: its work never landed. When the script couldn't look PRs up at all
+     merging in the table: its work never landed, so it stays unmet unless the transcript shows the
+     work was dropped on purpose. When the script couldn't look PRs up at all
      (no repo, no branch), the transcript's `gh pr create` URLs are the whole check. For each
-     `handed_off` PR, confirm the successor holds it: a commit on the PR's branch after the
-     hand-over (`gh api repos/<owner>/<name>/pulls/<N>/commits`), or the events of the successor or a
-     continuation it started naming the PR as its work. Otherwise it is open and fails criterion 1.
-   - **unpushed:** when it is `null`, the script couldn't read the worktree's branches; run
-     `git -C <cwd> log --branches --not --remotes --oneline` and treat any output as unmet.
+     `handed_off` PR, confirm two things, each from a session other than the one handing off:
+     the events of the successor, or of a continuation it started, name the PR as its work (the
+     child's own last commit proves nothing, since it commits just before handing off); and the
+     stub line the script found is the handing-off session's own `Write` or `Edit`, as in 5,
+     again. Otherwise it is open and fails criterion 1.
+   - **unpushed:** when it is `null`, the script couldn't fetch or read the worktree's branches:
+     unmet, "could not confirm". Never substitute a check of every local branch, which other
+     sessions' branches would fail.
    - **2:** the project's deploy pipeline (lifting-logbook's `Deploy` workflow, as the detail
      section shows) ran `deploy-production` successfully for a commit containing the merge. No
      pipeline: met, and say so.
@@ -82,7 +86,9 @@ for one manager's family.
    what it says: a summary that names no follow-ups and proposes no cards meets 3 and 4. Events
    that never reach a closing summary settle nothing.
 4. **Ask for missing stubs:** a session failing only criterion 5 is asked with `send_message` to
-   update its stub after its last merge (global rule; no user approval needed). Skip on `--dry-run`.
+   update its stub after its last merge (global rule; no user approval needed). Log each request
+   right away as a record of `stub-requested` entries (step 7's format), whether or not anything is
+   archived later, so the nightly routine's limit of three requests counts it. Skip on `--dry-run`.
 5. **Report:** one numbered table, ready sessions first:
 
    | # | Session | Repo / PRs | Unmet criteria | Verdict |
@@ -98,12 +104,14 @@ for one manager's family.
    archive is traceable in the audit log `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`
    ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). **This is the one definition
    of the audit record**; `/workstreams` and the nightly `workstreams-archive-sweep` routine use it
-   with their own `source` (`sweep`, `handover`, `nightly`):
+   with their own `source` and `run` name: `housekeeping-<YYYY-MM-DD-HHMM>`,
+   `sweep-<YYYY-MM-DD-HHMM>-<slug>` (`/workstreams sweep`), `handover-<YYYY-MM-DD-HHMM>-<slug>`
+   (`/workstreams handover`) and `nightly-<YYYY-MM-DD>-<slug>` (the routine):
    - **Plan record**, written to a scratch file before the first call: `{"run":
-     "housekeeping-<YYYY-MM-DD-HHMM>", "source": "housekeeping", "actor": "<this session's id>",
+     "<run name>", "source": "housekeeping", "actor": "<this session's id>",
      "agreement": "<the user's tick, or their quoted words, with the date>", "sessions": [...]}`.
      Give each checked session an entry with `sessionId`, `title`, `action` (`will-archive` for a
-     ticked one, `kept` for the rest, `stub-requested` for step 4's), `criteria` (each criterion's
+     ticked one, `kept` for the rest; step 4's requests are already logged), `criteria` (each criterion's
      `met`, `why` and the evidence you settled it on: PR URL, stub path, Deploy run URL, or the
      closing summary's event uuid), and `detail` (why it was kept).
    - **Hand-over record** (`/workstreams` Step 7): one entry per session handing work to a

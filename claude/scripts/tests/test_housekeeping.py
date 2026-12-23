@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -98,7 +99,7 @@ class SessionsTest(unittest.TestCase):
         self.assertIn("#8", r["criteria"]["1_prs_merged"]["why"])
         self.assertEqual(r["verdict"], "not-ready")
 
-    def handoff(self, items=("#8",)):
+    def handoff(self, items=("https://github.com/o/r/pull/8",)):
         return {"s1": [{"action": "handed-off", "sessionId": "s1", "successor": "local_next",
                         "items": list(items), "ts": "2026-12-23T01:00:00-08:00"}]}
 
@@ -115,8 +116,27 @@ class SessionsTest(unittest.TestCase):
         self.assertIn("no stub line", r["criteria"]["1_prs_merged"]["why"])
 
     def test_handoff_of_another_pr_does_not_count(self):
-        r = self.assess(self.session(), prs=[open_pr(8)], stubs=["s.stub.md"], handoffs=self.handoff(("#80",)))
+        r = self.assess(self.session(), prs=[open_pr(8)], stubs=["s.stub.md"],
+                        handoffs=self.handoff(("https://github.com/o/r/pull/80", "https://github.com/x/y/pull/8",
+                                               "#8", "queue: follow-up for #8")))
         self.assertFalse(r["criteria"]["1_prs_merged"]["met"])
+
+    def test_closed_unmerged_pr_is_left_to_a_person(self):
+        closed = {"number": 9, "state": "closed", "merged_at": None, "url": "u/9"}
+        c1 = self.assess(self.session(), prs=[merged_pr(), closed], stubs=["s.stub.md"])["criteria"]["1_prs_merged"]
+        self.assertIsNone(c1["met"])
+        self.assertIn("closed without merging: #9", c1["why"])
+
+    def test_malformed_handed_off_lines_are_skipped(self):
+        log = self.root / "audit.jsonl"
+        good = {"action": "handed-off", "sessionId": "s1", "successor": "n", "items": ["x"], "ts": "2026-12-23T01:00:00Z"}
+        bad = [dict(good, ts=None), {k: v for k, v in good.items() if k != "ts"}, dict(good, ts="soon"),
+               dict(good, items="x"), dict(good, items=[1])]
+        log.write_text("".join(json.dumps(x) + "\n" for x in bad + [good]) + "not json\n", encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            got = hk.load_handoffs(log)
+        self.assertEqual(got, {"s1": [good]})
+        self.assertEqual(err.getvalue().count("skipped a malformed"), 5)
 
     def test_no_stub_after_merge_fails_criterion_5(self):
         r = self.assess(self.session(), prs=[merged_pr()], stubs=[])
@@ -200,6 +220,34 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(ids("--session", "old"), ["old"])
         self.assertEqual(ids("--descendants-of", "old", "--exclude-subtree", "new"), ["c1"])
         self.assertEqual(ids("--descendants-of", "old"), ["c1", "new", "n1"])
+        self.assertEqual(ids("--session", "old", "--descendants-of", "old", "--exclude-subtree", "new"), ["old", "c1"])
+        # The excluded tree is not one of the previous manager's children either.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            hk.main(["sessions", "--list-file", str(f), "--journal", str(self.root), "--session", "old",
+                     "--exclude-subtree", "new"])
+        self.assertNotIn('"new"', json.dumps(json.loads(out.getvalue())[0]["criteria"]["6_children"]))
+
+    def test_detached_session_is_not_a_child(self):
+        out_cwd = str(self.root / "scratch")
+        sessions = [self.session("old", cwd=out_cwd, branch=None),
+                    self.session("new", cwd=out_cwd, branch=None, startedBy="old", detached=True)]
+        f = self.root / "list.json"
+        f.write_text(json.dumps(sessions), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            hk.main(["sessions", "--list-file", str(f), "--journal", str(self.root), "--descendants-of", "old"])
+        self.assertEqual(json.loads(out.getvalue()), [])
+
+    def test_an_id_missing_from_the_list_is_an_error(self):
+        f = self.root / "list.json"
+        f.write_text(json.dumps([self.session("a")]), encoding="utf-8")
+        for argv in (["--session", "gone"], ["--descendants-of", "gone"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc = hk.main(["sessions", "--list-file", str(f), "--journal", str(self.root), *argv])
+            self.assertEqual(rc, 2)
+            self.assertIn("not in the list file: gone", err.getvalue())
 
     def test_list_file_forms(self):
         good = [self.session()]
@@ -426,6 +474,10 @@ class UnpushedTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.clone = make_repo(Path(self.tmp.name) / "r")
         sh(self.clone, "update-ref", "refs/remotes/origin/main", "main")
+        # The origin URL is a GitHub one these tests can't reach; FetchTest covers the real fetch.
+        patcher = mock.patch.object(hk, "fetch_remotes", lambda cwd, common: True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.wt = self.clone / ".claude" / "worktrees" / "x"
         sh(self.clone, "worktree", "add", "-q", "-b", "claude/x", str(self.wt), "main")
 
@@ -467,9 +519,68 @@ class UnpushedTest(unittest.TestCase):
         self.commit("later.txt")  # work after the merge is on no remote and in no PR
         self.assertFalse(self.unpushed(prs=[pr])["met"])
 
-    def test_main_checkout_is_never_blocked(self):
-        sh(self.clone, "commit", "-q", "--allow-empty", "-m", "local")
+    def test_main_checkout_checks_only_its_current_branch(self):
         self.assertEqual(hk.unpushed_commits(str(self.clone), "o/r", lambda *a: []), [])
+        sh(self.clone, "commit", "-q", "--allow-empty", "-m", "local")
+        self.assertEqual(hk.unpushed_commits(str(self.clone), "o/r", lambda *a: []),
+                         ["main: 1 commit(s) on no remote"])
+        self.commit()  # the worktree's branch is not the main checkout's concern
+        self.assertEqual(len(hk.unpushed_commits(str(self.clone), "o/r", lambda *a: [])), 1)
+
+    def test_branch_only_passed_through_does_not_block(self):
+        sh(self.clone, "branch", "claude/z", "main")
+        sh(self.wt, "checkout", "-q", "claude/z")
+        sh(self.wt, "checkout", "-q", "claude/x")
+        other = Path(self.tmp.name) / "other"
+        sh(self.clone, "worktree", "add", "-q", str(other), "claude/z")
+        sh(other, "commit", "-q", "--allow-empty", "-m", "theirs")
+        self.assertTrue(self.unpushed()["met"])
+
+    def test_detached_head_commit_blocks(self):
+        sh(self.wt, "checkout", "-q", "--detach")
+        sh(self.wt, "commit", "-q", "--allow-empty", "-m", "detached")
+        c = self.unpushed()
+        self.assertFalse(c["met"])
+        self.assertIn("HEAD: 1 commit", c["why"])
+
+    def test_pr_lookup_failure_is_unconfirmed(self):
+        self.commit()
+
+        def fail(*a):
+            raise RuntimeError("rate limited")
+        self.assertIsNone(hk.unpushed_commits(str(self.wt), "o/r", fail))
+
+
+class FetchTest(unittest.TestCase):
+    """Remote-tracking refs are refreshed first: a deleted remote branch is no remote copy."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.remote = root / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.remote)], check=True)
+        self.clone = make_repo(root / "r")
+        sh(self.clone, "remote", "set-url", "origin", str(self.remote))
+        sh(self.clone, "push", "-q", "origin", "main")
+        sh(self.clone, "checkout", "-q", "-b", "claude/x")
+        sh(self.clone, "commit", "-q", "--allow-empty", "-m", "work")
+        sh(self.clone, "push", "-q", "origin", "claude/x")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_deleted_remote_branch_blocks_after_prune(self):
+        hk._FETCHED.clear()
+        self.assertEqual(hk.unpushed_commits(str(self.clone), None, lambda *a: []), [])
+        subprocess.run(["git", "-C", str(self.remote), "branch", "-q", "-D", "claude/x"], check=True)
+        hk._FETCHED.clear()
+        self.assertEqual(hk.unpushed_commits(str(self.clone), None, lambda *a: []),
+                         ["claude/x: 1 commit(s) on no remote"])
+
+    def test_failed_fetch_is_unconfirmed(self):
+        hk._FETCHED.clear()
+        sh(self.clone, "remote", "set-url", "origin", str(Path(self.tmp.name) / "missing.git"))
+        self.assertIsNone(hk.unpushed_commits(str(self.clone), None, lambda *a: []))
 
 
 class AuditLogTest(unittest.TestCase):
@@ -562,16 +673,42 @@ class AuditLogTest(unittest.TestCase):
         self.assertIsNone(line["all_met"])
         self.assertEqual(line["warnings"], [])
 
-    def test_held_lock_blocks_and_stale_lock_is_taken_over(self):
+    def test_held_lock_blocks_and_times_out(self):
         self.log.parent.mkdir(parents=True)
-        lock = self.log.with_name(self.log.name + ".lock")
-        lock.write_text("", encoding="utf-8")
-        old = time.time() - 600
-        os.utime(lock, (old, old))
+        with hk._audit_lock(self.log), mock.patch.object(hk._audit_lock, "WAIT", 0.5):
+            rc, err = self.run_audit(self.record([{"sessionId": "local_a", "action": "archived"}]))
+        self.assertEqual(rc, 2)
+        self.assertIn("locked", err)
+        self.assertFalse(self.log.exists())
+
+    def test_lock_file_left_by_a_dead_writer_does_not_block(self):
+        self.log.parent.mkdir(parents=True)
+        self.log.with_name(self.log.name + ".lock").write_text("", encoding="utf-8")
         rc, _ = self.run_audit(self.record([{"sessionId": "local_a", "action": "archived"}]))
         self.assertEqual(rc, 0)
-        self.assertFalse(lock.exists())
         self.assertEqual(len(self.read_log()), 1)
+
+    def test_wrong_types_exit_2(self):
+        for record in (dict(self.record([]), source=["nightly"]), dict(self.record([]), run={"a": 1}),
+                       self.record([{"sessionId": "local_a", "action": ["archived"]}]),
+                       self.record([{"sessionId": ["local_a"], "action": "archived"}])):
+            rc, _ = self.run_audit(record)
+            self.assertEqual(rc, 2, record)
+
+    def test_history_and_handoffs_survive_rotation(self):
+        self.run_audit(self.record([{"sessionId": "local_a", "action": "handed-off", "successor": "local_b",
+                                     "items": ["https://github.com/o/r/pull/8"]}]))
+        self.log.write_text(self.log.read_text(encoding="utf-8") + "x" * (hk.AUDIT_ROTATE_BYTES + 1),
+                            encoding="utf-8")
+        self.run_audit(self.record([{"sessionId": "local_a", "action": "archived"}]))
+        self.assertEqual(len(list(self.log.parent.glob("archive-audit-*.jsonl"))), 1)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertIn("local_a", hk.load_handoffs(self.log))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            hk.main(["audit-history", "--session", "local_a", "--log", str(self.log)])
+        actions = json.loads(out.getvalue())["actions"]
+        self.assertEqual((actions["handed-off"]["count"], actions["archived"]["count"]), (1, 1))
 
     def test_large_log_is_rotated(self):
         self.log.parent.mkdir(parents=True)
