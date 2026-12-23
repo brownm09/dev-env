@@ -70,13 +70,13 @@ class SessionsTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def assess(self, s, sessions=(), prs=(), stubs=()):
+    def assess(self, s, sessions=(), prs=(), stubs=(), handoffs=None):
         by_parent = {}
         for c in sessions:
             by_parent.setdefault(c["startedBy"], []).append(c)
         return hk.assess_session(s, by_parent, journal="j",
                                  prs_for=lambda slug, b, n: list(prs),
-                                 journal_stubs=lambda j, p, n, t: list(stubs))
+                                 journal_stubs=lambda j, p, n, t: list(stubs), handoffs=handoffs)
 
     def session(self, sid="s1", **kw):
         base = {"sessionId": sid, "title": sid, "cwd": self.cwd, "branch": "claude/x", "state": "idle"}
@@ -97,6 +97,26 @@ class SessionsTest(unittest.TestCase):
         self.assertFalse(r["criteria"]["1_prs_merged"]["met"])
         self.assertIn("#8", r["criteria"]["1_prs_merged"]["why"])
         self.assertEqual(r["verdict"], "not-ready")
+
+    def handoff(self, items=("#8",)):
+        return {"s1": [{"action": "handed-off", "sessionId": "s1", "successor": "local_next",
+                        "items": list(items), "ts": "2026-12-23T01:00:00-08:00"}]}
+
+    def test_handed_off_pr_with_stub_leaves_criterion_1_to_the_transcript(self):
+        r = self.assess(self.session(), prs=[open_pr()], stubs=["sessions/r/a.stub.md"], handoffs=self.handoff())
+        c1 = r["criteria"]["1_prs_merged"]
+        self.assertIsNone(c1["met"])
+        self.assertIn("local_next", c1["why"])
+        self.assertEqual(r["verdict"], "check-transcript")
+
+    def test_handed_off_pr_without_a_later_stub_line_still_fails(self):
+        r = self.assess(self.session(), prs=[open_pr()], stubs=(), handoffs=self.handoff())
+        self.assertFalse(r["criteria"]["1_prs_merged"]["met"])
+        self.assertIn("no stub line", r["criteria"]["1_prs_merged"]["why"])
+
+    def test_handoff_of_another_pr_does_not_count(self):
+        r = self.assess(self.session(), prs=[open_pr(8)], stubs=["s.stub.md"], handoffs=self.handoff(("#80",)))
+        self.assertFalse(r["criteria"]["1_prs_merged"]["met"])
 
     def test_no_stub_after_merge_fails_criterion_5(self):
         r = self.assess(self.session(), prs=[merged_pr()], stubs=[])
@@ -399,6 +419,59 @@ def met_all() -> dict:
     return {k: {"met": True, "why": "ok"} for k in hk.ALL_CRITERIA}
 
 
+class UnpushedTest(unittest.TestCase):
+    """Archiving deletes a clean worktree, so commits on no remote block it (dev-env#1735)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.clone = make_repo(Path(self.tmp.name) / "r")
+        sh(self.clone, "update-ref", "refs/remotes/origin/main", "main")
+        self.wt = self.clone / ".claude" / "worktrees" / "x"
+        sh(self.clone, "worktree", "add", "-q", "-b", "claude/x", str(self.wt), "main")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def commit(self, name="n.txt"):
+        (self.wt / name).write_text(name, encoding="utf-8")
+        sh(self.wt, "add", name)
+        sh(self.wt, "commit", "-q", "-m", name)
+        return subprocess.run(["git", "-C", str(self.wt), "rev-parse", "HEAD"], capture_output=True,
+                              text=True, check=True).stdout.strip()
+
+    def unpushed(self, prs=()):
+        s = {"sessionId": "s1", "title": "s1", "cwd": str(self.wt), "branch": "claude/x", "state": "idle"}
+        return hk.assess_session(s, {}, journal="j", prs_for=lambda slug, b, n: list(prs),
+                                 journal_stubs=lambda j, p, n, t: [])["criteria"]["unpushed"]
+
+    def test_local_only_commit_blocks_and_a_push_clears_it(self):
+        self.assertTrue(self.unpushed()["met"])
+        self.commit()
+        c = self.unpushed()
+        self.assertFalse(c["met"])
+        self.assertIn("claude/x: 1 commit", c["why"])
+        sh(self.wt, "update-ref", "refs/remotes/origin/claude/x", "HEAD")
+        self.assertTrue(self.unpushed()["met"])
+
+    def test_branch_left_behind_in_the_reflog_still_blocks(self):
+        self.commit()
+        sh(self.wt, "checkout", "-q", "-b", "claude/y", "main")
+        c = self.unpushed()
+        self.assertFalse(c["met"])
+        self.assertIn("claude/x", c["why"])
+
+    def test_squash_merged_branch_is_safe(self):
+        sha = self.commit()
+        pr = dict(merged_pr(), head_sha=sha)
+        self.assertTrue(self.unpushed(prs=[pr])["met"])
+        self.commit("later.txt")  # work after the merge is on no remote and in no PR
+        self.assertFalse(self.unpushed(prs=[pr])["met"])
+
+    def test_main_checkout_is_never_blocked(self):
+        sh(self.clone, "commit", "-q", "--allow-empty", "-m", "local")
+        self.assertEqual(hk.unpushed_commits(str(self.clone), "o/r", lambda *a: []), [])
+
+
 class AuditLogTest(unittest.TestCase):
     """The archive audit log (dev-env#1735): one appended line per session, never a refusal to log."""
 
@@ -506,6 +579,16 @@ class AuditLogTest(unittest.TestCase):
         self.run_audit(self.record([{"sessionId": "local_a", "action": "archived"}]))
         self.assertEqual(len(self.read_log()), 1)
         self.assertEqual(len(list(self.log.parent.glob("archive-audit-*.jsonl"))), 1)
+
+    def test_handed_off_line_needs_successor_and_items(self):
+        rc, _ = self.run_audit(self.record([{"sessionId": "local_a", "action": "handed-off", "items": ["#8"]}]))
+        self.assertEqual(rc, 2)
+        rc, _ = self.run_audit(self.record([{"sessionId": "local_a", "action": "handed-off",
+                                             "successor": "local_b", "items": ["#8", "queue: macrocycle"]}]))
+        self.assertEqual(rc, 0)
+        [line] = self.read_log()
+        self.assertEqual((line["successor"], line["items"]), ("local_b", ["#8", "queue: macrocycle"]))
+        self.assertEqual(hk.load_handoffs(self.log)["local_a"][0]["successor"], "local_b")
 
     def test_audit_history_counts_actions_for_one_session(self):
         crit = met_all()

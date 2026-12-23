@@ -26,10 +26,11 @@ go in `C:/Users/brown/.claude/scratch/`, named with this session's worktree name
 ## Step 1 — Sessions
 
 The six criteria are in the global `CLAUDE.md` (*Session Summaries & Tile Tracking*): (1) every
-PR merged, (2) deployed where the project deploys, (3) every follow-up has an issue, (4) every
+PR merged or held by a named successor, (2) deployed where the project deploys, (3) every follow-up has an issue, (4) every
 follow-up card started or handed off, (5) its own stub updated after its last merge, (6) every
-child session meets the same six. `/workstreams sweep` Step 4 uses this same check for one
-manager's family.
+child session meets the same six. Besides them, **a session with commits on no remote is never
+archived**: archiving deletes a clean worktree. `/workstreams sweep` Step 4 uses this same check
+for one manager's family.
 
 1. **List:** `list_sessions` with `limit: 500`. The result is usually too big to return inline;
    it is saved to a file, whose path the tool prints. Copy that file to the scratch directory. If
@@ -44,6 +45,10 @@ manager's family.
    transcript check, with the child ids in `children`. The verdict is `not-ready` (a checked
    criterion failed) or `check-transcript`. A met `5_journaled` lists candidate `stubs`: stubs
    with a line naming the PR added after the merge, not yet known to be this session's.
+   `unpushed` is `false` while the session's worktree has commits on no remote and in no merged
+   PR, naming each branch; the fix is to push it or delete it on purpose, never to archive. An
+   open PR the audit log shows `handed-off` to a successor, with a later stub line naming it,
+   leaves `1_prs_merged` `null` with the PR and successor in `handed_off`.
 3. **Transcript, for each `check-transcript` session only:** `list_events` on the session. It
    returns the most recent messages last, 40 by default: raise `limit`, or page back with
    `before_uuid`, until you reach its last `gh pr create` and its closing summary. How to check
@@ -53,12 +58,18 @@ manager's family.
    - **1, again:** a `gh pr create` URL the script did not list (sessions often push a branch other
      than their worktree's). Look it up; an open one fails criterion 1. Name any PR closed without
      merging in the table: its work never landed. When the script couldn't look PRs up at all
-     (no repo, no branch), the transcript's `gh pr create` URLs are the whole check.
+     (no repo, no branch), the transcript's `gh pr create` URLs are the whole check. For each
+     `handed_off` PR, confirm the successor holds it: a commit on the PR's branch after the
+     hand-over (`gh api repos/<owner>/<name>/pulls/<N>/commits`), or the successor's events naming
+     the PR as its work. Otherwise it is open and fails criterion 1.
+   - **unpushed:** when it is `null`, the script couldn't read the worktree's branches; run
+     `git -C <cwd> log --branches --not --remotes --oneline` and treat any output as unmet.
    - **2:** the project's deploy pipeline (lifting-logbook's `Deploy` workflow, as the detail
      section shows) ran `deploy-production` successfully for a commit containing the merge. No
      pipeline: met, and say so.
    - **3 and 4:** each follow-up the session named has an issue URL, and each card it proposed was
-     started (`list_sessions` shows the session) or handed off. A follow-up with no issue, or a
+     started (`list_sessions` shows the session) or handed off (a queued item counts when a
+     `handed-off` audit line names it and it sits in a manager's Queue or Not started). A follow-up with no issue, or a
      card nobody started: unmet.
    - **5, again:** one of the candidate stubs is this session's: its own `Write` or `Edit` of that
      `.stub.md` after the merge, recording the merge. Someone else's stub doesn't count, nor does
@@ -95,6 +106,9 @@ manager's family.
      ticked one, `kept` for the rest, `stub-requested` for step 4's), `criteria` (each criterion's
      `met`, `why` and the evidence you settled it on: PR URL, stub path, Deploy run URL, or the
      closing summary's event uuid), and `detail` (why it was kept).
+   - **Hand-over record** (`/workstreams` Step 7): one entry per session handing work to a
+     successor, `action` `handed-off`, with `successor` (the successor's id) and `items`, a list
+     naming each PR as `#<N>` and each queued item as `queue: <title>`. It needs no `criteria`.
    - **Results record**, written after the calls: the **same** `run`, `source`, `actor` and
      `agreement`, and one entry per call with `action` `archived` or `archive-refused` and the
      call's result text as `detail`. Add an `archived` entry for each side session the result says

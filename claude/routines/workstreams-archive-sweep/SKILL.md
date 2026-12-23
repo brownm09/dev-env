@@ -41,7 +41,8 @@ The scripts are at `C:/Users/brown/.claude/scripts/`; scratch files go in
 
 1. `list_sessions` with `limit: 500` (the session tools are deferred: load `list_sessions`,
    `get_session`, `list_events`, `send_message` and `archive_session` with one `ToolSearch`
-   `select:` call). Copy the saved result to `archive-sweep-<date>-list.json` in scratch. If it
+   `select:` call). The result is too big to return inline: the tool saves it to a file and prints
+   its path. Copy that file to `archive-sweep-<date>-list.json` in scratch. If it
    holds exactly 500 sessions, run it again with a higher `limit`.
 2. `git -C C:/Users/brown/Git/engineering-journal fetch --tags origin`, so composed stubs are
    reachable.
@@ -74,14 +75,18 @@ and its `Standing requests` list:
    the closing summary's event uuid. **Anything not settled is `met: null` with "could not
    confirm"**, never a guess.
 3. Sort each session into one group:
-   - **ready:** all seven entries (`busy` and the six criteria) are `met: true`, and the agreement's
-     own conditions hold;
+   - **ready:** all eight entries (`busy`, `unpushed` and the six criteria) are `met: true`, and
+     the agreement's own conditions hold. A criterion 1 left `null` by a `handed_off` PR is met
+     only when Step 3.2 confirms the successor holds it;
    - **stub only:** criterion 5 is the only one not met;
    - **kept:** everything else, with each unmet or unconfirmed criterion and its reason.
 4. Move from ready to kept, with the reason, any session that is pinned, `working` or
    `needs_input`, is the current Manager, or has any descendant that is not ready (archiving a
    session also archives its finished side sessions, so all of them must pass). With no
-   agreement, every ready session is kept with the reason "no standing archive request".
+   agreement, every ready session is kept with the reason "no standing archive request", or,
+   when a request exists but has no event uuid or can't be traced, "standing archive request not
+   traceable: <why>". The manager message then says the owner can repeat the request in the
+   manager session so it can be recorded with its event uuid.
 
 ## Step 4 — Ask for missing stubs
 

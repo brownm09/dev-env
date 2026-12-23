@@ -176,3 +176,46 @@ their PRs merge. The config check costs one non-interactive `git fetch` a day, a
 triggers a hand-over only when it changes the coordinating, archive or journal rules. When the app
 gains a way to re-parent a session, step 3 can move the child itself instead. Whether managers
 follow the step is checked against a transcript, not a hook: no gate is introduced.
+
+## Amendment 3 (2026-12-23): handed-off work, unpushed commits, and stubs at a hand-over
+
+**Context.** Under archive criterion 1, a session whose open PR a successor took over waited for
+that PR to merge, days after its own work ended: lifting-logbook's macrocycle slot part 2 and its
+PR #2795. Separately, archiving deletes a clean worktree, and a branch committed but never pushed
+looks clean; the retroactive macrocycle session's #2790 branch existed only in its worktree until
+2026-12-23. The owner asked for both to be handled, and for a hand-over to make each handed-over
+session journal what it handed off
+([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735#issuecomment-7982034162); the
+owner's decisions, [comment](https://github.com/brownm09/dev-env/issues/1735#issuecomment-7982512803)).
+
+**Decision.**
+
+1. **A PR held by a named successor meets criterion 1** when all three hold: the successor holds
+   it (a commit on its branch after the hand-over, or its transcript naming it); a `handed-off`
+   line in the archive audit log names the PR and the successor; and the old session's own stub
+   gained a line naming the PR after the hand-over. `housekeeping.py sessions` checks the last two
+   and leaves criterion 1 `null` for the transcript to settle the first. The global `CLAUDE.md`
+   criterion says so.
+2. **Commits on no remote block archiving.** `housekeeping.py sessions` reports an `unpushed`
+   blocker for the session's worktree: its HEAD and every branch it had checked out, read from
+   that worktree's HEAD reflog. A branch is safe when its commits are on a remote or a merged PR's
+   head contains its tip, since a squash merge leaves the branch's own commits on no remote. A
+   main checkout, which archiving never deletes, is not checked.
+3. **A hand-over makes each re-homed child write or update its stub** with what it hands off and
+   to whom, and the old manager logs a `handed-off` line for it.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep waiting for the successor's PR to merge | The cost the owner asked to remove |
+| 2 | Count the audit line and stub alone | Both are written by the same hand-over; the successor's own action is the independent signal |
+| 3 | Push unpushed branches automatically before archiving | An unattended push of branches nobody reviewed |
+| 4 | Check every local branch in the repo | Other sessions' branches would block this one |
+| 5 | Check only the worktree's current branch | A branch the session switched away from would be lost |
+
+**Consequences.** The `unpushed` check runs a few `git` commands per session and, for a branch
+with commits on no remote, one REST call for its PRs. A session with a scratch branch it never
+meant to keep is held until someone deletes the branch on purpose. The check is a blocker, not a
+gate over unknown inputs: it reports a fact about commits, calibrated by tests on a local-only
+commit, a pushed one, a squash-merged one and a branch left in the reflog.
