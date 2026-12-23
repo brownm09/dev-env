@@ -875,6 +875,31 @@ class CommandLine(unittest.TestCase):
             url = re.search(r"Sign-off queue: (http://127\.0\.0\.1:\d+/[^/\s]+/)", out.getvalue()).group(1)
             self.assertEqual(browser.call_args_list, [mock.call(url)] if opened else [])
 
+    def test_page_url_reaches_a_pipe_while_the_server_runs(self):
+        # dev-env#1653: run as a background task, stdout is a pipe, which Python buffers in blocks,
+        # so the URL line must be flushed before `serve_forever` blocks or the reader never sees it.
+        child = ("import sys; sys.path.insert(0, sys.argv[1]); import test_signoff_queue as t; "
+                 "t.sq.main(['--no-browser'], gh=t.world())")
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
+        proc = subprocess.Popen([sys.executable, "-c", child, HERE], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, env=env)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.kill)
+        found = []
+
+        def read():
+            for line in iter(proc.stdout.readline, b""):
+                if b"Sign-off queue: http://127.0.0.1:" in line:
+                    found.append(line)
+                    return
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(30)
+        self.assertIsNone(proc.poll(), "the server should still be running")
+        self.assertTrue(found, "the page URL never reached the pipe while the server ran")
+
     def test_empty_queue_says_so(self):
         out = io.StringIO()
         with redirect_stdout(out):
