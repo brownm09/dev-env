@@ -30,6 +30,7 @@ import json, os, pathlib, sys
 here = pathlib.Path(os.environ["RELAY_STUB_DIR"])
 args = sys.argv[1:]
 if args[:2] == ["auth", "status"]:
+    (here / "auth-cwd.txt").write_text(os.getcwd(), encoding="utf-8")
     print((here / "auth.json").read_text(encoding="utf-8"))
     sys.exit(0)
 calls = here / "calls.jsonl"
@@ -154,6 +155,8 @@ class Questions(RelayCase):
         self.assertIn(QUESTION["question"], second["prompt"])
         self.assertTrue(second["prompt"].endswith(relay.RULE))
         self.assertEqual(second["cwd"], first["cwd"])
+        # The sign-in depends on the folder's own settings, so it is checked there.
+        self.assertEqual((self.dir / "auth-cwd.txt").read_text(encoding="utf-8"), first["cwd"])
 
         self.refused(self.answer, "the run is done")
         self.assertEqual(len(self.calls()), 2)
@@ -361,6 +364,16 @@ class Refusals(RelayCase):
                 self.refused(lambda: self.start(f"--model={model}"), "not a model name")
         self.start("--model", "opus[1m]")
         self.assertEqual(self.calls()[0]["args"][-2:], ["--model", "opus[1m]"])
+
+    def test_an_empty_brief_or_answer_is_refused(self):
+        self.replies(reply(QUESTION))
+        self.start()
+        (self.dir / "answer.txt").write_text(" \n", encoding="utf-8")
+        self.refused(self.answer, "the answer is empty")
+        self.state.unlink()
+        (self.dir / "brief.md").write_text("\n", encoding="utf-8")
+        self.refused(self.start, "the brief is empty")
+        self.assertEqual(len(self.calls()), 1)
 
     def test_a_missing_folder_is_refused(self):
         self.refused(lambda: self.run_relay("start", "--host", "me@host.lan", "--cwd", self.dir / "nope",
