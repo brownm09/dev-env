@@ -90,7 +90,16 @@ a compaction nothing else will: the full `start_session` prompt, Step 5's lines 
 queued start runs without another read. **Repos** maps each short repo name to its `owner/name`,
 for `gh` calls. **Config** is the short sha of dev-env's `origin/main` when this manager started
 (`git -C C:/Users/brown/Git/dev-env rev-parse --short origin/main` after a fetch), the skill and
-rules it loaded; **Previous manager** is the session it took over from (Step 7), or `none`. A file written in an older shape is rewritten into this one at its next write. The Log is newest first, one line per change; trim lines older than
+rules it loaded; **Previous manager** is the session it took over from (Step 7), or `none`. A file written in an older shape is rewritten into this one at its next write. **The nightly archive sweep** (the `workstreams-archive-sweep` routine, daily at 4 am) archives
+this manager's finished descendants only when a standing request in the owner's own words asks
+for it, recorded from a message the owner typed, quoted and dated, for example:
+`2026-12-23: "Archive this workstream's finished sessions daily at 4 am, when all six criteria are confirmed."`
+Any condition the request adds also applies. Without one, the sweep only checks, asks for missing
+stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
+busy or current manager session, and logs every decision to
+`C:/Users/brown/.claude/workstreams/archive-audit.jsonl`
+([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). Its report is
+`~/.claude/workstreams/<slug>.sweeps/<date>.md`, plus a message to the manager. The Log is newest first, one line per change; trim lines older than
 a week. Bump `Updated` with the local time (`date +"%Y-%m-%d %H:%M"`) on every write.
 
 ## Step 2 — When the file is written
@@ -141,7 +150,9 @@ Every status answer ("Status?", "Workstream progress?") has this shape. First re
 `list_sessions {"linked": true}` and check each open PR's state, apply any change to the file
 (Step 2), then build the report from the file, never from memory. If any part of the refresh
 can't run, say which above the table ("PR states as of <Updated>:"). If this turn started queued items (Step 6), they are already
-running and show so. The refresh also runs Step 7's config check; if it finds a change, say so in
+running and show so. When the nightly archive sweep has messaged a summary since the last
+report, add its Log line and print "Archived overnight: …" and "Kept: …" (with each reason, from
+its report file) after the lists below. The refresh also runs Step 7's config check; if it finds a change, say so in
 one line above the table and hand over after the report.
 
 1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
@@ -275,6 +286,9 @@ started and archived, acting on nothing.
 5. **Archive with the user's agreement:** if the user's own words in this session asked to archive
    finished descendants, that is the agreement: quote them and archive the eligible ones. Otherwise
    ask once, one multi-select `AskUserQuestion` listing the eligible sessions, not one question each.
+   Log before and after archiving exactly as `/housekeeping` Step 1.7 does, with `source` `sweep`
+   (or `handover` in Step 7), so every archive is in the audit log
+   `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`.
 6. **Report** in the Step 4 shape, followed by "Started: …" and "Archived: …" lines.
 
 ## Step 7 — Handing the manager role to a successor

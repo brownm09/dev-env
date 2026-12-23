@@ -132,6 +132,26 @@ them.
 4. **Journal and report:** the old manager records the hand-over in its own stub. It tells the
    owner to send the successor any message, which releases its queued starts, and then only
    forwards stray reports.
+5. **Daily archive sweep**, added to the issue by the owner mid-design. A new routine,
+   `workstreams-archive-sweep`, runs at 04:00 local on every machine, because workstream files and
+   sessions are machine-local. The owner decided three points:
+   - **Scope:** each manager's descendants, and its previous manager's.
+   - **Agreement:** a standing request in the workstream file, quoted and dated in the owner's own
+     words. Without one, the sweep only checks, asks for stubs and reports.
+   - **Report:** a sweep file plus a message to the manager, which shows the result in its next
+     status report.
+
+   An unattended run archives only a session whose every criterion is confirmed, and never one
+   that is pinned, busy, or the current manager. It asks sessions missing a post-merge stub to
+   write it, and archives them on a later run. It is saved in bypass mode, because
+   `archive_session` otherwise waits for an approval.
+6. **Archive audit log**, the owner's further ask so a mistake can be traced back. Every path that
+   archives (the routine, `/workstreams` sweep and handover, `/housekeeping`) logs through
+   `housekeeping.py audit` to `~/.claude/workstreams/archive-audit.jsonl`: one line per session,
+   with its criteria and evidence, the agreement, the action and the result. A `will-archive` line
+   is written before any archive call, and the result line after it. An archive without an
+   agreement or a confirmed criterion is logged with a warning, never refused: the log is a
+   record, not a gate. `unarchive_session` undoes an archive found there.
 
 **Alternatives rejected.**
 
@@ -141,6 +161,9 @@ them.
 | 2 | Detach and re-point only | No nesting at all, against the owner's rule, and the sidebar loses the family |
 | 3 | A separate `/successor` skill | It would duplicate or point into the file, briefs, sweep and queue this skill already owns |
 | 4 | Hand over on a context threshold (about 350k tokens) | The owner chose to keep timing in their hands, plus the config-change trigger |
+| 5 | Sweep every open session, or only pinned ones | All sessions needs an agreement covering sessions no manager owns; pinned-only misses managers' children |
+| 6 | One global archive approval in `claude/CLAUDE.md`, or no unattended archiving | The first is broader than any request the owner made; the second keeps a manual step every day |
+| 7 | The audit log refuses an archive lacking an agreement or a confirmed criterion | An uncalibrated check may report but not block; refusing to log would lose the very record a mistake needs |
 
 **Consequences.** Each hand-over costs one extra session per child that still has work
 (subscription tokens to read a note). The old children's rows stay under the old manager until

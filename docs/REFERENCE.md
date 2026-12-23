@@ -294,7 +294,7 @@ Surveys every open issue in a GitHub repo, groups them into workstreams, ranks t
 
 Finds which sessions are ready to archive and which folders under `C:/Users/brown/Git` can be deleted, then asks once before acting ([dev-env#1714](https://github.com/brownm09/dev-env/issues/1714)).
 
-- **Sessions** (pinned only, or every open session with `--all`): `housekeeping.py sessions` checks criterion 1 (PRs from the session's branch and its listed PR, read over REST), 5 (a candidate: a stub with a line naming the PR added after the merge, read with the `--all --diff-filter=AM` history command from [Detail: Session archive](#detail-session-archive)), whether a child session already fails, and whether the session is busy. It marks a criterion met only when its check ran and passed; anything else comes back "needs-transcript". The skill then reads each remaining session's events for criteria 2 to 4, for each child, for PRs opened from another branch, and to confirm the stub is the session's own. Anything it can't confirm counts as unmet. Sessions missing only a stub are asked to write one. One numbered table, then one multi-select before any `archive_session`.
+- **Sessions** (pinned only, or every open session with `--all`): `housekeeping.py sessions` checks criterion 1 (PRs from the session's branch and its listed PR, read over REST), 5 (a candidate: a stub with a line naming the PR added after the merge, read with the `--all --diff-filter=AM` history command from [Detail: Session archive](#detail-session-archive)), whether a child session already fails, and whether the session is busy. It marks a criterion met only when its check ran and passed; anything else comes back "needs-transcript". The skill then reads each remaining session's events for criteria 2 to 4, for each child, for PRs opened from another branch, and to confirm the stub is the session's own. Anything it can't confirm counts as unmet. Sessions missing only a stub are asked to write one. One numbered table, then one multi-select before any `archive_session`. Each decision is logged with `housekeeping.py audit` to `~/.claude/workstreams/archive-audit.jsonl` before and after archiving ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)), as `/workstreams` and the `workstreams-archive-sweep` routine also do.
 - **Folders:** `housekeeping.py folders` puts each entry of the folder in one category. Never offered: a repo's main clone, a clone named in a `~/.switchyard/*.json` config, a junction or symlink, a folder any open session works in, a worktree or clone with anything to lose (uncommitted or unpushed work, stashes, worktrees of its own, or ignored files no build recreates, such as a `.env`), and anything it doesn't recognise or can't read. Offered: empty folders, `.log` files, copies of a repo with no `.git` (most of their top-level names are tracked in a main clone), worktrees with nothing to lose whose commits are on a remote branch or whose PR merged, and GitHub clones with nothing to lose after a fresh `git fetch`. Deletion goes through `housekeeping.py delete`, which checks each path again and refuses anything not offered.
 
 ---
@@ -989,6 +989,31 @@ a post-merge step.
 
 ---
 
+### workstreams-archive-sweep
+
+**Schedule:** daily at 04:00 local, on every machine (workstream files and sessions are
+machine-local). **Source:** `claude/routines/workstreams-archive-sweep/SKILL.md`.
+**Origin:** [dev-env#1735](https://github.com/brownm09/dev-env/issues/1735), ADR-179 Amendment 2.
+
+For each workstream file in `~/.claude/workstreams/`, the routine checks the manager's
+descendants, and those of its previous manager, against the six archive criteria (`housekeeping.py
+sessions`, then the transcript check). It asks each one missing only a post-merge stub to write it,
+and archives a session only when:
+
+- the file holds the owner's standing request to archive, quoted and dated (its own conditions
+  apply too);
+- every criterion is confirmed met, with no "could not confirm";
+- the session is not pinned, busy, or the current manager.
+
+Every decision goes to the audit log `~/.claude/workstreams/archive-audit.jsonl` through
+`housekeeping.py audit`, before and after the archive calls. The run writes
+`~/.claude/workstreams/<slug>.sweeps/<date>.md` and messages the manager, which shows "Archived
+overnight" and "Kept" in its next status report. Saved in bypass permissions mode, because
+`archive_session` otherwise waits for an approval. To undo an archive, find the session's id in the
+log and call `unarchive_session`.
+
+---
+
 ### flaky-test-check
 
 **Schedule:** daily at 07:30 local, on the routine host. **Source:** `claude/routines/flaky-test-check/SKILL.md`.
@@ -1068,7 +1093,7 @@ rows stop at the scripts that existed on 2026-11-07, so a newer utility appears 
 
 | Script | Invocation | What it does |
 |--------|-----------|-------------|
-| `housekeeping.py` | `py -3 housekeeping.py sessions --list-file F [--all \| --descendants-of ID]`<br>`py -3 housekeeping.py folders --list-file F [--root DIR] [--sizes]`<br>`py -3 housekeeping.py delete --list-file F [--root DIR] PATH...` | The checks behind [`/housekeeping`](#housekeeping): which archive criteria a session meets that a script can settle, and which entries of `~/Git` can be deleted without losing work. `delete` checks each path again and refuses anything not offered. JSON on stdout; exit 1 when `delete` refused or failed a path, 2 on bad input ([dev-env#1714](https://github.com/brownm09/dev-env/issues/1714)). |
+| `housekeeping.py` | `py -3 housekeeping.py sessions --list-file F [--all \| --descendants-of ID]`<br>`py -3 housekeeping.py folders --list-file F [--root DIR] [--sizes]`<br>`py -3 housekeeping.py delete --list-file F [--root DIR] PATH...`<br>`py -3 housekeeping.py audit --record-file F [--log PATH]` | The checks behind [`/housekeeping`](#housekeeping): which archive criteria a session meets that a script can settle, and which entries of `~/Git` can be deleted without losing work. `delete` checks each path again and refuses anything not offered. `audit` appends one line per session to the archive audit log `~/.claude/workstreams/archive-audit.jsonl`, warning on (never refusing) an archive without an agreement or a confirmed criterion ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). JSON on stdout; exit 1 when `delete` refused or failed a path, 2 on bad input ([dev-env#1714](https://github.com/brownm09/dev-env/issues/1714)). |
 | `routine-host-check.py` | `py -3 routine-host-check.py [--config PATH]` | Run first by every host-only routine, and as a warning by `/journal-compose`. Exits 0 when `~/.claude/machine.json` sets `routine_host` to `true`, else 1 with the reason and how to make this machine the host ([ADR-178](adr/178-two-machine-operation.md)). |
 | `routine-findings.py save` | `py -3 routine-findings.py save --routine NAME --file PATH` | Run by a routine right after each push notification. The file holds the tool's result text on its first line and the push text after it, so no text passes through shell quoting. Saves the finding to `~/.claude/routine-findings/pending/` unless the result is one of the two "Mobile push requested." forms; an empty or unrecognised result counts as not delivered. Exits 1 if it can't save. The same script's [hook mode](#userpromptsubmit) shows saved findings ([ADR-160](adr/160-routine-findings-delivery-fallback.md)). |
 | `token-report.py` | `py -3 token-report.py [--date YYYY-MM-DD] [--days N] [--project name] [--latest] [--show-subagents]`<br>`py -3 token-report.py --attribution [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--project name] [--format json]` | Generates markdown and JSON token usage reports from `~/.claude/scratch/token-sessions.jsonl`. `--attribution` instead reads session transcripts and prices each API call, to show spend by billing bucket, model, context size, idle re-caching, starting context and tool result. It prints aggregates only, at published API prices rather than what a subscription bills (dev-env#1214). |
@@ -1413,7 +1438,7 @@ every machine know its name.
 
 | # | Item | On the second machine |
 |---|---|---|
-| 1 | Scheduled routines | Register only the routines the README's Routines table marks *every machine*: `prune-stale-worktrees` and `reclaim-worktree-disk`, which clean that machine's own worktrees, and the two `pc-health-*` routines, which check that PC (`nightly-research` writes the local-only `research-notes` repo, so it goes only where that repo is). Keep the shared-state routines — `daily-journal-compose`, `biweekly-retro`, `weekly-memory-audit`, `retro-chain-backstop`, `reconcile-project-board`, `nightly-cover-letters`, `prune-closed-tile-shards`, `flaky-test-check` — on the routine host, the one machine whose `~/.claude/machine.json` holds `{"routine_host": true}`: every lock they take is a local file, so two registrations would double-run them. Each starts with `routine-host-check.py` and stops itself anywhere else ([ADR-178](adr/178-two-machine-operation.md), [dev-env#1110](https://github.com/brownm09/dev-env/issues/1110)). To move the host here, see [Routines](#routines) → Routine host. |
+| 1 | Scheduled routines | Register only the routines the README's Routines table marks *every machine*: `prune-stale-worktrees` and `reclaim-worktree-disk`, which clean that machine's own worktrees, `workstreams-archive-sweep`, which archives that machine's managers' finished sessions, and the two `pc-health-*` routines, which check that PC (`nightly-research` writes the local-only `research-notes` repo, so it goes only where that repo is). Keep the shared-state routines — `daily-journal-compose`, `biweekly-retro`, `weekly-memory-audit`, `retro-chain-backstop`, `reconcile-project-board`, `nightly-cover-letters`, `prune-closed-tile-shards`, `flaky-test-check` — on the routine host, the one machine whose `~/.claude/machine.json` holds `{"routine_host": true}`: every lock they take is a local file, so two registrations would double-run them. Each starts with `routine-host-check.py` and stops itself anywhere else ([ADR-178](adr/178-two-machine-operation.md), [dev-env#1110](https://github.com/brownm09/dev-env/issues/1110)). To move the host here, see [Routines](#routines) → Routine host. |
 | 2 | `ClaudeKeepTokenWarm` | Retired, so don't register it ([dev-env#1299](https://github.com/brownm09/dev-env/issues/1299)). Its scripts, `keep-token-warm.ps1` and `register-keep-token-warm.ps1`, are gone. A machine still holding the task can remove it with `Unregister-ScheduledTask -TaskName ClaudeKeepTokenWarm -Confirm:$false`. That needs no backup under [ADR-079](adr/079-backup-restore-convention.md): the task holds only what its registration script wrote, and reverting the PR that removed the script restores both. |
 | 3 | Auto-memory | Not shared, and the weekly memory audit only sees the machine it runs on. Durable rules belong in `CLAUDE.md` regardless ([ADR-038](adr/038-durable-preferences-documented-in-repo.md)). |
 | 4 | `merge-queue.md`, baseline-test snapshots, the project-item cache | Local. A branch started on one machine has no baseline snapshot on the other. |

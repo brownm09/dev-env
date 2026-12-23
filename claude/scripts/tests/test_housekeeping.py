@@ -372,5 +372,82 @@ class FoldersTest(unittest.TestCase):
         self.assertTrue((self.root / "r-copy").exists())
 
 
+def met_all() -> dict:
+    return {k: {"met": True, "why": "ok"} for k in hk.ALL_CRITERIA}
+
+
+class AuditLogTest(unittest.TestCase):
+    """The archive audit log (dev-env#1735): one appended line per session, never a refusal to log."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.log = Path(self.tmp.name) / "sub" / "archive-audit.jsonl"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_audit(self, record: dict):
+        rec = Path(self.tmp.name) / "run.json"
+        rec.write_text(json.dumps(record), encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = hk.main(["audit", "--record-file", str(rec), "--log", str(self.log)])
+        return rc, err.getvalue()
+
+    def read_log(self) -> list[dict]:
+        return [json.loads(x) for x in self.log.read_text(encoding="utf-8").splitlines()]
+
+    def record(self, sessions, agreement="2026-12-23: \"Archive finished sessions daily at 4 am\""):
+        return {"run": "nightly-2026-12-24", "source": "nightly", "actor": "local_run",
+                "agreement": agreement, "sessions": sessions}
+
+    def test_clean_archive_is_logged_without_warnings(self):
+        rc, err = self.run_audit(self.record([{"sessionId": "local_a", "title": "A",
+                                               "action": "will-archive", "criteria": met_all()}]))
+        self.assertEqual(rc, 0)
+        [line] = self.read_log()
+        self.assertEqual((line["sessionId"], line["action"], line["all_met"], line["warnings"]),
+                         ("local_a", "will-archive", True, []))
+        self.assertTrue(line["agreement"].startswith("2026-12-23"))
+        self.assertEqual(err, "")
+
+    def test_runs_append_rather_than_overwrite(self):
+        self.run_audit(self.record([{"sessionId": "local_a", "action": "will-archive", "criteria": met_all()}]))
+        self.run_audit(self.record([{"sessionId": "local_a", "action": "archived", "detail": "archived"}]))
+        self.assertEqual([x["action"] for x in self.read_log()], ["will-archive", "archived"])
+
+    def test_archive_with_an_unconfirmed_criterion_is_logged_with_a_warning(self):
+        crit = met_all()
+        crit["2_deployed"] = {"met": None, "why": "could not confirm"}
+        rc, err = self.run_audit(self.record([{"sessionId": "local_b", "action": "will-archive", "criteria": crit}]))
+        self.assertEqual(rc, 0)
+        [line] = self.read_log()
+        self.assertFalse(line["all_met"])
+        self.assertIn("archived without every criterion confirmed met", line["warnings"])
+        self.assertIn("local_b", err)
+
+    def test_archive_without_agreement_is_logged_with_a_warning(self):
+        self.run_audit(self.record([{"sessionId": "local_c", "action": "will-archive", "criteria": met_all()}],
+                                   agreement=""))
+        [line] = self.read_log()
+        self.assertIn("archived without a recorded agreement", line["warnings"])
+
+    def test_kept_session_needs_no_agreement(self):
+        crit = met_all()
+        crit["1_prs_merged"] = {"met": False, "why": "#9 open"}
+        self.run_audit(self.record([{"sessionId": "local_d", "action": "kept", "criteria": crit}], agreement=""))
+        [line] = self.read_log()
+        self.assertEqual(line["warnings"], [])
+
+    def test_malformed_record_is_refused_and_nothing_written(self):
+        for bad in (self.record([{"sessionId": "local_e", "action": "deleted", "criteria": met_all()}]),
+                    self.record([{"sessionId": "local_e", "action": "kept"}]),
+                    {**self.record([{"sessionId": "local_e", "action": "kept", "criteria": met_all()}]),
+                     "source": "cron"}):
+            rc, _ = self.run_audit(bad)
+            self.assertEqual(rc, 2)
+        self.assertFalse(self.log.exists())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

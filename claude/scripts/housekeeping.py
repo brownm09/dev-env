@@ -9,6 +9,7 @@ Usage:
   py -3 housekeeping.py sessions --list-file <list_sessions.json> [--all | --descendants-of ID] [--journal PATH]
   py -3 housekeeping.py folders --list-file <list_sessions.json> [--root C:/Users/brown/Git] [--sizes]
   py -3 housekeeping.py delete --list-file <list_sessions.json> [--root <dir>] PATH [PATH ...]
+  py -3 housekeeping.py audit --record-file <run.json> [--log ~/.claude/workstreams/archive-audit.jsonl]
 
 `sessions` reads a saved list_sessions result (include_archived false). The six archive criteria
 are in the global CLAUDE.md (Session Summaries & Tile Tracking). This script checks what it can:
@@ -28,6 +29,13 @@ read, and anything an open session is using are never offered.
 
 `delete` classifies each path again and refuses any that is not offered. A registered worktree is
 removed with `git worktree remove`; everything else with shutil.rmtree.
+
+`audit` appends one JSON line per session to the archive audit log (dev-env#1735), from a run's
+record: {run, source, actor, agreement, sessions: [{sessionId, title, action, criteria, detail}]}.
+Every path that archives writes it: before archiving (`will-archive`), after each call (`archived`
+or `archive-refused`), and for each session kept or asked for a stub. It never refuses to log an
+archive that lacks an agreement or a confirmed criterion: it writes it with a warning. To trace a
+session: grep its id in the log; `unarchive_session` restores an archived one.
 
 Output is JSON on stdout. Exit 0 on success, 1 when delete refused or failed for any path, 2 on bad
 input.
@@ -565,6 +573,65 @@ def cmd_delete(args) -> int:
     return 1 if failed else 0
 
 
+# ------------------------------------------------------------------- audit
+
+AUDIT_LOG = Path.home() / ".claude" / "workstreams" / "archive-audit.jsonl"
+AUDIT_SOURCES = {"nightly", "sweep", "handover", "housekeeping"}
+AUDIT_ACTIONS = {"will-archive", "archived", "archive-refused", "kept", "stub-requested"}
+ARCHIVING = {"will-archive", "archived"}
+ALL_CRITERIA = ("busy", "1_prs_merged", "2_deployed", "3_followups_filed", "4_cards_started",
+                "5_journaled", "6_children")
+
+
+def audit_lines(record: dict, now: str) -> list[dict]:
+    """One log line per session in a run's record. Raises ValueError on a malformed record.
+
+    It never refuses to log: an archive without every criterion met or without an agreement is
+    written with a warning, because the log exists to trace exactly such a mistake.
+    """
+    for key in ("run", "source", "actor", "sessions"):
+        if not record.get(key):
+            raise ValueError(f"audit record needs a non-empty {key!r}")
+    if record["source"] not in AUDIT_SOURCES:
+        raise ValueError(f"source must be one of {sorted(AUDIT_SOURCES)}")
+    agreement = record.get("agreement") or ""
+    lines = []
+    for s in record["sessions"]:
+        if not s.get("sessionId") or s.get("action") not in AUDIT_ACTIONS:
+            raise ValueError(f"each session needs a sessionId and an action in {sorted(AUDIT_ACTIONS)}: {s!r}")
+        criteria = s.get("criteria") or {}
+        if not criteria and s["action"] in {"will-archive", "kept", "stub-requested"}:
+            raise ValueError(f"{s['sessionId']}: {s['action']} needs the criteria it was decided on")
+        all_met = bool(criteria) and all((criteria.get(k) or {}).get("met") is True for k in ALL_CRITERIA)
+        warnings = []
+        if s["action"] in ARCHIVING and criteria and not all_met:
+            warnings.append("archived without every criterion confirmed met")
+        if s["action"] in ARCHIVING and not agreement:
+            warnings.append("archived without a recorded agreement")
+        lines.append({"ts": now, "run": record["run"], "source": record["source"], "actor": record["actor"],
+                      "agreement": agreement, "sessionId": s["sessionId"], "title": s.get("title"),
+                      "action": s["action"], "all_met": all_met, "criteria": criteria,
+                      "detail": s.get("detail"), "warnings": warnings})
+    return lines
+
+
+def cmd_audit(args) -> int:
+    record = json.loads(Path(args.record_file).read_text(encoding="utf-8"))
+    lines = audit_lines(record, datetime.now().astimezone().isoformat(timespec="seconds"))
+    log = Path(args.log)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a", encoding="utf-8") as fh:
+        for line in lines:
+            fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+    for line in lines:
+        for w in line["warnings"]:
+            print(f"housekeeping audit: {line['sessionId']}: {w}", file=sys.stderr)
+    json.dump({"log": str(log), "written": len(lines),
+               "warnings": sum(len(x["warnings"]) for x in lines)}, sys.stdout)
+    print()
+    return 0
+
+
 def load_list(path: str) -> list[dict]:
     return parse_list(Path(path).read_text(encoding="utf-8"))
 
@@ -597,9 +664,13 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--root", default=str(Path.home() / "Git"))
     d.add_argument("--list-file", required=True)
     d.add_argument("paths", nargs="+")
+    a = sub.add_parser("audit")
+    a.add_argument("--record-file", required=True)
+    a.add_argument("--log", default=str(AUDIT_LOG))
     args = ap.parse_args(argv)
     try:
-        return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete}[args.cmd](args)
+        return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete,
+                "audit": cmd_audit}[args.cmd](args)
     except (OSError, ValueError) as exc:
         print(f"housekeeping: {exc}", file=sys.stderr)
         return 2
