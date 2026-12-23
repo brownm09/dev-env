@@ -87,17 +87,18 @@ REBUILDABLE = {"node_modules", ".git", ".turbo", "dist", ".next", "coverage", "_
 
 
 def run(args: list[str], cwd: str | None = None, timeout: float | None = 120,
-        env: dict | None = None) -> subprocess.CompletedProcess:
+        env: dict | None = None, input_text: str | None = None) -> subprocess.CompletedProcess:
     """A timeout comes back as exit code 124, so every caller treats it as a failed read.
 
     On a timeout the whole process tree is killed: `git fetch` starts helpers (git-remote-https,
     a credential manager, ssh) that hold the output pipes open, and killing git alone would leave
     the wait for those pipes unbounded. stdin is closed, so nothing can wait on a prompt.
     """
-    proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL if input_text is None else subprocess.PIPE,
+                            stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, env=env, start_new_session=os.name != "nt")
     try:
-        out, err = proc.communicate(timeout=timeout)
+        out, err = proc.communicate(input=input_text, timeout=timeout)
     except subprocess.TimeoutExpired:
         kill_tree(proc)
         try:
@@ -284,8 +285,10 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
     """
     dirs = git(cwd, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
     if dirs.returncode != 0:
-        if "not a git repository" in dirs.stderr:
+        here = Path(cwd).resolve()
+        if not any((d / ".git").exists() for d in (here, *here.parents)):
             return []  # a plain folder: archiving deletes no worktree
+        # A .git that git can't read (a worktree whose registration was removed) still holds files.
         return "could not read the worktree: " + first_line(dirs.stderr)
     git_dir, common = (dirs.stdout.splitlines() + ["", ""])[:2]
     failed = fetch_remotes(cwd, common)
@@ -294,19 +297,30 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
     current = git(cwd, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
     names = {current} if current else set()
     detached: list[str] = []  # commits made with no branch checked out, which only the reflog keeps
+    visited: set[str] = set()  # every branch the worktree had checked out, for merged-PR lookups
     if norm(git_dir) != norm(common):
         log = git(cwd, "reflog", "show", "--format=%H %gs", "HEAD")
         entries = [line.partition(" ")[::2] for line in reversed(log.stdout.splitlines())] if log.returncode == 0 else []
         moves = [re.match(r"checkout: moving from (\S+) to (\S+)$", subject) for _, subject in entries]
         first = next((m for m in moves if m), None)
-        on = first.group(1) if first else current
-        for (sha, _), m in zip(entries, moves):
-            if m:
-                on = m.group(2)
-            elif on == "HEAD" or (on and re.fullmatch(r"[0-9a-f]{7,40}", on)):
-                detached.append(sha)
+        # A stretch between two checkouts was on a detached HEAD when the move that leaves it starts
+        # from a full commit id: git writes the name typed when entering ("main", "origin/main",
+        # "v1"), but always the id when leaving a detached HEAD. The last stretch is detached when
+        # HEAD is now.
+        on, stretch = (first.group(1) if first else current), []
+        for (sha, _), m in zip(entries + [("", "")], moves + ["end"]):
+            if m is None:
+                stretch.append(sha)
+                continue
+            was_detached = (not current) if m == "end" else bool(re.fullmatch(r"[0-9a-f]{40}", m.group(1)))
+            if was_detached:
+                detached += stretch
             elif on:
-                names.add(on)
+                visited.add(on)
+                if stretch:
+                    names.add(on)
+            if m != "end":
+                on, stretch = m.group(2), []
     lost = []
     for ref in ["HEAD"] + sorted(f"refs/heads/{n}" for n in names):
         if ref == "HEAD" and current:
@@ -330,11 +344,24 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
                 continue
         lost.append(f"{branch}: {count.stdout.strip()} commit(s) on no remote")
     if detached:
-        count = git(cwd, "rev-list", "--count", *detached, "--not", "--branches", "--remotes")
-        if count.returncode != 0:
-            return "could not count the detached commits: " + first_line(count.stderr)
-        if int(count.stdout.strip() or 0):
-            lost.append(f"detached HEAD: {count.stdout.strip()} commit(s) on no branch or remote")
+        # --stdin: a long-lived worktree's reflog can hold more ids than a Windows command line.
+        stdin = "\n".join(dict.fromkeys(detached)) + "\n--not\n--branches\n--remotes\n"
+        left = run(["git", "-C", cwd, "rev-list", "--stdin"], input_text=stdin)
+        if left.returncode != 0:
+            return "could not list the detached commits: " + first_line(left.stderr)
+        orphans = left.stdout.split()
+        if orphans and slug:
+            # Commits carried onto a branch that was then squash-merged and deleted are in that PR.
+            heads = []
+            for b in sorted(visited):
+                try:
+                    heads += [p["head_sha"] for p in prs_for(slug, b, None) if p.get("merged_at") and p.get("head_sha")]
+                except RuntimeError as exc:
+                    return f"could not look up {b}'s PRs: {exc}"
+            orphans = [c for c in orphans
+                       if not any(git(cwd, "merge-base", "--is-ancestor", c, h).returncode == 0 for h in heads)]
+        if orphans:
+            lost.append(f"detached HEAD: {len(orphans)} commit(s) on no branch or remote")
     return lost
 
 

@@ -372,6 +372,11 @@ nested under the successor.**
    in place of this session's throughout the brief files. Update every scheduled task whose
    prompt names this session's id to name the successor's (`update_scheduled_task`). This session
    still writes the file through step 7; the successor first writes it after the "Hand-over done" message.
+   Always, whatever steps 5 and 6 find, the step 6 record holds a `handed-off` line for this
+   session itself, whose items are `manager: <slug>` and its Queue items: the nightly sweep
+   accepts a previous manager only when this line names its successor. A hand-over made before
+   this line existed is repaired once, with the owner's agreement, by logging that line alone
+   (`run` `handover-repair-<YYYY-MM-DD>-<slug>`).
 5. **Classify the children:** run the sweep's steps 4 and 5 (Step 6) over this session's
    descendants. Archive the ready ones with the user's agreement (the sweep's step 5: asking to hand
    over is not agreement to archive), and ask the ones missing a stub to write it, logged as
@@ -396,10 +401,10 @@ nested under the successor.**
    stream name in lower case, spaces as hyphens),
    message `<successor id>` with its path, and stop." (`SendMessage` and `send_message` reach a
    session the same way.) Log a `handed-off` line for each such child,
-   and one for this session itself whose items are `manager: <slug>` and its Queue items (the
-   nightly sweep accepts a previous manager only when this line names the successor), with `housekeeping.py audit`: one record, `run`
+   and this session's own line (step 4), with `housekeeping.py audit`: one record, `run`
    `handover-<YYYY-MM-DD-HHMM>-<slug>`, `source` `handover`, `agreement` the owner's hand-over request
-   (or their agreement to a config-check hand-over) quoted and dated, holding these lines and the `kept` lines of step 5 (its stub requests were logged when
+   (or their agreement to a config-check hand-over) quoted and dated, holding these lines and the `kept` lines of step 5 (with no child left holding work, the record
+   still holds this session's own line) (its stub requests were logged when
    sent, and any archive in step 5 has its own records, as Step 1.7 says). Each `handed-off` line has `successor` the successor's id
    and `items` each PR's full URL, branch (`branch: <name>`) and queued item (`queue: <title>`)
    it hands off (`/housekeeping` Step 1.7). That line, the child's stub line and the successor

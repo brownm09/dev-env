@@ -557,6 +557,39 @@ class UnpushedTest(unittest.TestCase):
         sh(self.wt, "branch", "keep", "HEAD@{1}")  # a branch survives the worktree's deletion
         self.assertTrue(self.unpushed()["met"])
 
+    def test_every_way_of_detaching_is_seen(self):
+        sh(self.clone, "tag", "v1", "main")
+        for how in (["switch", "--detach", "main"], ["checkout", "-q", "origin/main"],
+                    ["checkout", "-q", "HEAD~0"], ["checkout", "-q", "v1"]):
+            sh(self.wt, *how)
+            sh(self.wt, "commit", "-q", "--allow-empty", "-m", " ".join(how))
+            sh(self.wt, "checkout", "-q", "claude/x")
+        c = self.unpushed()
+        self.assertFalse(c["met"])
+        self.assertIn("detached HEAD: 4 commit(s)", c["why"])
+
+    def test_detached_commits_carried_into_a_merged_pr_are_safe(self):
+        sh(self.wt, "checkout", "-q", "--detach")
+        sh(self.wt, "commit", "-q", "--allow-empty", "-m", "detached")
+        sh(self.wt, "switch", "-q", "-c", "claude/feat")
+        head = subprocess.run(["git", "-C", str(self.wt), "rev-parse", "HEAD"], capture_output=True,
+                              text=True, check=True).stdout.strip()
+        sh(self.wt, "checkout", "-q", "claude/x")
+        sh(self.clone, "branch", "-q", "-D", "claude/feat")  # squash-merged, then deleted
+        self.assertFalse(self.unpushed()["met"])
+        pr = {"number": 3, "state": "closed", "merged_at": "2026-12-23T00:00:00Z", "head_sha": head}
+        s = {"sessionId": "s1", "title": "s1", "cwd": str(self.wt), "branch": "claude/x", "state": "idle"}
+        c = hk.assess_session(s, {}, journal="j", prs_for=lambda slug, b, n: [pr] if b == "claude/feat" else [],
+                              journal_stubs=lambda j, p, n, t: [])["criteria"]["unpushed"]
+        self.assertTrue(c["met"], c)
+
+    def test_worktree_with_a_removed_registration_is_unconfirmed(self):
+        import shutil
+        shutil.rmtree(self.clone / ".git" / "worktrees" / "x")
+        why = hk.unpushed_commits(str(self.wt), "o/r", lambda *a: [])
+        self.assertIsInstance(why, str)
+        self.assertIn("could not read the worktree", why)
+
     def test_plain_folder_has_nothing_to_lose(self):
         plain = Path(self.tmp.name) / "plain"
         plain.mkdir()
