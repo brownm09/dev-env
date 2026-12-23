@@ -30,8 +30,9 @@ cap, so stop it by key (`--status` lists the open ones). `start` with an open ke
   desk-ping.py --test                                     one toast and one phone push, now
 
 Phone pushes go to a secret topic in `~/.claude/desk-ping.json` ({"ntfy": {"server", "topic"}});
-without it only the desktop is pinged. A push carries the reason, the machine and the wait's link,
-never a token. State and log: `~/.claude/scratch/desk-ping/`. Not Windows: prints a line and exits 0.
+without it only the desktop is pinged. A push carries a declared wait's reason, the machine and its
+link, never a token; a stale question's push says only how long it has waited, since ntfy.sh reads
+every message. State and log: `~/.claude/scratch/desk-ping/`. Not Windows: prints a line and exits 0.
 Design record: https://github.com/brownm09/dev-env/issues/1752
 """
 import argparse
@@ -67,6 +68,10 @@ QUIET_FROM, QUIET_TO = 22, 6   # Local hours with no pings.
 STALE_AFTER = 900          # Seconds a question waits before it counts as a desk wait.
 NTFY_SERVER = "https://ntfy.sh"
 NTFY_TIMEOUT = 15
+CLEANUP_AFTER = 24 * 3600  # Seconds after its cap that a declared wait nobody stopped is deleted.
+LOG_MAX_BYTES = 256 * 1024
+LOCK_WAIT = 10             # Seconds to wait for the state lock.
+LOCK_STALE = 60            # A state lock older than this was left by a killed process.
 GROUP = "deskping"
 DIR_ENV = "DESK_PING_DIR_OVERRIDE"
 CONFIG_ENV = "DESK_PING_CONFIG_OVERRIDE"
@@ -82,6 +87,14 @@ def _load(name: str, filename: str):
 
 
 _notify = _load("signoff_notify", "signoff-notify.py")  # idle_seconds, session_uri
+_queue = None  # signoff-queue.py, loaded on first use: read_records, run_agents, AgentsError, WAITING_DIR
+
+
+def signoff_queue():
+    global _queue
+    if _queue is None:
+        _queue = _load("signoff_queue", "signoff-queue.py")
+    return _queue
 
 
 def state_dir() -> Path:
@@ -101,15 +114,72 @@ def config_path() -> Path:
 def log(message: str) -> None:
     with contextlib.suppress(OSError):
         state_dir().mkdir(parents=True, exist_ok=True)
-        with open(state_dir() / "desk-ping.log", "a", encoding="utf-8") as handle:
+        path = state_dir() / "desk-ping.log"
+        if path.exists() and path.stat().st_size > LOG_MAX_BYTES:
+            os.replace(path, str(path) + ".1")
+        with open(path, "a", encoding="utf-8") as handle:
             handle.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}\n")
+
+
+def note(name: str, bad: bool, message: str) -> None:
+    """Log `message` when condition `name` turns bad, and once more when it clears, not every tick."""
+    flag = state_dir() / f"{name}.flag"
+    if bad and not flag.exists():
+        log(message)
+        with contextlib.suppress(OSError):
+            flag.parent.mkdir(parents=True, exist_ok=True)
+            flag.write_text(message, encoding="utf-8")
+    elif not bad and flag.exists():
+        log(f"cleared: {name}")
+        with contextlib.suppress(OSError):
+            flag.unlink()
 
 
 def _write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    for attempt in range(5):  # Windows refuses the replace while another process has the file open
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
+                raise
+            time.sleep(0.2)
+
+
+@contextlib.contextmanager
+def state_lock():
+    """Hold the state lock across a read-modify-write of state.json, so `start`, `stop` and the tick
+    can't undo each other. A lock older than LOCK_STALE seconds is left by a killed process: take it."""
+    path = state_dir() / "state.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.time() + LOCK_WAIT
+    while True:
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            with contextlib.suppress(OSError):
+                if time.time() - path.stat().st_mtime > LOCK_STALE:
+                    path.unlink()
+                    continue
+            if time.time() > deadline:
+                raise TimeoutError(f"{path} is held by another desk-ping process")
+            time.sleep(0.1)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+
+def _read_state() -> dict:
+    state = _read_json(state_dir() / "state.json", {})
+    return state if isinstance(state, dict) else {}
 
 
 def _read_json(path: Path, default):
@@ -133,28 +203,38 @@ def declared_waits() -> "list[dict]":
     return out
 
 
-def stale_questions(now: float, queue=None) -> "list[dict]":
-    """Session questions open for STALE_AFTER seconds or more whose session still waits."""
-    queue = queue or _load("signoff_queue", "signoff-queue.py")
-    records, _ = queue.read_records(queue.WAITING_DIR)
+def stale_questions(now: float, known=(), queue=None) -> "tuple[list[dict], bool]":
+    """(waits, complete): session questions open for STALE_AFTER seconds or more whose session
+    `claude agents` still lists as waiting. When that can't be checked, only questions already in
+    `known` (checked on an earlier tick) are kept, and `complete` is False so the tick keeps the
+    other question waits' state rather than treating them as answered."""
+    queue = queue or signoff_queue()
+    records, unreadable = queue.read_records(queue.WAITING_DIR)
     old = [r for r in records if now - r["askedAt"] >= STALE_AFTER]
     if not old:
-        return []
+        return [], not unreadable
     try:
         live = {str(a.get("sessionId")): a for a in queue.run_agents() if isinstance(a, dict)}
+        note("agents", False, "")
     except queue.AgentsError as exc:
-        log(f"could not check which questions still wait ({exc}); pinging for every stale record")
+        note("agents", True, f"could not check which questions still wait ({exc}); "
+                              "pinging only questions already confirmed waiting")
         live = None
     out = []
     for r in old:
         agent = live.get(r["sessionId"]) if live is not None else None
+        if live is None and "q:" + r["id"] not in known:
+            continue
         if live is not None and (agent is None or agent.get("status") != "waiting"):
             continue
         name = str((agent or {}).get("name") or os.path.basename(r["cwd"].rstrip("\\/")) or r["id"])
         first = r["questions"][0]["question"]
+        minutes = int((now - r["askedAt"]) // 60)
         out.append({"id": "q:" + r["id"], "reason": f"{name} is waiting on your answer: {first}",
+                    # The phone push goes through ntfy.sh, so it never carries the question's text.
+                    "phone": f"A Claude session has waited {minutes} minutes for your answer.",
                     "url": "", "session": r["id"]})
-    return out
+    return out, live is not None and not unreadable
 
 
 # --- Schedule ---------------------------------------------------------------
@@ -177,6 +257,7 @@ def plan(st: dict, now: float, idle) -> "tuple[bool, bool]":
         return False, False
     st["awake"] = st.get("awake", 0) + step
     if st["awake"] > CAP:
+        st.setdefault("capped_at", now)
         return False, False
     away = idle is not None and idle >= DESK_ACTIVE
     if away:
@@ -237,15 +318,20 @@ def ntfy_config() -> "dict | None":
         return None
     server = str(block.get("server") or NTFY_SERVER).rstrip("/")
     topic = block.get("topic")
-    if not (isinstance(topic, str) and _TOPIC.match(topic) and server.startswith("https://")):
-        log("config 'ntfy' needs an https server and a topic (letters, digits, - and _); phone pushes are off")
-        return None
-    return {"server": server, "topic": topic}
+    valid = isinstance(topic, str) and bool(_TOPIC.match(topic)) and server.startswith("https://")
+    note("config", not valid, "config 'ntfy' needs an https server and a topic (letters, digits, - and _); "
+                              "phone pushes are off")
+    return {"server": server, "topic": topic} if valid else None
+
+
+def masked(topic: str) -> str:
+    """The topic is the only secret, so output that may land in a transcript shows only its ends."""
+    return topic[:5] + "..." + topic[-3:]
 
 
 def push(cfg: dict, wait: dict, post=http_post) -> bool:
     payload = {"topic": cfg["topic"], "title": "Needed at your desk", "priority": 4, "tags": ["computer"],
-               "message": f"{wait['reason']}\nOn {socket.gethostname()}."[:1000]}
+               "message": f"{wait.get('phone') or wait['reason']}\nOn {socket.gethostname()}."[:1000]}
     if wait.get("url", "").startswith("https://"):
         payload["click"] = wait["url"]
     try:
@@ -262,41 +348,60 @@ def push(cfg: dict, wait: dict, post=http_post) -> bool:
 
 
 def tick(now=None, idle=None, waits=None, toaster=toast, pusher=push, clearer=clear, cfg="read",
-         prune=True) -> dict:
+         prune=True, reset=()) -> dict:
     """Ping every open wait that is due, and with `prune` drop the state of waits no longer open.
+    `reset` names waits whose state starts over (a `start` on an open key). State is saved before
+    anything is sent, so a tick that Task Scheduler stops partway doesn't send the same pings again.
     Returns {wait id: (toast, phone)} for the waits pinged."""
     now = time.time() if now is None else now
     idle = _notify.idle_seconds() if idle is None else idle
+    complete = True
     if waits is None:
         waits = declared_waits()
-        try:
-            waits += stale_questions(now)
+        try:  # outside the lock: `claude agents` can take 30 seconds
+            questions, complete = stale_questions(now, known=set(_read_state()))
+            waits += questions
         except Exception:
+            complete = False
             log("reading stale questions crashed: " + traceback.format_exc().strip().replace("\n", " | "))
     cfg = ntfy_config() if cfg == "read" else cfg
-    path = state_dir() / "state.json"
-    state = _read_json(path, {})
-    state = state if isinstance(state, dict) else {}
-    open_ids = {w["id"] for w in waits}
-    for gone in [k for k in state if prune and k not in open_ids]:
-        clearer(gone)
-        del state[gone]
+    with state_lock():
+        state = _read_state()
+        for wait_id in reset:
+            state.pop(wait_id, None)
+        open_ids = {w["id"] for w in waits}
+        # A question missing from an incomplete read may still be open, so its state is kept.
+        gone = [k for k in state if prune and k not in open_ids and (complete or not k.startswith("q:"))]
+        for wait_id in gone:
+            del state[wait_id]
+        sends = []
+        for wait in waits:
+            st = state.setdefault(wait["id"], {})
+            show, phone = plan(st, now, idle)
+            if wait["id"].startswith("x:") and now - st.get("capped_at", now) >= CLEANUP_AFTER:
+                with contextlib.suppress(OSError):
+                    (waits_dir() / f"{wait['id'][2:]}.json").unlink()
+                del state[wait["id"]]
+                gone.append(wait["id"])
+                log(f"deleted {wait['id']}: nobody stopped it a day after its 4-hour cap")
+            elif show or phone:
+                sends.append((wait, show, phone and bool(cfg)))
+        _write_json(state_dir() / "state.json", state)
+    for wait_id in gone:
+        clearer(wait_id)
     pinged = {}
-    for wait in waits:
-        st = state.setdefault(wait["id"], {})
-        show, phone = plan(st, now, idle)
+    for wait, show, phone in sends:
         if show:
             toaster(wait)
-        if phone and cfg:
+        if phone:
             pusher(cfg, wait)
-        if show or phone:
-            pinged[wait["id"]] = (show, phone and bool(cfg))
-            log(f"pinged {wait['id']}: toast{' and phone' if phone and cfg else ''}")
-    _write_json(path, state)
+        pinged[wait["id"]] = (show, phone)
+        log(f"pinged {wait['id']}: toast{' and phone' if phone else ''}")
     return pinged
 
 
-def start(key: str, reason: str, url: str) -> int:
+def start(key: str, reason: str, url: str, **surfaces) -> int:
+    """`surfaces` (toaster, pusher, cfg, now, idle) pass through to `tick`, for tests."""
     if not _KEY.match(key):
         print("[desk-ping] --key takes letters, digits, '.', '-' and '_' (at most 80)")
         return 2
@@ -304,30 +409,42 @@ def start(key: str, reason: str, url: str) -> int:
     existed = path.exists()
     _write_json(path, {"reason": reason, "url": url, "session": os.environ.get(_notify.SESSION_ENV, ""),
                        "startedAt": time.time()})
-    pinged = tick(waits=[w for w in declared_waits() if w["id"] == "x:" + key], prune=False)
-    shown, phone = pinged.get("x:" + key, (False, False))
-    now = ("quiet hours (22:00-06:00), nothing sent now" if quiet(time.time()) else
+    wait_id = "x:" + key
+    try:  # A new step under an open key starts over, so an earlier wait's cap doesn't silence it.
+        pinged = tick(waits=[w for w in declared_waits() if w["id"] == wait_id], prune=False,
+                      reset=[wait_id], **surfaces)
+    except TimeoutError as exc:
+        print(f"[desk-ping] wait '{key}' recorded, but {exc}; the next tick, within a minute, pings it.")
+        return 0
+    shown, phone = pinged.get(wait_id, (False, False))
+    now = ("quiet hours (22:00-06:00), nothing sent now" if quiet(surfaces.get("now") or time.time()) else
            "toast and phone push sent" if phone else "toast shown" if shown else "nothing due yet")
     print(f"[desk-ping] wait '{key}' {'updated (it was already open)' if existed else 'started'}: {now}. "
           f"It pings until `desk-ping.py stop --key {key}`, or for at most 4 hours.")
     return 0
 
 
-def stop(key: str) -> int:
+def stop(key: str, clearer=None) -> int:
     path = waits_dir() / f"{key}.json"
     if not _KEY.match(key) or not path.exists():
         open_keys = ", ".join(w["id"][2:] for w in declared_waits()) or "none"
         print(f"[desk-ping] no open wait '{key}'; open waits: {open_keys}")
         return 1
-    with contextlib.suppress(OSError):
-        path.unlink()
     wait_id = "x:" + key
-    path = state_dir() / "state.json"
-    state = _read_json(path, {})
-    if isinstance(state, dict) and wait_id in state:
-        del state[wait_id]
-        _write_json(path, state)
-    if sys.platform == "win32":
+    try:
+        with state_lock():
+            with contextlib.suppress(OSError):
+                path.unlink()
+            state = _read_state()
+            if wait_id in state:
+                del state[wait_id]
+                _write_json(state_dir() / "state.json", state)
+    except TimeoutError as exc:
+        print(f"[desk-ping] couldn't stop '{key}': {exc}. Run the same command again.")
+        return 1
+    if clearer:
+        clearer(wait_id)
+    elif sys.platform == "win32":
         clear(wait_id)
     print(f"[desk-ping] wait '{key}' stopped")
     return 0
@@ -335,7 +452,7 @@ def stop(key: str) -> int:
 
 def status() -> int:
     cfg = ntfy_config()
-    print(f"Phone pushes: {'on (topic ' + cfg['topic'] + ')' if cfg else 'off (turn on with --ntfy-setup)'}")
+    print(f"Phone pushes: {'on (topic ' + masked(cfg['topic']) + ')' if cfg else 'off (turn on with --ntfy-setup)'}")
     waits = declared_waits()
     print(f"Declared waits ({len(waits)}):")
     for w in waits:
@@ -353,14 +470,18 @@ def status() -> int:
 
 def ntfy_setup() -> int:
     path = config_path()
-    data = _read_json(path, {}) if path.exists() else {}
+    try:  # not _read_json: a file that won't parse must stop setup, not be overwritten
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        data = None
     if not isinstance(data, dict):
-        print(f"{path} isn't a JSON object. Fix or move it, then run --ntfy-setup again.")
+        print(f"{path} isn't a readable JSON object. Fix or move it, then run --ntfy-setup again.")
         return 1
     if "ntfy" in data:
         cfg = ntfy_config()
         print(f"Phone pushes are already set up in {path}"
-              + (f" (topic {cfg['topic']})." if cfg else ", but the 'ntfy' block is invalid (see the log).")
+              + (f" (topic {masked(cfg['topic'])}; the full name is in that file)." if cfg
+                 else ", but the 'ntfy' block is invalid (see the log).")
               + " To make a new topic, delete the 'ntfy' block and run --ntfy-setup again.")
         return 0
     if path.exists():

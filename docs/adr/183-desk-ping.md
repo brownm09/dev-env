@@ -34,7 +34,7 @@ What existed reached only one surface each. [ADR-164](164-notify-while-an-instal
 ## Consequences
 
 - One hidden `pyw` run a minute per machine. It reads a folder, and calls `claude agents --json` only when a question is 15 minutes old or more.
-- A push carries the reason, the machine and an https link, never a token. Anyone holding the topic name can read the pings, so it is generated with `secrets.token_urlsafe` and kept in the user's profile.
+- A push goes through ntfy.sh, a public server that reads every message, so it carries only what the user may share there: a declared wait's reason (which the session writes), the machine and an https link, never a token. A stale question's push says only how long a session has waited; the question's text and the session's name stay in the local toast. Anyone holding the topic name can read the pings, so it is generated with `secrets.token_urlsafe`, kept in the user's profile, and shown in full only when `--ntfy-setup` creates it (`--status` masks it, since its output lands in transcripts).
 - ADR-164's installer rule is now a case of this one. Its reasoning (repeat while active, a shell-shown notification) still holds and is reused here.
 - A sign-off dialog can get both `signoff-notify.py`'s toast and, after 15 minutes, this one. They carry different tags, so at most two are on screen.
 - Phone delivery needs a one-time ntfy setup per machine (`--ntfy-setup`); until then only the desktop is pinged. [dev-env#1698](https://github.com/brownm09/dev-env/issues/1698), the immediate sign-off push, stays separate.

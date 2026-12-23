@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Tests for desk-ping.py, the come-back-to-your-desk pinger (dev-env#1752).
 
-Required when changing `desk-ping.py`, or the record format `waiting-session-record.py` writes.
+Required when changing `desk-ping.py`, `signoff-queue.py`'s `read_records`, `run_agents`, `AgentsError`
+or `WAITING_DIR`, or the record format `waiting-session-record.py` writes.
 Run: `py -3 claude/scripts/tests/test_desk_ping.py`
 
 The clock, idle reader, toaster, pusher, poster and `claude agents` are injected, so no toast is
 shown, no HTTP call is made and no time passes. A live check (`desk-ping.py --test`) is manual.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -73,7 +76,12 @@ class Cadence(Base):
         self.assertEqual(self.pushes, [])
 
     def test_unknown_idle_counts_as_at_desk(self):
-        self.tick(at(9), None)
+        orig = dp._notify.idle_seconds
+        dp._notify.idle_seconds = lambda: None  # GetLastInputInfo failed; never the real desk's idle time
+        try:
+            self.tick(at(9), None)
+        finally:
+            dp._notify.idle_seconds = orig
         self.assertEqual((len(self.toasts), len(self.pushes)), (1, 0))
 
     def test_back_at_desk_stops_the_phone(self):
@@ -101,12 +109,16 @@ class QuietAndCap(Base):
         state = json.loads((dp.state_dir() / "state.json").read_text(encoding="utf-8"))
         self.assertLess(state["x:w"]["awake"], 20 * 60)  # only the evening's minutes counted
 
+    def seed(self, **st):
+        dp.state_dir().mkdir(parents=True, exist_ok=True)
+        dp._write_json(dp.state_dir() / "state.json", {"x:w": st})
+
     def test_cap_after_4_hours(self):
-        start = at(7)
-        self.run_minutes(start, 4 * 60 + 30, AWAY)
-        self.assertTrue(self.pushes)
-        self.assertLessEqual(max(self.pushes) - start, dp.CAP + 60)
-        self.assertGreater(max(self.pushes) - start, dp.CAP - 16 * 60)
+        start = at(11)
+        self.seed(awake=dp.CAP - 20 * 60, last_tick=start - 60, last_phone=start - 15 * 60)
+        self.run_minutes(start, 40, AWAY)  # 20 minutes left before the cap, then 20 past it
+        self.assertEqual([round((t - start) / 60) for t in self.pushes], [0, 15])
+        self.assertGreater(dp._read_state()["x:w"]["awake"], dp.CAP)
 
     def test_resolved_wait_is_cleared_and_dropped(self):
         self.tick(at(9), AWAY)
@@ -120,6 +132,27 @@ class QuietAndCap(Base):
         self.tick(at(9, 1), AWAY, waits=[{"id": "x:other", "reason": "r", "url": "", "session": ""}],
                   prune=False)
         self.assertEqual(self.cleared, [])
+
+    def test_state_is_saved_before_sending(self):
+        def killed(w):  # Task Scheduler stops the tick while the toast is showing
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            dp.tick(now=at(9), idle=AWAY, waits=[{"id": "x:w", "reason": "r", "url": "", "session": ""}],
+                    cfg=CFG, toaster=killed, pusher=lambda c, w: True, clearer=lambda i: None)
+        self.tick(at(9, 1), AWAY)
+        self.assertEqual(self.pushes, [])  # the next tick doesn't send it again
+
+    def test_unstopped_declared_wait_is_deleted_a_day_after_its_cap(self):
+        dp.waits_dir().mkdir(parents=True)
+        (dp.waits_dir() / "w.json").write_text(json.dumps({"reason": "r"}), encoding="utf-8")
+        start = at(11)
+        self.seed(awake=dp.CAP - 60, last_tick=start - 60)
+        self.run_minutes(start, 3, AWAY)  # reaches the cap
+        self.tick(start + 3600, AWAY)
+        self.assertTrue((dp.waits_dir() / "w.json").exists())
+        self.tick(start + dp.CLEANUP_AFTER + 600, AWAY)
+        self.assertFalse((dp.waits_dir() / "w.json").exists())
+        self.assertIn("x:w", self.cleared)
 
 
 class Phone(Base):
@@ -164,19 +197,67 @@ class Phone(Base):
         self.assertRegex(data["ntfy"]["topic"], r"^desk-[A-Za-z0-9_]{16,}$")
         self.assertTrue(dp.config_path().with_suffix(".json.bak").exists())
 
+    def test_ntfy_setup_refuses_a_file_it_cannot_parse(self):
+        dp.config_path().write_text("{not json", encoding="utf-8")
+        self.assertEqual(dp.ntfy_setup(), 1)
+        self.assertEqual(dp.config_path().read_text(encoding="utf-8"), "{not json")
+
+    def test_status_masks_the_topic(self):
+        dp.config_path().write_text(json.dumps({"ntfy": {"topic": "desk-SECRETSECRETSECRET"}}), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            dp.status()
+            dp.ntfy_setup()  # already set up: prints the topic too
+        self.assertNotIn("SECRETSECRETSECRET", out.getvalue())
+        self.assertIn("desk-...RET", out.getvalue())
+
+    def test_bad_config_is_logged_once(self):
+        dp.config_path().write_text(json.dumps({"ntfy": {"topic": "a/b"}}), encoding="utf-8")
+        for _ in range(3):
+            dp.ntfy_config()
+        log = (dp.state_dir() / "desk-ping.log").read_text(encoding="utf-8")
+        self.assertEqual(log.count("phone pushes are off"), 1)
+
 
 class Waits(Base):
-    def test_start_and_stop(self):
-        dp.waits_dir().mkdir(parents=True)
-        (dp.waits_dir() / "k.json").write_text(json.dumps({"reason": "UAC", "url": ""}), encoding="utf-8")
+    def start(self, key, now, idle=AWAY):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = dp.start(key, "UAC prompt", "", now=now, idle=idle, cfg=CFG,
+                            toaster=lambda w: self.toasts.append(now) or True,
+                            pusher=lambda c, w: self.pushes.append(now) or True)
+        return code, out.getvalue()
+
+    def test_start_records_and_pings_and_stop_removes_and_clears(self):
+        code, out = self.start("k", at(9))
+        self.assertEqual(code, 0)
+        self.assertIn("started: toast and phone push sent", out)
         self.assertEqual([w["id"] for w in dp.declared_waits()], ["x:k"])
-        orig = dp.clear
-        dp.clear = lambda i: None
-        try:
-            dp.stop("k")
-        finally:
-            dp.clear = orig
+        self.assertEqual((len(self.toasts), len(self.pushes)), (1, 1))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(dp.stop("k", clearer=self.cleared.append), 0)
         self.assertEqual(dp.declared_waits(), [])
+        self.assertEqual(self.cleared, ["x:k"])
+        self.assertNotIn("x:k", dp._read_state())
+
+    def test_start_on_a_capped_key_pings_again(self):
+        self.start("k", at(7))
+        state = dp._read_state()
+        state["x:k"]["awake"] = dp.CAP + 60  # an earlier step under this key hit the cap
+        dp._write_json(dp.state_dir() / "state.json", state)
+        self.pushes.clear()
+        code, out = self.start("k", at(12))
+        self.assertIn("updated (it was already open): toast and phone push sent", out)
+        self.assertEqual(len(self.pushes), 1)
+
+    def test_a_stale_lock_is_taken_over(self):
+        lock = dp.state_dir() / "state.lock"
+        lock.parent.mkdir(parents=True)
+        lock.write_text("", encoding="utf-8")
+        old = time.time() - dp.LOCK_STALE - 5
+        os.utime(lock, (old, old))
+        self.tick(at(9), AWAY)
+        self.assertEqual(len(self.pushes), 1)
+        self.assertFalse(lock.exists())
 
     def test_bad_key_refused(self):
         self.assertEqual(dp.start("../x", "r", ""), 2)
@@ -214,20 +295,59 @@ class StaleQuestions(Base):
         q = FakeQueue([record("a", now - 1000), record("b", now - 100), record("c", now - 2000)],
                       [{"sessionId": "a", "status": "waiting", "name": "Fix it"},
                        {"sessionId": "c", "status": "working"}])
-        waits = dp.stale_questions(now, queue=q)
+        waits, complete = dp.stale_questions(now, queue=q)
+        self.assertTrue(complete)
         self.assertEqual([w["id"] for w in waits], ["q:local_a"])
         self.assertIn("Fix it", waits[0]["reason"])
         self.assertEqual(waits[0]["session"], "local_a")
 
+    def test_phone_text_leaves_out_the_question(self):
+        now = at(9)
+        q = FakeQueue([record("a", now - 1000)], [{"sessionId": "a", "status": "waiting", "name": "Fix it"}])
+        wait = dp.stale_questions(now, queue=q)[0][0]
+        sent = []
+        dp.push(CFG, wait, post=lambda url, body: sent.append(json.loads(body)) or (200, "{}"))
+        self.assertNotIn("Which one?", sent[0]["message"])
+        self.assertNotIn("Fix it", sent[0]["message"])
+        self.assertIn("16 minutes", sent[0]["message"])
+
     def test_no_old_record_skips_claude_agents(self):
         now = at(9)
         q = FakeQueue([record("a", now - 10)], AssertionError("must not run"))
-        self.assertEqual(dp.stale_questions(now, queue=q), [])
+        self.assertEqual(dp.stale_questions(now, queue=q), ([], True))
 
-    def test_agents_failure_keeps_old_records(self):
+    def test_agents_failure_keeps_only_questions_already_confirmed(self):
         now = at(9)
-        q = FakeQueue([record("a", now - 1000)], FakeQueue.AgentsError("no claude"))
-        self.assertEqual([w["id"] for w in dp.stale_questions(now, queue=q)], ["q:local_a"])
+        q = FakeQueue([record("a", now - 1000), record("b", now - 1000)], FakeQueue.AgentsError("no claude"))
+        waits, complete = dp.stale_questions(now, known={"q:local_a"}, queue=q)
+        self.assertEqual([w["id"] for w in waits], ["q:local_a"])
+        self.assertFalse(complete)
+        dp.stale_questions(now, known=set(), queue=q)  # a second failing tick logs nothing more
+        log = (dp.state_dir() / "desk-ping.log").read_text(encoding="utf-8")
+        self.assertEqual(log.count("could not check"), 1)
+
+    def test_incomplete_read_keeps_question_state(self):
+        qwait = {"id": "q:local_a", "reason": "r", "url": "", "session": "local_a"}
+        orig = dp.stale_questions
+        try:
+            dp.stale_questions = lambda now, known=(), queue=None: ([qwait], True)
+            dp.tick(now=at(9), idle=AWAY, cfg=CFG, toaster=lambda w: True, pusher=lambda c, w: True,
+                    clearer=self.cleared.append)
+            dp.stale_questions = lambda now, known=(), queue=None: ([], False)  # agents failed
+            dp.tick(now=at(9, 1), idle=AWAY, cfg=CFG, toaster=lambda w: True, pusher=lambda c, w: True,
+                    clearer=self.cleared.append)
+            self.assertIn("q:local_a", dp._read_state())  # not reset, so its cap still counts
+            self.assertEqual(self.cleared, [])
+        finally:
+            dp.stale_questions = orig
+
+    def test_real_signoff_queue_has_the_interface_used(self):
+        q = dp.signoff_queue()
+        self.assertTrue(issubclass(q.AgentsError, Exception))
+        self.assertTrue(callable(q.run_agents))
+        self.assertIsInstance(q.WAITING_DIR, str)
+        empty = os.path.join(self.tmp.name, "no-records")
+        self.assertEqual(q.read_records(empty), ([], 0))
 
 
 if __name__ == "__main__":
