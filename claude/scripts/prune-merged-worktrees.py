@@ -511,6 +511,23 @@ def _day(epoch: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(epoch))
 
 
+def _stamp(epoch: float) -> str:
+    """A report date as the last-run state stores it: every value there is a string."""
+    return f"{epoch:.0f}"
+
+
+def committed_report_dates(section: dict) -> dict:
+    """The committed report dates as epoch seconds. A value that won't parse counts as not
+    committed, which restarts that wait and never ends one early."""
+    dates = {}
+    for key, value in section.items():
+        try:
+            dates[key] = float(value)
+        except (TypeError, ValueError):
+            pass
+    return dates
+
+
 def stale_link_wait_reason(path: str, gh_repo: "str | None", now: float, committed: dict) -> str:
     """Why a leftover with a stale .git link isn't deleted yet, or "" when it is due (dev-env#1104).
 
@@ -539,8 +556,9 @@ def orphan_skip_reason(path: str, gh_repo: "str | None", liveness_window_seconds
                        committed: dict, reports_out: dict, check_age: bool = True) -> str:
     """Why an unregistered folder under .claude/worktrees/ must be left alone now, or "" to delete it.
 
-    A stale-link leftover's report date (from `committed`, else now) is put in `reports_out`
-    whatever else keeps it, so a passing skip never restarts its wait. check_age False skips the
+    A stale-link leftover's committed report date is carried into `reports_out` whatever else
+    keeps it, so a passing skip never restarts its wait. A new date is proposed only with the
+    reported wait reason: a passing skip prints nothing, so it must start no clock. check_age False skips the
     age check, for a folder this run's own `git worktree remove` just failed on: that removal is
     what touched it."""
     if is_reparse_point(path):
@@ -551,15 +569,19 @@ def orphan_skip_reason(path: str, gh_repo: "str | None", liveness_window_seconds
     if state == GIT_LINK_PRESENT:
         return "orphan candidate still has a working .git link: left for manual review"
     now = time.time()
-    if state == GIT_LINK_STALE and gh_repo not in STALE_LINK_IDLE_REPOS:
-        key = os.path.normcase(path)
-        reports_out[key] = committed.get(key, now)
+    key = os.path.normcase(path)
+    dated = state == GIT_LINK_STALE and gh_repo not in STALE_LINK_IDLE_REPOS
+    if dated and key in committed:
+        reports_out[key] = _stamp(committed[key])
     if check_age and changed_since(path, now - ORPHAN_MIN_AGE_SECONDS):
         return SKIP_ORPHAN_TOO_NEW
     if worktree_session_is_live(path, window_seconds=liveness_window_seconds):
         return SKIP_LIVE_SESSION
     if state == GIT_LINK_STALE:
-        return stale_link_wait_reason(path, gh_repo, now, committed)
+        reason = stale_link_wait_reason(path, gh_repo, now, committed)
+        if dated and reason and key not in committed:
+            reports_out[key] = _stamp(now)
+        return reason
     return ""
 
 
@@ -626,6 +648,7 @@ def find_and_remove_orphaned_worktrees(
     run's own removals failed on. Returns (removed, skipped) in prune_one()'s shapes.
     """
     if not primary:
+        reports_out.update({k: _stamp(v) for k, v in committed.items()})  # not examined: dates stand
         return [], []
     root = Path(primary) / ".claude" / "worktrees"
     orphans = [Path(p).as_posix() for p in find_orphaned_worktree_dirs(list_worktree_subdirs(root), worktrees)]
@@ -679,6 +702,7 @@ def scan_orphans(
         except (subprocess.TimeoutExpired, OSError):
             pass
     if not worktrees:
+        reports_out.update({k: _stamp(v) for k, v in committed.items()})  # not examined: dates stand
         return [], []
     try:
         return find_and_remove_orphaned_worktrees(
@@ -687,6 +711,7 @@ def scan_orphans(
         )
     except Exception as exc:  # noqa: BLE001 -- the repo's counts and last-run state still record
         print(f"  ERROR: orphan scan in {repo}: {type(exc).__name__}: {exc}")
+        reports_out.update({k: _stamp(v) for k, v in committed.items()})
         return [], [(f"{repo} (orphan scan)", "orphan scan stopped by an unexpected error (see the ERROR line)")]
 
 
@@ -773,7 +798,7 @@ def prune_one(
     stale-link report dates live in last_run, so a run without it starts no 7-day wait.
     """
     verbose = last_run is None or last_run.is_baseline
-    committed = last_run.prior(repo, ORPHAN_REPORT_SECTION) if last_run is not None else {}
+    committed = committed_report_dates(last_run.prior(repo, ORPHAN_REPORT_SECTION)) if last_run is not None else {}
     reports_out: dict = {}
 
     try:

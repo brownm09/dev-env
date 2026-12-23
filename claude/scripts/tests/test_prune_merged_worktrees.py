@@ -686,8 +686,8 @@ def _assert_repo_untouched(repo: ThrowawayRepo, label: str, result) -> None:
 
 
 def _run_prune(repo: ThrowawayRepo, *args: str) -> subprocess.CompletedProcess:
-    """Run the script as a subprocess with its state in the fixture's folder: a plain run saves
-    orphan report dates beside --state-file (ADR-146), and must never reach the real one."""
+    """Run the script as a subprocess with any last-run state in the fixture's folder, never in
+    the real ~/.claude/scratch/last-run/."""
     if "--state-file" not in args:
         args = (*args, "--state-file", str(repo.root / "last-run" / "state.json"))
     return repo.run_script(_MODULE_PATH, *args)
@@ -856,8 +856,8 @@ def _run_scan(dispatch) -> tuple:
     """Run the real main() over repos A and B. Returns (stdout, exit code, what was raised)."""
     out = io.StringIO()
     code = 0
-    # --full: no last-run state. --state-file in a temporary folder: the orphan report dates are
-    # saved beside it even in a --full run, and must never reach the real one.
+    # --full: no last-run state; --state-file in a temporary folder all the same, so a change that
+    # made --full write state could never reach the real one.
     with tempfile.TemporaryDirectory() as tmp, \
             unittest.mock.patch("subprocess.run", side_effect=dispatch), \
             unittest.mock.patch.object(prune, "find_git_repos", return_value=[_REPO_A, _REPO_B]), \
@@ -1827,7 +1827,7 @@ def test_stale_link_elsewhere_waits_for_a_committed_report() -> str:
         assert not (orphan / ".prune-reported").exists(), "nothing is written into the folder"
         assert len(skipped) == 1 and "deleted on or after" in skipped[0][1] and prune.KEEP_MARKER in skipped[0][1], f"got {skipped}"
         first_reason = skipped[0][1]
-        committed = {key: out[key]}
+        committed = {key: float(out[key])}
         _, again = _orphan_scan(tmp, gh_repo="brownm09/dev-env", committed=committed)
         assert again[0][1] == first_reason, "once committed the reason names the same date, so it is reported once"
         removed, _ = _orphan_scan(tmp, gh_repo="brownm09/dev-env", committed={})
@@ -1847,16 +1847,19 @@ def test_stale_link_date_kept_through_a_passing_skip_and_dropped_after_repair() 
         out: dict = {}
         os.utime(orphan / "src" / "work.ts", None)
         _, skipped = _orphan_scan(tmp, gh_repo="brownm09/dev-env", committed={key: then}, out=out)
-        assert skipped[0][1] == prune.SKIP_ORPHAN_TOO_NEW and out == {key: then}, f"a passing skip keeps the date: {skipped} {out}"
+        assert skipped[0][1] == prune.SKIP_ORPHAN_TOO_NEW and out == {key: f"{then:.0f}"}, f"a passing skip keeps the date: {skipped} {out}"
         out = {}
         _, skipped = _orphan_scan(tmp, live=True, gh_repo="brownm09/dev-env", committed={key: then}, out=out,
                                   just_failed=frozenset({key}))
-        assert skipped[0][1] == prune.SKIP_LIVE_SESSION and out == {key: then}, f"a live session keeps the date: {skipped} {out}"
+        assert skipped[0][1] == prune.SKIP_LIVE_SESSION and out == {key: f"{then:.0f}"}, f"a live session keeps the date: {skipped} {out}"
+        out = {}
+        _, skipped = _orphan_scan(tmp, live=True, gh_repo="brownm09/dev-env", out=out, just_failed=frozenset({key}))
+        assert skipped[0][1] == prune.SKIP_LIVE_SESSION and out == {}, f"a passing skip with nothing committed starts no clock: {out}"
         (Path(tmp) / "repo" / ".git" / "worktrees" / "touched").mkdir(parents=True)
         out = {}
         _orphan_scan(tmp, gh_repo="brownm09/dev-env", committed={key: then}, out=out)
         assert out == {}, f"a folder whose link works again loses its date, got {out}"
-    return "a stale-link date survives a passing skip and is dropped once the link works again"
+    return "a committed date survives a passing skip; a passing skip starts no new one; dropped once the link works again"
 
 
 def test_stale_link_keep_marker_keeps_it_everywhere() -> str:
@@ -1900,10 +1903,17 @@ def test_scan_orphans_never_raises() -> str:
                 removed, skipped = prune.scan_orphans(tmp, _fake_worktrees_for(tmp), False, 86400, None, {}, {},
                                                       None, frozenset({"x"}))
         assert removed == [orphan.as_posix()], f"the timed-out re-read must fall back to the given list, got {removed} / {skipped}"
+        committed = {"c:\\r\\.claude\\worktrees\\x": 1700000000.0}
+        out: dict = {}
         with unittest.mock.patch.object(prune, "find_and_remove_orphaned_worktrees", side_effect=OSError("boom")):
-            removed, skipped = prune.scan_orphans(tmp, _fake_worktrees_for(tmp), False, 86400, None, {}, {}, None)
+            removed, skipped = prune.scan_orphans(tmp, _fake_worktrees_for(tmp), False, 86400, None, committed, out, None)
         assert removed == [] and len(skipped) == 1 and "unexpected error" in skipped[0][1], f"got {skipped}"
-    return "scan_orphans: a timed-out re-read falls back, and an error is one skip, never an exception"
+        assert out == {k: "1700000000" for k in committed}, f"a scan that didn't run keeps the committed dates: {out}"
+        out = {}
+        with unittest.mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("git", 30)):
+            prune.scan_orphans(tmp, None, False, 86400, None, committed, out, None)
+        assert out == {k: "1700000000" for k in committed}, f"an unreadable worktree list keeps them too: {out}"
+    return "scan_orphans: a timed-out re-read falls back; an error is one skip; a scan that didn't run keeps its dates"
 
 
 def _dispatch_for_orphan_integration(porcelain: str, calls: "dict | None" = None, remote_ok: bool = True):
@@ -1975,7 +1985,14 @@ def test_prune_one_records_no_remote_repo_skips_in_last_run_state() -> str:
         assert stale.as_posix() in out.getvalue(), f"the skip must be printed:\n{out.getvalue()}"
         assert "no longer skipped" not in out.getvalue(), out.getvalue()
         assert last_run.changed[prune.ORPHAN_REPORT_SECTION] == 1, "its report date goes to the last-run state"
-    return "no GitHub remote: orphan skips and report dates recorded; registered worktrees' stored skips stand"
+        with redirect_stdout(io.StringIO()):
+            last_run.save()
+        assert commit_state(state) is None, "the routine's commit step must succeed"
+        reloaded = prune.LastRun(state)
+        dates = prune.committed_report_dates(reloaded.prior(primary, prune.ORPHAN_REPORT_SECTION))
+        assert not reloaded.is_baseline, "the committed state, report dates included, must load again"
+        assert list(dates) == [os.path.normcase(stale.as_posix())], f"the date must come back: {dates}"
+    return "no GitHub remote: skips and report dates recorded, saved, committed and reloaded; registered worktrees' skips stand"
 
 
 def _make_dispatch_same_run_orphan(primary: str, merged_path: str, merged_branch: str):

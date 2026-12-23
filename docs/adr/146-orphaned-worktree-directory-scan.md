@@ -50,8 +50,11 @@ three months with no report ([dev-env#1104](https://github.com/brownm09/dev-env/
         after delivering the report, so the 7 days count from a report the user received. A run
         without last-run state (`--full`, `--repo-path`) starts no wait and deletes none of these.
         Nothing is written into the folder, so a date can't outlive a repair or show in
-        `git status`. A date is dropped once its folder is gone or its link works again, and kept
-        through a passing skip (a recent change, a live session).
+        `git status`. A date is stored as a string, as every last-run value is. A new date starts
+        only with the reported wait, never with a passing skip (a recent change, a live session),
+        which reports nothing; a committed date is kept through a passing skip, and through a run
+        whose scan couldn't look at the folders, and dropped once its folder is gone or its link
+        works again.
       - Each report names the `.keep-worktree` path to create.
 
    Otherwise it deletes the `.git` file first (so a delete the deadline interrupts leaves no stale
