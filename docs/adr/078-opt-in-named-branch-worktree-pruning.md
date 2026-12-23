@@ -76,6 +76,30 @@ change: without a caller passing the flag, the safer code path would ship inert.
   worktree via the unchanged prefix-guard reason, and a companion case pinning that the same
   fixture is pruned once `--include-named` is passed.
 
+## Amendment 1 (2026-12-23): sign-off screenshot worktrees go without the flag
+
+`/signoff` Step 2b committed screenshots from a worktree on the orphan `signoff-assets` branch
+and never removed it. On ANGSTROM-B, lifting-logbook had 27 such worktrees: 20 detached, the rest
+on invented local branches (`signoff-assets-2055`, `musing-signoff-assets`), 20 of them outside
+`.claude/worktrees/`. The prefix guard skipped them, and `--include-named` didn't help: it asks
+whether the commit is merged into `origin/main`, which an orphan-branch commit never is
+([dev-env#1754](https://github.com/brownm09/dev-env/issues/1754)).
+
+**Decision.** A worktree whose HEAD is contained in `origin/signoff-assets` bypasses both the
+prefix guard and the merge check, with or without `--include-named`. It is still removed only
+when clean and past the ADR-051 liveness guards, and its local branch, if any, goes with `-D`.
+`/signoff` now checks the branch out detached and removes its own worktree after pushing, so the
+prune is the backstop for a run that failed part-way.
+
+**Why the flag doesn't gate it.** The flag guards against removing a branch nobody merged. Here
+containment in the remote branch is itself the proof that no commit is lost, so the rule is as
+safe as the merged `claude/*` case the script always handled.
+
+**Alternatives rejected.** Matching the branch names `signoff-assets` and `signoff-assets-*`:
+misses the 20 detached ones. Extending the ADR-146 orphan-folder scan to `~/.claude/scratch/`:
+these are registered worktrees, which `git worktree remove` handles, not orphaned folders.
+Fetching `signoff-assets` first: a stale remote-tracking ref only keeps a worktree a night longer.
+
 ## References
 
 - [ADR-051](051-worktree-liveness-guard.md) — the live-session guard this change leaves
