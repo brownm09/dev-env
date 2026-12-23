@@ -107,13 +107,13 @@ An issue with an open closing PR (column 3 not empty) is **in flight**: list it 
 marked with its PR, and never offer it as the stream's first issue.
 
 A **tracking issue** (an umbrella, or a retro's action items: its title says umbrella, roadmap, tracking or action items, or its body is mostly a checklist of
-other work) is not one task. Rank it after the plain issues its rules tie with, and when it is
+other work) is not one task; the `retro-action` label alone doesn't make one. Rank it after the plain issues its rules tie with, and when it is
 still a stream's first issue, name the start as "first unchecked item of #N" (read the issue's body
 to find it) rather than the whole issue.
 
 ## Step 4 — Rank the streams
 
-Order streams by, in turn: the number of issues meeting rules 1 to 3 above, then the number of
+Order streams by, in turn: the number of issues meeting Step 3's rules 1 to 3 (flaky, High, bug), then the number of
 startable (not in flight) plain issues, then the number of startable tracking issues (Step 3), then
 the most recent `updated` date of any of its issues. A tracking issue counts only to break a tie
 between streams with equally many plain ones, so nine trackers and one task rank below two tasks.
