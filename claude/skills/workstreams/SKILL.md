@@ -164,7 +164,8 @@ A "no" is just the answer; add the issue to a stream only if the user asks.
 ## Step 4 — The status report
 
 Every status answer ("Status?", "Workstream progress?") has this shape. First refresh: run
-`list_sessions {"linked": true}` and check each open PR's state, apply any change to the file
+`list_sessions {"linked": true}`, check each open PR's state, read each wait the manager acts
+on itself (item 2, step a: an escalation, a deployment), apply any change to the file
 (Step 2), then build the report from the file, never from memory. If any part of the refresh
 can't run, say which above the table ("PR states as of <Updated>:"). If this turn started queued items (Step 6), they are already
 running and show so. When the nightly archive sweep has messaged a summary since the last
@@ -204,50 +205,61 @@ its line above the table.
 
    **After the whole report (items 3 and 4 too), put each entry to the user through
    `AskUserQuestion`, one decision per call**, sending the next only after the answer (global
-   *Asking the User*; the owner, 2026-12-23, dev-env#1739). The list above is the index; the dialog is where the user decides. Each question
-   stands on its own: it opens with the same lead link as its list entry (the session, else the
-   PR or readout URL; a deploy, its run; a Switchyard escalation, its run's PR URL), says what is
-   being decided, and offers the real options, each with a description of what it does, marking
-   one "(Recommended)" only where the asker named one (a child's question: its own options and
-   descriptions, copied, any description the manager adds starting "(manager's note)"; a
-   Switchyard escalation: its own options, such as retry and abandon, saying when one leads to a
-   step the user must type, such as a resume that asks for their token; a sign-off: Approve merge,
-   Request changes, Hold, as `/signoff` asks; a deploy approval: Approve, Reject, Not now, naming
-   the environment and the `gh` account it runs as; another step this machine can run: "Run it",
-   "Not now"; a step only the user can take on another page: "Done", "Not now"). A step that
-   needs the user's typing is not a choice and gets no dialog. An answer to a child's question
-   goes back to that child with `SendMessage`, quoting the question and the option chosen; write
-   the file after each answer, with the row's new state. Ask only what is still open: an entry the
-   user has already answered in the child's session (`get_session` no longer shows it
-   `needs_input`, or the readout's Approve merge box is ticked) is dropped, not asked twice. An
-   entry with nothing to choose, such as a failed session to look at, stays a list line only.
+   *Asking the User*; the owner, 2026-12-23, dev-env#1739). The list above is the index; the
+   dialog is where the user decides. Each question stands on its own: it opens with the same lead
+   link as its list entry (the session, else the PR or readout URL; a deploy, its run; a
+   Switchyard escalation, its run's PR URL), says what is being decided, and offers the real
+   options, each with a description of what it does, marking one "(Recommended)" only where the
+   asker named one:
+
+   - a child's question: its own options and descriptions, copied; where the child gave none,
+     the manager writes each, starting "(manager's note)";
+   - a Switchyard escalation: its own options, such as retry and abandon, saying when one leads
+     to a step the user must type (a resume that asks for their token), where the escalation or
+     the help says so;
+   - a sign-off: Approve merge, Request changes, Hold, as `/signoff` asks;
+   - a deploy approval: Approve, Reject, Not now, naming the environment and the `gh` account it
+     runs as;
+   - another step this machine can run: "Run it", "Not now";
+   - a step only the user can take on another page: "Done", "Not now".
+
+   A step that needs the user's typing is not a choice and gets no dialog. An answer to a child's
+   question goes back to that child with `SendMessage`, quoting the question and the option
+   chosen; write the file after each answer, with the row's new state. Ask only what is still
+   open, checked again just before each dialog: an entry the user has already answered in the
+   child's session (`get_session` no longer shows it `needs_input`, or the readout's Approve merge
+   box is ticked) is dropped, not asked twice. An entry with nothing to choose, such as a failed
+   session to look at, stays a list line only.
 
    **Run the user's step yourself wherever this machine can** (global *User-Actionable
    References*; dev-env#1731). A question offers choices, never a command: no command goes inside
    an `AskUserQuestion` question or option. A child's own question is never acted on by the
-   manager: its answer goes back to the child, which acts. Any other wait runs in this order:
+   manager: its answer goes back to the child, which acts. Any other wait runs in this order,
+   steps c to f right after its own answer, before the next dialog:
 
-   1. **Read** its state while building the Waiting on you list: an escalation with the
-      `switchyard` status command, a deployment with
-      `gh api repos/<owner>/<repo>/actions/runs/<id>/pending_deployments` (the environment, its id
-      and whether this account may approve), and the account with `gh api user --jq .login`.
-   2. **Ask**, as above.
-   3. **Re-read** just before acting. If it was answered elsewhere, approved or expired, skip the
+   a. **Read** its state in the refresh, before the list is built: an escalation with the
+      `switchyard` status command (run `switchyard --help` first for the forms, and if
+      `switchyard` is missing or signed out, list the entry with its PR URL and say so), a
+      deployment with `gh api repos/<owner>/<repo>/actions/runs/<id>/pending_deployments` (the
+      environment, its id and whether this account may approve), and the account with
+      `gh api user --jq .login`.
+   b. **Ask**, as above.
+   c. **Re-read** just before acting. If it was answered elsewhere, approved or expired, skip the
       step and say so.
-   4. **Act** in the manager's folder unless the escalation or `switchyard --help` names another:
-      the `switchyard answer`, or a deploy approval, a `POST` to the path in 1 with
+   d. **Act** in the manager's folder unless the escalation or `switchyard --help` names another:
+      the `switchyard answer`, or a deploy approval, a `POST` to the path in a with
       `-F "environment_ids[]=<id>" -f state=approved` (or `state=rejected`) and
       `-f comment="<state> by <login> via /workstreams"` (`-F`, since the ids are integers).
-   5. **Read back** (the escalation answered, no deployment still pending) and report it.
-   6. **Tell the stream's session**, if it has one, what was done, with `SendMessage`, and write
+   e. **Read back** (the escalation answered, no deployment still pending) and report it.
+   f. **Tell the stream's session**, if it has one, what was done, with `SendMessage`, and write
       the row's new state.
-   7. **A step that follows** (a resume after "retry") runs only after the read-back shows the
+   g. **A step that follows** (a resume after "retry") runs only after the read-back shows the
       first step took, and only when Switchyard asks for it (its status or the escalation says
       so). When it needs a secret or other keystrokes only the user may type, start it in the
       user's Terminal panel (`run_in_terminal`, same folder), link the tab it returns as
       `[<its title>](#terminal/<tab id>)`, say in prose what to type there, such as the token at a
       hidden prompt, and go on with the remaining dialogs. Read the result with `read_terminal`
-      when they say it's done or at their next turn, then repeat 5 and 6.
+      when they say it's done or at their next turn, then repeat e and f.
 
    After the last dialog, one closing message says what ran, what was read back, and what still
    waits, a terminal tab among it with its link until read. Only a step the machine can't run (a
