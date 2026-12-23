@@ -326,7 +326,9 @@ children finish while nothing new starts, nor waits for the skill itself to sett
    dev-env workstream rows on `/workstreams` issues. A PR no session is working on is put to the
    owner once (wait, or hand over without it). The canonical checkout must be at `origin/main`
    before Step 7 runs, so the successor loads the final skill.
-4. **A finished drain is Step 7's third trigger**, its request standing as the agreement.
+4. **A finished drain is Step 7's third trigger**, its request standing as the agreement. The
+   drain ends with the old manager: it removes the `Draining:` line before freezing the file, so
+   the successor starts the queued work as usual.
 
 **Alternatives rejected.**
 

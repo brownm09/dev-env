@@ -360,11 +360,11 @@ finish its current item, wait until no `/workstreams` change is in flight, then 
 3. **Tell each running child**, meaning its session in `list_sessions` is `working`, it carries
    on, or it waits on CI or the owner with its PR open, with one `SendMessage`: "The owner is
    winding this manager down: <their words>. Finish the item you are on through merge and
-   post-merge (stub, board, issue verification), then send your report with your row line and
-   stop. Take nothing new from the queue, start no session and propose no card, even where your
+   post-merge (stub, board, issue verification), then send your report with your row line, which
+   hands your stream back to me, and stop. Take nothing new from the queue, start no session and propose no card, even where your
    brief says to carry on. If you must stop before the item is done, write your hand-over note
    and message me its path, as your brief says." Drop `carries on` from its Session cell and log
-   each child told. A `held` stream's child stays held: its work goes to the successor. Its
+   each child told. A `held` stream's child stays held: its work goes to the successor. The
    owner's open decisions (a sign-off) stay under Waiting on you and are still asked: a drain
    stops new work, not the owner's answers.
 4. **Check for in-flight `/workstreams` changes** at every status refresh, every child report and
@@ -386,8 +386,10 @@ finish its current item, wait until no `/workstreams` change is in flight, then 
    credential.interactive=never fetch -q origin main`, then
    `git -C C:/Users/brown/Git/dev-env rev-parse HEAD origin/main` print the same sha
    (`dev-env-sync.py` fast-forwards it at the owner's next prompt; until then, wait for that
-   prompt). Then run Step 7 with the drain request as its trigger and its agreement: no further
-   question. Every Queue row, `draining` ones included, goes to the successor as it is.
+   prompt). Then remove the `Draining:` line, log "drain done; handing over", and run Step 7 with
+   the drain request as its trigger and its agreement: no further question. The drain ends with
+   this manager: the successor reads no `Draining:` line, so it starts every Queue row,
+   `draining` ones included, like any other (Step 7's successor step 3).
 
 While draining, the status report puts one line above the table: "Draining since <date>: starting
 nothing; hand-over waits on <each child still finishing, linked, and each in-flight PR's URL>",
