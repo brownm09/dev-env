@@ -1374,7 +1374,7 @@ def test_list_worktree_subdirs_lists_only_directories() -> str:
     return "lists immediate subdirectories only; a sibling file is excluded"
 
 
-# --- git_link_state: what a leftover's .git says (dev-env#1104 review findings B2, B5).
+# --- git_link_state: what a leftover's .git says (ADR-146).
 
 def test_git_link_state_absent() -> str:
     with tempfile.TemporaryDirectory() as tmp:
@@ -1402,6 +1402,31 @@ def test_git_link_state_present_when_admin_folder_exists() -> str:
         result = prune.git_link_state(str(wt))
     assert result == prune.GIT_LINK_PRESENT, f"a working gitdir: link -> present, got {result}"
     return "a working gitdir: link -> present (a worktree, of this repo or another)"
+
+
+def test_git_link_state_relative_gitdir() -> str:
+    """git resolves a relative gitdir: from the folder holding the .git file."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wt = Path(tmp) / "wt"
+        wt.mkdir()
+        (wt / ".git").write_text("gitdir: ../admin/x\n", encoding="utf-8")
+        before = prune.git_link_state(str(wt))
+        (Path(tmp) / "admin" / "x").mkdir(parents=True)
+        after = prune.git_link_state(str(wt))
+    assert (before, after) == (prune.GIT_LINK_STALE, prune.GIT_LINK_PRESENT), f"got {before}, {after}"
+    return "a relative gitdir: resolves from the worktree folder: stale while missing, present once it exists"
+
+
+def test_git_link_state_unresolvable_unix_path_counts_as_present() -> str:
+    if os.name != "nt":
+        return "SKIPPED: the MSYS and WSL spellings only arise on Windows"
+    with tempfile.TemporaryDirectory() as tmp:
+        results = []
+        for target in ("/c/nowhere/.git/worktrees/x", "/mnt/c/nowhere/.git/worktrees/x"):
+            (Path(tmp) / ".git").write_text(f"gitdir: {target}\n", encoding="utf-8")
+            results.append(prune.git_link_state(tmp))
+    assert results == [prune.GIT_LINK_PRESENT] * 2, f"a doubt must never read as stale, got {results}"
+    return "a rooted gitdir: with no drive (MSYS /c/..., WSL /mnt/c/...) counts as present"
 
 
 def test_git_link_state_present_for_git_directory() -> str:
@@ -1458,20 +1483,81 @@ def test_is_reparse_point_false_for_plain_directory() -> str:
     return "an ordinary directory -> False"
 
 
-# --- find_and_remove_orphaned_worktrees. Every filesystem assertion runs inside the
-# TemporaryDirectory block, before its own cleanup deletes the tree.
-
-def _fake_worktrees_for(primary: str) -> "list[dict]":
-    return [{"path": primary, "branch": "main"}]
-
+# --- changed_since and remove_tree.
 
 def _age(path: Path, seconds: float) -> None:
     """Set the mtime of `path` and everything under it `seconds` in the past."""
     stamp = time.time() - seconds
     for root, dirs, files in os.walk(path):
+        dirs[:] = [d for d in dirs if not prune.is_reparse_point(os.path.join(root, d))]
         for name in dirs + files:
             os.utime(os.path.join(root, name), (stamp, stamp))
     os.utime(path, (stamp, stamp))
+
+
+def test_changed_since_sees_a_deep_change() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        deep = Path(tmp) / "a" / "b"
+        deep.mkdir(parents=True)
+        (deep / "f.txt").write_text("x", encoding="utf-8")
+        _age(Path(tmp), 3600)
+        quiet = prune.changed_since(tmp, time.time() - 600)
+        os.utime(deep / "f.txt", None)
+        busy = prune.changed_since(tmp, time.time() - 600)
+    assert (quiet, busy) == (False, True), f"got {quiet}, {busy}"
+    return "a file edited deep inside counts as a change, though the top folder's mtime is unchanged"
+
+
+def test_changed_since_does_not_walk_into_a_junction() -> str:
+    if os.name != "nt":
+        return "SKIPPED: junctions exist only on Windows"
+    with tempfile.TemporaryDirectory() as tmp:
+        outside = Path(tmp) / "outside"
+        (outside / "sub").mkdir(parents=True)
+        (outside / "sub" / "fresh.txt").write_text("x", encoding="utf-8")
+        leftover = Path(tmp) / "leftover"
+        leftover.mkdir()
+        _make_junction(leftover / "link", outside)
+        cutoff = time.time() + 60  # after everything in the leftover, the junction included
+        os.utime(outside / "sub" / "fresh.txt", (cutoff + 100, cutoff + 100))
+        result = prune.changed_since(str(leftover), cutoff)
+    assert result is False, "activity behind a junction must not count as activity in the leftover"
+    return "a junction inside a leftover is not walked: activity at its target doesn't count"
+
+
+def test_remove_tree_removes_a_junction_not_its_target() -> str:
+    if os.name != "nt":
+        return "SKIPPED: junctions exist only on Windows"
+    with tempfile.TemporaryDirectory() as tmp:
+        outside = Path(tmp) / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("x", encoding="utf-8")
+        leftover = Path(tmp) / "leftover"
+        (leftover / "d").mkdir(parents=True)
+        _make_junction(leftover / "d" / "link", outside)
+        failed, finished = prune.remove_tree(str(leftover), None)
+        assert (failed, finished) == ([], True), f"got {failed}, {finished}"
+        assert not leftover.exists(), "the leftover must be gone"
+        assert (outside / "keep.txt").exists(), "the junction's target must be untouched"
+    return "remove_tree removes a junction inside a leftover and leaves its target alone"
+
+
+def test_remove_tree_stops_at_the_deadline() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        leftover = Path(tmp) / "leftover"
+        (leftover / "a").mkdir(parents=True)
+        (leftover / "a" / "f.txt").write_text("x", encoding="utf-8")
+        failed, finished = prune.remove_tree(str(leftover), time.monotonic() - 1)
+        assert (failed, finished) == ([], False), f"got {failed}, {finished}"
+        assert (leftover / "a" / "f.txt").exists(), "nothing is deleted past the deadline"
+    return "past the deadline remove_tree stops between folders and says it didn't finish"
+
+
+# --- find_and_remove_orphaned_worktrees. Every filesystem assertion runs inside the
+# TemporaryDirectory block, before its own cleanup deletes the tree.
+
+def _fake_worktrees_for(primary: str) -> "list[dict]":
+    return [{"path": primary, "branch": "main"}]
 
 
 def _orphan(tmp: str, name: str, age: float = 3600) -> Path:
@@ -1481,11 +1567,13 @@ def _orphan(tmp: str, name: str, age: float = 3600) -> Path:
     return path
 
 
-def _orphan_scan(tmp: str, dry_run: bool = False, live: bool = False, gh_repo: "str | None" = None):
-    prune._ORPHAN_DEADLINE = None
+def _orphan_scan(tmp: str, dry_run: bool = False, live: bool = False, gh_repo: "str | None" = None,
+                 reports: "dict | None" = None, deadline: "float | None" = None,
+                 just_failed: "frozenset[str]" = frozenset()):
     with unittest.mock.patch.object(prune, "worktree_session_is_live", return_value=live):
         return prune.find_and_remove_orphaned_worktrees(
-            tmp, _fake_worktrees_for(tmp), dry_run=dry_run, liveness_window_seconds=86400, gh_repo=gh_repo
+            tmp, _fake_worktrees_for(tmp), dry_run, 86400, gh_repo,
+            {} if reports is None else reports, deadline, just_failed,
         )
 
 
@@ -1493,14 +1581,14 @@ def test_find_and_remove_orphaned_worktrees_removes_safe_orphan() -> str:
     with tempfile.TemporaryDirectory() as tmp:
         orphan = _orphan(tmp, "orphan-9104")
         removed, skipped = _orphan_scan(tmp)
-        assert removed == [str(orphan)], f"expected the orphan removed, got {removed}"
+        assert removed == [orphan.as_posix()], f"expected the orphan removed, got {removed}"
         assert skipped == [], f"expected nothing skipped, got {skipped}"
         assert not orphan.exists(), "the orphan directory must actually be gone from disk"
-    return "an hour-old orphan with no .git and no live session -> removed, directory gone"
+    return "an hour-old orphan with no .git and no live session -> removed, spelled as git spells paths"
 
 
 def test_find_and_remove_orphaned_worktrees_removes_read_only_files() -> str:
-    """Review finding B1: plain rmtree stops at a read-only file on Windows ("Access is denied")."""
+    """Plain rmtree stops at a read-only file on Windows ("Access is denied")."""
     with tempfile.TemporaryDirectory() as tmp:
         orphan = Path(tmp) / ".claude" / "worktrees" / "orphan-read-only"
         (orphan / "objects").mkdir(parents=True)
@@ -1509,7 +1597,7 @@ def test_find_and_remove_orphaned_worktrees_removes_read_only_files() -> str:
         os.chmod(locked, stat.S_IREAD)
         _age(orphan, 3600)
         removed, skipped = _orphan_scan(tmp)
-        assert removed == [str(orphan)], f"expected the read-only orphan removed, got {removed} / {skipped}"
+        assert removed == [orphan.as_posix()], f"expected the read-only orphan removed, got {removed} / {skipped}"
         assert not orphan.exists(), "the orphan holding a read-only file must be gone"
     return "an orphan holding a read-only file is removed (the read-only bit is cleared and the delete retried)"
 
@@ -1544,53 +1632,71 @@ def test_find_and_remove_orphaned_worktrees_skips_dir_with_working_git_link() ->
     return "an unregistered dir with a working .git link -> never deleted, left for manual review"
 
 
+def test_find_and_remove_orphaned_worktrees_keep_marker_without_git() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        orphan = _orphan(tmp, "kept-no-git")
+        (orphan / ".keep-worktree").write_text("", encoding="utf-8")
+        _age(orphan, 3600)
+        removed, skipped = _orphan_scan(tmp)
+        assert removed == [] and orphan.exists(), f"a kept folder must stay, got {removed}"
+        assert len(skipped) == 1 and prune.KEEP_MARKER in skipped[0][1], f"got {skipped}"
+    return f"{prune.KEEP_MARKER} keeps a folder with no .git at all, not only a stale-link one"
+
+
 def test_find_and_remove_orphaned_worktrees_skips_live_session() -> str:
     with tempfile.TemporaryDirectory() as tmp:
         orphan = _orphan(tmp, "orphan-but-live")
         removed, skipped = _orphan_scan(tmp, live=True)
         assert removed == [], f"a live-session candidate must never be deleted, got {removed}"
-        assert skipped == [(str(orphan), prune.SKIP_LIVE_SESSION)], f"expected SKIP_LIVE_SESSION, got {skipped}"
+        assert skipped == [(orphan.as_posix(), prune.SKIP_LIVE_SESSION)], f"expected SKIP_LIVE_SESSION, got {skipped}"
         assert orphan.exists(), "the directory must be left untouched"
-    return "a live session's folder is kept, with the same passing reason as a live worktree (finding N1)"
+    return "a live session's folder is kept, with the same passing reason as a live worktree"
 
 
 def test_find_and_remove_orphaned_worktrees_skips_folder_being_created() -> str:
-    """Finding N9: a folder `git worktree add` made a moment ago has no .git yet."""
+    """`git worktree add` writes the folder before its .git, and a build may still be writing
+    deep inside: a change anywhere in the last ten minutes keeps it."""
     with tempfile.TemporaryDirectory() as tmp:
-        orphan = _orphan(tmp, "just-created", age=0)
+        fresh = _orphan(tmp, "a-just-created", age=0)
+        deep = _orphan(tmp, "b-written-deep-inside")
+        (deep / "pkg" / "lib").mkdir(parents=True)
+        (deep / "pkg" / "lib" / "out.js").write_text("x", encoding="utf-8")
+        _age(deep, 3600)
+        os.utime(deep / "pkg" / "lib" / "out.js", None)
         removed, skipped = _orphan_scan(tmp)
-        assert removed == [] and skipped == [(str(orphan), prune.SKIP_ORPHAN_TOO_NEW)], f"got {removed} / {skipped}"
-        assert orphan.exists(), "a folder under ten minutes old must be kept"
+        assert removed == [], f"got {removed}"
+        assert skipped == [(fresh.as_posix(), prune.SKIP_ORPHAN_TOO_NEW), (deep.as_posix(), prune.SKIP_ORPHAN_TOO_NEW)], f"got {skipped}"
+        assert fresh.exists() and deep.exists()
         assert prune.SKIP_ORPHAN_TOO_NEW in prune._PASSING_SKIPS, "a new folder must not be reported as a finding"
-    return "a folder changed in the last ten minutes is kept, as a passing skip"
+    return "a folder changed in the last ten minutes, at the top or deep inside, is kept as a passing skip"
 
 
 def test_find_and_remove_orphaned_worktrees_dry_run_does_not_delete() -> str:
     with tempfile.TemporaryDirectory() as tmp:
         orphan = _orphan(tmp, "orphan-dry-run")
-        removed, skipped = _orphan_scan(tmp, dry_run=True)
-        assert removed == [str(orphan)], f"dry-run must still report it as would-remove, got {removed}"
+        removed, skipped = _orphan_scan(tmp, dry_run=True, deadline=time.monotonic() - 1)
+        assert removed == [orphan.as_posix()], f"dry-run must still report it as would-remove, got {removed}"
         assert orphan.exists(), "dry-run must never delete anything"
-    return "--dry-run: reported as would-remove, directory left on disk"
+    return "--dry-run: reported as would-remove (the deadline doesn't apply), directory left on disk"
 
 
 def test_find_and_remove_orphaned_worktrees_keeps_going_past_an_undeletable_orphan() -> str:
     """One orphan's delete leaves files behind (a lock); the next one is still removed, and the
-    stored reason doesn't name the file, so a moving lock isn't re-reported nightly (finding N1)."""
+    stored reason doesn't name the file, so a moving lock isn't re-reported nightly."""
     with tempfile.TemporaryDirectory() as tmp:
         stuck = _orphan(tmp, "a-orphan-still-locked")
         clears = _orphan(tmp, "b-orphan-clears-fine")
         real_remove = prune.remove_tree
 
-        def _flaky(path):
+        def _flaky(path, deadline):
             if Path(path) == stuck:
-                return [str(stuck / "locked.dll")]
-            return real_remove(path)
+                return [str(stuck / "locked.dll")], True
+            return real_remove(path, deadline)
 
         with unittest.mock.patch.object(prune, "remove_tree", side_effect=_flaky):
             removed, skipped = _orphan_scan(tmp)
-        assert removed == [str(clears)], f"expected only the clearing orphan removed, got {removed}"
-        assert skipped == [(str(stuck), prune.SKIP_ORPHAN_UNDELETABLE)], f"expected the stable reason, got {skipped}"
+        assert removed == [clears.as_posix()], f"expected only the clearing orphan removed, got {removed}"
+        assert skipped == [(stuck.as_posix(), prune.SKIP_ORPHAN_UNDELETABLE)], f"expected the stable reason, got {skipped}"
         assert stuck.exists(), "the locked orphan is left in place"
     return "an undeletable orphan gets a stable reason and the scan carries on to the next"
 
@@ -1608,25 +1714,21 @@ def test_find_and_remove_orphaned_worktrees_unexpected_error_is_one_skip() -> st
 
         with unittest.mock.patch.object(prune, "orphan_skip_reason", side_effect=_raise):
             removed, skipped = _orphan_scan(tmp)
-        assert removed == [str(good)], f"expected the other orphan still removed, got {removed}"
-        assert len(skipped) == 1 and skipped[0][0] == str(bad) and "unexpected error" in skipped[0][1], f"got {skipped}"
+        assert removed == [good.as_posix()], f"expected the other orphan still removed, got {removed}"
+        assert len(skipped) == 1 and skipped[0][0] == bad.as_posix() and "unexpected error" in skipped[0][1], f"got {skipped}"
     return "an unexpected error on one candidate is one skip; the scan carries on"
 
 
-def test_find_and_remove_orphaned_worktrees_defers_past_the_time_budget() -> str:
-    """Finding N2: once the run's delete time is used up, the rest wait for the next run."""
+def test_find_and_remove_orphaned_worktrees_defers_past_the_deadline() -> str:
+    """Past the run's deadline the rest wait for a later run, and that is reported, once: a
+    deferral that repeated silently would be the build-up dev-env#1104 is about."""
     with tempfile.TemporaryDirectory() as tmp:
         orphan = _orphan(tmp, "orphan-over-budget")
-        with unittest.mock.patch.object(prune, "worktree_session_is_live", return_value=False):
-            prune._ORPHAN_DEADLINE = time.monotonic() - 1
-            removed, skipped = prune.find_and_remove_orphaned_worktrees(
-                tmp, _fake_worktrees_for(tmp), dry_run=False, liveness_window_seconds=86400
-            )
-            prune._ORPHAN_DEADLINE = None
-        assert removed == [] and skipped == [(str(orphan), prune.SKIP_ORPHAN_DEFERRED)], f"got {removed} / {skipped}"
+        removed, skipped = _orphan_scan(tmp, deadline=time.monotonic() - 1)
+        assert removed == [] and skipped == [(orphan.as_posix(), prune.SKIP_ORPHAN_DEFERRED)], f"got {removed} / {skipped}"
         assert orphan.exists(), "a deferred orphan is left for the next run"
-        assert prune.SKIP_ORPHAN_DEFERRED in prune._PASSING_SKIPS, "a deferral must not be reported as a finding"
-    return "past the run's delete budget, an orphan is deferred to the next run as a passing skip"
+        assert prune.SKIP_ORPHAN_DEFERRED not in prune._PASSING_SKIPS, "a deferral is a finding"
+    return "past the run's deadline an orphan is deferred, as a reported (non-passing) skip"
 
 
 # --- Leftovers with a stale .git link: the user's rule of 2026-12-23 (dev-env#853).
@@ -1649,86 +1751,132 @@ def test_stale_link_in_idle_repo_waits_seven_idle_days() -> str:
     with tempfile.TemporaryDirectory() as tmp:
         recent = _stale_orphan(tmp, "a-touched-two-days-ago", 2 * _DAY)
         old = _stale_orphan(tmp, "b-idle-eight-days", 8 * _DAY)
-        removed, skipped = _orphan_scan(tmp, gh_repo=_IDLE_REPO)
-        assert removed == [str(old)], f"only the folder idle 8 days goes, got {removed}"
-        assert len(skipped) == 1 and skipped[0][0] == str(recent), f"got {skipped}"
-        assert "idle 7 days" in skipped[0][1] and prune.KEEP_MARKER in skipped[0][1], f"reason must say when and how to keep: {skipped}"
+        reports: dict = {}
+        removed, skipped = _orphan_scan(tmp, gh_repo=_IDLE_REPO, reports=reports)
+        assert removed == [old.as_posix()], f"only the folder idle 8 days goes, got {removed}"
+        assert len(skipped) == 1 and skipped[0][0] == recent.as_posix(), f"got {skipped}"
+        assert "7 days" in skipped[0][1] and prune.KEEP_MARKER in skipped[0][1], f"reason must say when and how to keep: {skipped}"
         assert recent.exists() and not old.exists()
-        assert not (recent / prune.REPORTED_MARKER).exists(), "the idle rule writes no report marker"
-    return "lifting-logbook: a stale-link leftover is deleted once idle 7 days, kept before that with its due date"
+        assert reports == {}, "the idle rule keeps no report dates"
+    return "lifting-logbook: a stale-link leftover is deleted once idle 7 days, kept before that"
 
 
 def test_stale_link_idle_counts_a_deep_file_edit() -> str:
-    """Editing a file doesn't change its folder's mtime, so idleness is read from the whole tree."""
     with tempfile.TemporaryDirectory() as tmp:
         orphan = _stale_orphan(tmp, "edited-deep-inside", 8 * _DAY)
-        os.utime(orphan / "src" / "work.ts", None)
+        stamp = time.time() - 3 * _DAY
+        os.utime(orphan / "src" / "work.ts", (stamp, stamp))
         removed, skipped = _orphan_scan(tmp, gh_repo=_IDLE_REPO)
-        assert removed == [] and orphan.exists(), f"a file edited today keeps it, got {removed}"
-    return "a file edited today deep inside keeps a stale-link leftover in the idle repo"
+        assert removed == [] and orphan.exists(), f"a file edited 3 days ago keeps it, got {removed}"
+    return "a file edited 3 days ago deep inside keeps a stale-link leftover in the idle repo"
 
 
 def test_stale_link_elsewhere_is_reported_then_deleted_seven_days_later() -> str:
     with tempfile.TemporaryDirectory() as tmp:
         orphan = _stale_orphan(tmp, "elsewhere", 30 * _DAY)
-        removed, skipped = _orphan_scan(tmp, gh_repo="brownm09/dev-env")
-        marker = orphan / prune.REPORTED_MARKER
+        reports: dict = {}
+        removed, skipped = _orphan_scan(tmp, gh_repo="brownm09/dev-env", reports=reports)
+        key = os.path.normcase(orphan.as_posix())
         assert removed == [] and orphan.exists(), "first sight only reports"
-        assert marker.exists(), "first sight writes the dated report marker"
+        assert list(reports) == [key], f"first sight records the report date, got {reports}"
+        assert not (orphan / ".prune-reported").exists(), "nothing is written into the folder"
         assert len(skipped) == 1 and "deleted on or after" in skipped[0][1] and prune.KEEP_MARKER in skipped[0][1], f"got {skipped}"
         first_reason = skipped[0][1]
-        stamp = time.time() - 3600
-        os.utime(orphan, (stamp, stamp))  # writing the marker touched the folder: past the age check
-        _, again = _orphan_scan(tmp, gh_repo="brownm09/dev-env")
+        _, again = _orphan_scan(tmp, gh_repo="brownm09/dev-env", reports=reports)
         assert again[0][1] == first_reason, "the reason is stable from run to run, so it is reported once"
-        stamp = time.time() - 8 * _DAY
-        os.utime(marker, (stamp, stamp))
-        removed, skipped = _orphan_scan(tmp, gh_repo="brownm09/dev-env")
-        assert removed == [str(orphan)] and not orphan.exists(), f"7 days after the report it goes, got {removed} / {skipped}"
-    return "elsewhere: reported first with a dated marker, the same reason each run, deleted 7 days after the report"
+        reports[key] -= 8 * _DAY
+        removed, skipped = _orphan_scan(tmp, gh_repo="brownm09/dev-env", reports=reports)
+        assert removed == [orphan.as_posix()] and not orphan.exists(), f"7 days after the report it goes, got {removed} / {skipped}"
+        assert reports == {}, f"a removed folder's date is dropped, got {reports}"
+    return "elsewhere: reported first (date kept outside the folder), the same reason each run, deleted 7 days later"
 
 
-def test_stale_link_dry_run_writes_no_marker() -> str:
+def test_stale_link_report_date_dropped_after_repair() -> str:
+    """A repaired folder must not carry an old report date into a later break."""
     with tempfile.TemporaryDirectory() as tmp:
-        orphan = _stale_orphan(tmp, "elsewhere-dry", 30 * _DAY)
-        removed, skipped = _orphan_scan(tmp, dry_run=True, gh_repo="brownm09/dev-env")
+        orphan = _stale_orphan(tmp, "repaired", 30 * _DAY)
+        key = os.path.normcase(orphan.as_posix())
+        reports = {key: time.time() - 30 * _DAY}
+        (Path(tmp) / "repo" / ".git" / "worktrees" / "repaired").mkdir(parents=True)
+        _orphan_scan(tmp, gh_repo="brownm09/dev-env", reports=reports)
+        assert reports == {}, f"a folder whose link works again loses its date, got {reports}"
+        reports = {os.path.normcase((Path(tmp) / ".claude" / "worktrees" / "gone-now").as_posix()): 0.0}
+        _orphan_scan(tmp, gh_repo="brownm09/dev-env", reports=reports)
+        assert reports == {}, f"a date for a folder no longer a candidate is dropped, got {reports}"
+        other = {os.path.normcase("C:/elsewhere/.claude/worktrees/x"): 0.0}
+        _orphan_scan(tmp, gh_repo="brownm09/dev-env", reports=other)
+        assert len(other) == 1, "another repo's dates are left alone"
+    return "a report date is dropped once the link works again or the folder is gone; other repos' dates stay"
+
+
+def test_stale_link_dry_run_records_nothing() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        _stale_orphan(tmp, "elsewhere-dry", 30 * _DAY)
+        reports: dict = {}
+        removed, skipped = _orphan_scan(tmp, dry_run=True, gh_repo="brownm09/dev-env", reports=reports)
         assert removed == [] and len(skipped) == 1, f"got {removed} / {skipped}"
-        assert not (orphan / prune.REPORTED_MARKER).exists(), "a dry run changes nothing on disk"
-    return "--dry-run writes no report marker"
+        assert reports == {}, "a dry run starts no wait"
+    return "--dry-run records no report date"
 
 
 def test_stale_link_keep_marker_keeps_it_everywhere() -> str:
     with tempfile.TemporaryDirectory() as tmp:
         kept = _stale_orphan(tmp, "kept", 30 * _DAY)
-        (kept / prune.KEEP_MARKER).write_text("", encoding="utf-8")
+        (kept / ".keep-worktree").write_text("", encoding="utf-8")
         _age(kept, 30 * _DAY)
         for repo in (_IDLE_REPO, "brownm09/dev-env"):
-            removed, skipped = _orphan_scan(tmp, gh_repo=repo)
+            removed, skipped = _orphan_scan(tmp, gh_repo=repo, reports={os.path.normcase(kept.as_posix()): 0.0})
             assert removed == [] and kept.exists(), f"{repo}: a kept folder must stay, got {removed}"
             assert "kept" in skipped[0][1], f"{repo}: got {skipped}"
-    return f"a {prune.KEEP_MARKER} file keeps a stale-link leftover in every repo"
+    return f"a {prune.KEEP_MARKER} file keeps a stale-link leftover in every repo, even past its date"
+
+
+def test_orphan_reports_file_round_trip_and_bad_file() -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "sub" / prune.ORPHAN_REPORTS_NAME
+        missing = prune.load_orphan_reports(path)
+        prune.save_orphan_reports(path, {"c:\\x": 1.5})
+        back = prune.load_orphan_reports(path)
+        path.write_text("{not json", encoding="utf-8")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            corrupt = prune.load_orphan_reports(path)
+    assert (missing, back, corrupt) == ({}, {"c:\\x": 1.5}, {}), f"got {missing}, {back}, {corrupt}"
+    assert "WARNING" in out.getvalue(), "a corrupt file is reported"
+    return "report dates round-trip; a missing or corrupt file gives {} (a wait restarts, never ends early)"
 
 
 def test_find_and_remove_orphaned_worktrees_empty_primary_short_circuits() -> str:
-    removed, skipped = _orphan_scan("")
+    removed, skipped = prune.find_and_remove_orphaned_worktrees("", [], False, 86400, None, {})
     assert removed == [] and skipped == [], f"expected ([], []), got ({removed}, {skipped})"
     return "empty primary (worktrees list itself was empty) -> ([], [])"
 
 
-# --- scan_orphans and prune_one wiring.
+# --- merge_orphan_results, scan_orphans and prune_one wiring.
+
+def test_merge_orphan_results() -> str:
+    fail = "worktree remove failed: error: Permission denied"
+    a, b, c = "C:/r/.claude/worktrees/a", "C:/r/.claude/worktrees/b", "C:/r/.claude/worktrees/c"
+    # On Windows the two spellings of one folder must match; elsewhere only one spelling exists.
+    alt = (lambda p: p.replace("/", "\\")) if os.name == "nt" else (lambda p: p)
+    skipped = [(a, fail), (b, fail), (c, fail)]
+    orphans_skipped = [(alt(b), prune.SKIP_ORPHAN_TOO_NEW), (c, prune.SKIP_ORPHAN_UNDELETABLE)]
+    kept, pruned = prune.merge_orphan_results(skipped, [a], [alt(a)], orphans_skipped)
+    assert pruned == [alt(a)], f"a removed folder counts once as pruned, got {pruned}"
+    assert kept == [(b, fail), (c, prune.SKIP_ORPHAN_UNDELETABLE)], f"got {kept}"
+    return "removed -> one pruned entry; a passing scan skip keeps the failure; a finding replaces it"
+
 
 def test_scan_orphans_never_raises() -> str:
-    """Finding B3: a timed-out re-read falls back to the list given; an error in the scan becomes
-    one skip, so prune_one()'s counts and last-run state are still recorded."""
     with tempfile.TemporaryDirectory() as tmp:
         orphan = _orphan(tmp, "orphan-scan")
-        prune._ORPHAN_DEADLINE = None
         with unittest.mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("git", 30)):
             with unittest.mock.patch.object(prune, "worktree_session_is_live", return_value=False):
-                removed, skipped = prune.scan_orphans(tmp, _fake_worktrees_for(tmp), False, 86400, None, refetch=True)
-        assert removed == [str(orphan)], f"the timed-out re-read must fall back to the given list, got {removed} / {skipped}"
+                removed, skipped = prune.scan_orphans(tmp, _fake_worktrees_for(tmp), False, 86400, None, {}, None,
+                                                      frozenset({"x"}))
+        assert removed == [orphan.as_posix()], f"the timed-out re-read must fall back to the given list, got {removed} / {skipped}"
         with unittest.mock.patch.object(prune, "find_and_remove_orphaned_worktrees", side_effect=OSError("boom")):
-            removed, skipped = prune.scan_orphans(tmp, _fake_worktrees_for(tmp), False, 86400, None, refetch=False)
+            removed, skipped = prune.scan_orphans(tmp, _fake_worktrees_for(tmp), False, 86400, None, {}, None)
         assert removed == [] and len(skipped) == 1 and "unexpected error" in skipped[0][1], f"got {skipped}"
     return "scan_orphans: a timed-out re-read falls back, and an error is one skip, never an exception"
 
@@ -1753,13 +1901,12 @@ def _dispatch_for_orphan_integration(porcelain: str, calls: "dict | None" = None
 
 def test_prune_one_removes_orphaned_worktree_dir_end_to_end() -> str:
     """prune_one() itself runs the scan and folds it into its counts; every git call is mocked.
-    With no failed removal it reads `git worktree list` once (finding N3)."""
+    With no failed removal it reads `git worktree list` once."""
     with tempfile.TemporaryDirectory() as tmp:
         primary = str(Path(tmp).resolve())
         orphan = _orphan(primary, "orphan-e2e-9104")
-        porcelain = f"worktree {primary}\nHEAD abc123\nbranch refs/heads/main\n\n"
+        porcelain = f"worktree {Path(primary).as_posix()}\nHEAD abc123\nbranch refs/heads/main\n\n"
         calls: dict = {}
-        prune._ORPHAN_DEADLINE = None
         with unittest.mock.patch("subprocess.run", side_effect=_dispatch_for_orphan_integration(porcelain, calls)):
             with unittest.mock.patch.object(prune, "worktree_session_is_live", return_value=False):
                 pruned_count, skipped_count, fetch_failed, _errors = prune.prune_one(
@@ -1773,31 +1920,42 @@ def test_prune_one_removes_orphaned_worktree_dir_end_to_end() -> str:
     return "prune_one() runs the scan, counts it, and reads git worktree list once when nothing failed"
 
 
-def test_prune_one_scans_a_repo_without_a_github_remote() -> str:
-    """Finding B6: the scan needs nothing from GitHub, so a repo whose remote can't be read is scanned."""
+def test_prune_one_records_no_remote_repo_skips_in_last_run_state() -> str:
+    """A repo with no readable GitHub remote is still scanned, and its skips reach the last-run
+    state, so a stale-link report reaches the routine's notification."""
     with tempfile.TemporaryDirectory() as tmp:
         primary = str(Path(tmp).resolve())
         orphan = _orphan(primary, "orphan-no-remote")
-        porcelain = f"worktree {primary}\nHEAD abc123\nbranch refs/heads/main\n\n"
-        prune._ORPHAN_DEADLINE = None
+        stale = _stale_orphan(primary, "stale-no-remote", 30 * _DAY)
+        porcelain = f"worktree {Path(primary).as_posix()}\nHEAD abc123\nbranch refs/heads/main\n\n"
+        last_run = prune.LastRun(Path(tmp) / "state" / "s.json")
+        reports: dict = {}
+        out = io.StringIO()
         with unittest.mock.patch("subprocess.run", side_effect=_dispatch_for_orphan_integration(porcelain, remote_ok=False)):
             with unittest.mock.patch.object(prune, "worktree_session_is_live", return_value=False):
-                pruned_count, _skipped, _fetch, _errors = prune.prune_one(
-                    repo=primary, dry_run=False, liveness_window_seconds=86400
-                )
+                with redirect_stdout(out):
+                    pruned_count, skipped_count, _fetch, _errors = prune.prune_one(
+                        repo=primary, dry_run=False, liveness_window_seconds=86400, last_run=last_run,
+                        orphan_reports=reports,
+                    )
         assert pruned_count == 1 and not orphan.exists(), f"expected the orphan removed, got {pruned_count}"
-    return "a repo with no readable GitHub remote is still scanned for orphans"
+        assert skipped_count == 1 and stale.exists(), f"expected the stale-link folder kept, got {skipped_count}"
+        assert last_run.changed[prune.SKIPPED_SECTION] == 1, "the stale-link skip must be recorded"
+        assert stale.as_posix() in out.getvalue(), f"the skip must be printed:\n{out.getvalue()}"
+        assert len(reports) == 1, "its report date is recorded for the caller to save"
+    return "a repo with no GitHub remote is scanned and its skips are recorded in last-run state and printed"
 
 
 def _make_dispatch_same_run_orphan(primary: str, merged_path: str, merged_branch: str):
     """The first `git worktree list` shows `merged_path` registered; later ones don't, as when
-    this run's own `git worktree remove` failed part-way. That remove returns non-zero and leaves
-    the folder on disk for the scan to find in the same call."""
+    this run's own `git worktree remove` failed part-way. That remove deletes one direct child
+    (which bumps the folder's mtime, as a real part-failed remove does) and returns non-zero."""
+    posix_primary = Path(primary).as_posix()
     porcelain_before = (
-        f"worktree {primary}\nHEAD abc123\nbranch refs/heads/main\n\n"
-        f"worktree {merged_path}\nHEAD 789abc\nbranch refs/heads/{merged_branch}\n\n"
+        f"worktree {posix_primary}\nHEAD abc123\nbranch refs/heads/main\n\n"
+        f"worktree {Path(merged_path).as_posix()}\nHEAD 789abc\nbranch refs/heads/{merged_branch}\n\n"
     )
-    porcelain_after = f"worktree {primary}\nHEAD abc123\nbranch refs/heads/main\n\n"
+    porcelain_after = f"worktree {posix_primary}\nHEAD abc123\nbranch refs/heads/main\n\n"
     calls = {"worktree_list": 0}
 
     def _dispatch(args, **_kwargs):
@@ -1813,6 +1971,7 @@ def _make_dispatch_same_run_orphan(primary: str, merged_path: str, merged_branch
         if args[1:3] == ["merge-base", "--is-ancestor"]:
             return _ok()  # merged
         if args[1:3] == ["worktree", "remove"]:
+            os.remove(os.path.join(merged_path, "README.md"))
             return types.SimpleNamespace(returncode=1, stdout="", stderr="error: failed to delete: Permission denied")
         return _ok()
 
@@ -1820,28 +1979,29 @@ def _make_dispatch_same_run_orphan(primary: str, merged_path: str, merged_branch
 
 
 def test_prune_one_catches_same_run_orphan_via_refetch() -> str:
-    """A worktree this run's own failed removal unregistered is caught in the same run, and counted
-    once: the stale "worktree remove failed" skip is dropped (findings B4 and N3)."""
+    """A worktree this run's own failed removal unregistered is removed in the same run, though
+    the failed removal just touched it, and counted once."""
     with tempfile.TemporaryDirectory() as tmp:
         primary = str(Path(tmp).resolve())
         merged = _orphan(primary, "merged-worktree-9117")
+        (merged / "README.md").write_text("x", encoding="utf-8")
+        (merged / "src").mkdir()
+        _age(merged, 3600)
         dispatch = _make_dispatch_same_run_orphan(primary, str(merged), "claude/merged-worktree-9117")
-        prune._ORPHAN_DEADLINE = None
         out = io.StringIO()
         with unittest.mock.patch("subprocess.run", side_effect=dispatch):
             with unittest.mock.patch.object(prune, "worktree_session_is_live", return_value=False):
                 with unittest.mock.patch.object(prune, "git_activity_skip_reason", return_value=None):
                     with unittest.mock.patch.object(prune, "is_dirty", return_value=False):
-                        with unittest.mock.patch("sys.stdout", out):
+                        with redirect_stdout(out):
                             pruned_count, skipped_count, fetch_failed, _errors = prune.prune_one(
                                 repo=primary, dry_run=False, liveness_window_seconds=86400
                             )
-        assert pruned_count == 1, f"expected the same-run orphan counted once as pruned, got {pruned_count}"
+        assert pruned_count == 1, f"expected the same-run orphan counted once as pruned, got {pruned_count}\n{out.getvalue()}"
         assert skipped_count == 1, f"expected only the primary's skip, the stale remove failure dropped, got {skipped_count}"
-        assert "worktree remove failed" not in out.getvalue().split("Done")[-1], f"stale skip still reported:\n{out.getvalue()}"
         assert not fetch_failed, "fetch should not be marked failed"
         assert not merged.exists(), "the same-run orphan must be gone"
-    return "an orphan made by this run's failed removal is removed in the same run and counted once"
+    return "an orphan made by this run's part-failed removal is removed in the same run and counted once"
 
 
 def main() -> int:
@@ -1908,30 +2068,40 @@ def main() -> int:
         ("git_link_state: absent", test_git_link_state_absent),
         ("git_link_state: stale when the admin folder is gone", test_git_link_state_stale_when_admin_folder_gone),
         ("git_link_state: present with a working gitdir", test_git_link_state_present_when_admin_folder_exists),
+        ("git_link_state: relative gitdir resolves from the folder", test_git_link_state_relative_gitdir),
+        ("git_link_state: unresolvable MSYS or WSL path counts as present", test_git_link_state_unresolvable_unix_path_counts_as_present),
         ("git_link_state: present for a .git directory", test_git_link_state_present_for_git_directory),
         ("git_link_state: unreadable counts as present", test_git_link_state_unreadable_counts_as_present),
         ("is_reparse_point: true for a real junction", test_is_reparse_point_true_for_junction),
         ("is_reparse_point: false for a plain directory", test_is_reparse_point_false_for_plain_directory),
+        ("changed_since: sees a deep change", test_changed_since_sees_a_deep_change),
+        ("changed_since: does not walk into a junction", test_changed_since_does_not_walk_into_a_junction),
+        ("remove_tree: removes a junction, not its target", test_remove_tree_removes_a_junction_not_its_target),
+        ("remove_tree: stops at the deadline", test_remove_tree_stops_at_the_deadline),
         ("orphan scan: removes a safe orphan", test_find_and_remove_orphaned_worktrees_removes_safe_orphan),
         ("orphan scan: removes read-only files", test_find_and_remove_orphaned_worktrees_removes_read_only_files),
         ("orphan scan: skips a junction", test_find_and_remove_orphaned_worktrees_skips_junction),
         ("orphan scan: skips a dir with a working .git link", test_find_and_remove_orphaned_worktrees_skips_dir_with_working_git_link),
+        ("orphan scan: .keep-worktree keeps a folder with no .git", test_find_and_remove_orphaned_worktrees_keep_marker_without_git),
         ("orphan scan: skips a live-session candidate", test_find_and_remove_orphaned_worktrees_skips_live_session),
-        ("orphan scan: skips a folder still being created", test_find_and_remove_orphaned_worktrees_skips_folder_being_created),
+        ("orphan scan: skips a folder still being written", test_find_and_remove_orphaned_worktrees_skips_folder_being_created),
         ("orphan scan: --dry-run does not delete", test_find_and_remove_orphaned_worktrees_dry_run_does_not_delete),
         ("orphan scan: undeletable orphan, stable reason, keeps going", test_find_and_remove_orphaned_worktrees_keeps_going_past_an_undeletable_orphan),
         ("orphan scan: unexpected error is one skip", test_find_and_remove_orphaned_worktrees_unexpected_error_is_one_skip),
-        ("orphan scan: defers past the time budget", test_find_and_remove_orphaned_worktrees_defers_past_the_time_budget),
+        ("orphan scan: defers past the deadline, reported", test_find_and_remove_orphaned_worktrees_defers_past_the_deadline),
         ("stale link: idle repo waits 7 idle days", test_stale_link_in_idle_repo_waits_seven_idle_days),
         ("stale link: a deep file edit counts as activity", test_stale_link_idle_counts_a_deep_file_edit),
         ("stale link: elsewhere, reported then deleted 7 days later", test_stale_link_elsewhere_is_reported_then_deleted_seven_days_later),
-        ("stale link: dry run writes no marker", test_stale_link_dry_run_writes_no_marker),
+        ("stale link: report date dropped after a repair", test_stale_link_report_date_dropped_after_repair),
+        ("stale link: dry run records nothing", test_stale_link_dry_run_records_nothing),
         ("stale link: .keep-worktree keeps it", test_stale_link_keep_marker_keeps_it_everywhere),
+        ("orphan reports file: round trip and bad file", test_orphan_reports_file_round_trip_and_bad_file),
         ("orphan scan: empty primary short-circuits", test_find_and_remove_orphaned_worktrees_empty_primary_short_circuits),
+        ("merge_orphan_results: one entry per folder", test_merge_orphan_results),
         ("scan_orphans: never raises", test_scan_orphans_never_raises),
         ("prune_one() end-to-end: removes an orphaned worktree dir", test_prune_one_removes_orphaned_worktree_dir_end_to_end),
-        ("prune_one() end-to-end: scans a repo with no GitHub remote", test_prune_one_scans_a_repo_without_a_github_remote),
-        ("prune_one() end-to-end: same-run orphan caught once via re-fetch", test_prune_one_catches_same_run_orphan_via_refetch),
+        ("prune_one() end-to-end: no-remote repo's skips recorded", test_prune_one_records_no_remote_repo_skips_in_last_run_state),
+        ("prune_one() end-to-end: same-run orphan removed and counted once", test_prune_one_catches_same_run_orphan_via_refetch),
     ]
     # Cases that only launch the script and git in their own temp dir run on a thread pool,
     # since on a loaded machine each launch waits seconds (dev-env#1633, as dev-env#1616 did).

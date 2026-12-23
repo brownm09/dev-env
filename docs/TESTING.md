@@ -1022,19 +1022,24 @@ For a one-line navigational map of the older tests, see
 
     Also exercises the dev-env#1104/ADR-146 orphaned-worktree-directory scan against real
     temporary folders: `list_worktree_subdirs()`; `git_link_state()` (no `.git`; a working
-    `gitdir:` link; a stale one whose admin folder is gone; a `.git` directory; a `PermissionError`
-    reading `.git` counts as working); `is_reparse_point()` (a real junction, skipped off Windows);
-    and `find_and_remove_orphaned_worktrees()`: a safe orphan is deleted, including one holding a
-    real read-only file; a junction, a working `.git` link, a live session and a folder changed in
-    the last ten minutes are each kept with their own reason; `--dry-run` deletes nothing; an
+    `gitdir:` link; a relative one; a stale one; an MSYS or WSL spelling on Windows and an
+    unreadable `.git`, both counted as working; a `.git` directory); `is_reparse_point()`;
+    `changed_since()` (a deep change counts, a junction isn't walked); `remove_tree()` (removes a
+    junction, not its target; stops at the deadline); and `find_and_remove_orphaned_worktrees()`:
+    a safe orphan is deleted, including one holding a real read-only file; a junction, a
+    `.keep-worktree` file, a working `.git` link, a live session and a change anywhere in the last
+    ten minutes each keep a folder with their own reason; `--dry-run` deletes nothing; an
     undeletable orphan gets the fixed `SKIP_ORPHAN_UNDELETABLE` reason and the next is still
-    removed; an unexpected error is one skip; past the time budget a folder is deferred. The
-    stale-link rules: in lifting-logbook a folder goes once idle 7 days, counting a file edited deep
-    inside; elsewhere the first run writes `.prune-reported`, repeats the same reason, and deletes
-    7 days later; `--dry-run` writes no marker; `.keep-worktree` keeps it everywhere.
-    `scan_orphans()` never raises (a timed-out re-read falls back, an error is one skip), and
-    `prune_one()` end to end removes an orphan reading `git worktree list` once, scans a repo with
-    no GitHub remote, and removes and counts once a folder its own failed removal just orphaned.
+    removed; an unexpected error is one skip; past the deadline a folder is deferred with a
+    reported skip. The stale-link rules: in lifting-logbook a folder goes once idle 7 days; elsewhere
+    the first run records a report date (nothing is written into the folder), repeats the same
+    reason, and deletes 7 days later; the date is dropped after a repair or once the folder is gone;
+    `--dry-run` records nothing; `.keep-worktree` keeps it everywhere; the report-date file
+    round-trips and a corrupt one gives `{}`. `merge_orphan_results()` keeps one entry per folder and
+    never lets a passing scan skip hide a failed removal. `scan_orphans()` never raises, and
+    `prune_one()` end to end removes an orphan reading `git worktree list` once, records a
+    no-remote repo's skips in last-run state, and removes and counts once a folder its own
+    part-failed removal just touched. The junction cases print `SKIPPED` and pass off Windows.
 
     ```bash
     py -3 claude/scripts/tests/test_prune_merged_worktrees.py

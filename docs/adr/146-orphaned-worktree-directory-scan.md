@@ -34,37 +34,45 @@ three months with no report ([dev-env#1104](https://github.com/brownm09/dev-env/
 2. **`prune-merged-worktrees.py` gains the filesystem half,** `find_and_remove_orphaned_worktrees()`.
    For each candidate, in this order, it leaves the folder alone when:
    1. it is a symlink or junction (deleting through one would reach its target);
-   2. its `.git` link still works (`.git` is a directory, or a file whose `gitdir:` target exists),
-      or `.git` can't be read at all: it is someone's worktree or clone;
-   3. it changed in the last 10 minutes: `git worktree add` may be creating it, and `.git` is written
-      after the folder;
-   4. a Claude session used it within the ADR-051 liveness window (reason `SKIP_LIVE_SESSION`);
-   5. its `.git` file points at a missing admin folder (a **stale link**), which may hold
+   2. it holds a `.keep-worktree` file: the user's mark, honoured whatever else is true;
+   3. its `.git` link still works (`.git` is a directory, or a file whose `gitdir:` target exists),
+      or `.git` can't be read or its target can't be resolved (an MSYS or WSL spelling on Windows):
+      it is someone's worktree or clone;
+   4. anything in it, at any depth, changed in the last 10 minutes: `git worktree add` may be
+      creating it, or a build may still be writing in it. The walk never enters a link;
+   5. a Claude session used it within the ADR-051 liveness window (reason `SKIP_LIVE_SESSION`);
+   6. its `.git` file points at a missing admin folder (a **stale link**), which may hold
       uncommitted work git can no longer see. The user's rule (2026-12-23):
       - in lifting-logbook (`STALE_LINK_IDLE_REPOS`), it is deleted once nothing in it has changed
         for 7 days;
-      - elsewhere, the first run writes a dated `.prune-reported` file into it and reports it; it is
-        deleted 7 days after that report;
-      - a `.keep-worktree` file in it keeps it for good, in every repo. Each report names the path
-        to create.
+      - elsewhere, it is reported, and deleted 7 days after that first report. The report dates are
+        kept in `prune-orphan-reports.json` beside the last-run state, not in the folder, so a date
+        can't outlive a repair, show in `git status`, or be committed. A date is dropped once its
+        folder is gone or its link works again. A missing or unreadable file only restarts waits.
+      - Each report names the `.keep-worktree` path to create.
 
-   Otherwise it deletes the folder with `shutil.rmtree`, clearing the read-only bit and retrying on
-   `PermissionError` (git marks pack files read-only). A folder that still can't be fully deleted is
-   one skip with a fixed reason, retried next run. `--dry-run` deletes nothing and writes no marker.
+   Otherwise it deletes the folder deepest-first, never entering a link (a link inside is removed,
+   its target left alone), clearing the read-only bit and retrying on `PermissionError` (git marks
+   pack files read-only). A folder that still can't be fully deleted is one skip with a fixed reason,
+   retried next run. `--dry-run` deletes nothing and records no report date. Paths are spelled as
+   `git worktree list` spells them, so a folder keeps one key in the last-run state.
 
 3. **`prune_one()` runs the scan once per repo through `scan_orphans()`, which never raises,** so a
    failure there can't lose the repo's counts or its ADR-161 last-run record. It runs:
    - on the early return for a repo with no GitHub remote too, since the scan needs nothing from
-     GitHub;
-   - after the removal loop, re-reading `git worktree list` only when this run's own removal failed,
-     so a folder that removal just orphaned is handled in the same run and counted once (its earlier
-     "remove failed" skip is dropped).
+     GitHub; those skips are recorded and reported like any others;
+   - after the removal loop, re-reading `git worktree list` only when this run's own removal failed.
+     A folder that removal just orphaned skips the age check (the failed removal is what touched it)
+     and, once deleted, counts once as pruned. A scan skip replaces the earlier "remove failed" skip
+     only when it is itself a finding, so a passing reason can't hide the failure.
 
-   Skips go through the same ADR-161 new-skip reporting as every other skip. A folder still being
-   created and one deferred by the time budget are passing skips (not findings).
+   Skips go through the same ADR-161 new-skip reporting as every other skip. Only a folder changed
+   in the last 10 minutes is a passing skip.
 
-4. **A time budget.** Deleting stops for the run after 5 minutes in total across repos; the rest are
-   deferred to the next run as passing skips, so a large backlog can't stall the routine.
+4. **A deadline.** No orphan delete starts, or continues past its current folder, once the run is
+   7 minutes old. The routine runs the script in one Bash call, which the Bash tool caps at 10
+   minutes, so 3 minutes remain for the other repos and the report. The rest are deferred with a
+   reported skip, so a backlog that never clears is seen once rather than never.
 
 ---
 
@@ -91,17 +99,18 @@ run, a natural backoff that adds no latency and needs no guess at how long a loc
 
 - **Testing.** `test_worktree_topology.py` (item 22) covers `find_orphaned_worktree_dirs()`.
   `test_prune_merged_worktrees.py` (item 26) covers each check above against real temporary folders,
-  including a real read-only file and (on Windows) a real junction, the stale-link rules, the time
-  budget, `scan_orphans()` never raising, and `prune_one()` end to end with and without a GitHub
-  remote and after its own failed removal.
+  including a real read-only file and (on Windows) real junctions, the stale-link rules and their
+  report dates, the deadline, `scan_orphans()` never raising, and `prune_one()` end to end with and
+  without a GitHub remote and after its own part-failed removal.
 - **Observability.** One line per folder removed, kept or failed. Kept and failed folders reach the
   run's report through the ADR-161 new-skip list, each once, because their reasons don't change from
   run to run.
 - **Security.** N/A: local filesystem cleanup, no secrets or authentication.
 - **Resilience.** Errors are caught per folder and per repo; a missing `.claude/worktrees/` is a
-  no-op; the time budget bounds the run.
-- **Performance.** One `os.scandir()` per repo, plus a tree walk for each stale-link folder in an
-  idle repo. A second `git worktree list` only after a failed removal.
+  no-op; the deadline bounds deleting to one folder past it.
+- **Performance.** One `os.scandir()` per repo, plus a walk of each candidate that stops at the
+  first recent change and skips `node_modules`' contents. A second `git worktree list` only after a
+  failed removal.
 - **Data integrity.** Nothing git still registers, and nothing with a working `.git` link, is ever
   deleted. No branch, commit or ref is touched.
 
@@ -114,6 +123,9 @@ run, a natural backoff that adds no latency and needs no guess at how long a loc
   delete.
 - **Deleting stale-link folders at once.** Rejected by the user on 2026-12-23: they may hold work
   only the folder still has.
+- **A dated marker file written into the folder** (tried first, before merge). It outlived a repair,
+  then showed as an untracked change that kept the repaired worktree from ever being pruned, and an
+  old date could delete a folder that broke again with no new report.
 - **An in-process retry with backoff.** It can't know how long a lock lasts; the nightly scan retries
   for free.
 - **The scan in `reclaim-worktree-disk.py`.** Scope mismatch, as above.
