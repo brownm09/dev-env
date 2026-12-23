@@ -202,9 +202,9 @@ its line above the table.
    from the readout comment, and its screenshots are sent with `SendUserFile` (`/signoff` Step 4,
    *Relaying a sign-off*; dev-env#1649). Write "Nothing." when empty.
 
-   **Then put each entry to the user through `AskUserQuestion`, one decision per call**, sending
-   the next only after the answer (global *Asking the User*; the owner, 2026-12-23,
-   dev-env#1739). The list above is the index; the dialog is where the user decides. Each question
+   **After the whole report (items 3 and 4 too), put each entry to the user through
+   `AskUserQuestion`, one decision per call**, sending the next only after the answer (global
+   *Asking the User*; the owner, 2026-12-23, dev-env#1739). The list above is the index; the dialog is where the user decides. Each question
    stands on its own: it opens with the same lead link as its list entry (the session, else the
    PR or readout URL; a deploy, its run; a Switchyard escalation, its run's PR URL), says what is
    being decided, and offers the real options, each with a description of what it does, marking
@@ -214,9 +214,10 @@ its line above the table.
    step the user must type, such as a resume that asks for their token; a sign-off: Approve merge,
    Request changes, Hold, as `/signoff` asks; a deploy approval: Approve, Reject, Not now, naming
    the environment and the `gh` account it runs as; another step this machine can run: "Run it",
-   "Not now"; a step only the user can take on another page: "Done", "Not now"). An answer to a
-   child's question goes back to that child with `SendMessage`, quoting the question and the
-   option chosen; write the file after each answer. Ask only what is still open: an entry the
+   "Not now"; a step only the user can take on another page: "Done", "Not now"). A step that
+   needs the user's typing is not a choice and gets no dialog. An answer to a child's question
+   goes back to that child with `SendMessage`, quoting the question and the option chosen; write
+   the file after each answer, with the row's new state. Ask only what is still open: an entry the
    user has already answered in the child's session (`get_session` no longer shows it
    `needs_input`, or the readout's Approve merge box is ticked) is dropped, not asked twice. An
    entry with nothing to choose, such as a failed session to look at, stays a list line only.
@@ -224,27 +225,33 @@ its line above the table.
    **Run the user's step yourself wherever this machine can** (global *User-Actionable
    References*; dev-env#1731). A question offers choices, never a command: no command goes inside
    an `AskUserQuestion` question or option. A child's own question is never acted on by the
-   manager: its answer goes back to the child, which acts. For any other wait, the manager reads
-   its state while building the Waiting on you list (the escalation with `switchyard`, a
-   deployment with `gh api repos/<owner>/<repo>/actions/runs/<id>/pending_deployments`, which
-   names the environment, its id and whether this account may approve it), and again just before
-   acting. If that second read shows it answered elsewhere, approved or expired, it skips the step
-   and says so. Otherwise it runs the step (a `switchyard answer`, a resume, a `gh` command) and
-   reports what it read back. A deploy approval `POST`s to that same path with
-   `-F "environment_ids[]=<id>" -f state=approved` (or `state=rejected`)
-   `-f comment="<state> by <owner> via /workstreams"` (`-F`, since the ids are integers), then
-   reads the pending deployments again to confirm. When the step needs a secret or other
-   keystrokes only the user may type, start the command in the user's Terminal panel
-   (`run_in_terminal`, in the folder the escalation or `switchyard --help` names, else the
-   manager's own folder), link the tab it returns as `[<its title>](#terminal/<tab id>)`, and say
-   in prose what to type there, such as the token at a hidden prompt (nothing to choose, so no
-   dialog). Then go on with the remaining dialogs; the tab waits. After the last dialog, one
-   closing message says what ran, what was read back, and what still waits, the tab among it with
-   its link until read. Read the result with `read_terminal` when they say it's done or at their
-   next turn.
-   A step that follows from an answer (a resume after "retry") runs only after that answer. Only
-   a step the machine can't run (a page in another account, a phone) goes to the user, with its
-   link and steps.
+   manager: its answer goes back to the child, which acts. Any other wait runs in this order:
+
+   1. **Read** its state while building the Waiting on you list: an escalation with the
+      `switchyard` status command, a deployment with
+      `gh api repos/<owner>/<repo>/actions/runs/<id>/pending_deployments` (the environment, its id
+      and whether this account may approve), and the account with `gh api user --jq .login`.
+   2. **Ask**, as above.
+   3. **Re-read** just before acting. If it was answered elsewhere, approved or expired, skip the
+      step and say so.
+   4. **Act** in the manager's folder unless the escalation or `switchyard --help` names another:
+      the `switchyard answer`, or a deploy approval, a `POST` to the path in 1 with
+      `-F "environment_ids[]=<id>" -f state=approved` (or `state=rejected`) and
+      `-f comment="<state> by <login> via /workstreams"` (`-F`, since the ids are integers).
+   5. **Read back** (the escalation answered, no deployment still pending) and report it.
+   6. **Tell the stream's session**, if it has one, what was done, with `SendMessage`, and write
+      the row's new state.
+   7. **A step that follows** (a resume after "retry") runs only after the read-back shows the
+      first step took, and only when Switchyard asks for it (its status or the escalation says
+      so). When it needs a secret or other keystrokes only the user may type, start it in the
+      user's Terminal panel (`run_in_terminal`, same folder), link the tab it returns as
+      `[<its title>](#terminal/<tab id>)`, say in prose what to type there, such as the token at a
+      hidden prompt, and go on with the remaining dialogs. Read the result with `read_terminal`
+      when they say it's done or at their next turn, then repeat 5 and 6.
+
+   After the last dialog, one closing message says what ran, what was read back, and what still
+   waits, a terminal tab among it with its link until read. Only a step the machine can't run (a
+   page in another account, a phone) goes to the user, with its link and steps.
 3. **Not started**: a numbered list (its own numbering, 1..N) of the Queue and the Not started
    table, with why each waits.
 4. Only then, one line each when they apply: "Started: …" (queued items started this turn),
