@@ -290,7 +290,9 @@ started and archived, acting on nothing.
    This is the status report's Waiting on you list.
 4. **Find what can be archived:** check each descendant against the six archive criteria the way
    `/housekeeping` Step 1 does (`claude/skills/housekeeping/SKILL.md`: its script, then the
-   transcript), with `list_sessions {"linked": true, "limit": 500}` as the list and
+   transcript, and its audit record format in Step 1.7), with `list_sessions {"linked": true,
+   "limit": 500}`, saved to a scratch file, as the list for `py -3
+   C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <file>` and
    `--descendants-of <this session's id>`, which checks only this session's descendants, run again
    while the file names a previous manager with `--descendants-of <Previous manager>
    --exclude-subtree <this session's id>` and once with `--session <Previous manager>` for that
@@ -350,13 +352,14 @@ nested under the successor.**
    Its brief, in full: "You are the `<slug>` workstream manager, taking over from
    `<this session's id>`. Run `/workstreams` from `C:/Users/brown/.claude/workstreams/<slug>.md`
    and follow Step 7's successor steps. Read the file, the brief files its rows name and the
-   hand-over note `<path>` first, then wait, writing nothing, until `<this session's id>` messages
+   hand-over note `<path>` first, then wait, writing no file and starting nothing (a short reply
+   is fine; a child's note that arrives meanwhile waits too), until `<this session's id>` messages
    you that the hand-over is done; then take the successor's first steps." `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's path in `background`. If the app refuses
    the start (an event turn, or over Remote Control), queue it as Step 6 does, say "Queued to start
    at your next message: successor manager.", and finish steps 4 to 8 when it has started.
 4. **Make the successor the manager.** `detach_session` it, so archiving this session leaves it
-   alone. Pin it and unpin this session (`set_pinned`). Rewrite the file's header as
-   `Manager: <successor id> · Previous manager: <this session's id>` and put the successor's id
+   alone. Pin it and unpin this session (`set_pinned`). In the file's header line, keeping its
+   other fields, write `Manager: <successor id> · Previous manager: <this session's id>` and put the successor's id
    in place of this session's throughout the brief files. Update every scheduled task whose
    prompt names this session's id to name the successor's (`update_scheduled_task`). This session
    still writes the file through step 7; the successor first writes it after the "Hand-over done" message.
@@ -366,8 +369,10 @@ nested under the successor.**
    `stub-requested` like the sweep's. Each child that isn't ready falls in one of two groups:
    - **It still has work** (a PR open, a pushed or unpushed branch with no PR, a queued item it
      carries on to, an unstarted card, or still running): it is re-homed in step 6.
-   - **Only bookkeeping is left** (its stub, a deploy of a merged PR): it stays where it is; the
-     successor's sweep archives it once it is ready (successor step 4).
+   - **Only bookkeeping is left** (its stub, a deploy of a merged PR): it stays where it is, is
+     told its coordinator is now `<successor id>`, and the successor's sweep archives it once it
+     is ready (successor step 4). Its stream's Next goes in the Queue for the successor; this
+     session starts nothing new.
 6. **Re-home children with work.** The tools can't move a session under another one
    (`detach_session` only moves a session to top level; "Nest under" is the user's sidebar
    action), so the **work** moves: the successor starts a continuation of each, which nests under
@@ -409,7 +414,9 @@ nested under the successor.**
 1. Read the file, the brief files its rows name and the hand-over note. Write the `Config` line with the
    canonical checkout's `HEAD` (the commit this session loaded) and today's date as `checked`.
 2. Restart each background watch from the note in this session (`run_in_background`).
-3. Try every queued start whose After condition holds (Step 6.3). The app refuses starts in this turn, because another
+3. For each continuation row whose hand-over note has arrived, write its full brief from the note
+   (Step 5's lines included; read the issue first). Then try every queued start whose After
+   condition holds (Step 6.3). The app refuses starts in this turn, because another
    session's prompt began it, so expect the "Queued to start at your next message" line. The user's
    first message to this session releases them.
 4. From now on, each sweep also checks the previous manager's descendants, leaving out this
