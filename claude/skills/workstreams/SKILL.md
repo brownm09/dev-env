@@ -1,7 +1,7 @@
 ---
 name: workstreams
-description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | handover].
-argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | handover]"
+description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Pauses and resumes streams on the user's word. Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | handover].
+argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | handover]"
 allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task
 ---
 
@@ -20,6 +20,8 @@ start is never a question.**
 | 3 | `find <#N>` | Answers "is #N in any workstream?" from the files alone (Step 3) |
 | 4 | `sweep [--dry-run]` | Starts what's ready, routes what waits on the user, offers to archive (Step 6) |
 | 5 | `handover` | Hands the manager role to a successor session (Step 7) |
+| 6 | `pause [<row>... \| all]` | Holds the named streams, or every stream, and tells their running children where to stop (Step 6, *Pause and resume*) |
+| 7 | `resume [<row>... \| all]` | Lifts the hold and starts every ready item of those streams at once (Step 6, *Pause and resume*) |
 
 Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Manager` is this
 session, invoked or not, and Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
@@ -79,7 +81,9 @@ Standing requests (the user's words, dated):
 
 **State** is one of `running`, `waiting on you`, `waiting on CI`, `queued`, `held`, `blocked`,
 `done`; a stream with a session at work is `running` even when its next part is queued, and one
-whose session has stopped with its next item in the Queue is `queued`. **Session** is the stream's
+whose session has stopped with its next item in the Queue is `queued`. `held` means the user
+paused it (Step 6, *Pause and resume*), whether or not its child is still reaching its stop point,
+and its Waiting on cell starts `paused by you <date>; was: `, followed by what it read before. **Session** is the stream's
 latest session, at work or stopped; when its next item starts in a new session, replace the cell
 and log the old id. Mark a session briefed to carry on to the stream's next item itself with
 `carries on` after its id, so a later reader knows its merge doesn't end it (Step 5). **Waiting on** names who and what, with a link when the user must act. **Next** is the
@@ -172,12 +176,26 @@ by the id in the file. A "Queued to start at your next message" line goes above 
    table only.
 2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a
    deploy approval, a decision, a session in `needs_input` or `failed`, a Switchyard approval or
-   escalation), each with its exact link and what to do there: the session as
-   `[Stream](#<session id>)`, a PR by its full URL, a Switchyard escalation by its
+   escalation), each with its exact link and what to do there. **The session comes first:** when
+   a session holds the wait, its link `[Stream](#<session id>)` leads the entry, before any PR,
+   issue or readout URL; only when no session holds it, or that session is archived, does a PR
+   by its full URL lead (dev-env#1697, dev-env#1739). A Switchyard escalation gives its
    `switchyard answer` command with the ids filled in, one command per option the user can pick. A pending question is copied verbatim with its options (read it
    with `get_session`, or the child's last report), so the user can decide from the report and
    answer in the session (global *User-Actionable References*; dev-env#1650). Write "Nothing."
    when empty.
+
+   **Then put each entry to the user through `AskUserQuestion`, one decision per call**, sending
+   the next only after the answer (global *Asking the User*; the owner, 2026-12-23,
+   dev-env#1739). The list above is the index; the dialog is where the user decides. Each question
+   stands on its own: it opens with the session link, then the PR or readout URL, says what is
+   being decided, and offers the real options (a child's question: its own options, copied; a
+   sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step on another page,
+   such as a deploy approval: "Done", "Not now"). Pass each answer on to the session that asked,
+   with `SendMessage`, and write the file. Ask only what is still open: an entry the user has
+   already answered in the child's session (`get_session` no longer shows it `needs_input`, or
+   the readout's Approve merge box is ticked) is dropped, not asked twice. An entry with nothing to
+   choose, such as a failed session to look at, stays a list line only.
 3. **Not started**: a numbered list (its own numbering, 1..N) of the Queue and the Not started
    table, with why each waits.
 4. Only then, one line each when they apply: "Started: …" (queued items started this turn),
@@ -192,7 +210,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 | 3 | [Body measurements](#local_00000000-0000-0000-0000-000000000004) | running | none | nothing | lifting-logbook#1866 |
 
 **Waiting on you**
-1. Sign off lifting-logbook#1847 (Grouping): tick Approve merge on https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1
+1. [Grouping](#local_00000000-0000-0000-0000-000000000003): sign off lifting-logbook#1847, readout https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 (asked below).
 
 **Not started**
 1. Body measurements, part 2: queued; starts at your next message once lifting-logbook#1865 has merged.
@@ -240,32 +258,80 @@ asking. When the manager writes a brief itself, it reads the issue first (`gh is
 ## Step 6 — Starts the app refuses, and the sweep
 
 **A requested start is never a question.** When the user has asked for work to run (a direct
-request, or a standing request in the file), call `start_session` with `initiation: "user_asked"`.
-The desktop app refuses that call in a turn another session's message or an automated event began,
-unless the turn is a side-session event continuing the user's own turn and the work is in this
-project. A session can't always tell which case it is in, so always try the call; the refusal is
-the signal. When it refuses:
+request, or a standing request in the file), call `start_session` with `initiation: "user_asked"`,
+`model: "claude-opus-5-5"` and the brief Step 5 describes, in the file's `Folder` (work in another
+repo: see the paragraph after the sub-steps). The owner's standing permission (2026-12-23, dev-env#1739) means **every continuation and every
+queued row starts the moment it is ready**, in whatever turn that is, until the owner pauses it
+(*Pause and resume* below). A session can't always tell whether the app will allow a start, so
+always try the call; the refusal is the signal. The app refuses in these cases:
 
-1. Put the item in the Queue with its full brief, or update its row if it is already there, and
-   write the file.
-2. Say in one line, with no question: "Queued to start at your next message: <titles>." Don't
-   propose a card as well: the card would be a second copy, and asking is what this replaces. This
-   is the one case where work does wait on the user's next message: the app, not the session,
-   holds it.
-3. At the start of the user's next typed turn, whatever it asks, read it first for a hold, drop
-   or change of a queued item (sub-step 4 below). Then, if the Queue is not empty, check each After
-   condition (`list_sessions`, or the PR's state) and start every item that is ready and not held:
+| # | Case | Refusal reason to record | What releases it |
+|---|---|---|---|
+| 1 | A turn another session's message (a child's report included) or an automated event began, unless it is a side-session event continuing the user's own turn and the work is in this project | `event turn` | the owner's next typed message |
+| 2 | The owner is on Remote Control and this manager was started by another session or forked from one (every successor is: Step 7). The app says: "The user is working over Remote Control, and this session was started by another session or forked from one, so it can't start sessions that way." | `Remote Control, session-started manager` | the owner's next message typed **in the desktop app** |
+| 3 | The app's limit of 5 sessions working at once | `5 working` | the owner's next typed message, once fewer than 5 are working |
+| 4 | The app's limit of 10 starts per owner message | `10 per message` | a card, made at once (sub-step 2) |
+
+When it refuses:
+
+1. Put the item in the Queue with its full brief, or update its row if it is already there, with
+   the reason in the Queued cell (`2026-12-23 15:31, Remote Control, session-started manager`),
+   and write the file. Don't retry a refused item in the same turn, since the app refuses it the
+   same way; still try each other ready item.
+2. **Case 4 only:** propose each start over the limit as a card (`start_session`,
+   `initiation: "own_initiative"`, the item's full brief) and remove its Queue row, logging the
+   card's `task_id`, so the work can't start twice; a card the app refuses stays queued with that
+   reason, for the next message. A card can't carry a folder: it opens in this
+   manager's project, so a card for work in another repo has a brief that first runs
+   `git worktree add <path> -b <branch> origin/<default branch>` against that repo's clone (named
+   by its path) and works only there.
+3. Say in one line, with no question: "Queued to start at your next message: <titles>." In case 2
+   say instead "Type any message here from the desktop app to start: <titles>." (Remote Control
+   can't release them). Offer no card in cases 1 to 3: it would be a second copy, and over Remote
+   Control the app doesn't show cards. This is the one case where work does wait on the owner: the
+   app, not the session, holds it.
+4. At the start of the owner's next typed turn, whatever it asks (even "?"), read it first for a
+   pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After
+   condition (`list_sessions`, or the PR's state) and start every ready item whose stream is not
+   `held`, together with the Next of every stream whose session has stopped (the sweep's step 2):
    one `start_session` each with its brief as the prompt, in one message where they are
-   independent. Remove them from the Queue, write the file, then answer what the user wrote.
-4. An item the user's new message holds moves to Not started with its brief and the stream's state
-   becomes `held`; if the stream's child would start it itself, tell that child to hold. An item
-   the message drops or changes is removed or rewritten. A held stream starts again only when the
-   user says so; nothing else, the sweep included, starts it.
+   independent. Remove them from the Queue, write the file, then answer what the owner wrote. A
+   start refused again stays queued with its new reason (sub-step 1).
+5. A pause, drop or change in the owner's message: a pause runs *Pause and resume* below; an item
+   the message drops or changes is removed or rewritten.
 
 A start in another folder can also be refused over Remote Control: start it in this session's own
 folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, or queue
-it for when the user is at the desktop. Work nobody asked for is still a card (`own_initiative`),
-not a queued start.
+it as above. Work nobody asked for is still a card (`own_initiative`), not a queued start.
+
+**Pause and resume** (`/workstreams pause …` and `resume …`, or the owner's own words: "pause the
+grouping work", "hold everything", "carry on"). **Only `resume`, or the owner's own words,
+restarts a paused stream; every stream not paused starts its ready work at once, with no
+question.** A pause names rows, or `all` (every stream not `done` at that moment; a stream added
+later runs unless paused too); a resume names rows, or `all` (every `held` stream).
+
+- **Pause:** in the file, set each named stream's State to `held` and put `paused by you <date>;
+  was: ` before its Waiting on cell, keeping the old text (a stream already held keeps its row as
+  it is). Its Queue items stay in the Queue, where the start check skips a held stream's items.
+  Add a Log line quoting the owner's words, dated, with the message's event uuid as for a
+  standing request. Write the file first (Step 2). Then send one `SendMessage` to each running
+  child of those streams, meaning its session in `list_sessions` is `working` or it carries on:
+  "The owner paused this stream: <their words>. Stop at <the stop point>, push your branch,
+  report with your row line, and wait for a resume message; start nothing new and open no new
+  PR." The stop point is the owner's if they gave one ("stop now": commit what you have and stop
+  at once); otherwise the next clean point, up to the next commit. An open PR stays open, and a
+  decision it waits on (a sign-off) stays under Waiting on you: a pause stops new work, not the
+  owner's own answers. Log each child told. Reply in one line: "Paused: <rows>; told: <child
+  links, or none>." A told child that hasn't reported by the next status report is listed under
+  Waiting on you.
+- **Resume:** for each named stream, drop the `paused by you <date>; was: ` prefix to restore its
+  Waiting on cell, set its State from its session and Queue (Step 1; a child still waiting for a
+  resume is `running`), log the owner's words, and write the file. Send "Resumed: carry on." to
+  each child the pause told to stop (the Log names them), except one that has since reported its
+  PR merged: under Step 5's default rule it has stopped, and its stream's Next starts with the
+  rest. Then, in the same turn, start every
+  ready item of those streams (sub-step 4's check), with the refusal rules above; reply with
+  "Resumed: <rows>", then "Started: …" and any "Queued to start …" line.
 
 The global *Don't ask* rule sends every session here, not only managers. A session with no
 workstream file keeps its queue in the "Queued to start at your next message" line (repeat it in
@@ -366,7 +432,10 @@ nested under the successor.**
    the start (an event turn, or over Remote Control), queue it as Step 6 does, say "Queued to start
    at your next message: successor manager.", and finish steps 4 to 8 when it has started.
 4. **Make the successor the manager.** `detach_session` it, so archiving this session leaves it
-   alone. Pin it and unpin this session (`set_pinned`). In the file's header line, keeping its
+   alone. Detaching doesn't let it start sessions over Remote Control: the app goes by how a
+   session was started, and the lifting-logbook successor, detached, was still refused
+   (dev-env#1739). No tool makes a successor that can; its starts over Remote Control wait for the
+   owner's first message typed in the desktop app (Step 6, case 2). Pin it and unpin this session (`set_pinned`). In the file's header line, keeping its
    other fields, write `Manager: <successor id>` and add this session's id to the end of
    `Previous manager:` (a comma-separated list, `none` replaced) and put the successor's id
    in place of this session's throughout the brief files. Update every scheduled task whose
@@ -422,9 +491,9 @@ nested under the successor.**
    stays. Commit and push it as the global workflow says. Then message the successor: "Hand-over
    done; the file is yours."
 8. **Report and go quiet.** One message to the user: the successor as
-   `[<Slug> workstream coordinator](#<successor id>)` (the full `local_…` id); **"Send any message to the successor to
+   `[<Slug> workstream coordinator](#<successor id>)` (the full `local_…` id); **"Send any message to the successor from the desktop app to
    release its queued starts"** (a session started by another session can't start sessions until
-   the user writes to it); then "Archived: …", "Handing over: …" and "Stays: …" lines, each "none" when empty. Afterwards
+   the user writes to it, and never over Remote Control: Step 6, case 2); then "Archived: …", "Handing over: …" and "Stays: …" lines, each "none" when empty. Afterwards
    this session only passes any report that reaches it on to the successor, with
    `SendMessage`, and starts nothing.
 
@@ -436,9 +505,10 @@ nested under the successor.**
 2. Restart each background watch from the note in this session (`run_in_background`).
 3. For each continuation row whose hand-over note has arrived, write its full brief from the note
    (Step 5's lines included; read the issue first). Then try every queued start whose After
-   condition holds (Step 6.3). The app refuses starts in this turn, because another
+   condition holds (Step 6, sub-step 4). The app refuses starts in this turn, because another
    session's prompt began it, so expect the "Queued to start at your next message" line. The user's
-   first message to this session releases them.
+   first message to this session typed in the desktop app releases them; over Remote Control they
+   stay queued (Step 6, case 2).
 4. From now on, each sweep also checks the previous manager's descendants, leaving out this
    session's own tree, and the previous manager itself (the sweep's step 4 gives the commands). Once
    every descendant of the previous manager is ready, offer the previous manager itself for

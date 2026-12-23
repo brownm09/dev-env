@@ -254,3 +254,50 @@ https://github.com/brownm09/dev-env/pull/1737#issuecomment-7983539199).**
   blocks the archive rather than passing it.
 - *Commits on a detached HEAD the worktree left count as unpushed,* and a folder that is not a git
   repository has nothing to lose.
+
+## Amendment 4 (2026-12-23): pause and resume, and every start the app refuses
+
+**Context.** The owner, 2026-12-23: governed work "should start right away until I ask for a
+pause", with the pause as an action of the skill
+([dev-env#1736](https://github.com/brownm09/dev-env/issues/1736)). The same day the
+lifting-logbook manager, a successor started by its predecessor and already detached to top
+level, had five starts refused while the owner was on Remote Control: "this session was started
+by another session or forked from one, so it can't start sessions that way"
+([dev-env#1739](https://github.com/brownm09/dev-env/issues/1739)). The owner gave the manager
+standing permission to start every continuation and queued row when ready, and asked that each
+"waiting on you" item link its session first and be asked through `AskUserQuestion`.
+
+**Decision.**
+
+1. **`pause` and `resume` actions.** A pause sets `held` on the named streams (or all not done),
+   keeps their Waiting on text behind a `paused by you <date>; was: ` prefix and their queued
+   items in the Queue (the start check skips a held stream), logs the owner's words, and tells
+   each running child to stop at the owner's stop point or the next clean one. Only `resume` or the owner's words
+   restart a paused stream; a resume starts every ready item in the same turn.
+2. **Step 6 names four refusal cases** (event turn; Remote Control with a session-started
+   manager; 5 sessions working; 10 starts per owner message), records the reason in the Queue,
+   and releases the queue at the owner's next typed message, from the desktop app in the Remote
+   Control case. A start over the per-message limit becomes a card at once, its Queue row removed;
+   a card for another repo has a brief that creates a worktree there, since a card can't carry a
+   folder. Over Remote Control the manager says one line and offers no card. The global *Don't
+   ask* rule no longer says a refused start is never a card; it points to Step 6's cases.
+3. **Step 4's Waiting on you** leads each entry with the session link
+   ([dev-env#1697](https://github.com/brownm09/dev-env/issues/1697)) and puts each decision
+   through `AskUserQuestion`, one per call.
+4. **The hand-over keeps starting the successor as a session the old manager starts.** No tool
+   makes a successor that can start sessions over Remote Control; Step 7 says so and points to
+   the Step 6 fallback.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | A new `paused` state beside `held` | A second word for the same rule; every reader of State would need it |
+| 2 | Stop-point flags on `pause` | Configurability nobody asked for; the owner's words say it |
+| 3 | Detach the successor so it can start over Remote Control | Observed: a detached successor is still refused |
+| 4 | Start the successor as a card the owner clicks | Unverified, and cards aren't shown over Remote Control, where the problem occurs |
+| 5 | Retry refused starts each turn | Every event turn is refused the same way |
+
+**Consequences.** Over Remote Control a successor's children still wait for a desktop message;
+the manager now says so in one line instead of queueing silently. Each decision costs the owner
+one dialog rather than one line in a list.

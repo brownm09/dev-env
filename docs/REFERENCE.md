@@ -249,6 +249,8 @@ Enforces experimental rigor for a **process experiment** — a comparative claim
 /workstreams [status]
 /workstreams find <#N>
 /workstreams sweep [--dry-run]
+/workstreams pause [<row>... | all]
+/workstreams resume [<row>... | all]
 /workstreams handover
 ```
 
@@ -257,7 +259,9 @@ The protocol for a long-running **manager session** that drives several workstre
 - **Workstream file:** `~/.claude/workstreams/<slug>.md`, machine-local and never committed, with fixed sections Streams, Queue, Not started and Log. Every issue is written `<repo>#<N>`, so `grep -n -E "#<N>([^0-9]|$)" ~/.claude/workstreams/*.md` answers "is #N in any workstream?" across every manager. The manager is its only writer: before each reply that changes it, after each child report, start and merge, and before an expected compaction; after a compaction it reads the file first.
 - **Status report:** always one numbered table of the open streams (`# | Stream | State | Open PR | Waiting on | Next`), then **Waiting on you** with a link per item, then **Not started**.
 - **Children** get the file's path and their row, and end each report with `Workstream row <n>: state=…; PR=…; waiting=…; next=…`.
-- **Starts the app refuses:** in a turn another session or an event began, the app refuses `start_session`. Work the user asked for is then queued in the file with its brief and started, with the rest of the queue, at the user's next turn, with no question and no duplicate card (the *Don't ask* tile rule's last sentence).
+- **Starts the app refuses** ([dev-env#1739](https://github.com/brownm09/dev-env/issues/1739), ADR-179 Amendment 4): the owner's standing permission starts every continuation and queued row the moment it is ready. The app refuses `start_session` in a turn another session or an event began, over Remote Control in a manager another session started (every successor; detaching it doesn't help), with 5 sessions working, and past 10 starts per owner message. A refused start is queued in the file with its brief and the reason, and started with the rest of the queue at the owner's next typed message, from the desktop app in the Remote Control case, with no question and no duplicate card (the *Don't ask* tile rule's last sentence). A start past the per-message limit becomes a card at once; a card for another repo creates a worktree there, since a card can't carry a folder.
+- **Pause and resume** ([dev-env#1736](https://github.com/brownm09/dev-env/issues/1736)): `pause` (or the owner's words) holds the named streams or all (their queued items stay queued but aren't started), and tells each running child where to stop; only `resume` or the owner's words restart them, and a resume starts every ready item at once.
+- **Waiting on you** leads each entry with the session link and puts each decision to the owner through `AskUserQuestion`, one per call.
 - **Sweep:** starts what's ready in the `list_sessions {"linked": true}` family (a card owned by another session is started here from its tile shard or issue, then that session dismisses it), lists what waits on the user with links, and offers to archive descendants that meet all six archive criteria (checked as `/housekeeping` Step 1 does), asking once for the whole list unless the user's own words already asked. `--dry-run` lists without acting.
 - **Handover** ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735), ADR-179 Amendment 2) passes the manager role to a successor session. It runs when the user asks, or when the user agrees after the config check, once a day, reports "Hand-over due" because it found a dev-env commit since the file's `Config` sha (the commit the manager loaded) touching the skill, `/housekeeping` or ADR-179, or changing the global `CLAUDE.md`'s rules on coordinating, hand-overs, archiving or the journal. The old manager:
   - writes the file, its brief files and a hand-over note (scheduled tasks, background watches, children mid-task);
