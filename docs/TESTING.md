@@ -1038,12 +1038,12 @@ For a one-line navigational map of the older tests, see
     names the same date each run, and the folder goes 7 days after a committed report; a committed
     date is kept through a passing skip, a passing skip with nothing committed starts no date, and
     a date is dropped after a repair or once the folder is gone; a scan that didn't run keeps the
-    committed dates; only a finite positive stored date counts;
+    committed dates; only a finite stored date in range counts;
     `.keep-worktree` keeps it everywhere. `merge_orphan_results()` keeps one entry per folder and
     never lets a passing scan skip hide a failed removal. `scan_orphans()` never raises, and
     `prune_one()` end to end removes an orphan reading `git worktree list` once, records a
     no-remote repo's skips and report dates in last-run state (saved, committed and reloaded as
-    a non-baseline state) while its registered worktrees' stored skips stand, an orphan scan error keeps the stored orphan skips and dates (with and without a remote), and removes and counts once a folder its own
+    a non-baseline state) while its registered worktrees' stored skips stand, an orphan scan error keeps the stored orphan skips and dates while a scan that ran clears a gone one (each with and without a remote), and removes and counts once a folder its own
     part-failed removal just touched. The junction cases print `SKIPPED` and pass off Windows.
 
     ```bash

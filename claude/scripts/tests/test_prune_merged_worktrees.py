@@ -1982,14 +1982,36 @@ def test_prune_one_orphan_scan_error_keeps_stored_orphan_skips() -> str:
     return "prune_one: an orphan scan error keeps the stored orphan skips and dates, with and without a remote"
 
 
+def test_prune_one_scan_that_ran_clears_a_gone_orphan_skip() -> str:
+    """The other side of keeping skips when the scan fails: when it runs, a stored orphan skip
+    whose folder is gone reads as cleared, with and without a remote."""
+    for remote_ok in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = str(Path(tmp).resolve())
+            (Path(primary) / ".claude" / "worktrees").mkdir(parents=True)
+            gone = (Path(primary) / ".claude" / "worktrees" / "deleted-by-hand").as_posix()
+            porcelain = f"worktree {Path(primary).as_posix()}\nHEAD abc123\nbranch refs/heads/main\n\n"
+            state = Path(tmp) / "state" / "s.json"
+            state.parent.mkdir()
+            state.write_text(json.dumps({primary: {prune.SKIPPED_SECTION: {gone: "leftover worktree"}}}), encoding="utf-8")
+            last_run = prune.LastRun(state)
+            out = io.StringIO()
+            with unittest.mock.patch("subprocess.run", side_effect=_dispatch_for_orphan_integration(porcelain, remote_ok=remote_ok)):
+                with redirect_stdout(out):
+                    prune.prune_one(repo=primary, dry_run=False, liveness_window_seconds=86400, last_run=last_run)
+            assert last_run.gone[prune.SKIPPED_SECTION] == 1, f"remote_ok={remote_ok}:\n{out.getvalue()}"
+            assert f"no longer skipped: {gone}" in out.getvalue(), f"remote_ok={remote_ok}:\n{out.getvalue()}"
+    return "prune_one: a scan that ran clears a stored orphan skip whose folder is gone"
+
+
 def test_committed_report_dates_rejects_values_that_would_end_a_wait() -> str:
-    """Only a finite positive date counts as committed; anything else restarts the wait, and a
-    future one, which only delays a delete, stands."""
+    """Only a finite positive date less than one wait past now counts as committed; anything
+    else restarts the wait. A date just ahead (clock skew) stands."""
     future = f"{time.time() + 3600:.0f}"
     got = prune.committed_report_dates({"a": "1700000000", "b": "nan", "c": "-inf", "d": "inf",
-                                         "e": "0", "f": future, "g": "x"})
+                                         "e": "0", "f": future, "g": "x", "h": "99999999999"})
     assert got == {"a": 1700000000.0, "f": float(future)}, f"got {got}"
-    return "committed_report_dates keeps only finite positive dates"
+    return "committed_report_dates keeps only finite dates in range"
 
 
 def test_prune_one_records_no_remote_repo_skips_in_last_run_state() -> str:
@@ -2187,7 +2209,8 @@ def main() -> int:
         ("prune_one() end-to-end: removes an orphaned worktree dir", test_prune_one_removes_orphaned_worktree_dir_end_to_end),
         ("prune_one() end-to-end: no-remote repo's skips recorded, stored ones stand", test_prune_one_records_no_remote_repo_skips_in_last_run_state),
         ("prune_one() end-to-end: an orphan scan error keeps stored orphan skips", test_prune_one_orphan_scan_error_keeps_stored_orphan_skips),
-        ("committed_report_dates: only a finite positive date counts", test_committed_report_dates_rejects_values_that_would_end_a_wait),
+        ("prune_one() end-to-end: a scan that ran clears a gone orphan skip", test_prune_one_scan_that_ran_clears_a_gone_orphan_skip),
+        ("committed_report_dates: only a finite date in range counts", test_committed_report_dates_rejects_values_that_would_end_a_wait),
         ("prune_one() end-to-end: same-run orphan removed and counted once", test_prune_one_catches_same_run_orphan_via_refetch),
     ]
     # Cases that only launch the script and git in their own temp dir run on a thread pool,

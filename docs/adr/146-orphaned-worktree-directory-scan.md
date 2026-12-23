@@ -51,7 +51,7 @@ three months with no report ([dev-env#1104](https://github.com/brownm09/dev-env/
         without last-run state (`--full`, `--repo-path`) starts no wait and deletes none of these.
         Nothing is written into the folder, so a date can't outlive a repair or show in
         `git status`. A date is stored as a string, as every last-run value is; one that isn't a
-        finite positive number counts as never reported. A new date starts
+        finite positive time less than one wait past now counts as never reported. A new date starts
         only with the reported wait, never with a passing skip (a recent change, a live session),
         which reports nothing; a committed date is kept through a passing skip, and through a run
         whose scan couldn't look at the folders, and dropped once its folder is gone or its link
@@ -76,7 +76,8 @@ three months with no report ([dev-env#1104](https://github.com/brownm09/dev-env/
      only when it is itself a finding, so a passing reason can't hide the failure.
 
    When the scan stops on an error, the folders weren't looked at, so their stored skips and
-   dates stand rather than reading as cleared.
+   dates stand rather than reading as cleared; a no-remote repo reads `git worktree list` once,
+   for the scan and its registered worktrees alike.
 
    Skips go through the same ADR-161 new-skip reporting as every other skip. A folder changed in
    the last 10 minutes and a live session's folder are passing skips.

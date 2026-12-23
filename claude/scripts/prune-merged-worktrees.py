@@ -520,16 +520,17 @@ def _stamp(epoch: float) -> str:
 
 def committed_report_dates(section: dict) -> dict:
     """The committed report dates as epoch seconds. A value that won't parse, or isn't a finite
-    positive number (only a hand-edited file holds one: nan, inf, -inf or 0 would end a wait at
-    once or fail every run), counts as not committed, which restarts that wait. A future date
-    only delays a delete, so it stands."""
+    positive time less than one wait past now, counts as not committed, which restarts that wait.
+    Only a hand-edited or damaged file holds one, and nan, inf or a date centuries away would
+    otherwise fail every run. A past date the routine never wrote can't be told from a real one."""
     dates = {}
+    latest = time.time() + STALE_LINK_WAIT_SECONDS
     for key, value in section.items():
         try:
             epoch = float(value)
         except (TypeError, ValueError):
             continue
-        if math.isfinite(epoch) and epoch > 0:
+        if math.isfinite(epoch) and 0 < epoch < latest:
             dates[key] = epoch
     return dates
 
@@ -734,15 +735,15 @@ def _unscanned_orphan_skips(skipped: list, prior: dict, registered: "set[str] | 
     return [p for p in prior if registered is None or os.path.normcase(p) not in registered]
 
 
-def _registered_paths(repo: str) -> "set[str] | None":
-    """The normcased paths `git worktree list` registers for repo, or None if it can't be read."""
+def _read_worktrees(repo: str) -> "list[dict] | None":
+    """`git worktree list` for repo, parsed, or None if it can't be read."""
     try:
         r = run(["git", "worktree", "list", "--porcelain"], cwd=repo)
     except (subprocess.TimeoutExpired, OSError):
         return None
     if r.returncode != 0:
         return None
-    return {os.path.normcase(w["path"]) for w in parse_worktree_porcelain(r.stdout)}
+    return parse_worktree_porcelain(r.stdout)
 
 
 def merge_orphan_results(
@@ -828,10 +829,13 @@ def prune_one(
             print(f"  SKIP {repo}: {exc}")
         # The orphan scan needs nothing from GitHub, and its skips are reported like any others.
         # The registered worktrees weren't looked at, so their stored skips stand.
-        registered = _registered_paths(repo)
+        # One read serves both: a second read that failed alone would scan nothing yet wipe the
+        # stored orphan skips. Unreadable, every stored skip stands and the scan looks at nothing.
+        listed = _read_worktrees(repo)
+        registered = None if listed is None else {os.path.normcase(w["path"]) for w in listed}
         prior = last_run.prior(repo, SKIPPED_SECTION) if last_run is not None else {}
         unexamined = [p for p in prior if registered is None or os.path.normcase(p) in registered]
-        removed, orphan_skips = scan_orphans(repo, None, dry_run, liveness_window_seconds, None,
+        removed, orphan_skips = scan_orphans(repo, listed or [], dry_run, liveness_window_seconds, None,
                                              committed, reports_out, orphan_deadline)
         unexamined += [p for p in _unscanned_orphan_skips(orphan_skips, prior, registered) if p not in unexamined]
         _report_skips(repo, orphan_skips, unexamined, last_run, verbose)
