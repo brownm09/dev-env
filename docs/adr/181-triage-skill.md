@@ -34,3 +34,12 @@ A probe showed one paginated GraphQL query returns every open issue with its lab
 - A run reads about 330 bytes per issue: 64 KB, roughly 18k input tokens, for dev-env's 196 issues on 2026-12-22 (subscription), plus two GraphQL pages. A 400-character excerpt doubled that, so the excerpt is 200.
 - Grouping is model judgement, so two runs can draw stream boundaries differently; the completeness check keeps every issue accounted for, and the ranking rules are fixed.
 - Excerpts lose detail in long issue bodies; acceptable for grouping, and Step 7 reads the chosen issue in full before work starts.
+
+## Amendment (2026-12-23): how streams rank
+
+Decision 4 ranks issues within a stream. Streams rank by, in turn: flaky, High and bug issues; then startable plain issues; then startable tracking issues (umbrellas and retro action-item lists); then the latest update. A tracking issue only breaks a tie between streams with equally many plain issues. On win11-init-tools a stream of nine retro checklists and one task had ranked first, ahead of streams of real tasks, though a tracker's start is only its first unchecked item ([dev-env#1717](https://github.com/brownm09/dev-env/issues/1717)).
+
+- **Rejected: weighting a tracker as a fraction of an issue.** The fraction would be a constant with nothing to calibrate it against.
+- **Rejected: not counting trackers at all.** A stream of only trackers would then tie with streams whose issues are all in flight.
+
+The same change names each map file from its issue file (`${OUT%.tsv}_map.txt`), so a `--label` run no longer overwrites the unfiltered map.
