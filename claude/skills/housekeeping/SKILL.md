@@ -85,16 +85,23 @@ manager's family.
    words in this session already asked to archive ready sessions, quote them and skip the ask.
 7. **Log, then archive** only the ticked sessions with `archive_session`, and say which. Every
    archive is traceable in the audit log `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`
-   ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). Before the first call, write a
-   record file in scratch: `{"run": "housekeeping-<YYYY-MM-DD-HHMM>", "source": "housekeeping",
-   "actor": "<this session's id>", "agreement": "<the user's tick, or their quoted words, with the
-   date>", "sessions": [...]}`. Give each checked session an entry with `sessionId`, `title`,
-   `action` (`will-archive` for a ticked one, `kept` for the rest, `stub-requested` for step 4's),
-   `criteria` (each criterion's `met`, `why` and the evidence you settled it on: PR URL, stub path,
-   Deploy run URL, or the closing summary's event uuid), and `detail` (why it was kept). Run
-   `py -3 C:/Users/brown/.claude/scripts/housekeeping.py audit --record-file <that file>`. After the
-   calls, log each result the same way with `action` `archived` or `archive-refused` and the call's
-   result as `detail`. The app refuses to
+   ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). **This is the one definition
+   of the audit record**; `/workstreams` and the nightly `workstreams-archive-sweep` routine use it
+   with their own `source` (`sweep`, `handover`, `nightly`):
+   - **Plan record**, written to a scratch file before the first call: `{"run":
+     "housekeeping-<YYYY-MM-DD-HHMM>", "source": "housekeeping", "actor": "<this session's id>",
+     "agreement": "<the user's tick, or their quoted words, with the date>", "sessions": [...]}`.
+     Give each checked session an entry with `sessionId`, `title`, `action` (`will-archive` for a
+     ticked one, `kept` for the rest, `stub-requested` for step 4's), `criteria` (each criterion's
+     `met`, `why` and the evidence you settled it on: PR URL, stub path, Deploy run URL, or the
+     closing summary's event uuid), and `detail` (why it was kept).
+   - **Results record**, written after the calls: the **same** `run`, `source`, `actor` and
+     `agreement`, and one entry per call with `action` `archived` or `archive-refused` and the
+     call's result text as `detail`. Add an `archived` entry for each side session the result says
+     the app archived with it, with `detail` naming the session it went with.
+   - Log each with `py -3 C:/Users/brown/.claude/scripts/housekeeping.py audit --record-file <file>`.
+     A non-zero exit on the plan record means archive nothing; on the results record, say so to
+     the user with the error. The app refuses to
    archive a pinned session, so unpin each ticked pinned session first (`ccd_sidebar` `set_pinned`
    with `pinned: false`); the user's tick covers that. Report any side sessions the app archived
    with it and any worktree it kept. Skip on `--dry-run`.

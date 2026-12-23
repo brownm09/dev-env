@@ -133,18 +133,22 @@ them.
    owner to send the successor any message, which releases its queued starts, and then only
    forwards stray reports.
 5. **Daily archive sweep**, added to the issue by the owner mid-design. A new routine,
-   `workstreams-archive-sweep`, runs at 04:00 local on every machine, because workstream files and
+   `workstreams-archive-sweep`, runs at 04:15 local (the owner's 4 am, clear of
+   `prune-stale-worktrees` at 04:00) on every machine, because workstream files and
    sessions are machine-local. The owner decided three points:
    - **Scope:** each manager's descendants, and its previous manager's.
    - **Agreement:** a standing request in the workstream file, quoted and dated in the owner's own
-     words. Without one, the sweep only checks, asks for stubs and reports.
+     words and naming the owner's message it came from. The run traces that message with
+     `list_events` before it relies on the line, because a model writes the file. Without one, or
+     when the trace fails, the sweep only checks, asks for stubs and reports.
    - **Report:** a sweep file plus a message to the manager, which shows the result in its next
      status report.
 
    An unattended run archives only a session whose every criterion is confirmed, and never one
    that is pinned, busy, or the current manager. It asks sessions missing a post-merge stub to
-   write it, and archives them on a later run. It is saved in bypass mode, because
-   `archive_session` otherwise waits for an approval.
+   write it (at most three times), and archives them on a later run. It runs in auto mode, not
+   bypass: both let `archive_session` through without an approval nobody is there to give, but
+   auto keeps the safety classifier on a run that reads text other sessions wrote.
 6. **Archive audit log**, the owner's further ask so a mistake can be traced back. Every path that
    archives (the routine, `/workstreams` sweep and handover, `/housekeeping`) logs through
    `housekeeping.py audit` to `~/.claude/workstreams/archive-audit.jsonl`: one line per session,
@@ -164,9 +168,11 @@ them.
 | 5 | Sweep every open session, or only pinned ones | All sessions needs an agreement covering sessions no manager owns; pinned-only misses managers' children |
 | 6 | One global archive approval in `claude/CLAUDE.md`, or no unattended archiving | The first is broader than any request the owner made; the second keeps a manual step every day |
 | 7 | The audit log refuses an archive lacking an agreement or a confirmed criterion | An uncalibrated check may report but not block; refusing to log would lose the very record a mistake needs |
+| 8 | Save the routine in bypass mode | It gives an unattended run that reads other sessions' text unscreened shell and file tools; auto mode lets `archive_session` through too |
 
 **Consequences.** Each hand-over costs one extra session per child that still has work
 (subscription tokens to read a note). The old children's rows stay under the old manager until
-their PRs merge. The config check costs one `git fetch` per status report or sweep. When the app
+their PRs merge. The config check costs one non-interactive `git fetch` a day, and a `claude/CLAUDE.md` commit
+triggers a hand-over only when it changes the coordinating, archive or journal rules. When the app
 gains a way to re-parent a session, step 3 can move the child itself instead. Whether managers
 follow the step is checked against a transcript, not a hook: no gate is introduced.

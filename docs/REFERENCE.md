@@ -259,7 +259,7 @@ The protocol for a long-running **manager session** that drives several workstre
 - **Children** get the file's path and their row, and end each report with `Workstream row <n>: state=…; PR=…; waiting=…; next=…`.
 - **Starts the app refuses:** in a turn another session or an event began, the app refuses `start_session`. Work the user asked for is then queued in the file with its brief and started, with the rest of the queue, at the user's next turn, with no question and no duplicate card (the *Don't ask* tile rule's last sentence).
 - **Sweep:** starts what's ready in the `list_sessions {"linked": true}` family (a card owned by another session is started here from its tile shard or issue, then that session dismisses it), lists what waits on the user with links, and offers to archive descendants that meet all six archive criteria (checked as `/housekeeping` Step 1 does), asking once for the whole list unless the user's own words already asked. `--dry-run` lists without acting.
-- **Handover** ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735), ADR-179 Amendment 2) passes the manager role to a successor session. It runs when the user asks, or when the config check finds a dev-env commit since the file's `Config` sha touching the skill, `/housekeeping`, the global `CLAUDE.md` or ADR-179. The old manager:
+- **Handover** ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735), ADR-179 Amendment 2) passes the manager role to a successor session. It runs when the user asks, or when the config check, once a day, finds a dev-env commit since the file's `Config` sha (the commit the manager loaded) touching the skill, `/housekeeping` or ADR-179, or changing the global `CLAUDE.md`'s rules on coordinating, hand-overs, archiving or the journal. The old manager:
   - writes the file, the briefs file and a hand-over note (scheduled tasks, background watches, children mid-task);
   - starts the successor, then detaches and pins it, and points ids and scheduled tasks at it;
   - archives its ready children, and re-homes each child that still has work as a continuation the successor starts, which nests under the successor because no tool can re-nest a session;
@@ -991,7 +991,7 @@ a post-merge step.
 
 ### workstreams-archive-sweep
 
-**Schedule:** daily at 04:00 local, on every machine (workstream files and sessions are
+**Schedule:** daily at 04:15 local (the owner's 4 am, clear of `prune-stale-worktrees` at 04:00), on every machine (workstream files and sessions are
 machine-local). **Source:** `claude/routines/workstreams-archive-sweep/SKILL.md`.
 **Origin:** [dev-env#1735](https://github.com/brownm09/dev-env/issues/1735), ADR-179 Amendment 2.
 
@@ -1000,16 +1000,21 @@ descendants, and those of its previous manager, against the six archive criteria
 sessions`, then the transcript check). It asks each one missing only a post-merge stub to write it,
 and archives a session only when:
 
-- the file holds the owner's standing request to archive, quoted and dated (its own conditions
-  apply too);
+- the file holds the owner's standing request to archive, quoted, dated and naming the owner's
+  message it came from, which the run traces with `list_events` (its own conditions apply too);
 - every criterion is confirmed met, with no "could not confirm";
-- the session is not pinned, busy, or the current manager.
+- the session is not pinned, busy, or the current manager, every descendant of it is ready too
+  (an archive also takes its finished side sessions), and a re-read just before the call shows it
+  unchanged.
+
+A session missing only its stub is asked at most three times, three days apart (read from the log
+with `housekeeping.py audit-history`), then reported as kept.
 
 Every decision goes to the audit log `~/.claude/workstreams/archive-audit.jsonl` through
 `housekeeping.py audit`, before and after the archive calls. The run writes
 `~/.claude/workstreams/<slug>.sweeps/<date>.md` and messages the manager, which shows "Archived
-overnight" and "Kept" in its next status report. Saved in bypass permissions mode, because
-`archive_session` otherwise waits for an approval. To undo an archive, find the session's id in the
+overnight" and "Kept" in its next status report. Runs in auto permissions mode: `archive_session`
+needs no approval there, and the safety classifier still screens every other action. To undo an archive, find the session's id in the
 log and call `unarchive_session`.
 
 ---
@@ -1093,7 +1098,7 @@ rows stop at the scripts that existed on 2026-11-07, so a newer utility appears 
 
 | Script | Invocation | What it does |
 |--------|-----------|-------------|
-| `housekeeping.py` | `py -3 housekeeping.py sessions --list-file F [--all \| --descendants-of ID]`<br>`py -3 housekeeping.py folders --list-file F [--root DIR] [--sizes]`<br>`py -3 housekeeping.py delete --list-file F [--root DIR] PATH...`<br>`py -3 housekeeping.py audit --record-file F [--log PATH]` | The checks behind [`/housekeeping`](#housekeeping): which archive criteria a session meets that a script can settle, and which entries of `~/Git` can be deleted without losing work. `delete` checks each path again and refuses anything not offered. `audit` appends one line per session to the archive audit log `~/.claude/workstreams/archive-audit.jsonl`, warning on (never refusing) an archive without an agreement or a confirmed criterion ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). JSON on stdout; exit 1 when `delete` refused or failed a path, 2 on bad input ([dev-env#1714](https://github.com/brownm09/dev-env/issues/1714)). |
+| `housekeeping.py` | `py -3 housekeeping.py sessions --list-file F [--all \| --descendants-of ID [--exclude-subtree ID] \| --session ID]`<br>`py -3 housekeeping.py folders --list-file F [--root DIR] [--sizes]`<br>`py -3 housekeeping.py delete --list-file F [--root DIR] PATH...`<br>`py -3 housekeeping.py audit --record-file F [--log PATH]`<br>`py -3 housekeeping.py audit-history --session ID [--log PATH]` | The checks behind [`/housekeeping`](#housekeeping): which archive criteria a session meets that a script can settle, and which entries of `~/Git` can be deleted without losing work. `delete` checks each path again and refuses anything not offered. `audit` appends one line per session to the archive audit log `~/.claude/workstreams/archive-audit.jsonl`, warning on (never refusing) an archive without an agreement or a confirmed criterion, one locked write per record, rotated above 5 MB; `audit-history` counts one session's lines by action ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). JSON on stdout; exit 1 when `delete` refused or failed a path, 2 on bad input ([dev-env#1714](https://github.com/brownm09/dev-env/issues/1714)). |
 | `routine-host-check.py` | `py -3 routine-host-check.py [--config PATH]` | Run first by every host-only routine, and as a warning by `/journal-compose`. Exits 0 when `~/.claude/machine.json` sets `routine_host` to `true`, else 1 with the reason and how to make this machine the host ([ADR-178](adr/178-two-machine-operation.md)). |
 | `routine-findings.py save` | `py -3 routine-findings.py save --routine NAME --file PATH` | Run by a routine right after each push notification. The file holds the tool's result text on its first line and the push text after it, so no text passes through shell quoting. Saves the finding to `~/.claude/routine-findings/pending/` unless the result is one of the two "Mobile push requested." forms; an empty or unrecognised result counts as not delivered. Exits 1 if it can't save. The same script's [hook mode](#userpromptsubmit) shows saved findings ([ADR-160](adr/160-routine-findings-delivery-fallback.md)). |
 | `token-report.py` | `py -3 token-report.py [--date YYYY-MM-DD] [--days N] [--project name] [--latest] [--show-subagents]`<br>`py -3 token-report.py --attribution [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--project name] [--format json]` | Generates markdown and JSON token usage reports from `~/.claude/scratch/token-sessions.jsonl`. `--attribution` instead reads session transcripts and prices each API call, to show spend by billing bucket, model, context size, idle re-caching, starting context and tool result. It prints aggregates only, at published API prices rather than what a subscription bills (dev-env#1214). |

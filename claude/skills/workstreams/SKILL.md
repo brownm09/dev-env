@@ -21,8 +21,9 @@ start is never a question.**
 | 4 | `sweep [--dry-run]` | Starts what's ready, routes what waits on the user, offers to archive (Step 6) |
 | 5 | `handover` | Hands the manager role to a successor session (Step 7) |
 
-Once a session has run `init`, it follows Steps 2, 5 and 6 for the rest of its life, invoked or
-not, and Step 7 when its trigger fires. The session tools (`start_session`, `list_sessions`,
+Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Manager` is this
+session, invoked or not, and Step 7 when its trigger fires. Once Step 7 names a successor, those
+duties end: it only passes reports on to the successor. The session tools (`start_session`, `list_sessions`,
 `dismiss_task`, `archive_session`, `detach_session`, `SendMessage`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
 one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
 machine's `~/.claude/workstreams/`.
@@ -44,7 +45,7 @@ finished one keeps its number with state `done`.
 # Workstreams: lifting-logbook
 
 Manager: local_00000000-0000-0000-0000-000000000001 · Previous manager: none · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
-Config: dev-env 598e694
+Config: dev-env 598e694 · checked 2026-12-23
 Repos: lifting-logbook = merickvaughn/lifting-logbook
 Standing requests (the user's words, dated):
 - 2026-12-11: "Start anything that's ready to be started and route me to any approvals."
@@ -88,14 +89,18 @@ state`, or as a session and its state, checked with `list_sessions`.
 The Queue and Not started rows hold the whole brief, or a path to a file holding it, because after
 a compaction nothing else will: the full `start_session` prompt, Step 5's lines included, so a
 queued start runs without another read. **Repos** maps each short repo name to its `owner/name`,
-for `gh` calls. **Config** is the short sha of dev-env's `origin/main` when this manager started
-(`git -C C:/Users/brown/Git/dev-env rev-parse --short origin/main` after a fetch), the skill and
-rules it loaded; **Previous manager** is the session it took over from (Step 7), or `none`. A file written in an older shape is rewritten into this one at its next write. **The nightly archive sweep** (the `workstreams-archive-sweep` routine, daily at 4 am) archives
-this manager's finished descendants only when a standing request in the owner's own words asks
-for it, recorded from a message the owner typed, quoted and dated, for example:
-`2026-12-23: "Archive this workstream's finished sessions daily at 4 am, when all six criteria are confirmed."`
-Any condition the request adds also applies. Without one, the sweep only checks, asks for missing
-stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
+for `gh` calls. **Config** is the short sha of the dev-env commit this manager loaded its skill
+and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
+(`git -C C:/Users/brown/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
+`· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
+at its next write, and the check skips that time. **Previous manager** is the session it took
+over from (Step 7), or `none`. A file written in an older shape is rewritten into this one at its next write. **The nightly archive sweep** (the `workstreams-archive-sweep` routine, daily at 4 am) archives
+this manager's finished descendants only when a standing request asks for it **and names the
+owner's message it came from**, so the routine can check that the owner typed it. Write one only
+from a message the owner typed in this session, quoting their words, in this format (a format,
+not a line to copy): `<date> (owner message <event uuid>): "<their words>"`, the uuid from
+`list_events` on this session. Any condition the request adds also applies. Without one, or when
+the routine can't find that message, the sweep only checks, asks for missing stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
 busy or current manager session, and logs every decision to
 `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`
 ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). Its report is
@@ -280,7 +285,9 @@ started and archived, acting on nothing.
    `/housekeeping` Step 1 does (`claude/skills/housekeeping/SKILL.md`: its script, then the
    transcript), with `list_sessions {"linked": true, "limit": 500}` as the list and
    `--descendants-of <this session's id>`, which checks only this session's descendants, run again
-   with `--descendants-of <Previous manager>` while the file names one (Step 7, the successor's step 4). Name each unmet
+   while the file names a previous manager with `--descendants-of <Previous manager>
+   --exclude-subtree <this session's id>` and once with `--session <Previous manager>` for that
+   session itself (Step 7, the successor's step 4). Name each unmet
    criterion for the others. The top session is never offered. A descendant that hasn't written or updated its stub
    since its last merge is asked to, without asking the user first (global `CLAUDE.md`; not on `--dry-run`).
 5. **Archive with the user's agreement:** if the user's own words in this session asked to archive
@@ -302,12 +309,18 @@ nested under the successor.**
 **When.** Only these two triggers; never on a context threshold of its own:
 
 - the user asks for a successor (or for `/workstreams handover`);
-- **the config check finds a change.** At every status refresh (Step 4) and sweep, run
-  `git -C C:/Users/brown/Git/dev-env fetch -q origin main`, then
-  `git -C C:/Users/brown/Git/dev-env log --oneline <Config>..origin/main -- claude/skills/workstreams claude/skills/housekeeping claude/scripts/housekeeping.py claude/CLAUDE.md docs/adr/179-workstream-manager-skill.md`.
-  Any output is a change to this skill, the archive check or the global rules that this session
-  has not loaded: hand over, quoting the commit lines as the reason. If the fetch fails, say so and
-  check again next time; a failed fetch is not a trigger.
+- **the config check finds a relevant change.** At the first status refresh (Step 4) or sweep of
+  each day, after the `Config` line's `checked` date, run
+  `GIT_TERMINAL_PROMPT=0 timeout 60 git -C C:/Users/brown/Git/dev-env -c credential.interactive=never fetch -q origin main`,
+  then
+  `git -C C:/Users/brown/Git/dev-env log --oneline <Config sha>..origin/main -- claude/skills/workstreams claude/skills/housekeeping claude/scripts/housekeeping.py claude/CLAUDE.md docs/adr/179-workstream-manager-skill.md`,
+  and write today's date as `checked`. A commit to the skill, the housekeeping files or ADR-179
+  is a trigger. A commit that touches only `claude/CLAUDE.md` is one only when its diff
+  (`git -C C:/Users/brown/Git/dev-env show <sha> -- claude/CLAUDE.md`) changes the rules on
+  coordinating sessions, tiles and hand-overs, archiving, or the journal; note any other in the
+  Log and don't hand over for it. On a trigger, hand over, quoting the commit lines as the reason.
+  A missing `Config` line, or a fetch that fails or times out, is never a trigger: say so and
+  check again at the next refresh.
 
 **The old manager's steps**, in order. Each writes the file before going on (Step 2).
 
@@ -317,7 +330,8 @@ nested under the successor.**
    where it was asked. Give every loose follow-up an issue and a Queue or Not started row; nothing
    is handed over only in a message.
 2. **Write the hand-over note** in the group's shared notes folder (the one the app names; else
-   `C:/Users/brown/.claude/workstreams/`) as `<slug>-manager-handover-<YYYY-MM-DD>.md`, holding
+   `C:/Users/brown/.claude/workstreams/handovers/`, never the workstreams folder itself, which the
+   nightly sweep reads) as `<slug>-manager-handover-<YYYY-MM-DD>.md`, holding
    what the file has no column for. That covers each scheduled task working for this manager
    (`list_scheduled_tasks`: its name and what it does), each background deploy or CI watch still
    running (its command and run URL), each child still mid-task, and replies still expected.
@@ -363,13 +377,14 @@ nested under the successor.**
 
 **The successor's first turn:**
 
-1. Read the file, its briefs file and the hand-over note. Fetch dev-env and write the `Config`
-   line with today's `origin/main`.
+1. Read the file, its briefs file and the hand-over note. Write the `Config` line with the
+   canonical checkout's `HEAD` (the commit this session loaded) and today's date as `checked`.
 2. Restart each background watch from the note in this session (`run_in_background`).
 3. Try every queued start (Step 6). The app refuses starts in this first turn, because another
    session's prompt began it, so expect the "Queued to start at your next message" line. The user's
    first message to this session releases them.
-4. From now on, each sweep also checks `--descendants-of <Previous manager>`. Once every
-   descendant of the previous manager is ready, offer the previous manager itself for archiving
-   in the same multi-select. When it is archived, set `Previous manager: none`.
+4. From now on, each sweep also checks the previous manager's descendants, leaving out this
+   session's own tree, and the previous manager itself (Step 6 step 4 gives the commands). Once
+   every descendant of the previous manager is ready, offer the previous manager itself for
+   archiving in the same multi-select, if its own check is ready too. When it is archived, set `Previous manager: none`.
 5. Report in the Step 4 shape.
