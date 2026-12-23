@@ -342,6 +342,31 @@ exist. The doctor passed.
 
 ---
 
+## Amendment (2026-12-22) — a task with an out-of-date time limit is a problem
+
+[dev-env#1696](https://github.com/brownm09/dev-env/issues/1696).
+
+**Context.** A change to a register script's settings reaches a machine only when the script runs again
+there. [PR #1693](https://github.com/brownm09/dev-env/pull/1693) raised `ClaudeDockerStart`'s time limit
+from 10 to 30 minutes, and the 2026-11-22 check would still call a task registered earlier `ok`, so Task
+Scheduler could end a start waiting on a repair with no log line.
+
+**Decision.** This refines decision 2 above. Each task in `claude/machine-installs.json` names
+`time_limit_minutes`, the `-ExecutionTimeLimit` its register script sets (0 for none). The COM query also
+reads `Settings.ExecutionTimeLimit`, and a task whose limit differs is a `problem`, fixed by the register
+script. A limit the query can't parse makes the install `unknown`, as decision 2 does for an unreadable
+task. A task with no `time_limit_minutes` isn't compared. `test_machine_installs.py` fails when a register
+script's limits and the manifest's disagree, so the copy in the manifest can't drift silently.
+
+**Rejected.**
+
+- **A settings version in each task's description, bumped by its register script.** Someone has to remember
+  the bump, the same manual step this fixes, and the doctor could say only that something changed.
+- **Comparing the whole task XML with a stored copy.** It holds per-machine values (user, paths,
+  registration date), which would need a normaliser much larger than this change.
+
+---
+
 ## References
 
 - Engineering journal: `sessions/meta/2026-04-13-post-tool-use-hook-and-settings-into-dev-env.md`
