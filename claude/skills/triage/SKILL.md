@@ -84,8 +84,9 @@ repo's authors use for components. Then put each issue in **exactly one** stream
 Name each stream with plain descriptive words ("Journal compose and draft branches"), never a coined
 abbreviation (global *Abbreviations*).
 
-Write the grouping with the Write tool to a map file beside `$OUT`
-(`MAP=~/.claude/scratch/<tag>_triage_map.txt`), one stream per line as `Stream name|31 51 65`, with
+Write the grouping with the Write tool to a map file beside `$OUT`, named from it so a `--label`
+run's map never overwrites the unfiltered one (`MAP="${OUT%.tsv}_map.txt"`, which is
+`..._triage_issues_<label>_map.txt` after a filter), one stream per line as `Stream name|31 51 65`, with
 no `|` in the name. Don't name the variable `GROUPS`: Bash reserves it.
 
 ## Step 3 — Rank issues within each stream
@@ -113,8 +114,10 @@ to find it) rather than the whole issue.
 ## Step 4 — Rank the streams
 
 Order streams by, in turn: the number of issues meeting rules 1 to 3 above, then the number of
-startable (not in flight) issues, then the most recent `updated` date of any of its issues. A stream whose issues are all
-in flight ranks last. Write a one-line reason for each stream's place ("3 High bugs in the merge
+startable (not in flight) plain issues, then the number of startable tracking issues (Step 3), then
+the most recent `updated` date of any of its issues. A tracking issue counts only to break a tie
+between streams with equally many plain ones, so nine trackers and one task rank below two tasks.
+A stream whose issues are all in flight ranks last. Write a one-line reason for each stream's place ("3 High bugs in the merge
 hooks; nothing in flight").
 
 ## Step 5 — Report
