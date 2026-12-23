@@ -58,10 +58,10 @@ actual ``git worktree list`` ground truth — see ADR-071 Amendment 6 and ADR-02
 A fifth concern is the mirror image of the fourth: instead of asking "is this ONE path a registered
 worktree," ``prune-merged-worktrees.py`` asks "which of THESE on-disk directories are NOT mentioned by
 ``git worktree list`` at all" (dev-env#1104). On Windows, ``git worktree remove`` can fail part-way
-(Permission denied / Filename too long / Directory not empty) — git tears down the worktree's own
-registration (the ``.git`` link inside it, and the entry in ``git worktree list``) before attempting the
-actual recursive directory delete, so a failure there leaves the physical directory behind with NO trace
-in git's own bookkeeping. Every check elsewhere in this module starts from ``git worktree list``'s output,
+(Permission denied / Filename too long / Directory not empty) — git deletes the working tree first and
+then its admin folder (``.git/worktrees/<id>``) even when the first step failed, so the worktree drops
+out of ``git worktree list`` while its folder stays, sometimes still holding a ``.git`` file that points
+at the deleted admin folder. Every check elsewhere in this module starts from ``git worktree list``'s output,
 so such a directory is invisible to all of them — it never resurfaces as a skip on a later run, it just
 accumulates disk usage silently forever. ``find_orphaned_worktree_dirs()`` below is the pure set-difference
 half of noticing this; the caller owns the filesystem scan and the actual (safety-checked) delete.
@@ -391,7 +391,7 @@ def find_orphaned_worktree_dirs(disk_dirs: "list[str]", worktrees: "list[dict]")
     A directory this returns is NOT necessarily safe to delete on its own — it may still be a
     worktree mid-``git worktree add`` (a narrow race) or something unrelated a human placed under
     the same directory. The caller must apply its own additional safety checks (e.g. refusing to
-    touch anything that still has a ``.git`` inside, and the ADR-051 liveness guard) before
+    touch anything with a working ``.git`` link, and the ADR-051 liveness guard) before
     deleting anything this function names. See this module's docstring, "a fifth concern",
     for the dev-env#1104 failure mode this exists to catch.
     """

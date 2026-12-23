@@ -878,8 +878,8 @@ For a one-line navigational map of the older tests, see
     `[]`; a mix of registered and unregistered -> only the unregistered one returned; empty
     `disk_dirs` -> `[]`; and a path-normalization case (a redundant `.` segment still resolves to
     the same registered spelling via the shared `_norm()`, so it is never falsely flagged as an
-    orphan). The caller's own filesystem scan and delete-with-safety-checks (no `.git` link inside,
-    not a live session) are exercised in item 26 below, not here — this function stays pure.
+    orphan). The caller's filesystem checks and delete are exercised in item 26 below, not here:
+    this function stays pure.
 
     ```bash
     py -3 claude/scripts/tests/test_worktree_topology.py
@@ -1021,32 +1021,20 @@ For a one-line navigational map of the older tests, see
     both modes ([dev-env#1358](https://github.com/brownm09/dev-env/issues/1358)).
 
     Also exercises the dev-env#1104/ADR-146 orphaned-worktree-directory scan against real
-    `tempfile.TemporaryDirectory()` trees (matching this file's own filesystem-test convention
-    rather than mocking `os.scandir`/`Path.exists`): `list_worktree_subdirs()` (a missing dir ->
-    `[]`, not an error; lists only directories, a sibling file excluded) and `has_git_link()`
-    (`.git` present/absent). `find_and_remove_orphaned_worktrees()`'s four paths: a safe orphan
-    (no `.git`, no live session) is actually deleted from disk; a directory that still has a
-    `.git` link is left completely untouched (the presence of `.git` means this is NOT the
-    dev-env#1104 orphan shape, so the function must never guess); a live-session candidate is
-    left untouched (the same ADR-051 liveness window the rest of this script already uses applies
-    here too); `--dry-run` reports it as would-remove without deleting anything; and an `OSError`
-    from one orphan's `shutil.rmtree` (the lock/long-path failure this feature exists for) is
-    caught and skipped without aborting a second orphan in the same call (mirroring the
-    `TimeoutExpired` skip-and-continue discipline the main removal loop above already has) — the
-    mocked-failure orphan and the successfully-cleared orphan are both created for real, and the
-    dispatcher calls the real `shutil.rmtree` for the one that should succeed rather than mocking
-    it too, so the test cannot pass by coincidence. An empty `primary` (the repo's `worktrees` list
-    was itself empty) short-circuits to `([], [])`. A final end-to-end case drives `prune_one()`
-    itself — not just the helper in isolation — against a real tmp directory standing in for the
-    primary worktree (every git call mocked via `subprocess.run`, so no real git process runs),
-    proving the wiring actually removes the orphan and folds it into the returned `(pruned,
-    skipped)` counts. **Deliberate scope note from authoring:** several of these tests initially
-    asserted `Path.exists()` *outside* the `tempfile.TemporaryDirectory()` `with` block, so
-    Python's own cleanup had already deleted the tree before the assertion ran — a bug in the test,
-    not the implementation, caught by re-running and finding four failures whose printed detail
-    (no "removed orphaned worktree dir" line, yet the directory was reported gone) did not match
-    what the code path being tested could have done; every filesystem assertion now runs inside
-    the block.
+    temporary folders: `list_worktree_subdirs()`; `git_link_state()` (no `.git`; a working
+    `gitdir:` link; a stale one whose admin folder is gone; a `.git` directory; a `PermissionError`
+    reading `.git` counts as working); `is_reparse_point()` (a real junction, skipped off Windows);
+    and `find_and_remove_orphaned_worktrees()`: a safe orphan is deleted, including one holding a
+    real read-only file; a junction, a working `.git` link, a live session and a folder changed in
+    the last ten minutes are each kept with their own reason; `--dry-run` deletes nothing; an
+    undeletable orphan gets the fixed `SKIP_ORPHAN_UNDELETABLE` reason and the next is still
+    removed; an unexpected error is one skip; past the time budget a folder is deferred. The
+    stale-link rules: in lifting-logbook a folder goes once idle 7 days, counting a file edited deep
+    inside; elsewhere the first run writes `.prune-reported`, repeats the same reason, and deletes
+    7 days later; `--dry-run` writes no marker; `.keep-worktree` keeps it everywhere.
+    `scan_orphans()` never raises (a timed-out re-read falls back, an error is one skip), and
+    `prune_one()` end to end removes an orphan reading `git worktree list` once, scans a repo with
+    no GitHub remote, and removes and counts once a folder its own failed removal just orphaned.
 
     ```bash
     py -3 claude/scripts/tests/test_prune_merged_worktrees.py
