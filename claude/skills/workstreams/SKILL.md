@@ -373,8 +373,8 @@ nested under the successor.**
    - **Only bookkeeping is left** (its stub, a deploy of a merged PR): it stays where it is, is
      sent, with the stub request if it needs one, "Your coordinator is now `<successor id>`: send
      your reports there.", and the successor's sweep archives it once it
-     is ready (successor step 4). Its stream's Next goes in the Queue for the successor; this
-     session starts nothing new.
+     is ready (successor step 4). Its stream's Next goes in the Queue for the successor (After
+     `none`); this session starts nothing new.
 6. **Re-home children with work.** The tools can't move a session under another one
    (`detach_session` only moves a session to top level; "Nest under" is the user's sidebar
    action), so the **work** moves: the successor starts a continuation of each, which nests under
@@ -388,8 +388,11 @@ nested under the successor.**
    stream name in lower case, spaces as hyphens),
    message `<successor id>` with its path, and stop." (`SendMessage` and `send_message` reach a
    session the same way.) Log a `handed-off` line for each such child
-   (and for this session's own Queue items) with `housekeeping.py audit`, `source` `handover`,
-   `successor` the successor's id and `items` each PR's full URL and queued item (`queue: <title>`)
+   (and for this session's own Queue items) with `housekeeping.py audit`: one record, `run`
+   `handover-<YYYY-MM-DD-HHMM>`, `source` `handover`, `agreement` the owner's hand-over request
+   quoted and dated (or the config check's commit), holding these lines and the `kept` and
+   `stub-requested` lines of step 5. Each `handed-off` line has `successor` the successor's id
+   and `items` each PR's full URL, branch (`branch: <name>`) and queued item (`queue: <title>`)
    it hands off (`/housekeeping` Step 1.7). That line, the child's stub line and the successor
    taking the PR over let the child be archived before the PR merges (archive criterion 1). Set
    the stream's Session cell to `<old name> (<id>), handing over to the successor` and its State
@@ -407,7 +410,7 @@ nested under the successor.**
 8. **Report and go quiet.** One message to the user: the successor as
    `[<Slug> workstream coordinator](#<successor id>)` (the full `local_…` id); **"Send any message to the successor to
    release its queued starts"** (a session started by another session can't start sessions until
-   the user writes to it); then "Archived: …", "Handing over: …" and "Stays: …" lines. Afterwards
+   the user writes to it); then "Archived: …", "Handing over: …" and "Stays: …" lines, each "none" when empty. Afterwards
    this session only passes any report that reaches it on to the successor, with
    `SendMessage`, and starts nothing.
 

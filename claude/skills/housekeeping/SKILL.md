@@ -60,8 +60,8 @@ for one manager's family.
      merging in the table: its work never landed. When the script couldn't look PRs up at all
      (no repo, no branch), the transcript's `gh pr create` URLs are the whole check. For each
      `handed_off` PR, confirm the successor holds it: a commit on the PR's branch after the
-     hand-over (`gh api repos/<owner>/<name>/pulls/<N>/commits`), or the successor's events naming
-     the PR as its work. Otherwise it is open and fails criterion 1.
+     hand-over (`gh api repos/<owner>/<name>/pulls/<N>/commits`), or the events of the successor or a
+     continuation it started naming the PR as its work. Otherwise it is open and fails criterion 1.
    - **unpushed:** when it is `null`, the script couldn't read the worktree's branches; run
      `git -C <cwd> log --branches --not --remotes --oneline` and treat any output as unmet.
    - **2:** the project's deploy pipeline (lifting-logbook's `Deploy` workflow, as the detail

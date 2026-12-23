@@ -86,8 +86,8 @@ and its `Standing requests` list:
    session also archives its finished side sessions, so all of them must pass). With no
    agreement, every ready session is kept with the reason "no standing archive request", or,
    when a request exists but has no event uuid or can't be traced, "standing archive request not
-   traceable: <why>". The manager message then says the owner can repeat the request in the
-   manager session so it can be recorded with its event uuid.
+   traceable: <why>". Only in that second case does the manager message say the owner can repeat
+   the request in the manager session so it can be recorded with its event uuid.
 
 ## Step 4 — Ask for missing stubs
 
@@ -96,7 +96,7 @@ audit-history --session <id>`. If its `stub-requested` count is under 3 and the 
 than 3 days ago (or there is none), `send_message`: "The nightly archive sweep found your stub not
 updated after your last merge (<PR URL>). Update your journal stub to record the merge, as the
 global CLAUDE.md requires; nothing else is needed." and log it as `stub-requested`. Otherwise
-log it as `kept` with "stub requested <n> times, no update", so the manager sees it. A session is
+log it as `kept` with "stub requested <n> times, last on <date>", so the manager sees it. A session is
 archived on a later run, once the check confirms its stub.
 
 ## Step 5 — Log, archive, log
