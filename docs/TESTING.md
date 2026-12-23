@@ -3141,10 +3141,12 @@ For a one-line navigational map of the older tests, see
     overriding a `SKIP:` marker so a bash gate that prints `SKIP:` but still fails is a real failure,
     and a per-case skip line that is not `SKIP:` — `skipped: <name>` / `  SKIP  <name> -- ...` — beside
     a passing summary classifying as `pass`, not `skip`; dev-env#1138), `case_skips` (reads the
-    skipped-case figure from a file's own last `Tests: N passed, K skipped, …` line; `0` for the bash
-    shape with no skipped figure, empty/`None` output, and an indented or non-line-start `Tests:`;
-    dev-env#1728), the `[K case(s) skipped]` tag `result_block` adds to a passing file's line (the
-    `Case skips:` summary line is in `_run_suite` and so not unit-tested), and a producer-side lint
+    skipped-case figure from a file's own last `Tests: N passed, K skipped, …` line or a unittest
+    `OK (skipped=K)` line; `0` for the bash shape with no skipped figure, empty/`None` output, and
+    an indented or non-line-start `Tests:`; dev-env#1728), the `[K case(s) skipped]` tag
+    `result_block` adds to a passing file's line, the `Case skips:` summary line end to end through
+    `main` over fake files (present with the total and each file, absent when nothing skipped, the
+    `Tests:` line still counting files), and a producer-side lint
     that no Python test (this file excepted, since its fixtures spell the marker out) contains a
     string literal the runner's own `_SELF_SKIP_RE` would read as `SKIP:`, unless the statement
     printing it is followed at once by an exit 0 (a genuine whole-file skip, as in

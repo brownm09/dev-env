@@ -240,20 +240,23 @@ def resolve_bash(which, exists, system_root, program_files):
     return None
 
 
-_TESTS_SUMMARY_RE = re.compile(r"(?m)^Tests:\s*\d+ passed,\s*(\d+) skipped")
+_TESTS_SUMMARY_RE = re.compile(
+    r"(?m)^(?:Tests:\s*\d+ passed,\s*(\d+) skipped|OK \([^)\n]*?skipped=(\d+))"
+)
 
 
 def case_skips(output: str) -> int:
-    """Skipped *cases* a passing file reports in its own ``Tests:`` summary line.
+    """Skipped *cases* a passing file reports in its own summary line.
 
     A file that skips one platform-gated case but passes the rest is a ``pass``
     (see ``classify_result``), so the suite would otherwise print a plain ``PASS``
     and a degraded run would look identical to a full one (Test Integrity Rule 2,
-    dev-env#1138). Reads the LAST summary line; ``0`` when there is none or it
-    carries no skipped figure (bash gates print ``Tests: N passed, N failed``).
+    dev-env#1728). Reads the LAST ``Tests: N passed, K skipped`` line, or a
+    unittest ``OK (skipped=K)`` line; ``0`` when there is none or it carries no
+    skipped figure (bash gates print ``Tests: N passed, N failed``).
     """
     matches = _TESTS_SUMMARY_RE.findall(output or "")
-    return int(matches[-1]) if matches else 0
+    return int(next(g for g in matches[-1] if g)) if matches else 0
 
 
 def _command_for(path: Path, bash_bin):

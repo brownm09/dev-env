@@ -195,6 +195,14 @@ def test_case_skips_is_zero_without_a_skipped_figure():
     assert mod.case_skips("") == 0
     assert mod.case_skips(None) == 0
     assert mod.case_skips("  Tests: 1 passed, 7 skipped, 0 failed") == 0
+    assert mod.case_skips("Ran 4 tests in 0.1s\n\nOK") == 0
+
+
+def test_case_skips_reads_unittest_summary():
+    # unittest-based files report skips as "OK (skipped=N)", not a Tests: line.
+    assert mod.case_skips("Ran 4 tests in 0.1s\n\nOK (skipped=2)") == 2
+    assert mod.case_skips("OK (skipped=3, expected failures=1)") == 3
+    assert mod.case_skips("OK (expected failures=1, skipped=5)") == 5
 
 
 def test_result_block_tags_a_passing_file_with_its_case_skips():
@@ -565,6 +573,10 @@ if kind.startswith(("sleep:", "slowfail:")):
     time.sleep(float(kind.split(":")[1]))
 if kind == "skip":
     print("SKIP: no optional tool")
+elif kind == "caseskip":
+    print("Tests: 3 passed, 2 skipped, 0 failed")
+elif kind == "unittestskip":
+    print("OK (skipped=1)")
 elif kind == "flaky":
     marker = __file__ + ".seen"
     if not os.path.exists(marker):
@@ -680,6 +692,23 @@ def test_retried_file_time_covers_all_attempts():
     m = re.search(r"\(\s*([\d.]+)s, all 3 attempts\)  \[retried 2x\]$", line)
     assert m and float(m.group(1)) >= 3.0, out
     assert mod.result_block("t.py", "pass", 1.0, "", 0) == f"PASS  {'t.py':<42}  (  1.0s)"
+
+
+def test_case_skips_get_their_own_summary_line():
+    # dev-env#1728: passing files that skipped cases are tagged and totalled on a
+    # separate line; the pinned Tests: line still counts files only.
+    code, out = _run_main({"test_a.py": "caseskip", "test_b.py": "unittestskip", "test_ok.py": "pass"})
+    assert code == 0, out
+    assert _line(out, "PASS  test_a.py").endswith("[2 case(s) skipped]"), out
+    assert _line(out, "PASS  test_b.py").endswith("[1 case(s) skipped]"), out
+    assert not _line(out, "PASS  test_ok.py").endswith("skipped]"), out
+    assert _line(out, "Tests:").startswith("Tests: 3 passed, 0 skipped, 0 failed"), out
+    assert _line(out, "Case skips:") == "Case skips: 3 across passing files: test_a.py (2), test_b.py (1)", out
+
+
+def test_no_case_skips_line_when_nothing_was_skipped():
+    _code, out = _run_main({"test_ok.py": "pass"})
+    assert "Case skips:" not in out, out
 
 
 def test_two_kinds_of_skip_are_named_apart():
