@@ -21,6 +21,9 @@ A wait is either
 
   desk-ping.py start --key K --reason TEXT [--url URL]   declare a wait and ping at once
   desk-ping.py stop --key K                               resolve it and clear its toast
+
+A declared wait stays open until `stop`; one whose session ends without it pings until its 4-hour
+cap, so stop it by key (`--status` lists the open ones). `start` with an open key updates it.
   desk-ping.py --tick                                     the scheduled task's payload
   desk-ping.py --status                                   phone pushes on or off, and the open waits
   desk-ping.py --ntfy-setup                               turn on phone pushes (prints phone steps)
@@ -297,17 +300,27 @@ def start(key: str, reason: str, url: str) -> int:
     if not _KEY.match(key):
         print("[desk-ping] --key takes letters, digits, '.', '-' and '_' (at most 80)")
         return 2
-    _write_json(waits_dir() / f"{key}.json",
-                {"reason": reason, "url": url, "session": os.environ.get(_notify.SESSION_ENV, ""),
-                 "startedAt": time.time()})
+    path = waits_dir() / f"{key}.json"
+    existed = path.exists()
+    _write_json(path, {"reason": reason, "url": url, "session": os.environ.get(_notify.SESSION_ENV, ""),
+                       "startedAt": time.time()})
     pinged = tick(waits=[w for w in declared_waits() if w["id"] == "x:" + key], prune=False)
-    print(f"[desk-ping] wait '{key}' started; pinged now: {bool(pinged.get('x:' + key))}")
+    shown, phone = pinged.get("x:" + key, (False, False))
+    now = ("quiet hours (22:00-06:00), nothing sent now" if quiet(time.time()) else
+           "toast and phone push sent" if phone else "toast shown" if shown else "nothing due yet")
+    print(f"[desk-ping] wait '{key}' {'updated (it was already open)' if existed else 'started'}: {now}. "
+          f"It pings until `desk-ping.py stop --key {key}`, or for at most 4 hours.")
     return 0
 
 
 def stop(key: str) -> int:
+    path = waits_dir() / f"{key}.json"
+    if not _KEY.match(key) or not path.exists():
+        open_keys = ", ".join(w["id"][2:] for w in declared_waits()) or "none"
+        print(f"[desk-ping] no open wait '{key}'; open waits: {open_keys}")
+        return 1
     with contextlib.suppress(OSError):
-        (waits_dir() / f"{key}.json").unlink()
+        path.unlink()
     wait_id = "x:" + key
     path = state_dir() / "state.json"
     state = _read_json(path, {})
@@ -328,7 +341,12 @@ def status() -> int:
     for w in waits:
         print(f"  {w['id'][2:]}: {w['reason']}")
     state = _read_json(state_dir() / "state.json", {})
-    print(f"Waits being pinged: {len(state) if isinstance(state, dict) else 0}")
+    state = state if isinstance(state, dict) else {}
+    print(f"Waits pinged at the last tick, declared and stale questions ({len(state)}):")
+    for wait_id in state:
+        print(f"  {'question in session ' + wait_id[2:] if wait_id.startswith('q:') else wait_id[2:]}")
+    if quiet(time.time()):
+        print("Quiet hours now (22:00-06:00): nothing is pinged until 06:00.")
     print(f"Log: {state_dir() / 'desk-ping.log'}")
     return 0
 
@@ -355,10 +373,12 @@ def ntfy_setup() -> int:
     if cfg is None or cfg["topic"] != data["ntfy"]["topic"]:
         print(f"Wrote {path} but couldn't read the topic back.")
         return 1
-    print(f"Phone pushes are on. On the phone:\n"
+    print(f"Wrote the phone topic to {path}. Pushes reach the phone only after these steps on it:\n"
           "  1. Install ntfy: https://play.google.com/store/apps/details?id=io.heckel.ntfy\n"
-          f"  2. Tap +, enter the topic {cfg['topic']} (server ntfy.sh, the default), and tap Subscribe.\n"
-          f"  3. Check it: py -3 {os.path.abspath(__file__)} --test\n"
+          f"  2. Tap +, enter the topic {cfg['topic']}, leave 'Use another server' off (ntfy.sh), "
+          "and tap Subscribe.\n"
+          f"  3. Run: py -3 {os.path.abspath(__file__)} --test\n"
+          "     The phone should show 'Needed at your desk'. If it doesn't, re-check the topic.\n"
           f"The topic name is the only secret: anyone who has it can read these pings. To turn phone "
           f"pushes off, delete the 'ntfy' block from {path}")
     return 0

@@ -181,6 +181,9 @@ class Waits(Base):
     def test_bad_key_refused(self):
         self.assertEqual(dp.start("../x", "r", ""), 2)
 
+    def test_stop_unknown_key_fails(self):
+        self.assertEqual(dp.stop("never"), 1)
+
 
 class FakeQueue:
     WAITING_DIR = "unused"
