@@ -185,3 +185,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [180](180-flaky-tests-first.md) | Flaky Tests Are Fixed Ahead of Feature Work, with a Daily Check That Shares the Card-Queue Claim | 2026-12-14 | Accepted | testing, flaky-tests, routines, scheduled-tasks, queue, coordination, claude-md |
 | [181](181-triage-skill.md) | A Standalone /triage Skill Groups the Open Backlog into Ranked Workstreams and Hands Off the Start | 2026-12-22 | Accepted | skills, issues, prioritization, workstreams, sessions |
 | [182](182-headless-runs-relay-questions-as-validated-output.md) | Headless Runs on Another Machine Relay Their Questions as Validated Output | 2026-12-23 | Accepted | scripts, headless, ssh, machines, sessions, questions |
+| [183](183-desk-ping.md) | Ping Desktop and Phone, Repeatedly, While a Step Needs the User at the Desk | 2026-12-23 | Accepted | notifications, windows, phone, ntfy, idle-detection, scheduled-tasks, claude-md |
