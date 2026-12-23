@@ -237,23 +237,23 @@ its line above the table.
    manager: its answer goes back to the child, which acts. Any other wait runs in this order,
    steps c to f right after its own answer, before the next dialog:
 
-   a. **Read** its state in the refresh, before the list is built: an escalation with the
+   - a. **Read** its state in the refresh, before the list is built: an escalation with the
       `switchyard` status command (run `switchyard --help` first for the forms, and if
       `switchyard` is missing or signed out, list the entry with its PR URL and say so), a
       deployment with `gh api repos/<owner>/<repo>/actions/runs/<id>/pending_deployments` (the
       environment, its id and whether this account may approve), and the account with
       `gh api user --jq .login`.
-   b. **Ask**, as above.
-   c. **Re-read** just before acting. If it was answered elsewhere, approved or expired, skip the
+   - b. **Ask**, as above.
+   - c. **Re-read** just before acting. If it was answered elsewhere, approved or expired, skip the
       step and say so.
-   d. **Act** in the manager's folder unless the escalation or `switchyard --help` names another:
+   - d. **Act** in the manager's folder unless the escalation or `switchyard --help` names another:
       the `switchyard answer`, or a deploy approval, a `POST` to the path in a with
       `-F "environment_ids[]=<id>" -f state=approved` (or `state=rejected`) and
       `-f comment="<state> by <login> via /workstreams"` (`-F`, since the ids are integers).
-   e. **Read back** (the escalation answered, no deployment still pending) and report it.
-   f. **Tell the stream's session**, if it has one, what was done, with `SendMessage`, and write
+   - e. **Read back** (the escalation answered, no deployment still pending) and report it.
+   - f. **Tell the stream's session**, if it has one, what was done, with `SendMessage`, and write
       the row's new state.
-   g. **A step that follows** (a resume after "retry") runs only after the read-back shows the
+   - g. **A step that follows** (a resume after "retry") runs only after the read-back shows the
       first step took, and only when Switchyard asks for it (its status or the escalation says
       so). When it needs a secret or other keystrokes only the user may type, start it in the
       user's Terminal panel (`run_in_terminal`, same folder), link the tab it returns as
