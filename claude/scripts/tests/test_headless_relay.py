@@ -41,6 +41,7 @@ reply = json.loads((here / "replies.json").read_text(encoding="utf-8"))[n]
 flag = "--resume" if "--resume" in args else "--session-id"
 out = reply["stdout"].replace("SESSION", args[args.index(flag) + 1])
 sys.stdout.buffer.write(out.encode("utf-8"))
+sys.stderr.write("a harmless warning")
 sys.exit(reply.get("exit", 0))
 '''
 
@@ -70,8 +71,11 @@ class RelayCase(unittest.TestCase):
             exe = bin_dir / "claude"
             exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.dir / "stub.py"}" "$@"\n', encoding="utf-8")
             exe.chmod(0o755)
+        self.home = self.dir / "home"  # the billing check reads the host's settings and profiles
+        (self.home / ".claude").mkdir(parents=True)
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_"))}
-        clean.update(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", RELAY_STUB_DIR=str(self.dir))
+        clean.update(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", RELAY_STUB_DIR=str(self.dir),
+                     USERPROFILE=str(self.home), HOME=str(self.home), APPDATA=str(self.home))
         for p in (mock.patch.dict(os.environ, clean, clear=True),
                   mock.patch.object(relay, "transport", lambda host: [sys.executable, "-"])):
             p.start()
@@ -93,21 +97,34 @@ class RelayCase(unittest.TestCase):
 
     def run_relay(self, *argv):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = relay.main([str(a) for a in argv])
-        return code, json.loads(out.getvalue())
+        try:
+            with contextlib.redirect_stdout(out):
+                code = relay.main([str(a) for a in argv])
+        finally:
+            self.printed = out.getvalue()
+        return code, json.loads(self.printed)
 
     def start(self, *extra):
         return self.run_relay("start", "--host", "HOST", "--cwd", self.dir, "--brief-file", self.dir / "brief.md",
                               "--state", self.state, *extra)
 
-    def answer(self):
-        return self.run_relay("answer", "--state", self.state, "--answer-file", self.dir / "answer.txt")
+    def answer(self, turn=1):
+        return self.run_relay("answer", "--state", self.state, "--turn", turn,
+                              "--answer-file", self.dir / "answer.txt")
 
     def refused(self, call, text):
         with self.assertRaises(SystemExit) as e:
             call()
         self.assertIn(text, str(e.exception))
+
+    def dropped_connection(self):
+        """The launcher runs to its end on the host, but nothing it printed comes back."""
+        code = ("import subprocess, sys; subprocess.run([sys.executable, '-'], input=sys.stdin.buffer.read(), "
+                "capture_output=True); sys.exit(255)")
+        return mock.patch.object(relay, "transport", lambda host: [sys.executable, "-c", code])
+
+    def failing_save(self):
+        return mock.patch.object(relay, "save", side_effect=PermissionError)
 
 
 class Questions(RelayCase):
@@ -116,7 +133,7 @@ class Questions(RelayCase):
         code, out = self.start()
         self.assertEqual((code, out["status"], out["question"], out["options"]),
                          (0, "question", QUESTION["question"], OPTIONS))
-        self.assertIn(str(self.state), out["next"])
+        self.assertIn(f'--state "{self.state}" --turn 1 ', out["next"])
         first = self.calls()[0]
         sid = first["args"][first["args"].index("--session-id") + 1]
         self.assertEqual(out["session_id"], sid)
@@ -134,14 +151,17 @@ class Questions(RelayCase):
         self.assertIn(QUESTION["question"], second["prompt"])
         self.assertEqual(second["cwd"], first["cwd"])
 
-        self.refused(self.answer, "no question is waiting")
+        self.refused(self.answer, "the run is done")
         self.assertEqual(len(self.calls()), 2)
 
-    def test_two_questions_in_a_row(self):
+    def test_an_old_answer_never_reaches_the_next_question(self):
         self.replies(reply(QUESTION), reply({**QUESTION, "question": "And the door?"}), reply(DONE))
         self.start()
-        self.assertEqual(self.answer()[1]["question"], "And the door?")
-        self.assertEqual(self.answer()[1]["status"], "done")
+        out = self.answer()[1]
+        self.assertEqual((out["question"], out["turn"]), ("And the door?", 2))
+        self.refused(self.answer, "turn 1 can't be answered")
+        self.assertEqual(len(self.calls()), 2)
+        self.assertEqual(self.answer(turn=2)[1]["status"], "done")
 
     def test_a_racing_second_answer_is_refused(self):
         self.replies(reply(QUESTION), reply(DONE))
@@ -162,12 +182,17 @@ class Questions(RelayCase):
         self.answer()
         self.assertIn(text, self.calls()[1]["prompt"])
 
+    def test_a_question_under_status_done_is_still_asked(self):
+        self.replies(reply({**QUESTION, "status": "done"}))
+        out = self.start()[1]
+        self.assertEqual((out["status"], out["question"], out["options"]), ("question", QUESTION["question"], OPTIONS))
+
     def test_no_question_finishes_without_a_resume(self):
         self.replies(reply(DONE))
         code, out = self.start()
         self.assertEqual((code, out["status"], out["message"]), (0, "done", "Painted it."))
         self.assertNotIn("next", out)
-        self.refused(self.answer, "no question is waiting")
+        self.refused(self.answer, "the run is done")
         self.assertEqual(len(self.calls()), 1)
 
 
@@ -191,26 +216,59 @@ class Failures(RelayCase):
                 self.assertEqual((code, out["status"]), (1, "failed"))
                 self.assertTrue(out["error"])
                 self.assertIn(out["session_id"], out["next"])
-                self.refused(self.answer, "no question is waiting")
                 self.state.unlink()
                 (self.dir / "calls.jsonl").unlink()
 
-    def test_connection_lost_before_the_answer_starts_keeps_the_question(self):
+    def test_an_error_shows_both_output_streams(self):
+        self.replies({"stdout": "usage limit reached", "exit": 1})
+        error = self.start()[1]["error"]
+        self.assertIn("usage limit reached", error)
+        self.assertIn("a harmless warning", error)
+
+    def test_an_answer_the_host_refused_can_be_sent_again(self):
         self.replies(reply(QUESTION), reply(DONE))
         self.start()
-        dead = [sys.executable, "-c", "import sys; sys.exit(255)"]
-        with mock.patch.object(relay, "transport", lambda host: dead):
-            self.refused(self.answer, "can be sent again")
+        self.auth(loggedIn=False)
+        self.refused(self.answer, "can be sent again")
+        self.auth(loggedIn=True, authMethod="claude.ai")
         self.assertEqual(self.answer()[1]["status"], "done")
 
-    def test_connection_lost_after_the_run_starts_is_not_resent(self):
-        self.replies(reply(QUESTION))
+    def test_a_dropped_connection_is_never_taken_for_a_run_that_did_not_start(self):
+        self.replies(reply(QUESTION), reply(DONE), reply(DONE))
         self.start()
-        cut = [sys.executable, "-c", f"import sys; print({relay.STARTED!r}); sys.exit(255)"]
-        with mock.patch.object(relay, "transport", lambda host: cut):
+        with self.dropped_connection():
             code, out = self.answer()
-        self.assertEqual((code, out["status"]), (1, "failed"))
-        self.refused(self.answer, "no question is waiting")
+        self.assertEqual((code, out["status"], out["turn"]), (1, "failed", 2))
+        self.assertNotIn("question", out)
+        self.assertNotIn("message", out)
+        self.assertIn("may still be working", out["next"])
+        self.refused(self.answer, "turn 1 can't be answered")
+        self.assertEqual(len(self.calls()), 2)
+        self.assertEqual(self.answer(turn=2)[1]["status"], "done")  # the documented way to carry on
+        self.assertNotIn("You asked the owner", self.calls()[2]["prompt"])
+
+    def test_a_dropped_first_turn_keeps_its_session(self):
+        self.replies(reply(DONE))
+        with self.dropped_connection():
+            out = self.start()[1]
+        self.assertEqual(out["status"], "failed")
+        self.assertEqual(json.loads(self.state.read_text(encoding="utf-8"))["session_id"], out["session_id"])
+        self.assertIn(out["session_id"], self.calls()[0]["args"])
+
+    def test_an_outcome_that_cannot_be_saved_is_still_printed(self):
+        self.replies(reply(QUESTION), reply(DONE))
+        with self.failing_save(), self.assertRaises(PermissionError):
+            self.start()
+        self.assertEqual(json.loads(self.printed)["question"], QUESTION["question"])
+        self.assertEqual(self.answer()[1]["status"], "done")
+
+    def test_an_answer_that_could_not_be_recorded_can_be_sent_again(self):
+        self.replies(reply(QUESTION), reply(DONE))
+        self.start()
+        with self.failing_save(), self.assertRaises(PermissionError):
+            self.answer()
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(self.answer()[1]["status"], "done")
 
     def test_a_start_that_never_began_leaves_no_state_file(self):
         self.replies(reply(DONE))
@@ -224,17 +282,45 @@ class Failures(RelayCase):
         self.refused(self.start, "already belongs to a run")
         self.assertEqual(len(self.calls()), 1)
 
+    def test_an_earlier_run_never_blocks_a_new_one_at_the_same_path(self):
+        self.replies(reply(QUESTION), reply(DONE), reply(QUESTION), reply(DONE))
+        for _ in range(2):
+            self.start()
+            self.assertEqual(self.answer()[1]["status"], "done")
+            self.state.unlink()
+
 
 class Refusals(RelayCase):
-    def test_a_run_that_could_bill_the_api_never_starts(self):
+    def test_a_variable_that_could_bill_the_api_is_refused(self):
         self.replies(reply(DONE))
-        for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_BEDROCK"):
+        for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
+                    "CLAUDE_CODE_USE_BEDROCK"):
             with self.subTest(var), mock.patch.dict(os.environ, {var: "x"}):
                 self.refused(self.start, var)
-        for status in ({"loggedIn": False}, {"loggedIn": True, "authMethod": "api_key"}, {}):
+        for folder, name in ((self.home, "settings.json"), (self.dir, "settings.json"),
+                             (self.dir, "settings.local.json")):
+            with self.subTest(folder=folder.name, name=name):
+                f = folder / ".claude" / name
+                f.parent.mkdir(exist_ok=True)
+                f.write_text(json.dumps({"env": {"ANTHROPIC_API_KEY": "x"}}), encoding="utf-8")
+                self.refused(self.start, "ANTHROPIC_API_KEY")
+                f.write_text("{", encoding="utf-8")
+                self.refused(self.start, "to check billing")
+                f.unlink()
+        self.assertEqual(self.calls(), [])
+
+    def test_a_sign_in_other_than_the_plan_is_refused(self):
+        self.replies(reply(DONE))
+        for status in ({"loggedIn": False}, {"loggedIn": True, "authMethod": "api_key"}, {},
+                       {"loggedIn": True, "authMethod": "claude.ai", "apiKeySource": "apiKeyHelper"}):
             with self.subTest(status):
                 self.auth(**status)
-                self.refused(self.start, "does not show a claude.ai plan")
+                self.refused(self.start, "does not show that a claude.ai plan")
+        self.auth(loggedIn=True, authMethod="claude.ai")
+        profile = pathlib.Path(self.home, "Anthropic", "configs", "work.json")
+        profile.parent.mkdir(parents=True)
+        profile.write_text('{"type": "oidc_federation"}', encoding="utf-8")
+        self.refused(self.start, "federation profile")
         self.assertEqual(self.calls(), [])
 
     def test_a_host_cannot_be_an_ssh_option(self):
@@ -243,6 +329,14 @@ class Refusals(RelayCase):
                 self.refused(lambda: self.run_relay("start", f"--host={host}", "--cwd", self.dir, "--brief-file",
                                                     self.dir / "brief.md", "--state", self.state), "not a host name")
         self.assertFalse(self.state.exists())
+
+    def test_a_model_cannot_carry_a_command(self):
+        self.replies(reply(DONE))
+        for model in ("opus&calc", "opus>x", "-x", "a b", "%PATH%"):
+            with self.subTest(model):
+                self.refused(lambda: self.start(f"--model={model}"), "not a model name")
+        self.start("--model", "opus[1m]")
+        self.assertEqual(self.calls()[0]["args"][-2:], ["--model", "opus[1m]"])
 
     def test_a_missing_folder_is_refused(self):
         self.refused(lambda: self.run_relay("start", "--host", "me@host.lan", "--cwd", self.dir / "nope",

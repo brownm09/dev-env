@@ -3,11 +3,11 @@
 
 Purpose: a headless run has no AskUserQuestion, so a run that needs a decision ends its turn with
 the question instead. This prints that question for the coordinating session to ask, then resumes
-the same run with the answer (dev-env#1420).
+the same run with the answer (dev-env#1420, ADR-182).
 
     py -3 headless-relay.py start --host ANGSTROM-B --cwd C:/Users/brown/Git/<repo> \\
         --brief-file BRIEF --state STATE.json [--permission-mode auto] [--model opus]
-    py -3 headless-relay.py answer --state STATE.json --answer-file ANSWER
+    py -3 headless-relay.py answer --state STATE.json --turn N --answer-file ANSWER
 
 Each call runs one turn and blocks until it ends, so run it in the background and read its output
 when it exits. It prints one JSON object. `status` is `question` (ask the owner, then `answer`),
@@ -25,6 +25,7 @@ import uuid
 import _winsubp  # noqa: F401  (no console window per spawn)
 
 HOST_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?")
+MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\[\]-]*")  # it passes through cmd.exe on the host
 PERMISSION_MODES = ("auto", "acceptEdits", "bypassPermissions", "dontAsk", "plan")
 
 # The final output of every turn, validated by the CLI (`--json-schema`). `question` and `options` are
@@ -63,45 +64,54 @@ available. A coordinating session reads your final output and can put a question
   "message", including anything that failed or was left undone.
 """
 
-# Runs on the target host as `py -3 -`. It prints STARTED just before `claude -p` starts, so the
-# caller can tell a turn that never began from one whose outcome is unknown.
-STARTED = "headless-relay: started"
+# Runs on the target host as `py -3 -`. It refuses, before `claude -p` starts, whatever outranks the
+# claude.ai login (https://code.claude.com/docs/en/authentication#authentication-precedence).
+# `claude auth status` names an apiKeyHelper or key variable only in `apiKeySource`, and shows
+# neither a variable set in a settings file nor a federation profile, so those are read directly.
 LAUNCHER = r'''
-import json, os, shutil, subprocess, sys
+import json, os, pathlib, shutil, subprocess, sys
 P = json.loads(%s)
 def emit(**kw):
     sys.stdout.write(json.dumps(kw) + "\n"); sys.stdout.flush(); sys.exit(0)
 exe = shutil.which("claude.cmd") or shutil.which("claude")
 if not exe:
     emit(refused="claude is not on PATH on this host")
-cwd = os.path.expanduser(P["cwd"])
-if not os.path.isdir(cwd):
-    emit(refused="no such folder on this host: " + cwd)
-paid = sorted(k for k in os.environ if k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE")
-              or k.startswith("CLAUDE_CODE_USE_"))
+cwd = pathlib.Path(P["cwd"]).expanduser()
+if not cwd.is_dir():
+    emit(refused="no such folder on this host: %%s" %% cwd)
+names = set(os.environ)
+for f in (pathlib.Path.home() / ".claude/settings.json", cwd / ".claude/settings.json", cwd / ".claude/settings.local.json"):
+    if f.is_file():
+        try:
+            names |= set(json.loads(f.read_text(encoding="utf-8-sig")).get("env") or {})
+        except (ValueError, AttributeError, TypeError, OSError):
+            emit(refused="could not read %%s to check billing" %% f)
+paid = sorted(k for k in names if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_")))
 if paid:
     emit(refused="these variables can bill the run outside the subscription: " + ", ".join(paid))
+profiles = pathlib.Path(os.environ.get("APPDATA") or pathlib.Path.home() / ".config") / "Anthropic" / "configs"
+if any("oidc_federation" in f.read_text(encoding="utf-8", errors="replace") for f in profiles.glob("*") if f.is_file()):
+    emit(refused="a federation profile in %%s can bill the run outside the subscription" %% profiles)
 a = subprocess.run([exe, "auth", "status"], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
 try:
     auth = json.loads(a.stdout.decode("utf-8", "replace"))
-    plan = auth.get("loggedIn") is True and auth.get("authMethod") == "claude.ai"
+    plan = auth.get("loggedIn") is True and auth.get("authMethod") == "claude.ai" and not auth.get("apiKeySource")
 except (ValueError, AttributeError):
     plan = False
 if not plan:
-    emit(refused="claude auth status does not show a claude.ai plan sign-in on this host")
-sys.stdout.write(P["started"] + "\n"); sys.stdout.flush()
+    emit(refused="claude auth status does not show that a claude.ai plan sign-in would be used on this host")
 r = subprocess.run([exe] + P["args"], input=P["prompt"].encode("utf-8"), cwd=cwd, capture_output=True)
 emit(exit_code=r.returncode, stdout=r.stdout.decode("utf-8", "replace"),
-     stderr=r.stderr.decode("utf-8", "replace")[-2000:])
+     stderr=r.stderr.decode("utf-8", "replace")[-1000:])
 '''
 
 
 class RelayError(Exception):
-    """The turn failed. `started` is False only when `claude -p` certainly never began."""
+    """The turn failed. `sent` is False only when `claude -p` certainly never started."""
 
-    def __init__(self, reason, started=True):
+    def __init__(self, reason, sent=True):
         super().__init__(reason)
-        self.started = started
+        self.sent = sent
 
 
 def transport(host):
@@ -111,13 +121,13 @@ def transport(host):
 
 
 def parse_result(stdout, session_id):
-    """The validated final output of a `claude -p --output-format json` run, or RelayError."""
+    """(result, final) of a `claude -p --output-format json` run, or RelayError."""
     try:
         result = json.loads(stdout)
     except ValueError:
-        raise RelayError(f"the run's output is not JSON: {stdout[-1000:]!r}") from None
+        raise RelayError(f"the run's output is not JSON: {stdout[-2000:]!r}") from None
     if not isinstance(result, dict):
-        raise RelayError(f"the run's output is not a JSON object: {stdout[-1000:]!r}")
+        raise RelayError(f"the run's output is not a JSON object: {stdout[-2000:]!r}")
     if result.get("is_error") is not False:
         raise RelayError(f"the run ended with an error ({result.get('subtype')}): {result.get('result')}")
     if result.get("session_id") != session_id:
@@ -125,42 +135,41 @@ def parse_result(stdout, session_id):
     final = result.get("structured_output")
     if not isinstance(final, dict) or final.get("status") not in ("question", "done"):
         raise RelayError(f"the run gave no usable final status; its last message: {result.get('result')}")
-    if final["status"] == "done":
-        return result, {"status": "done", "message": final.get("message")}
-    if not str(final.get("question") or "").strip():
-        if not str(final.get("message") or "").strip():
+    # A question in the wrong field, or under status "done", is still a question: never drop it.
+    question = str(final.get("question") or "").strip()
+    if final["status"] == "question" and not question:
+        question = str(final.get("message") or "").strip()
+        if not question:
             raise RelayError("the run asked a question but gave no text for it")
-        final = {**final, "question": final["message"]}  # the question is in there; never drop it
-    return result, final
+    if not question:
+        return result, {"status": "done", "message": final.get("message")}
+    return result, {**final, "status": "question", "question": question}
 
 
-def run_turn(state, prompt, resume):
+def run_turn(state, prompt):
     """Run one turn on the host and return (result, final)."""
     args = ["-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
             "--permission-mode", state["permission_mode"],
-            "--resume" if resume else "--session-id", state["session_id"]]
+            "--session-id" if state["turn"] == 1 else "--resume", state["session_id"]]
     if state["model"]:
         args += ["--model", state["model"]]
-    payload = {"args": args, "prompt": prompt, "cwd": state["cwd"], "started": STARTED}
-    program = LAUNCHER % repr(json.dumps(payload))
+    program = LAUNCHER % repr(json.dumps({"args": args, "prompt": prompt, "cwd": state["cwd"]}))
     try:
         r = subprocess.run(transport(state["host"]), input=program.encode("ascii"), capture_output=True)
     except OSError as e:
-        raise RelayError(f"could not start ssh: {e}", started=False) from None
-    lines = r.stdout.decode("utf-8", "replace").splitlines()
-    started = STARTED in lines
+        raise RelayError(f"could not start ssh: {e}", sent=False) from None
     try:
-        out = json.loads(lines[-1])
-    except (IndexError, ValueError):
-        out = None
-    if not isinstance(out, dict):
+        out = json.loads(r.stdout.decode("utf-8", "replace").splitlines()[-1])
+        if "refused" in out:
+            raise RelayError(f"refused on {state['host']}: {out['refused']}", sent=False)
+        code, stdout, stderr = out["exit_code"], out["stdout"], out["stderr"]
+    except (IndexError, KeyError, TypeError, ValueError):
+        # A dropped connection looks the same whether or not the run had started.
         raise RelayError(f"no result came back from {state['host']} (ssh exit {r.returncode}): "
-                         f"{r.stderr.decode('utf-8', 'replace')[-1000:]}", started)
-    if "refused" in out:
-        raise RelayError(f"refused on {state['host']}: {out['refused']}", started=False)
-    if out["exit_code"] != 0:
-        raise RelayError(f"claude exited {out['exit_code']}: {(out['stderr'] or out['stdout'])[-1500:]}")
-    return parse_result(out["stdout"], state["session_id"])
+                         f"{r.stderr.decode('utf-8', 'replace')[-1000:]}") from None
+    if code != 0:
+        raise RelayError(f"claude exited {code}. stdout: {stdout[-1500:]} stderr: {stderr}")
+    return parse_result(stdout, state["session_id"])
 
 
 def save(path, state):
@@ -169,62 +178,62 @@ def save(path, state):
     os.replace(tmp, path)
 
 
-def report(path, state):
-    """Print the outcome and return the exit code."""
-    out = {k: state.get(k) for k in ("status", "message", "question", "options", "multi_select",
-                                     "error", "permission_denials", "list_price_usd_not_a_charge",
-                                     "host", "session_id") if state.get(k) not in (None, "", [])}
-    if state["status"] == "question":
-        out["next"] = (f"Ask the owner with AskUserQuestion, write their answer to a file, then run: "
-                       f"py -3 ~/.claude/scripts/headless-relay.py answer --state \"{path}\" --answer-file FILE")
-    elif state["status"] == "failed":
-        out["next"] = (f"If the connection dropped, the run may still be working on {state['host']}, so check there "
-                       f"first. To continue it, run on that machine, from {state['cwd']}: "
-                       f"claude --resume {state['session_id']}")
-    print(json.dumps(out, indent=2))
-    return 1 if state["status"] == "failed" else 0
+def answer_command(path, state):
+    return (f'py -3 ~/.claude/scripts/headless-relay.py answer --state "{path}" '
+            f"--turn {state['turn']} --answer-file FILE")
 
 
-def finish_turn(path, state, prompt, resume):
-    """Run a turn, record its outcome in the state file, and print it."""
-    result, final = run_turn(state, prompt, resume)
-    state.update(status=final["status"], message=final.get("message"), question=final.get("question"),
-                 options=final.get("options"), multi_select=final.get("multi_select"),
-                 permission_denials=result.get("permission_denials"),
-                 list_price_usd_not_a_charge=result.get("total_cost_usd"))
-    if final["status"] == "question":
-        state["turn"] += 1
-    save(path, state)
-    return report(path, state)
+def recovery(path, state):
+    """What to do about a turn whose outcome is unknown."""
+    return (f"Turn {state['turn']} may still be working on {state['host']}, so don't start it again. See when it last "
+            f'wrote its transcript: ssh {state["host"]} "dir /s /t:w .claude\\projects\\{state["session_id"]}.jsonl" '
+            f"(no such file: it never started, so start again with a new state file). Once it has stopped, carry on by "
+            f"writing it a message, with any answer it may have missed, and running: {answer_command(path, state)}")
 
 
-def fail(path, state, reason):
-    state.update(status="failed", error=reason)
-    save(path, state)
-    return report(path, state)
+def take_turn(path, state, prompt):
+    """Run a turn, print its outcome, then record it. Returns the exit code."""
+    try:
+        result, final = run_turn(state, prompt)
+        outcome = {**final, "permission_denials": result.get("permission_denials"),
+                   "list_price_usd_not_a_charge": result.get("total_cost_usd")}
+    except RelayError as e:
+        if not e.sent:
+            raise
+        outcome = {"status": "failed", "error": str(e), "next": recovery(path, state)}
+    if outcome["status"] == "question":
+        outcome["next"] = ("Ask the owner with AskUserQuestion, write their answer to a file, then run: "
+                           + answer_command(path, state))
+    outcome = {k: v for k, v in outcome.items() if v not in (None, "", [])}
+    # Printed first: this is the coordinator's only copy if the save fails.
+    print(json.dumps({**outcome, "turn": state["turn"], "host": state["host"], "session_id": state["session_id"]},
+                     indent=2), flush=True)
+    save(path, {**state, **outcome})
+    return 1 if outcome["status"] == "failed" else 0
 
 
 def start(a):
     path = pathlib.Path(a.state).resolve()
     if not HOST_RE.fullmatch(a.host):
         raise SystemExit(f"headless-relay: not a host name: {a.host!r}")
+    if a.model and not MODEL_RE.fullmatch(a.model):
+        raise SystemExit(f"headless-relay: not a model name: {a.model!r}")
     brief = pathlib.Path(a.brief_file).read_text(encoding="utf-8")
     if not brief.strip():
         raise SystemExit(f"headless-relay: the brief is empty: {a.brief_file}")
     state = {"host": a.host, "cwd": a.cwd, "session_id": str(uuid.uuid4()), "model": a.model,
-             "permission_mode": a.permission_mode, "status": "running", "turn": 0}
+             "permission_mode": a.permission_mode, "status": "running", "turn": 1}
     try:
         with open(path, "x", encoding="utf-8") as f:
             json.dump(state, f)
     except FileExistsError:
-        raise SystemExit(f"headless-relay: {path} already belongs to a run; pick a new state file") from None
+        raise SystemExit(f"headless-relay: {path} already belongs to a run. For a new brief, use a new state file. "
+                         f"To pick this run up, read its status there: {path.read_text(encoding='utf-8')}") from None
     try:
-        return finish_turn(path, state, brief + RULE, resume=False)
+        return take_turn(path, state, brief + RULE)
     except RelayError as e:
-        if not e.started:
-            path.unlink()
-            raise SystemExit(f"headless-relay: the run never started: {e}") from None
-        return fail(path, state, str(e))
+        path.unlink()
+        raise SystemExit(f"headless-relay: the run never started: {e}") from None
 
 
 def answer(a):
@@ -232,26 +241,31 @@ def answer(a):
     reply = pathlib.Path(a.answer_file).read_text(encoding="utf-8").strip()
     if not reply:
         raise SystemExit(f"headless-relay: the answer is empty: {a.answer_file}")
-    state = json.loads(path.read_text(encoding="utf-8"))
-    if state["status"] != "question":
-        raise SystemExit(f"headless-relay: no question is waiting for an answer (status: {state['status']})")
-    claim = path.with_name(f"{path.name}.answered-{state['turn']}")
+    before = json.loads(path.read_text(encoding="utf-8"))
+    if before["status"] == "done":
+        raise SystemExit("headless-relay: the run is done, so nothing is waiting for an answer")
+    if a.turn != before["turn"]:
+        raise SystemExit(f"headless-relay: turn {a.turn} can't be answered: the run is at turn {before['turn']}, "
+                         f"status {before['status']}. Its state: {path}")
+    state = {k: before[k] for k in ("host", "cwd", "session_id", "model", "permission_mode")}
+    state.update(status="running", turn=a.turn + 1)
+    claim = path.with_name(f"{path.name}.{state['session_id']}.turn-{state['turn']}")
     try:
         claim.touch(exist_ok=False)
     except FileExistsError:
-        raise SystemExit(f"headless-relay: question {state['turn']} was already answered") from None
-    waiting = dict(state)
-    state.update(status="running")
-    save(path, state)
-    prompt = f"You asked the owner: {state['question']}\n\nThe owner answered: {reply}\n\nCarry on.{RULE}"
+        raise SystemExit(f"headless-relay: turn {a.turn} was already answered by another process") from None
     try:
-        return finish_turn(path, state, prompt, resume=True)
+        save(path, state)
+    except OSError:
+        claim.unlink()  # nothing was sent, so the answer can be tried again
+        raise
+    asked = f"You asked the owner: {before['question']}\n\nThe owner answered: " if before.get("question") else ""
+    try:
+        return take_turn(path, state, f"{asked}{reply}\n\nCarry on.{RULE}")
     except RelayError as e:
-        if not e.started:
-            save(path, waiting)
-            claim.unlink()
-            raise SystemExit(f"headless-relay: the answer was not delivered, so it can be sent again: {e}") from None
-        return fail(path, state, str(e))
+        save(path, before)
+        claim.unlink()
+        raise SystemExit(f"headless-relay: the answer was not delivered, so it can be sent again: {e}") from None
 
 
 def main(argv=None):
@@ -267,6 +281,7 @@ def main(argv=None):
     s.set_defaults(run=start)
     r = sub.add_parser("answer", help="resume the run with the owner's answer")
     r.add_argument("--state", required=True)
+    r.add_argument("--turn", required=True, type=int, help="the turn being answered, from its output")
     r.add_argument("--answer-file", required=True)
     r.set_defaults(run=answer)
     a = p.parse_args(argv)
