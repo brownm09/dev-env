@@ -27,7 +27,9 @@ HOST_ROUTINES = ("daily-journal-compose", "biweekly-retro", "weekly-memory-audit
                  "retro-chain-backstop", "reconcile-project-board", "nightly-cover-letters",
                  "prune-closed-tile-shards", "flaky-test-check")
 EVERY_MACHINE = ("prune-stale-worktrees", "reclaim-worktree-disk", "pc-health-daily-check",
-                 "pc-health-weekly-analysis", "nightly-research")
+                 "pc-health-weekly-analysis", "nightly-research",
+                 # Workstream files and sessions are machine-local (dev-env#1735).
+                 "workstreams-archive-sweep")
 COMMAND = "py -3 ~/.claude/scripts/routine-host-check.py"
 # The first line that starts the routine's own work: a step heading, a Steps label or a numbered step.
 FIRST_STEP = re.compile(r"^(#+ Step|\*\*Steps:?\*\*|\d+\. )", re.MULTILINE)
