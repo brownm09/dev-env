@@ -552,18 +552,11 @@ Use that path wherever `sessions/<project>/` appears below.
 - **Open PRs:** `sessions/<project>/open-prs/<N>.json` per PR. Opening writes it; merging or closing deletes it.
 - **Tiles:** `sessions/<project>/tiles/<issue-number>.json`, filed under the tile's **target** project and written immediately after each spawn. Closing the paired issue is the completion signal. Schema: [Tile shards](../docs/REFERENCE.md#tile-shards-sessionsprojecttilesissue-numberjson).
 
-**Commit with an explicit pathspec, not a bare `git commit`:** shards merge cleanly, but every session shares the local git index, and a bare commit sweeps in another session's staged shard. Readers still accept the legacy single-file `YYYY-MM-DD.manifest.jsonl` / `open-prs.jsonl`; writers emit only shards. [Detail](../docs/REFERENCE.md#detail-journal-shards)
+**Commit with an explicit pathspec, not a bare `git commit`:** shards merge cleanly, but every session shares the local git index, and a bare commit sweeps in another session's staged shard. [Detail](../docs/REFERENCE.md#detail-journal-shards)
 
 **An explicit pathspec can also drop half of a rename; check `git status --short` after committing.** Include the **old** path in the `git commit -- <paths>` list for a rename (after `git mv`, `git add` on it fails, so `add` and `commit` take different lists). After **any** explicit-pathspec commit, `git status --short` should print nothing. [Detail](../docs/REFERENCE.md#detail-journal-shards)
 
-**An orphaned open-PR or tile shard *deletion* is yours to commit,** the one exception to "commit only your own files." `reconcile-open-prs.py` and `reconcile-pending-tiles.py` unlink shards at session start but never commit. When a hook reports a deletion it **confirmed MERGED/CLOSED**, commit it at once, stub or no stub, naming each path and never the bare directory:
-
-```bash
-git -C C:/Users/brown/Git/engineering-journal add -- sessions/<project>/open-prs/<N>.json
-git -C C:/Users/brown/Git/engineering-journal commit -m "journal: close open-pr shard #<N> (merged)" -- sessions/<project>/open-prs/<N>.json
-```
-
-(Tile form: `sessions/<project>/tiles/<issue-number>.json`, message `journal: close tile shard #<issue-number> (issue closed)`.) A path *added or modified* is a concurrent session's shard: leave it alone. A deletion whose state couldn't be confirmed isn't committed blind, and one that came back **open** is restored with `git checkout HEAD -- <path>`. [Detail](../docs/REFERENCE.md#detail-journal-orphaned-shards)
+**An orphaned open-PR or tile shard *deletion* is yours to commit,** the one exception to "commit only your own files." `reconcile-open-prs.py` and `reconcile-pending-tiles.py` unlink shards at session start but never commit. When a hook reports an open-PR shard whose PR it **confirmed MERGED**, run `py -3 ~/.claude/scripts/post-merge-bookkeeping.py` first, then the commit command it prints, which books the merge and carries the deletion. Commit a lone deletion at once, stub or no stub, only when there's nothing to book (a PR closed unmerged, or a tile shard), naming each path, never the bare directory: `git -C C:/Users/brown/Git/engineering-journal commit -m "journal: close open-pr shard #<N> (closed)" -- sessions/<project>/open-prs/<N>.json`. (Tile form: `sessions/<project>/tiles/<issue-number>.json`, message `journal: close tile shard #<issue-number> (issue closed)`.) A path *added or modified* is a concurrent session's shard: leave it alone. A deletion whose state couldn't be confirmed isn't committed blind, and one that came back **open** is restored with `git checkout HEAD -- <path>`. [Detail](../docs/REFERENCE.md#detail-journal-orphaned-shards)
 
 **Branch:** `draft/YYYY-MM-DD` — created at the first session of the day, merged to main at day end.
 
