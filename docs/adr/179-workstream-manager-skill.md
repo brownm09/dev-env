@@ -219,3 +219,24 @@ with commits on no remote, one REST call for its PRs. A session with a scratch b
 meant to keep is held until someone deletes the branch on purpose. The check is a blocker, not a
 gate over unknown inputs: it reports a fact about commits, calibrated by tests on a local-only
 commit, a pushed one, a squash-merged one and a branch left in the reflog.
+
+**Changes from the second review (2026-12-23,
+https://github.com/brownm09/dev-env/pull/1737#issuecomment-7983539199).**
+
+- *The config check no longer starts a hand-over.* A relevant dev-env change puts "Hand-over due"
+  in the status report, and the hand-over runs once the owner agrees. Starting the successor
+  with `initiation: "user_asked"` on a trigger the owner never typed would label it the owner's
+  request. Rejected: starting it as the session's own initiative (a successor nobody asked for,
+  holding the workstream file).
+- *A successor-held PR needs signals from two other sessions.* The successor or a continuation
+  must name the PR as its work, and the stub line must be the handing-off session's own. A
+  commit on the PR's branch no longer counts, because the child commits just before it hands off.
+  The script matches the PR's full URL, repo included.
+- *The `unpushed` check fetches and prunes first, and reads only branches the worktree acted on.*
+  A stale remote-tracking ref no longer passes for a remote copy, and a branch the worktree only
+  passed through (`refs/heads` is shared with every worktree) no longer blocks it. A main checkout
+  checks its current branch. A PR closed without merging is left to a person rather than met.
+- *More than one previous manager.* The file's `Previous manager:` line is a list, so a second
+  hand-over before the first old tree is archived doesn't drop it from every sweep.
+- *The audit log's lock is an operating-system lock,* released when its holder dies, so no stale
+  lock is ever taken over; readers include the rotated files.

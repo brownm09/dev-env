@@ -119,7 +119,7 @@ class SessionsTest(unittest.TestCase):
         r = self.assess(self.session(), prs=[open_pr(8)], stubs=["s.stub.md"],
                         handoffs=self.handoff(("https://github.com/o/r/pull/80", "https://github.com/x/y/pull/8",
                                                "#8", "queue: follow-up for #8")))
-        self.assertFalse(r["criteria"]["1_prs_merged"]["met"])
+        self.assertIs(r["criteria"]["1_prs_merged"]["met"], False)
 
     def test_closed_unmerged_pr_is_left_to_a_person(self):
         closed = {"number": 9, "state": "closed", "merged_at": None, "url": "u/9"}
