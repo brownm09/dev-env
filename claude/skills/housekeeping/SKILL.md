@@ -26,17 +26,19 @@ go in `C:/Users/brown/.claude/scratch/`, named with this session's worktree name
 ## Step 1 — Sessions
 
 The six criteria are in the global `CLAUDE.md` (*Session Summaries & Tile Tracking*): (1) every
-PR merged, (2) deployed where the project deploys, (3) every follow-up has an issue, (4) every
+PR merged or held by a named successor, (2) deployed where the project deploys, (3) every follow-up has an issue, (4) every
 follow-up card started or handed off, (5) its own stub updated after its last merge, (6) every
-child session meets the same six. `/workstreams sweep` Step 4 uses this same check for one
-manager's family.
+child session meets the same six. Besides them, **a session with commits on no remote is never
+archived**: archiving deletes a clean worktree. `/workstreams sweep` Step 4 uses this same check
+for one manager's family.
 
 1. **List:** `list_sessions` with `limit: 500`. The result is usually too big to return inline;
    it is saved to a file, whose path the tool prints. Copy that file to the scratch directory. If
    it holds exactly 500 sessions, the list was cut off: run it again with a higher `limit`.
 2. **Script:** first `git -C C:/Users/brown/Git/engineering-journal fetch --tags origin`, so
    composed stubs are reachable, then
-   `py -3 C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <copy> [--all]`.
+   `py -3 C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <copy> [--all]`, with
+   a Bash `timeout` of 300000: it fetches each clone first, within a 75-second budget.
    For each session it returns `criteria` and a `verdict`. Each criterion's `met` is `true` (the
    script checked and it passed), `false` (it failed, with the reason) or `null`
    ("needs-transcript": the script couldn't check it). `2_deployed`, `3_followups_filed` and
@@ -44,6 +46,10 @@ manager's family.
    transcript check, with the child ids in `children`. The verdict is `not-ready` (a checked
    criterion failed) or `check-transcript`. A met `5_journaled` lists candidate `stubs`: stubs
    with a line naming the PR added after the merge, not yet known to be this session's.
+   `unpushed` is `false` while the session's worktree has commits on no remote and in no merged
+   PR, naming each branch; the fix is to push it or delete it on purpose, never to archive. An
+   open PR the audit log shows `handed-off` to a successor, with a later stub line naming it,
+   leaves `1_prs_merged` `null` with the PR and successor in `handed_off`.
 3. **Transcript, for each `check-transcript` session only:** `list_events` on the session. It
    returns the most recent messages last, 40 by default: raise `limit`, or page back with
    `before_uuid`, until you reach its last `gh pr create` and its closing summary. How to check
@@ -52,13 +58,23 @@ manager's family.
    - **busy:** with no state reported, the session's last event shows whether it is still working.
    - **1, again:** a `gh pr create` URL the script did not list (sessions often push a branch other
      than their worktree's). Look it up; an open one fails criterion 1. Name any PR closed without
-     merging in the table: its work never landed. When the script couldn't look PRs up at all
-     (no repo, no branch), the transcript's `gh pr create` URLs are the whole check.
+     merging in the table: its work never landed, so it stays unmet unless the transcript shows the
+     work was dropped on purpose. When the script couldn't look PRs up at all
+     (no repo, no branch), the transcript's `gh pr create` URLs are the whole check. For each
+     `handed_off` PR, confirm two things, each from a session other than the one handing off:
+     the events of the successor, or of a continuation it started, name the PR as its work (the
+     child's own last commit proves nothing, since it commits just before handing off); and the
+     stub line the script found is the handing-off session's own `Write` or `Edit`, as in 5,
+     again. Otherwise it is open and fails criterion 1.
+   - **unpushed:** a `could not confirm: …` result (a failed fetch, a git or PR lookup error) stays
+     unmet; the transcript can't settle it. Never substitute a check of every local branch, which
+     other sessions' branches would fail.
    - **2:** the project's deploy pipeline (lifting-logbook's `Deploy` workflow, as the detail
      section shows) ran `deploy-production` successfully for a commit containing the merge. No
      pipeline: met, and say so.
    - **3 and 4:** each follow-up the session named has an issue URL, and each card it proposed was
-     started (`list_sessions` shows the session) or handed off. A follow-up with no issue, or a
+     started (`list_sessions` shows the session) or handed off (a queued item counts when a
+     `handed-off` audit line names it and it sits in a manager's Queue or Not started). A follow-up with no issue, or a
      card nobody started: unmet.
    - **5, again:** one of the candidate stubs is this session's: its own `Write` or `Edit` of that
      `.stub.md` after the merge, recording the merge. Someone else's stub doesn't count, nor does
@@ -71,7 +87,9 @@ manager's family.
    what it says: a summary that names no follow-ups and proposes no cards meets 3 and 4. Events
    that never reach a closing summary settle nothing.
 4. **Ask for missing stubs:** a session failing only criterion 5 is asked with `send_message` to
-   update its stub after its last merge (global rule; no user approval needed). Skip on `--dry-run`.
+   update its stub after its last merge (global rule; no user approval needed). Log each request
+   right away as a record of `stub-requested` entries (step 7's format), whether or not anything is
+   archived later, so the nightly routine's limit of three requests counts it. Skip on `--dry-run`.
 5. **Report:** one numbered table, ready sessions first:
 
    | # | Session | Repo / PRs | Unmet criteria | Verdict |
@@ -83,7 +101,32 @@ manager's family.
 6. **Ask once:** a multi-select `AskUserQuestion` listing the ready sessions (four options per
    question at most, so split into consecutive questions in the same call). If the user's own
    words in this session already asked to archive ready sessions, quote them and skip the ask.
-7. **Archive** only the ticked sessions with `archive_session`, and say which. The app refuses to
+7. **Log, then archive** only the ticked sessions with `archive_session`, and say which. Every
+   archive is traceable in the audit log `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`
+   ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). **This is the one definition
+   of the audit record**; `/workstreams` and the nightly `workstreams-archive-sweep` routine use it
+   with their own `source` and `run` name: `housekeeping-<YYYY-MM-DD-HHMM>`,
+   `sweep-<YYYY-MM-DD-HHMM>-<slug>` (`/workstreams sweep`), `handover-<YYYY-MM-DD-HHMM>-<slug>`
+   (`/workstreams handover`) and `nightly-<YYYY-MM-DD>-<slug>` (the routine):
+   - **Plan record**, written to a scratch file before the first call: `{"run":
+     "<run name>", "source": "housekeeping", "actor": "<this session's id>",
+     "agreement": "<the user's tick, or their quoted words, with the date>", "sessions": [...]}`.
+     Give each checked session an entry with `sessionId`, `title`, `action` (`will-archive` for a
+     ticked one, `kept` for the rest; step 4's requests are already logged), `criteria` (each criterion's
+     `met`, `why` and the evidence you settled it on: PR URL, stub path, Deploy run URL, or the
+     closing summary's event uuid), and `detail` (why it was kept).
+   - **Hand-over record** (`/workstreams` Step 7): one entry per session handing work to a
+     successor, `action` `handed-off`, with `sessionId`, `title`, `successor` (the successor's id)
+     and `items`, a list naming each PR by its full URL, each branch with no PR as
+     `branch: <name>`, each queued item as `queue: <title>` and, on the old manager's own entry,
+     `manager: <slug>`. It needs no `criteria`.
+   - **Results record**, written after the calls: the **same** `run`, `source`, `actor` and
+     `agreement`, and one entry per call with `action` `archived` or `archive-refused` and the
+     call's result text as `detail`. Add an `archived` entry for each side session the result says
+     the app archived with it, with `detail` naming the session it went with.
+   - Log each with `py -3 C:/Users/brown/.claude/scripts/housekeeping.py audit --record-file <file>`.
+     A non-zero exit on the plan record means archive nothing; on the results record, say so to
+     the user with the error. The app refuses to
    archive a pinned session, so unpin each ticked pinned session first (`ccd_sidebar` `set_pinned`
    with `pinned: false`); the user's tick covers that. Report any side sessions the app archived
    with it and any worktree it kept. Skip on `--dry-run`.

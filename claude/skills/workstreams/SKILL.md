@@ -1,8 +1,8 @@
 ---
 name: workstreams
-description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run]].
-argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run]]"
-allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__archive_session
+description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | handover].
+argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | handover]"
+allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task
 ---
 
 A manager session starts child sessions, one per workstream, and stays with the user while they
@@ -19,10 +19,13 @@ start is never a question.**
 | 2 | `status` (or none) | Prints the status report from the file (Step 4) |
 | 3 | `find <#N>` | Answers "is #N in any workstream?" from the files alone (Step 3) |
 | 4 | `sweep [--dry-run]` | Starts what's ready, routes what waits on the user, offers to archive (Step 6) |
+| 5 | `handover` | Hands the manager role to a successor session (Step 7) |
 
-Once a session has run `init`, it follows Steps 2, 5 and 6 for the rest of its life, invoked or
-not. The session tools (`start_session`, `list_sessions`, `dismiss_task`, `archive_session`,
-`SendMessage`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
+Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Manager` is this
+session, invoked or not, and Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
+those duties end: it only passes reports on to the successor. The session tools (`start_session`, `list_sessions`,
+`get_session`, `list_events`, `dismiss_task`, `archive_session`, `detach_session`, `SendMessage`,
+and for Step 7 `set_pinned`, `list_scheduled_tasks`, `update_scheduled_task`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
 one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
 machine's `~/.claude/workstreams/`.
 
@@ -42,10 +45,11 @@ finished one keeps its number with state `done`.
 ```markdown
 # Workstreams: lifting-logbook
 
-Manager: local_00000000-0000-0000-0000-000000000001 · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
+Manager: local_00000000-0000-0000-0000-000000000001 · Previous manager: none · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
+Config: dev-env 598e694 · checked 2026-12-23
 Repos: lifting-logbook = merickvaughn/lifting-logbook
 Standing requests (the user's words, dated):
-- 2026-12-11: "Start anything that's ready to be started and route me to any approvals."
+- 2026-12-11 (owner message 00000000-0000-0000-0000-0000000000aa): "Start anything that's ready to be started and route me to any approvals."
 
 ## Streams
 
@@ -82,11 +86,29 @@ and log the old id. Mark a session briefed to carry on to the stream's next item
 first item the stream has not started, or `none`. **Issues** lists every issue and PR the stream
 covers, finished ones included. **After** is the condition a queued start waits for, or `none`: write it as a PR and its
 state (`PR lifting-logbook#1865 merged`), checked with `gh pr view <N> --repo <owner>/<name> --json
-state`, or as a session and its state, checked with `list_sessions`.
+state`, or as a session and its state, checked with `list_sessions`, or, for a continuation, as
+`hand-over note from <session id>`, met when that session's message with the note's path arrives.
 The Queue and Not started rows hold the whole brief, or a path to a file holding it, because after
 a compaction nothing else will: the full `start_session` prompt, Step 5's lines included, so a
 queued start runs without another read. **Repos** maps each short repo name to its `owner/name`,
-for `gh` calls. A file written in an older shape is rewritten into this one at its next write. The Log is newest first, one line per change; trim lines older than
+for `gh` calls. **Config** is the short sha of the dev-env commit this manager loaded its skill
+and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
+(`git -C C:/Users/brown/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
+`· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
+at its next write, and the check skips that time. **Previous manager** lists every session that
+held the role before this one, comma-separated and newest last, each marked `(archived)` once it
+is archived (Step 7), or `none`. Never shorten the list when rewriting the header. A file written in an older shape is rewritten into this one at its next write. **The nightly archive sweep** (the `workstreams-archive-sweep` routine, daily at 04:15) archives
+this manager's finished descendants only when a standing request asks for it **and names the
+owner's message it came from**, so the routine can check that the owner typed it. Write every
+standing request only from a message the owner typed in this session, quoting their words, in
+the format of the example above: `<date> (owner message <event uuid>): "<their words>"`, the uuid
+being that message's id in `list_events` on this session. A line without one (an older file) is
+rewritten when the owner next repeats the request; until then the sweep can't trace it. Any condition the request adds also applies. Without one, or when
+the routine can't find that message, the sweep only checks, asks for missing stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
+busy or current manager session, and logs every decision to
+`C:/Users/brown/.claude/workstreams/archive-audit.jsonl`
+([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). Its report is
+`~/.claude/workstreams/<slug>.sweeps/<date>.md`, plus a message to the manager. The Log is newest first, one line per change; trim lines older than
 a week. Bump `Updated` with the local time (`date +"%Y-%m-%d %H:%M"`) on every write.
 
 ## Step 2 — When the file is written
@@ -137,16 +159,21 @@ Every status answer ("Status?", "Workstream progress?") has this shape. First re
 `list_sessions {"linked": true}` and check each open PR's state, apply any change to the file
 (Step 2), then build the report from the file, never from memory. If any part of the refresh
 can't run, say which above the table ("PR states as of <Updated>:"). If this turn started queued items (Step 6), they are already
-running and show so.
+running and show so. When the nightly archive sweep has messaged a summary since the last
+report, add its Log line and print "Archived overnight: …" and "Kept: …" (with each reason, from
+its report file) after the lists below. After a hand-over, the children still nested under the
+previous manager aren't in this session's linked list: read each row's session with `get_session`
+by the id in the file. A "Queued to start at your next message" line goes above the table. The refresh also runs Step 7's config check; if it finds a change, put
+"Hand-over due: <commit lines>" above the table, and hand over only once the user agrees.
 
 1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
    row numbers: `# | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
-   session as `[Stream](#local_<full id>)` and each PR by its full URL. A wait on CI goes in the
+   session as `[Stream](#<session id>)` (the full id, which starts with `local_`) and each PR by its full URL. A wait on CI goes in the
    table only.
 2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a
    deploy approval, a decision, a session in `needs_input` or `failed`, a Switchyard approval or
    escalation), each with its exact link and what to do there: the session as
-   `[Stream](#local_<full id>)`, a PR by its full URL, a Switchyard escalation by its
+   `[Stream](#<session id>)`, a PR by its full URL, a Switchyard escalation by its
    `switchyard answer` command with the ids filled in, one command per option the user can pick. A pending question is copied verbatim with its options (read it
    with `get_session`, or the child's last report), so the user can decide from the report and
    answer in the session (global *User-Actionable References*; dev-env#1650). Write "Nothing."
@@ -195,9 +222,11 @@ Every child's brief carries, besides its task:
 - the hand-over rule: "Never propose a hand-off or follow-up card for the user, and never ask the
   user whether to continue in a fresh session. If you must stop before your task is done (context
   full, a broken environment, a restart), write a hand-over note in the group's shared notes
-  folder (the one the app names in your first message) and
+  folder (the one the app names in your first message; else
+  `C:/Users/brown/.claude/workstreams/handovers/`) and
   message the coordinator with its path and what is left; the coordinator starts the continuation.
-  Report follow-ups to the coordinator the same way." When a child's message says it has handed
+  Report follow-ups to the coordinator the same way. Your coordinator may hand over: a message
+  from it naming a successor id moves your reports to that session." When a child's message says it has handed
   over, start the continuation from the note like any ready item (Step 6, queued if refused), and
   replace the Session cell.
 
@@ -262,11 +291,157 @@ started and archived, acting on nothing.
    This is the status report's Waiting on you list.
 4. **Find what can be archived:** check each descendant against the six archive criteria the way
    `/housekeeping` Step 1 does (`claude/skills/housekeeping/SKILL.md`: its script, then the
-   transcript), with `list_sessions {"linked": true, "limit": 500}` as the list and
-   `--descendants-of <this session's id>`, which checks only this session's descendants. Name each unmet
+   transcript, and its audit record format in Step 1.7), with `list_sessions {"limit":
+   500}` (the full list: a previous manager's sessions aren't in this session's linked list),
+   saved to a scratch file, as the list for `py -3
+   C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <file>
+   --descendants-of <this session's id>`, which checks only this session's descendants. For each
+   previous manager on the file's line that is neither this session nor marked `(archived)` (the
+   successor's case, Step 7's successor step 4), run it again with `--session <it>
+   --descendants-of <it> --exclude-subtree <this session's id>`, adding an `--exclude-subtree` for
+   each other manager on the line, which checks it and its tree in one run. Run each
+   `housekeeping.py sessions` call with a Bash `timeout` of 300000: it fetches every clone first. Name each unmet
    criterion for the others. The top session is never offered. A descendant that hasn't written or updated its stub
-   since its last merge is asked to, without asking the user first (global `CLAUDE.md`; not on `--dry-run`).
+   since its last merge is asked to, without asking the user first (global `CLAUDE.md`; not on
+   `--dry-run`), and the request is logged when sent, as `/housekeeping` Step 1.4 says.
 5. **Archive with the user's agreement:** if the user's own words in this session asked to archive
    finished descendants, that is the agreement: quote them and archive the eligible ones. Otherwise
    ask once, one multi-select `AskUserQuestion` listing the eligible sessions, not one question each.
+   Log before and after archiving exactly as `/housekeeping` Step 1.7 does, with `source` `sweep`
+   (or `handover` in Step 7), so every archive is in the audit log
+   `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`.
 6. **Report** in the Step 4 shape, followed by "Started: …" and "Archived: …" lines.
+
+## Step 7 — Handing the manager role to a successor
+
+A manager's context fills, and a running session keeps the skill and rules it loaded at start. On
+2026-12-23 the lifting-logbook manager handed over by hand, in several messages, and its children
+stayed nested under it ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735), ADR-179
+Amendment 2). This step does the same every time, and **every unfinished child's work ends up
+nested under the successor.**
+
+**When.** Only these two triggers; never on a context threshold of its own:
+
+- the user asks for a successor (or for `/workstreams handover`);
+- **the config check finds a relevant change.** At the first status refresh (Step 4) or sweep of
+  each day (when today is later than the `Config` line's `checked` date), run
+  `GIT_TERMINAL_PROMPT=0 timeout 60 git -C C:/Users/brown/Git/dev-env -c credential.interactive=never fetch -q origin main`,
+  then
+  `git -C C:/Users/brown/Git/dev-env log --oneline <Config sha>..origin/main -- claude/skills/workstreams claude/skills/housekeeping claude/scripts/housekeeping.py claude/CLAUDE.md docs/adr/179-workstream-manager-skill.md`,
+  and write today's date as `checked`. A commit to the skill, the housekeeping files or ADR-179
+  is a trigger. A commit that touches only `claude/CLAUDE.md` is one only when its diff
+  (`git -C C:/Users/brown/Git/dev-env show <sha> -- claude/CLAUDE.md`) changes the rules on
+  coordinating sessions, tiles and hand-overs, archiving, or the journal; note any other in the
+  Log and don't hand over for it. On a trigger, put "Hand-over due: <commit lines>" at the top
+  of the status report and hand over once the user agrees, so the successor's start runs in a
+  turn the user began.
+  A missing `Config` line, or a fetch that fails or times out, is never a trigger: skip the
+  `git log`, leave `checked` as it is, say so above the table, and check again at the next refresh.
+
+**The old manager's steps**, in order. Each writes the file before going on (Step 2).
+
+1. **Freeze the state.** Refresh first (Step 4's refresh, without its config check), then write the file and every brief
+   file its Queue and Not started rows point to: every stream's row, the Queue and Not started with
+   full briefs, standing requests quoted and dated. The hand-over note (step 2) copies each open
+   question to the user verbatim, with its options and where it was asked. A follow-up that lives only in the Log or in a message gets an issue (global
+   *Check for an existing issue* first) and a Not started row; nothing is handed over only in a
+   message.
+2. **Write the hand-over note** in the group's shared notes folder (the one the app named in this
+   session's first message, if any; else
+   `C:/Users/brown/.claude/workstreams/handovers/`, never the workstreams folder itself, which the
+   nightly sweep reads) as `<slug>-manager-handover-<YYYY-MM-DD-HHMM>.md`, holding
+   what the file has no column for. That covers each scheduled task working for this manager
+   (`list_scheduled_tasks`: its name and what it does), each background deploy or CI watch still
+   running (its command and run URL), each child still mid-task, and replies still expected.
+3. **Start the successor:** `start_session` with `initiation: "user_asked"`, `context: "fresh"`,
+   `model: "claude-opus-5-5"` (confirm it with `get_session` after the start, and switch it with
+   `set_session_model` if not), in the file's `Folder`, titled `<Slug> workstream coordinator`.
+   Its brief, in full: "You are the `<slug>` workstream manager, taking over from
+   `<this session's id>`. Load the `/workstreams` skill for the file
+   `C:/Users/brown/.claude/workstreams/<slug>.md` and follow its Step 7 successor steps, not a
+   status report. Read the file, the brief files its rows name and the
+   hand-over note `<path>` first, then wait, writing no file and starting nothing (a short reply
+   is fine; a child's note that arrives meanwhile waits too), until `<this session's id>` messages
+   you that the hand-over is done; then take the successor's first steps." `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's path in `background`. If the app refuses
+   the start (an event turn, or over Remote Control), queue it as Step 6 does, say "Queued to start
+   at your next message: successor manager.", and finish steps 4 to 8 when it has started.
+4. **Make the successor the manager.** `detach_session` it, so archiving this session leaves it
+   alone. Pin it and unpin this session (`set_pinned`). In the file's header line, keeping its
+   other fields, write `Manager: <successor id>` and add this session's id to the end of
+   `Previous manager:` (a comma-separated list, `none` replaced) and put the successor's id
+   in place of this session's throughout the brief files. Update every scheduled task whose
+   prompt names this session's id to name the successor's (`update_scheduled_task`). This session
+   still writes the file through step 7; the successor first writes it after the "Hand-over done" message.
+   Always, whatever steps 5 and 6 find, the step 6 record holds a `handed-off` line for this
+   session itself, whose items are `manager: <slug>` and its Queue items: the nightly sweep
+   accepts a previous manager only when this line names its successor. A hand-over made before
+   this line existed is repaired once, with the owner's agreement, by logging that line alone
+   (`run` `handover-repair-<YYYY-MM-DD>-<slug>`).
+5. **Classify the children:** run the sweep's steps 4 and 5 (Step 6) over this session's
+   descendants. Archive the ready ones with the user's agreement (the sweep's step 5: asking to hand
+   over is not agreement to archive), and ask the ones missing a stub to write it, logged as
+   logged when sent, like the sweep's. Each child that isn't ready falls in one of two groups:
+   - **It still has work** (a PR open, a pushed or unpushed branch with no PR, a queued item it
+     carries on to, an unstarted card, or still running): it is re-homed in step 6.
+   - **Only bookkeeping is left** (its stub, a deploy of a merged PR): it stays where it is, is
+     sent, with the stub request if it needs one, "Your coordinator is now `<successor id>`: send
+     your reports there.", and the successor's sweep archives it once it
+     is ready (successor step 4). Its stream's Next, unless already started, goes in the Queue
+     for the successor (After `none`); this session starts nothing new.
+6. **Re-home children with work.** The tools can't move a session under another one
+   (`detach_session` only moves a session to top level; "Nest under" is the user's sidebar
+   action), so the **work** moves: the successor starts a continuation of each, which nests under
+   it. Send each such child, with `SendMessage`: "Your coordinator is now `<successor id>`. Finish
+   the step you are on (up to its next commit; a test still running is
+   waited for, and a failure is not fixed: commit what you have and write the failure in the
+   note), then push your branch. Don't open a new PR, though the global rule says to after a
+   push: the continuation takes over your branch and any PR you have open. Write or update your journal stub with what you hand off
+   (each PR, branch and queued item) and to whom (`<successor id>`), and record any merge in it.
+   Write a hand-over note in the shared notes folder as `<stream>-handover-<YYYY-MM-DD-HHMM>.md` (the
+   stream name in lower case, spaces as hyphens),
+   message `<successor id>` with its path, and stop." (`SendMessage` and `send_message` reach a
+   session the same way.) Log a `handed-off` line for each such child,
+   and this session's own line (step 4), with `housekeeping.py audit`: one record, `run`
+   `handover-<YYYY-MM-DD-HHMM>-<slug>`, `source` `handover`, `agreement` the owner's hand-over request
+   (or their agreement to a config-check hand-over) quoted and dated, holding these lines and the `kept` lines of step 5 (with no child left holding work, the record
+   still holds this session's own line) (its stub requests were logged when
+   sent, and any archive in step 5 has its own records, as Step 1.7 says). Each `handed-off` line has `successor` the successor's id
+   and `items` each PR's full URL, branch (`branch: <name>`) and queued item (`queue: <title>`)
+   it hands off (`/housekeeping` Step 1.7). That line, the child's stub line and the successor
+   taking the PR over let the child be archived before the PR merges (archive criterion 1). Set
+   the stream's Session cell to `<old name> (<id>), handing over to the successor` and its State
+   to `queued`, and add a Queue
+   row for its continuation: brief `the hand-over note from <id>` (the successor writes the full
+   brief, Step 5's lines included, from the note before starting it), After `hand-over note from
+   <id>`. The successor starts it when the note arrives (Step 5); a note that arrives in an event
+   turn stays queued until the user's next message (Step 6), and the successor's reports list it. Children answer the successor, not this session, so don't wait for them: a
+   child that doesn't answer stays listed in the note under step 2, and the successor asks it
+   again.
+7. **Journal.** Update this session's stub with the hand-over: the successor's id, the reason
+   (the user's words, or the config change), what was archived, and what was re-homed and what
+   stays. Commit and push it as the global workflow says. Then message the successor: "Hand-over
+   done; the file is yours."
+8. **Report and go quiet.** One message to the user: the successor as
+   `[<Slug> workstream coordinator](#<successor id>)` (the full `local_…` id); **"Send any message to the successor to
+   release its queued starts"** (a session started by another session can't start sessions until
+   the user writes to it); then "Archived: …", "Handing over: …" and "Stays: …" lines, each "none" when empty. Afterwards
+   this session only passes any report that reaches it on to the successor, with
+   `SendMessage`, and starts nothing.
+
+**The successor's first steps**, in the turn the old manager's "Hand-over done" message begins
+(until then it only reads; the file then already holds the continuation rows):
+
+1. Read the file, the brief files its rows name and the hand-over note. Write the `Config` line with the
+   canonical checkout's `HEAD` (the commit this session loaded) and today's date as `checked`.
+2. Restart each background watch from the note in this session (`run_in_background`).
+3. For each continuation row whose hand-over note has arrived, write its full brief from the note
+   (Step 5's lines included; read the issue first). Then try every queued start whose After
+   condition holds (Step 6.3). The app refuses starts in this turn, because another
+   session's prompt began it, so expect the "Queued to start at your next message" line. The user's
+   first message to this session releases them.
+4. From now on, each sweep also checks the previous manager's descendants, leaving out this
+   session's own tree, and the previous manager itself (the sweep's step 4 gives the commands). Once
+   every descendant of the previous manager is ready, offer the previous manager itself for
+   archiving in the same multi-select, if its own check is ready too. When it is archived, mark its id `(archived)` on the `Previous manager:` line:
+   the nightly sweep still traces standing requests through it, but no longer checks its tree.
+5. Report in the Step 4 shape.

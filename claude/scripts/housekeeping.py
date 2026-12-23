@@ -6,9 +6,13 @@ sort the folders under ~/Git into keep or delete; delete only paths the user pic
 checking each one again.
 
 Usage:
-  py -3 housekeeping.py sessions --list-file <list_sessions.json> [--all | --descendants-of ID] [--journal PATH]
+  py -3 housekeeping.py sessions --list-file <list_sessions.json>
+        [--all | --descendants-of ID [--exclude-subtree ID ...] | --session ID ...] [--journal PATH]
+        [--log ~/.claude/workstreams/archive-audit.jsonl]
   py -3 housekeeping.py folders --list-file <list_sessions.json> [--root C:/Users/brown/Git] [--sizes]
   py -3 housekeeping.py delete --list-file <list_sessions.json> [--root <dir>] PATH [PATH ...]
+  py -3 housekeeping.py audit --record-file <run.json> [--log ~/.claude/workstreams/archive-audit.jsonl]
+  py -3 housekeeping.py audit-history --session ID [--session ID ...] [--log ...]
 
 `sessions` reads a saved list_sessions result (include_archived false). The six archive criteria
 are in the global CLAUDE.md (Session Summaries & Tile Tracking). This script checks what it can:
@@ -18,6 +22,12 @@ already fails. `met` is true only for a check that ran and passed; anything it c
 including criteria 2 (deployed), 3 (follow-ups filed), 4 (cards started) and each child's own
 transcript criteria, comes back as null "needs-transcript" for the skill to settle. Criterion 5
 cannot tell which session wrote the stub; the skill confirms that from the transcript.
+An open PR the session handed to a named successor leaves criterion 1 null, not false, when the
+audit log has a handed-off line naming it and a stub line naming it was added after that; the skill
+then confirms the successor holds it. `unpushed` is a blocker, not a criterion: archiving deletes
+a clean worktree, so it fails while the session's worktree has a commit that no remote and no
+merged PR holds, on its HEAD or any branch it acted on. It fetches each clone first (within a
+shared time budget) and fails, "could not confirm", when it cannot fetch or read the branches.
 
 `folders` prints one row per entry of --root. `offer` is true only for an entry that can be deleted
 without losing work: an empty folder, a stray .log file, a copy of a repo with no .git, a clean
@@ -29,19 +39,31 @@ read, and anything an open session is using are never offered.
 `delete` classifies each path again and refuses any that is not offered. A registered worktree is
 removed with `git worktree remove`; everything else with shutil.rmtree.
 
+`audit` appends one JSON line per session to the archive audit log (dev-env#1735), from a run's
+record; the record format is defined once, in the /housekeeping skill's Step 1.7. It writes a
+record's lines in one call under a lock file, and renames the log with a timestamp once it passes
+5 MB. It never refuses to log an archive that lacks an agreement or a confirmed criterion: it
+writes it with a warning. `all_met` is null on a line that carries no criteria (a result line).
+`audit-history` prints, for each session (one JSON line each), how many lines of each action the log holds and the last
+time, e.g. how often a stub was already requested. To trace a session: grep its id in the log;
+`unarchive_session` restores an archived one.
+
 Output is JSON on stdout. Exit 0 on success, 1 when delete refused or failed for any path, 2 on bad
 input.
 """
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -64,12 +86,37 @@ COPY_MATCH_RATIO = 0.6
 REBUILDABLE = {"node_modules", ".git", ".turbo", "dist", ".next", "coverage", "__pycache__"}
 
 
-def run(args: list[str], cwd: str | None = None, timeout: float | None = 120) -> subprocess.CompletedProcess:
-    """A timeout comes back as exit code 124, so every caller treats it as a failed read."""
+def run(args: list[str], cwd: str | None = None, timeout: float | None = 120,
+        env: dict | None = None, input_text: str | None = None) -> subprocess.CompletedProcess:
+    """A timeout comes back as exit code 124, so every caller treats it as a failed read.
+
+    On a timeout the whole process tree is killed: `git fetch` starts helpers (git-remote-https,
+    a credential manager, ssh) that hold the output pipes open, and killing git alone would leave
+    the wait for those pipes unbounded. stdin is closed, so nothing can wait on a prompt.
+    """
+    proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL if input_text is None else subprocess.PIPE,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, env=env, start_new_session=os.name != "nt")
     try:
-        return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        out, err = proc.communicate(input=input_text, timeout=timeout)
     except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        try:
+            proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
         return subprocess.CompletedProcess(args, 124, "", f"timed out after {timeout} s")
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            proc.kill()
 
 
 def git(path: str | Path, *args: str) -> subprocess.CompletedProcess:
@@ -123,7 +170,8 @@ def fetch_prs(slug: str, branch: str | None, pr_number: int | None) -> list[dict
     if pr_number and pr_number not in prs:
         prs[pr_number] = gh_json(f"repos/{slug}/pulls/{pr_number}")
     return [
-        {"number": n, "state": p.get("state"), "merged_at": p.get("merged_at"), "url": p.get("html_url")}
+        {"number": n, "state": p.get("state"), "merged_at": p.get("merged_at"), "url": p.get("html_url"),
+         "head_sha": (p.get("head") or {}).get("sha")}
         for n, p in sorted(prs.items())
     ]
 
@@ -171,7 +219,10 @@ def journal_stubs_after(journal: str | Path, project: str, pr: int, merged_epoch
     can't be told from here; the skill confirms that.
     """
     since = merged_epoch - 60
-    mentions = re.compile(rf"(?:#|/pull/){pr}(?!\d)")
+    # A bare "#N" (the project's own PR in its own journal folder), "<project>#N" or the PR's URL;
+    # "other-repo#N" and another repo's URL don't count.
+    mentions = re.compile(rf"(?:(?<![\w.-])#|(?<![\w.-]){re.escape(project)}#|/{re.escape(project)}/pull/){pr}(?!\d)",
+                          re.IGNORECASE)
     found: list[str] = []
     for epoch, path, text in journal_added_lines(journal, project, since):
         if epoch >= since and path not in found and mentions.search(text):
@@ -179,8 +230,207 @@ def journal_stubs_after(journal: str | Path, project: str, pr: int, merged_epoch
     return found
 
 
+def audit_log_entries(log: str | Path) -> list[dict]:
+    """Every JSON object line of the audit log, the rotated files first (oldest name first)."""
+    path = Path(log)
+    files = sorted(path.parent.glob(f"{path.stem}-*{path.suffix}")) if path.parent.is_dir() else []
+    entries = []
+    for f in files + ([path] if path.exists() else []):
+        # errors="replace": one bad byte in a rotated file, which never changes again, must not
+        # stop every later run; the damaged line then fails to parse and is skipped.
+        for raw in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(line, dict):
+                entries.append(line)
+    return entries
+
+
+def load_handoffs(log: str | Path) -> dict[str, list[dict]]:
+    """The audit log's handed-off lines, keyed by the session that handed the work off.
+
+    A line without a parseable `ts` or a list of string `items` is skipped with a warning: one bad
+    line in a log several writers append to must not stop every session check.
+    """
+    out: dict[str, list[dict]] = {}
+    for line in audit_log_entries(log):
+        if line.get("action") != "handed-off":
+            continue
+        items = line.get("items")
+        try:
+            iso_epoch(line["ts"])
+            ok = bool(line.get("successor")) and isinstance(items, list) and all(isinstance(i, str) for i in items)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            ok = False
+        if not ok:
+            print(f"housekeeping: skipped a malformed handed-off line: {json.dumps(line)[:200]}", file=sys.stderr)
+            continue
+        out.setdefault(line.get("sessionId"), []).append(line)
+    return out
+
+
+def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
+    """What archiving this session's worktree would lose: [] when nothing, a reason string when it
+    could not be confirmed (a git or PR lookup failure, or a failed fetch).
+
+    Checks HEAD and, in a worktree, every branch the worktree acted on while it was checked out
+    (its own HEAD reflog: a commit, reset, merge or rebase, not a checkout passing through), since
+    `refs/heads` is shared with every other worktree. A main checkout checks only its current
+    branch. Remote-tracking refs are fetched and pruned first, so a deleted remote branch doesn't
+    count as a remote copy. A branch is safe when no commit on it is
+    missing from every remote, or when a merged PR's head contains its tip (a squash merge leaves
+    the branch's own commits on no remote).
+    """
+    dirs = git(cwd, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    if dirs.returncode != 0:
+        here = Path(cwd).resolve()
+        if not any((d / ".git").exists() for d in (here, *here.parents)):
+            return []  # a plain folder: archiving deletes no worktree
+        # A .git that git can't read (a worktree whose registration was removed) still holds files.
+        return "could not read the worktree: " + first_line(dirs.stderr)
+    git_dir, common = (dirs.stdout.splitlines() + ["", ""])[:2]
+    failed = fetch_remotes(cwd, common)
+    if failed:
+        return "fetch failed: " + failed
+    current = git(cwd, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
+    names = {current} if current else set()
+    detached: list[str] = []  # commits made with no branch checked out, which only the reflog keeps
+    visited: set[str] = set()  # every branch the worktree had checked out, for merged-PR lookups
+    if norm(git_dir) != norm(common):
+        log = git(cwd, "reflog", "show", "--format=%H %gs", "HEAD")
+        entries = [line.partition(" ")[::2] for line in reversed(log.stdout.splitlines())] if log.returncode == 0 else []
+        moves = [re.match(r"checkout: moving from (\S+) to (\S+)$", subject) for _, subject in entries]
+        first = next((m for m in moves if m), None)
+        # A stretch between two checkouts was on a detached HEAD when the move that leaves it starts
+        # from a full commit id: git writes the name typed when entering ("main", "origin/main",
+        # "v1"), but always the id when leaving a detached HEAD. The last stretch is detached when
+        # HEAD is now.
+        on, stretch = (first.group(1) if first else current), []
+        for (sha, _), m in zip(entries + [("", "")], moves + ["end"]):
+            if m is None:
+                stretch.append(sha)
+                continue
+            was_detached = (not current) if m == "end" else bool(re.fullmatch(r"[0-9a-f]{40}", m.group(1)))
+            if was_detached:
+                detached += stretch
+            elif on:
+                visited.add(on)
+                if stretch:
+                    names.add(on)
+            if m != "end":
+                on, stretch = m.group(2), []
+    lost = []
+    for ref in ["HEAD"] + sorted(f"refs/heads/{n}" for n in names):
+        if ref == "HEAD" and current:
+            continue  # HEAD is on a branch, which the loop checks by name
+        tip = git(cwd, "rev-parse", "--verify", "-q", ref + "^{commit}")
+        if tip.returncode != 0:
+            continue  # a branch since deleted, or a commit id from a detached checkout
+        count = git(cwd, "rev-list", "--count", ref, "--not", "--remotes")
+        if count.returncode != 0:
+            return f"could not count {ref}'s commits: " + first_line(count.stderr)
+        if int(count.stdout.strip() or 0) == 0:
+            continue
+        branch = ref.removeprefix("refs/heads/")
+        if ref != "HEAD" and slug:
+            try:
+                merged = [p["head_sha"] for p in prs_for(slug, branch, None) if p.get("merged_at") and p.get("head_sha")]
+            except RuntimeError as exc:
+                return f"could not look up {branch}'s PRs: {exc}"
+            sha = tip.stdout.strip()
+            if any(h == sha or git(cwd, "merge-base", "--is-ancestor", sha, h).returncode == 0 for h in merged):
+                continue
+        lost.append(f"{branch}: {count.stdout.strip()} commit(s) on no remote")
+    if detached:
+        # --stdin: a long-lived worktree's reflog can hold more ids than a Windows command line.
+        stdin = "\n".join(dict.fromkeys(detached)) + "\n--not\n--branches\n--remotes\n"
+        left = run(["git", "-C", cwd, "rev-list", "--stdin"], input_text=stdin)
+        if left.returncode != 0:
+            return "could not list the detached commits: " + first_line(left.stderr)
+        orphans = left.stdout.split()
+        if orphans and slug:
+            # Commits carried onto a branch that was then squash-merged and deleted are in that PR.
+            heads = []
+            for b in sorted(visited):
+                try:
+                    heads += [p["head_sha"] for p in prs_for(slug, b, None) if p.get("merged_at") and p.get("head_sha")]
+                except RuntimeError as exc:
+                    return f"could not look up {b}'s PRs: {exc}"
+            orphans = [c for c in orphans
+                       if not any(git(cwd, "merge-base", "--is-ancestor", c, h).returncode == 0 for h in heads)]
+        if orphans:
+            lost.append(f"detached HEAD: {len(orphans)} commit(s) on no branch or remote")
+    return lost
+
+
+def first_line(text: str) -> str:
+    return (text.strip().splitlines() or ["no detail"])[0][:200]
+
+
+# Fetch results by clone: "" for a good fetch, else why it failed. One run fetches each clone once.
+_FETCHED: dict[str, str] = {}
+# A clone fetched successfully this recently, by any run, is not fetched again: the nightly routine
+# runs the script once per manager, and every run would otherwise fetch every clone.
+FETCH_CACHE = Path.home() / ".claude" / "scratch" / "housekeeping-fetch-times.json"
+FETCH_FRESH_SECONDS = 600
+# All fetches in one run share this budget, so a run stays under the Bash tool's 120 s default
+# even when several clones are slow. A clone left unfetched is "could not confirm", never passed.
+FETCH_BUDGET_SECONDS = 75
+_FETCH_SPENT = [0.0]
+
+
+def _fetch_times() -> dict:
+    try:
+        data = json.loads(FETCH_CACHE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def fetch_remotes(cwd: str, common_dir: str) -> str:
+    """Fetch and prune every remote once per clone, never prompting: "" on success, else why not.
+
+    `--no-write-fetch-head` keeps this read-only check off the shared FETCH_HEAD of a canonical
+    checkout. SSH runs in batch mode and HTTP gives up on a stalled transfer, and the whole tree is
+    killed at the timeout (see run).
+    """
+    key = norm(common_dir)
+    if key in _FETCHED:
+        return _FETCHED[key]
+    if not git(cwd, "remote").stdout.strip():
+        _FETCHED[key] = ""
+        return ""
+    times = _fetch_times()
+    if isinstance(times.get(key), (int, float)) and time.time() - times[key] < FETCH_FRESH_SECONDS:
+        _FETCHED[key] = ""
+        return ""
+    left = FETCH_BUDGET_SECONDS - _FETCH_SPENT[0]
+    if left < 5:
+        _FETCHED[key] = f"this run's {FETCH_BUDGET_SECONDS} s fetch budget was spent on other clones"
+        return _FETCHED[key]
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never",
+               GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15")
+    start = time.monotonic()
+    done = run(["git", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20", "-C", cwd, "fetch",
+                "--all", "--prune", "--quiet", "--no-write-fetch-head"], timeout=min(60, left), env=env)
+    _FETCH_SPENT[0] += time.monotonic() - start
+    _FETCHED[key] = "" if done.returncode == 0 else first_line(done.stderr)
+    if done.returncode == 0:
+        times = dict(_fetch_times(), **{key: time.time()})
+        try:
+            FETCH_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = FETCH_CACHE.with_name(f"{FETCH_CACHE.name}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(times), encoding="utf-8")
+            os.replace(tmp, FETCH_CACHE)
+        except OSError:
+            pass  # the cache only saves time
+    return _FETCHED[key]
+
+
 def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, prs_for, journal_stubs,
-                   _seen: set | None = None, _memo: dict | None = None) -> dict:
+                   handoffs: dict | None = None, _seen: set | None = None, _memo: dict | None = None) -> dict:
     """Mechanical archive check for one session. prs_for/journal_stubs are injectable for tests.
 
     `met` is True only for a check that ran and passed; anything the script could not check is
@@ -211,12 +461,31 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
             crit["1_prs_merged"] = {"met": False, "why": f"could not read PRs: {exc}"}
     if "1_prs_merged" not in crit:
         open_prs = [p for p in prs if p["state"] == "open"]
-        if open_prs:
-            crit["1_prs_merged"] = {"met": False, "why": "open: " + ", ".join(f"#{p['number']}" for p in open_prs)}
+        # An open PR handed to a named successor counts when the audit log and a later stub line
+        # both name it; whether the successor holds it is a transcript check (dev-env#1735).
+        held, still_open = [], []
+        for p in open_prs:
+            pr_re = re.compile(rf"/{re.escape(slug)}/pull/{p['number']}(?!\d)", re.IGNORECASE)
+            h = next((h for h in (handoffs or {}).get(s["sessionId"], [])
+                      if any(pr_re.search(str(i)) for i in h.get("items") or [])), None)
+            stubs = journal_stubs(journal, slug.split("/")[1], p["number"], iso_epoch(h["ts"])) if h else []
+            if h and stubs:
+                held.append(f"#{p['number']} to {h['successor']} ({h['ts']}; stubs {', '.join(stubs)})")
+            else:
+                still_open.append(f"#{p['number']}" + ("" if not h else " (handed off, but no stub line after it)"))
+        # A PR closed without merging may be abandoned work or a mistake: a person decides.
+        closed = ", ".join(f"#{p['number']}" for p in prs if p["state"] != "open" and not p["merged_at"])
+        closed_why = f"closed without merging: {closed}; confirm the work was dropped on purpose" if closed else ""
+        if still_open:
+            crit["1_prs_merged"] = {"met": False, "why": "open: " + ", ".join(still_open)}
+        elif held:
+            crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: confirm the successor holds "
+                                    + "; ".join(held) + (f"; and {closed_why}" if closed else ""),
+                                    "handed_off": held}
+        elif closed:
+            crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: " + closed_why}
         elif prs:
-            closed = [p for p in prs if not p["merged_at"]]
-            why = f"{len(prs) - len(closed)} merged" + (f", {len(closed)} closed unmerged" if closed else "")
-            crit["1_prs_merged"] = {"met": True, "why": why}
+            crit["1_prs_merged"] = {"met": True, "why": f"{len(prs)} merged"}
         else:
             crit["1_prs_merged"] = {"met": True, "why": "no PR from its branch"}
 
@@ -235,11 +504,20 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
             {"met": False, "why": "no stub after merge of " + ", ".join(f"#{n}" for n in missing)} if missing
             else {"met": True, "why": "confirm one is this session's: " + ", ".join(stubs), "stubs": stubs})
 
+    cwd = s.get("cwd") or ""
+    if not cwd or not Path(cwd).is_dir():
+        crit["unpushed"] = {"met": True, "why": "no folder to lose"}
+    else:
+        lost = unpushed_commits(cwd, slug, prs_for)
+        crit["unpushed"] = ({"met": False, "why": "could not confirm: " + lost} if isinstance(lost, str)
+                            else {"met": False, "why": "push or delete on purpose: " + "; ".join(lost)} if lost
+                            else {"met": True, "why": "every commit is on a remote or in a merged PR"})
+
     children = [c for c in by_parent.get(s["sessionId"], []) if c["sessionId"] not in seen]
     not_ready, to_check = [], []
     for c in children:
         sub = assess_session(c, by_parent, journal=journal, prs_for=prs_for, journal_stubs=journal_stubs,
-                             _seen=seen, _memo=memo)
+                             handoffs=handoffs, _seen=seen, _memo=memo)
         (not_ready if sub["verdict"] == "not-ready" else to_check).append(c["sessionId"])
     if not_ready:
         crit["6_children"] = {"met": False, "why": "not ready: " + "; ".join(not_ready), "children": not_ready}
@@ -264,22 +542,41 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
 def cmd_sessions(args) -> int:
     sessions = load_list(args.list_file)
     by_parent: dict[str, list[dict]] = {}
+    # --exclude-subtree drops a session and everything under it, e.g. the current manager's tree
+    # from a previous manager's descendants and children (dev-env#1735).
+    excluded = set(args.exclude_subtree or [])
     for s in sessions:
-        if s.get("startedBy"):
+        if s.get("startedBy") and s["sessionId"] not in excluded:
             by_parent.setdefault(s["startedBy"], []).append(s)
+    ids = {s["sessionId"] for s in sessions}
+    missing = [i for i in (args.session or []) + ([args.descendants_of] if args.descendants_of else []) if i not in ids]
+    if missing:
+        raise ValueError(f"not in the list file: {', '.join(missing)} (use the full list, not linked only)")
+    targets: list[dict] = [s for s in sessions if s["sessionId"] in set(args.session or [])]
     if args.descendants_of:
-        targets, queue = [], [args.descendants_of]
+        queue = [args.descendants_of]
         while queue:
             for c in by_parent.get(queue.pop(), []):
-                if c not in targets:
+                if c not in targets and c["sessionId"] not in excluded:
                     targets.append(c)
                     queue.append(c["sessionId"])
-    else:
+    if not args.session and not args.descendants_of:
         targets = sessions if args.all else [s for s in sessions if s.get("pinned")]
     journal = args.journal or resolve_journal_path()
     memo: dict = {}
-    out = [assess_session(s, by_parent, journal=journal, prs_for=fetch_prs, journal_stubs=journal_stubs_after,
-                          _memo=memo) for s in targets]
+    handoffs = load_handoffs(args.log)
+    by_branch = functools.lru_cache(maxsize=None)(lambda slug, branch: fetch_prs(slug, branch, None))
+    by_number = functools.lru_cache(maxsize=None)(lambda slug, n: fetch_prs(slug, None, n))
+
+    def prs_for(slug, branch, pr_number):
+        """fetch_prs, with the branch listing and each single-PR lookup cached apart, so criterion 1
+        and the unpushed check share the one branch listing."""
+        listed = by_branch(slug, branch) if branch else []
+        if pr_number and pr_number not in {p["number"] for p in listed}:
+            listed = sorted(listed + by_number(slug, pr_number), key=lambda p: p["number"])
+        return listed
+    out = [assess_session(s, by_parent, journal=journal, prs_for=prs_for, journal_stubs=journal_stubs_after,
+                          handoffs=handoffs, _memo=memo) for s in targets]
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0
@@ -565,6 +862,149 @@ def cmd_delete(args) -> int:
     return 1 if failed else 0
 
 
+# ------------------------------------------------------------------- audit
+
+AUDIT_LOG = Path.home() / ".claude" / "workstreams" / "archive-audit.jsonl"
+AUDIT_SOURCES = {"nightly", "sweep", "handover", "housekeeping"}
+AUDIT_ACTIONS = {"will-archive", "archived", "archive-refused", "kept", "stub-requested", "handed-off"}
+ARCHIVING = {"will-archive", "archived"}
+AUDIT_ROTATE_BYTES = 5 * 1024 * 1024  # above this the log is renamed with a timestamp and restarted
+ALL_CRITERIA = ("busy", "unpushed", "1_prs_merged", "2_deployed", "3_followups_filed", "4_cards_started",
+                "5_journaled", "6_children")
+
+
+def audit_lines(record: dict, now: str) -> list[dict]:
+    """One log line per session in a run's record. Raises ValueError on a malformed record.
+
+    It never refuses to log: an archive without every criterion met or without an agreement is
+    written with a warning, because the log exists to trace exactly such a mistake.
+    """
+    if not isinstance(record, dict):
+        raise ValueError("audit record must be a JSON object")
+    for key in ("run", "source", "actor"):
+        if not isinstance(record.get(key), str) or not record[key]:
+            raise ValueError(f"audit record needs a non-empty string {key!r}")
+    if not isinstance(record.get("sessions"), list):
+        raise ValueError("audit record needs a 'sessions' list (it may be empty)")
+    if record["source"] not in AUDIT_SOURCES:
+        raise ValueError(f"source must be one of {sorted(AUDIT_SOURCES)}")
+    agreement = record.get("agreement") or ""
+    lines = []
+    for s in record["sessions"]:
+        if (not isinstance(s, dict) or not isinstance(s.get("sessionId"), str) or not s["sessionId"]
+                or not isinstance(s.get("action"), str) or s["action"] not in AUDIT_ACTIONS):
+            raise ValueError(f"each session needs a sessionId and an action in {sorted(AUDIT_ACTIONS)}: {s!r}")
+        criteria = s.get("criteria") or {}
+        if not isinstance(criteria, dict) or not all(isinstance(v, dict) for v in criteria.values()):
+            raise ValueError(f"{s['sessionId']}: criteria must map each criterion to an object")
+        if not criteria and s["action"] in {"will-archive", "kept", "stub-requested"}:
+            raise ValueError(f"{s['sessionId']}: {s['action']} needs the criteria it was decided on")
+        items = s.get("items")
+        if s["action"] == "handed-off" and not (s.get("successor") and isinstance(items, list) and items
+                                                and all(isinstance(i, str) and i for i in items)):
+            raise ValueError(f"{s['sessionId']}: handed-off needs a successor and a non-empty items list")
+        # null, not false, when a line carries no criteria (a result line): nothing was checked here.
+        all_met = all((criteria.get(k) or {}).get("met") is True for k in ALL_CRITERIA) if criteria else None
+        warnings = []
+        if s["action"] in ARCHIVING and all_met is False:
+            warnings.append("archived without every criterion confirmed met")
+        if s["action"] in ARCHIVING and not agreement:
+            warnings.append("archived without a recorded agreement")
+        lines.append({"ts": now, "run": record["run"], "source": record["source"], "actor": record["actor"],
+                      "agreement": agreement, "sessionId": s["sessionId"], "title": s.get("title"),
+                      "action": s["action"], "all_met": all_met, "criteria": criteria,
+                      "detail": s.get("detail"), "warnings": warnings,
+                      **({"successor": s["successor"], "items": items} if s["action"] == "handed-off" else {})})
+    return lines
+
+
+class _audit_lock:
+    """An operating-system lock on a file beside the log; waits up to WAIT seconds.
+
+    The system releases it when the holder's handle closes, even if the writer dies, so no stale
+    lock is ever taken over and two writers never both hold it.
+    """
+    WAIT = 30
+
+    def __init__(self, log: Path):
+        self.path = log.with_name(log.name + ".lock")
+
+    def _try(self) -> bool:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.fh.seek(0)
+                msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def __enter__(self):
+        self.fh = open(self.path, "a+b")
+        deadline = time.monotonic() + self.WAIT
+        while not self._try():
+            if time.monotonic() > deadline:
+                self.fh.close()
+                raise OSError(f"audit log is locked: {self.path}")
+            time.sleep(0.2)
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.fh.seek(0)
+                msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
+        finally:
+            self.fh.close()
+
+
+def cmd_audit_history(args) -> int:
+    """For each --session, how many lines of each action the log holds and when the last was: one
+    JSON line per session, from one read of the log."""
+    out: dict[str, dict[str, dict]] = {sid: {} for sid in args.session}
+    for line in audit_log_entries(args.log):
+        if line.get("sessionId") in out:
+            entry = out[line["sessionId"]].setdefault(str(line.get("action")), {"count": 0, "last": None})
+            entry["count"] += 1
+            entry["last"] = max(entry["last"] or "", str(line.get("ts") or "")) or None
+            if line.get("action") == "handed-off" and line.get("successor"):
+                entry.setdefault("successors", [])
+                if line["successor"] not in entry["successors"]:
+                    entry["successors"].append(line["successor"])
+    for sid, actions in out.items():
+        print(json.dumps({"session": sid, "actions": actions}))
+    return 0
+
+
+def cmd_audit(args) -> int:
+    record = json.loads(Path(args.record_file).read_text(encoding="utf-8"))
+    lines = audit_lines(record, datetime.now().astimezone().isoformat(timespec="seconds"))
+    log = Path(args.log)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if lines:
+        # The routine, /housekeeping and /workstreams can write at once: hold a lock file and write
+        # the whole record in one call, so no two records interleave.
+        with _audit_lock(log):
+            if log.exists() and log.stat().st_size > AUDIT_ROTATE_BYTES:
+                try:
+                    log.rename(log.with_name(f"{log.stem}-{datetime.now():%Y%m%d-%H%M%S}{log.suffix}"))
+                except OSError as exc:  # another process has it open (Windows): rotate next time
+                    print(f"housekeeping audit: could not rotate {log}: {exc}; appending", file=sys.stderr)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+    for line in lines:
+        for w in line["warnings"]:
+            print(f"housekeeping audit: {line['sessionId']}: {w}", file=sys.stderr)
+    json.dump({"log": str(log), "written": len(lines),
+               "warnings": sum(len(x["warnings"]) for x in lines)}, sys.stdout)
+    print()
+    return 0
+
+
 def load_list(path: str) -> list[dict]:
     return parse_list(Path(path).read_text(encoding="utf-8"))
 
@@ -588,6 +1028,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--all", action="store_true", help="every session, not only pinned ones")
     s.add_argument("--journal")
     s.add_argument("--descendants-of", help="check every descendant of this session id instead")
+    s.add_argument("--session", action="append", help="check only this session id (repeatable)")
+    s.add_argument("--exclude-subtree", action="append",
+                   help="leave out this session and its descendants, from the targets and from every "
+                        "session's children (repeatable)")
+    s.add_argument("--log", default=str(AUDIT_LOG), help="audit log read for handed-off PRs")
     # folders and delete need the session list: a folder an open session uses is never offered.
     f = sub.add_parser("folders")
     f.add_argument("--root", default=str(Path.home() / "Git"))
@@ -597,9 +1042,16 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--root", default=str(Path.home() / "Git"))
     d.add_argument("--list-file", required=True)
     d.add_argument("paths", nargs="+")
+    a = sub.add_parser("audit")
+    a.add_argument("--record-file", required=True)
+    a.add_argument("--log", default=str(AUDIT_LOG))
+    h = sub.add_parser("audit-history")
+    h.add_argument("--session", required=True, action="append", help="repeatable")
+    h.add_argument("--log", default=str(AUDIT_LOG))
     args = ap.parse_args(argv)
     try:
-        return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete}[args.cmd](args)
+        return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete,
+                "audit": cmd_audit, "audit-history": cmd_audit_history}[args.cmd](args)
     except (OSError, ValueError) as exc:
         print(f"housekeeping: {exc}", file=sys.stderr)
         return 2

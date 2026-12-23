@@ -95,3 +95,162 @@ for coordinated sessions only; a session nobody coordinates still hands off with
 
 **Consequences.** The coordinator's Queue gains hand-overs as a source of items. Whether children
 follow it is checked against a transcript, not a hook: no gate is introduced.
+
+## Amendment 2 (2026-12-23): a manager hands over to a successor through `/workstreams handover`
+
+**Closes:** [dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)
+
+On 2026-12-23 the lifting-logbook manager handed the role to a new session by hand. It wrote the
+workstream and briefs files, started the successor and detached and pinned it, archive-checked 22
+children, chased missing stubs, and sent loose follow-ups in several messages. Every successor
+hand-over improvised that sequence. The owner set the rule "nest the unarchivable child sessions
+under the new session when creating a successor" and asked for the procedure as a skill, designed
+and approved before it was built. The design and the owner's three decisions are on the issue.
+
+Three platform facts shaped it. (1) No session tool re-nests a session: `detach_session` only moves
+a session the caller started to top level, and "Nest under" is a sidebar action only the user can
+take. (2) A child's turn-end notes go to the session that started it. (3) A successor started by
+another session can't start sessions in its first turn; the user's first message to it releases
+them.
+
+**Decision.** A new `handover` mode, Step 7 of the skill:
+
+1. **Trigger:** only when the owner asks, or when the config check finds a commit on dev-env's
+   `origin/main` since the manager's recorded `Config` sha that touches the skill, `/housekeeping`,
+   the global `CLAUDE.md` or this ADR. A running session keeps the rules it loaded, so such a
+   merge is otherwise invisible to it. This is the owner's choice over a context threshold.
+2. **Carry-over:** the old manager freezes the file and briefs, copies open questions verbatim,
+   files every loose follow-up as an issue with a row, and writes a hand-over note for what has no
+   column (scheduled tasks, background watches, children mid-task). It starts the successor, then
+   detaches and pins it, rewrites ids, and points any scheduled task that names it at the
+   successor.
+3. **Unarchivable children are re-homed by continuation**, the owner's choice. A child that still
+   has work finishes its current step, pushes, writes a hand-over note and stops. The successor
+   starts its continuation, which nests under the successor by construction. A child with only
+   bookkeeping left stays put, and the successor's sweep over `--descendants-of <Previous manager>`
+   archives it later, then the old manager itself.
+4. **Journal and report:** the old manager records the hand-over in its own stub. It tells the
+   owner to send the successor any message, which releases its queued starts, and then only
+   forwards stray reports.
+5. **Daily archive sweep**, added to the issue by the owner mid-design. A new routine,
+   `workstreams-archive-sweep`, runs at 04:15 local (the owner's 4 am, clear of
+   `prune-stale-worktrees` at 04:00) on every machine, because workstream files and
+   sessions are machine-local. The owner decided three points:
+   - **Scope:** each manager's descendants, and its previous manager's.
+   - **Agreement:** a standing request in the workstream file, quoted and dated in the owner's own
+     words and naming the owner's message it came from. The run traces that message with
+     `list_events` before it relies on the line, because a model writes the file. Without one, or
+     when the trace fails, the sweep only checks, asks for stubs and reports.
+   - **Report:** a sweep file plus a message to the manager, which shows the result in its next
+     status report.
+
+   An unattended run archives only a session whose every criterion is confirmed, and never one
+   that is pinned, busy, or the current manager. It asks sessions missing a post-merge stub to
+   write it (at most three times), and archives them on a later run. It runs in auto mode, not
+   bypass: both let `archive_session` through without an approval nobody is there to give, but
+   auto keeps the safety classifier on a run that reads text other sessions wrote.
+6. **Archive audit log**, the owner's further ask so a mistake can be traced back. Every path that
+   archives (the routine, `/workstreams` sweep and handover, `/housekeeping`) logs through
+   `housekeeping.py audit` to `~/.claude/workstreams/archive-audit.jsonl`: one line per session,
+   with its criteria and evidence, the agreement, the action and the result. A `will-archive` line
+   is written before any archive call, and the result line after it. An archive without an
+   agreement or a confirmed criterion is logged with a warning, never refused: the log is a
+   record, not a gate. `unarchive_session` undoes an archive found there.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Detach each child and ask the owner to "Nest under" the successor | One manual drag per child at every hand-over, the intervention a coordinator exists to remove; and it is unverified whether a user's nesting re-routes turn-end notes |
+| 2 | Detach and re-point only | No nesting at all, against the owner's rule, and the sidebar loses the family |
+| 3 | A separate `/successor` skill | It would duplicate or point into the file, briefs, sweep and queue this skill already owns |
+| 4 | Hand over on a context threshold (about 350k tokens) | The owner chose to keep timing in their hands, plus the config-change trigger |
+| 5 | Sweep every open session, or only pinned ones | All sessions needs an agreement covering sessions no manager owns; pinned-only misses managers' children |
+| 6 | One global archive approval in `claude/CLAUDE.md`, or no unattended archiving | The first is broader than any request the owner made; the second keeps a manual step every day |
+| 7 | The audit log refuses an archive lacking an agreement or a confirmed criterion | An uncalibrated check may report but not block; refusing to log would lose the very record a mistake needs |
+| 8 | Save the routine in bypass mode | It gives an unattended run that reads other sessions' text unscreened shell and file tools; auto mode lets `archive_session` through too |
+
+**Consequences.** Each hand-over costs one extra session per child that still has work
+(subscription tokens to read a note). The old children's rows stay under the old manager until
+their PRs merge. The config check costs one non-interactive `git fetch` a day, and a `claude/CLAUDE.md` commit
+triggers a hand-over only when it changes the coordinating, archive or journal rules. When the app
+gains a way to re-parent a session, step 3 can move the child itself instead. Whether managers
+follow the step is checked against a transcript, not a hook: no gate is introduced.
+
+## Amendment 3 (2026-12-23): handed-off work, unpushed commits, and stubs at a hand-over
+
+**Context.** Under archive criterion 1, a session whose open PR a successor took over waited for
+that PR to merge, days after its own work ended: lifting-logbook's macrocycle slot part 2 and its
+PR #2795. Separately, archiving deletes a clean worktree, and a branch committed but never pushed
+looks clean; the retroactive macrocycle session's #2790 branch existed only in its worktree until
+2026-12-23. The owner asked for both to be handled, and for a hand-over to make each handed-over
+session journal what it handed off
+([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735#issuecomment-7982034162); the
+owner's decisions, [comment](https://github.com/brownm09/dev-env/issues/1735#issuecomment-7982512803)).
+
+**Decision.**
+
+1. **A PR held by a named successor meets criterion 1** when all three hold: the successor holds
+   it (a commit on its branch after the hand-over, or its transcript naming it); a `handed-off`
+   line in the archive audit log names the PR and the successor; and the old session's own stub
+   gained a line naming the PR after the hand-over. `housekeeping.py sessions` checks the last two
+   and leaves criterion 1 `null` for the transcript to settle the first. The global `CLAUDE.md`
+   criterion says so.
+2. **Commits on no remote block archiving.** `housekeeping.py sessions` reports an `unpushed`
+   blocker for the session's worktree: its HEAD and every branch it had checked out, read from
+   that worktree's HEAD reflog. A branch is safe when its commits are on a remote or a merged PR's
+   head contains its tip, since a squash merge leaves the branch's own commits on no remote. A
+   main checkout, which archiving never deletes, is not checked.
+3. **A hand-over makes each re-homed child write or update its stub** with what it hands off and
+   to whom, and the old manager logs a `handed-off` line for it.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep waiting for the successor's PR to merge | The cost the owner asked to remove |
+| 2 | Count the audit line and stub alone | Both are written by the same hand-over; the successor's own action is the independent signal |
+| 3 | Push unpushed branches automatically before archiving | An unattended push of branches nobody reviewed |
+| 4 | Check every local branch in the repo | Other sessions' branches would block this one |
+| 5 | Check only the worktree's current branch | A branch the session switched away from would be lost |
+
+**Consequences.** The `unpushed` check runs a few `git` commands per session and, for a branch
+with commits on no remote, one REST call for its PRs. A session with a scratch branch it never
+meant to keep is held until someone deletes the branch on purpose. The check is a blocker, not a
+gate over unknown inputs: it reports a fact about commits, calibrated by tests on a local-only
+commit, a pushed one, a squash-merged one and a branch left in the reflog.
+
+**Changes from the second review (2026-12-23,
+https://github.com/brownm09/dev-env/pull/1737#issuecomment-7983539199).**
+
+- *The config check no longer starts a hand-over.* A relevant dev-env change puts "Hand-over due"
+  in the status report, and the hand-over runs once the owner agrees. Starting the successor
+  with `initiation: "user_asked"` on a trigger the owner never typed would label it the owner's
+  request. Rejected: starting it as the session's own initiative (a successor nobody asked for,
+  holding the workstream file).
+- *A successor-held PR needs signals from two other sessions.* The successor or a continuation
+  must name the PR as its work, and the stub line must be the handing-off session's own. A
+  commit on the PR's branch no longer counts, because the child commits just before it hands off.
+  The script matches the PR's full URL, repo included.
+- *The `unpushed` check fetches and prunes first, and reads only branches the worktree acted on.*
+  A stale remote-tracking ref no longer passes for a remote copy, and a branch the worktree only
+  passed through (`refs/heads` is shared with every worktree) no longer blocks it. A main checkout
+  checks its current branch. A PR closed without merging is left to a person rather than met.
+- *More than one previous manager.* The file's `Previous manager:` line is a list, so a second
+  hand-over before the first old tree is archived doesn't drop it from every sweep.
+- *The audit log's lock is an operating-system lock,* released when its holder dies, so no stale
+  lock is ever taken over; readers include the rotated files.
+
+**Changes from the third review (2026-12-23).**
+
+- *A previous manager must be confirmed by its hand-over record.* The `Previous manager:` line is
+  written by sessions, so the nightly routine accepts an id only when its own `handed-off` audit
+  line names the next manager as successor, and traces a standing request only to the manager or
+  a confirmed previous manager. A stray id would otherwise put an unrelated tree under an
+  agreement the owner gave elsewhere. Rejected: trusting the file, which the first two reviews did.
+- *The fetch is bounded.* All fetches in one run share a 75-second budget, the process tree is
+  killed at a timeout, SSH runs in batch mode, `FETCH_HEAD` is left alone, and a clone fetched in
+  the last ten minutes is not fetched again. A clone left unfetched is "could not confirm", which
+  blocks the archive rather than passing it.
+- *Commits on a detached HEAD the worktree left count as unpushed,* and a folder that is not a git
+  repository has nothing to lose.
