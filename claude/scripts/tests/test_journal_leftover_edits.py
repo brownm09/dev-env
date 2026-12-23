@@ -15,6 +15,7 @@ Every git command runs for real against a throwaway bare origin and clone under 
 HOME, and the hook and script run as subprocesses, the way Claude Code and the compose
 wrapper run them. Time passing is simulated by moving the writer record's Stop time back.
 """
+import atexit
 import json
 import os
 import shutil
@@ -30,6 +31,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
 
 import _journal_leftover as jl  # noqa: E402
+from _throwaway_repo import _rmtree  # noqa: E402
 
 DAY = "2026-12-14"
 MANIFEST = f"sessions/lifting-logbook/{DAY}_145527.manifest.jsonl"
@@ -45,6 +47,41 @@ def git(repo, *args, check=True):
     return r.stdout.strip()
 
 
+_TEMPLATE = None
+
+
+def _template():
+    """The fixture's git state (origin and canonical clone, before the session writes),
+    built once per process. Each case copies it: under load every git launch waits seconds,
+    and building it per case took 13 launches (dev-env#1716)."""
+    global _TEMPLATE
+    if _TEMPLATE is None:
+        home = Path(tempfile.mkdtemp(prefix="leftover-template-"))
+        atexit.register(_rmtree, home)
+        origin = home / "origin.git"
+        repo = home / "Git" / "engineering-journal"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+        subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True,
+                       capture_output=True)
+        git(repo, "config", "user.email", "t@example.com")
+        git(repo, "config", "user.name", "t")
+        git(repo, "checkout", "-q", "-b", "main")
+        (repo / "README.md").write_text("journal\n", encoding="utf-8", newline="\n")
+        git(repo, "add", "README.md")
+        git(repo, "commit", "-q", "-m", "init")
+        git(repo, "push", "-q", "origin", "main")
+        git(repo, "checkout", "-q", "-b", f"draft/{DAY}")
+        for rel, text in ((MANIFEST, '{"stub": "a", "tokens": null}\n'), (STUB, "# stub\n")):
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text, encoding="utf-8", newline="\n")
+        git(repo, "add", MANIFEST, STUB)
+        git(repo, "commit", "-q", "-m", f"draft: {DAY} session 1")
+        git(repo, "push", "-q", "-u", "origin", f"draft/{DAY}")
+        git(repo, "fetch", "-q", "origin")
+        _TEMPLATE = home
+    return _TEMPLATE
+
+
 class Fixture:
     """A fake HOME holding a bare origin, the canonical clone at ~/Git/engineering-journal on
     draft/<DAY> with a committed manifest, and the writing session's transcript."""
@@ -54,23 +91,9 @@ class Fixture:
         self.origin = self.home / "origin.git"
         self.repo = self.home / "Git" / "engineering-journal"
         self.writers = self.home / ".claude" / "scratch" / "journal-writers"
-        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.origin)], check=True)
-        subprocess.run(["git", "clone", "-q", str(self.origin), str(self.repo)], check=True,
-                       capture_output=True)
-        git(self.repo, "config", "user.email", "t@example.com")
-        git(self.repo, "config", "user.name", "t")
-        git(self.repo, "checkout", "-q", "-b", "main")
-        self.write("README.md", "journal\n")
-        git(self.repo, "add", "README.md")
-        git(self.repo, "commit", "-q", "-m", "init")
-        git(self.repo, "push", "-q", "origin", "main")
-        git(self.repo, "checkout", "-q", "-b", f"draft/{DAY}")
-        self.write(MANIFEST, '{"stub": "a", "tokens": null}\n')
-        self.write(STUB, "# stub\n")
-        git(self.repo, "add", MANIFEST, STUB)
-        git(self.repo, "commit", "-q", "-m", f"draft: {DAY} session 1")
-        git(self.repo, "push", "-q", "-u", "origin", f"draft/{DAY}")
-        git(self.repo, "fetch", "-q", "origin")
+        shutil.copytree(_template(), self.home, dirs_exist_ok=True)
+        # The clone's origin URL is the template's absolute path; point it at this copy.
+        git(self.repo, "remote", "set-url", "origin", str(self.origin))
         self.transcript = self.home / ".claude" / "projects" / "C--proj" / f"{SID}.jsonl"
         self.transcript.parent.mkdir(parents=True)
         self.tool_ids = 0
@@ -143,7 +166,7 @@ class Fixture:
         return r.returncode == 0
 
     def cleanup(self):
-        shutil.rmtree(self.home, ignore_errors=True)
+        _rmtree(self.home)  # git's object files are read-only; plain rmtree left them behind
 
 
 class IncidentTests(unittest.TestCase):
