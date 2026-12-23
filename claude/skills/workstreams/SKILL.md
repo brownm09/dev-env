@@ -1,7 +1,7 @@
 ---
 name: workstreams
-description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Pauses and resumes streams on the user's word. Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | handover].
-argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | handover]"
+description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Pauses and resumes streams on the user's word, and drains a manager (finish what's running, start nothing, then hand over) on the user's word. Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover].
+argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover]"
 allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task
 ---
 
@@ -22,6 +22,7 @@ start is never a question.**
 | 5 | `handover` | Hands the manager role to a successor session (Step 7) |
 | 6 | `pause [<row>... \| all]` | Holds the named streams, or every stream, and tells their running children where to stop (Step 6, *Pause and resume*) |
 | 7 | `resume [<row>... \| all]` | Lifts the hold and starts every ready item of those streams at once (Step 6, *Pause and resume*) |
+| 8 | `drain` | Starts nothing new, lets each running child finish its current item through merge and post-merge, waits until no `/workstreams` change is in flight, then hands over (Step 6, *Drain*) |
 
 Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Manager` is this
 session, invoked or not, and Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
@@ -99,7 +100,9 @@ for `gh` calls. **Config** is the short sha of the dev-env commit this manager l
 and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
 (`git -C C:/Users/brown/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
 `· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
-at its next write, and the check skips that time. **Previous manager** lists every session that
+at its next write, and the check skips that time. **Draining**, a header line present only while
+the manager drains (Step 6, *Drain*), sits under `Config`: `Draining: <date> (owner message <event
+uuid>): "<their words>"`. **Previous manager** lists every session that
 held the role before this one, comma-separated and newest last, each marked `(archived)` once it
 is archived (Step 7), or `none`. Never shorten the list when rewriting the header. A file written in an older shape is rewritten into this one at its next write. **The nightly archive sweep** (the `workstreams-archive-sweep` routine, daily at 04:15) archives
 this manager's finished descendants only when a standing request asks for it **and names the
@@ -168,7 +171,9 @@ report, add its Log line and print "Archived overnight: …" and "Kept: …" (wi
 its report file) after the lists below. After a hand-over, the children still nested under the
 previous manager aren't in this session's linked list: read each row's session with `get_session`
 by the id in the file. A "Queued to start at your next message" line goes above the table. The refresh also runs Step 7's config check; if it finds a change, put
-"Hand-over due: <commit lines>" above the table, and hand over only once the user agrees.
+"Hand-over due: <commit lines>" above the table, and hand over only once the user agrees. While
+the file has a `Draining:` line, the refresh also runs the drain check (Step 6, *Drain*) and puts
+its line above the table.
 
 1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
    row numbers: `# | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
@@ -262,7 +267,8 @@ request, or a standing request in the file), call `start_session` with `initiati
 `model: "claude-opus-5-5"` and the brief Step 5 describes, in the file's `Folder` (work in another
 repo: see the paragraph after the sub-steps). The owner's standing permission (2026-12-23, dev-env#1739) means **every continuation and every
 queued row starts the moment it is ready**, in whatever turn that is, until the owner pauses it
-(*Pause and resume* below). A session can't always tell whether the app will allow a start, so
+(*Pause and resume* below) or drains the manager (*Drain* below: while the file has a `Draining:`
+line, nothing here or in the sweep starts, and no card is proposed, without the owner's override). A session can't always tell whether the app will allow a start, so
 always try the call; the refusal is the signal. The app refuses in these cases:
 
 | # | Case | Refusal reason to record | What releases it |
@@ -333,6 +339,60 @@ later runs unless paused too); a resume names rows, or `all` (every `held` strea
   ready item of those streams (sub-step 4's check), with the refusal rules above; reply with
   "Resumed: <rows>", then "Started: …" and any "Queued to start …" line.
 
+**Drain** (`/workstreams drain`, or the owner's own words: "finish what's running here, then hand
+over", "start nothing new"). The manager winds down: **start nothing, let each running child
+finish its current item, wait until no `/workstreams` change is in flight, then hand over (Step
+7).** The owner asked for it on 2026-12-23 (dev-env#1744).
+
+1. **Record it.** Write the header's `Draining:` line (Step 1) from a message the owner typed in
+   this session, quoting it with its event uuid as for a standing request, add a Log line, and
+   write the file. The drain outranks the standing requests to start work until it ends.
+2. **Start nothing.** While draining, the start check (sub-step 4), the sweep's step 2, a resume
+   and a child's hand-over note start no session and propose no card. A ready item goes to, or
+   stays in, the Queue with `draining` in its Queued cell; a stream whose child stopped keeps its
+   Next for the successor. A child that must stop mid-item (context full, a broken environment)
+   writes its hand-over note as its brief says; its continuation is queued with After `hand-over
+   note from <id>`, for the successor to start. **Only the owner's override starts work:** a
+   message the owner typed in this session that names what to start ("start row 3 anyway").
+   Start exactly that, log their words, and stay draining. A `resume` lifts a hold but starts
+   nothing without such an override. Ending the drain ("stop draining", "carry on as before")
+   removes the `Draining:` line, logs the words, and runs the start check at once.
+3. **Tell each running child**, meaning its session in `list_sessions` is `working`, it carries
+   on, or it waits on CI or the owner with its PR open, with one `SendMessage`: "The owner is
+   winding this manager down: <their words>. Finish the item you are on through merge and
+   post-merge (stub, board, issue verification), then send your report with your row line and
+   stop. Take nothing new from the queue, start no session and propose no card, even where your
+   brief says to carry on. If you must stop before the item is done, write your hand-over note
+   and message me its path, as your brief says." Drop `carries on` from its Session cell and log
+   each child told. A `held` stream's child stays held: its work goes to the successor. Its
+   owner's open decisions (a sign-off) stay under Waiting on you and are still asked: a drain
+   stops new work, not the owner's answers.
+4. **Check for in-flight `/workstreams` changes** at every status refresh, every child report and
+   the owner's every turn, never on a timer. A change is in flight while an open dev-env PR
+   touches `claude/skills/workstreams/`:
+   `gh pr list --repo brownm09/dev-env --state open --limit 100 --json number,title,updatedAt,files`,
+   keeping the PRs with a file path under that folder; or while a row of a dev-env workstream file
+   (`grep -l "brownm09/dev-env" C:/Users/brown/.claude/workstreams/*.md`, other than this one) is
+   `running`, `waiting on you` or `waiting on CI` on an issue with `/workstreams` in its title
+   (`gh issue list --repo brownm09/dev-env --state open --search "workstreams in:title" --json
+   number,title`). For each such PR that no session is at work on (no `working` session in
+   `list_sessions` has it as `prNumber`, and no running row in those files names it), ask the
+   owner once, through `AskUserQuestion`: "Wait for it" or "Hand over without it", with its URL
+   and last update; log the answer and leave out each one they let go. When `gh` or the read
+   fails, don't hand over: say so and check again next time.
+5. **Hand over** once every child told in sub-step 3 has reported its merge or its hand-over
+   note, and sub-step 4 finds nothing in flight. First confirm the canonical checkout has the
+   final skill: `GIT_TERMINAL_PROMPT=0 timeout 60 git -C C:/Users/brown/Git/dev-env -c
+   credential.interactive=never fetch -q origin main`, then
+   `git -C C:/Users/brown/Git/dev-env rev-parse HEAD origin/main` print the same sha
+   (`dev-env-sync.py` fast-forwards it at the owner's next prompt; until then, wait for that
+   prompt). Then run Step 7 with the drain request as its trigger and its agreement: no further
+   question. Every Queue row, `draining` ones included, goes to the successor as it is.
+
+While draining, the status report puts one line above the table: "Draining since <date>: starting
+nothing; hand-over waits on <each child still finishing, linked, and each in-flight PR's URL>",
+or "Draining: ready to hand over" once sub-step 5 can run.
+
 The global *Don't ask* rule sends every session here, not only managers. A session with no
 workstream file keeps its queue in the "Queued to start at your next message" line (repeat it in
 each later reply until the user's next turn) and starts those items at the user's next turn the
@@ -386,9 +446,10 @@ stayed nested under it ([dev-env#1735](https://github.com/brownm09/dev-env/issue
 Amendment 2). This step does the same every time, and **every unfinished child's work ends up
 nested under the successor.**
 
-**When.** Only these two triggers; never on a context threshold of its own:
+**When.** Only these three triggers; never on a context threshold of its own:
 
 - the user asks for a successor (or for `/workstreams handover`);
+- a drain is done (Step 6, *Drain*, sub-step 5): its request is the user's agreement;
 - **the config check finds a relevant change.** At the first status refresh (Step 4) or sweep of
   each day (when today is later than the `Config` line's `checked` date), run
   `GIT_TERMINAL_PROMPT=0 timeout 60 git -C C:/Users/brown/Git/dev-env -c credential.interactive=never fetch -q origin main`,
