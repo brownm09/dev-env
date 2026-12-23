@@ -31,6 +31,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
 
 import _journal_leftover as jl  # noqa: E402
+from _throwaway_repo import _rmtree  # noqa: E402
 
 DAY = "2026-12-14"
 MANIFEST = f"sessions/lifting-logbook/{DAY}_145527.manifest.jsonl"
@@ -56,7 +57,7 @@ def _template():
     global _TEMPLATE
     if _TEMPLATE is None:
         home = Path(tempfile.mkdtemp(prefix="leftover-template-"))
-        atexit.register(shutil.rmtree, home, ignore_errors=True)
+        atexit.register(_rmtree, home)
         origin = home / "origin.git"
         repo = home / "Git" / "engineering-journal"
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
@@ -165,7 +166,7 @@ class Fixture:
         return r.returncode == 0
 
     def cleanup(self):
-        shutil.rmtree(self.home, ignore_errors=True)
+        _rmtree(self.home)  # git's object files are read-only; plain rmtree left them behind
 
 
 class IncidentTests(unittest.TestCase):
