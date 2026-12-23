@@ -12,7 +12,7 @@ Usage:
   py -3 housekeeping.py folders --list-file <list_sessions.json> [--root C:/Users/brown/Git] [--sizes]
   py -3 housekeeping.py delete --list-file <list_sessions.json> [--root <dir>] PATH [PATH ...]
   py -3 housekeeping.py audit --record-file <run.json> [--log ~/.claude/workstreams/archive-audit.jsonl]
-  py -3 housekeeping.py audit-history --session ID [--log ...]
+  py -3 housekeeping.py audit-history --session ID [--session ID ...] [--log ...]
 
 `sessions` reads a saved list_sessions result (include_archived false). The six archive criteria
 are in the global CLAUDE.md (Session Summaries & Tile Tracking). This script checks what it can:
@@ -26,7 +26,8 @@ An open PR the session handed to a named successor leaves criterion 1 null, not 
 audit log has a handed-off line naming it and a stub line naming it was added after that; the skill
 then confirms the successor holds it. `unpushed` is a blocker, not a criterion: archiving deletes
 a clean worktree, so it fails while the session's worktree has a commit that no remote and no
-merged PR holds, on its HEAD or any branch it had checked out.
+merged PR holds, on its HEAD or any branch it acted on. It fetches each clone first (within a
+shared time budget) and fails, "could not confirm", when it cannot fetch or read the branches.
 
 `folders` prints one row per entry of --root. `offer` is true only for an entry that can be deleted
 without losing work: an empty folder, a stray .log file, a copy of a repo with no .git, a clean
@@ -43,7 +44,7 @@ record; the record format is defined once, in the /housekeeping skill's Step 1.7
 record's lines in one call under a lock file, and renames the log with a timestamp once it passes
 5 MB. It never refuses to log an archive that lacks an agreement or a confirmed criterion: it
 writes it with a warning. `all_met` is null on a line that carries no criteria (a result line).
-`audit-history` prints, for one session, how many lines of each action the log holds and the last
+`audit-history` prints, for each session (one JSON line each), how many lines of each action the log holds and the last
 time, e.g. how often a stub was already requested. To trace a session: grep its id in the log;
 `unarchive_session` restores an archived one.
 
@@ -58,6 +59,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -86,11 +88,34 @@ REBUILDABLE = {"node_modules", ".git", ".turbo", "dist", ".next", "coverage", "_
 
 def run(args: list[str], cwd: str | None = None, timeout: float | None = 120,
         env: dict | None = None) -> subprocess.CompletedProcess:
-    """A timeout comes back as exit code 124, so every caller treats it as a failed read."""
+    """A timeout comes back as exit code 124, so every caller treats it as a failed read.
+
+    On a timeout the whole process tree is killed: `git fetch` starts helpers (git-remote-https,
+    a credential manager, ssh) that hold the output pipes open, and killing git alone would leave
+    the wait for those pipes unbounded. stdin is closed, so nothing can wait on a prompt.
+    """
+    proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, env=env, start_new_session=os.name != "nt")
     try:
-        return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+        out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        try:
+            proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
         return subprocess.CompletedProcess(args, 124, "", f"timed out after {timeout} s")
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            proc.kill()
 
 
 def git(path: str | Path, *args: str) -> subprocess.CompletedProcess:
@@ -193,7 +218,10 @@ def journal_stubs_after(journal: str | Path, project: str, pr: int, merged_epoch
     can't be told from here; the skill confirms that.
     """
     since = merged_epoch - 60
-    mentions = re.compile(rf"(?:#|/pull/){pr}(?!\d)")
+    # A bare "#N" (the project's own PR in its own journal folder), "<project>#N" or the PR's URL;
+    # "other-repo#N" and another repo's URL don't count.
+    mentions = re.compile(rf"(?:(?<![\w.-])#|(?<![\w.-]){re.escape(project)}#|/{re.escape(project)}/pull/){pr}(?!\d)",
+                          re.IGNORECASE)
     found: list[str] = []
     for epoch, path, text in journal_added_lines(journal, project, since):
         if epoch >= since and path not in found and mentions.search(text):
@@ -207,7 +235,9 @@ def audit_log_entries(log: str | Path) -> list[dict]:
     files = sorted(path.parent.glob(f"{path.stem}-*{path.suffix}")) if path.parent.is_dir() else []
     entries = []
     for f in files + ([path] if path.exists() else []):
-        for raw in f.read_text(encoding="utf-8").splitlines():
+        # errors="replace": one bad byte in a rotated file, which never changes again, must not
+        # stop every later run; the damaged line then fails to parse and is skipped.
+        for raw in f.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 line = json.loads(raw)
             except ValueError:
@@ -240,34 +270,41 @@ def load_handoffs(log: str | Path) -> dict[str, list[dict]]:
     return out
 
 
-def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | None:
-    """What archiving this session's worktree would lose: [] when nothing, None when git failed.
+def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
+    """What archiving this session's worktree would lose: [] when nothing, a reason string when it
+    could not be confirmed (a git or PR lookup failure, or a failed fetch).
 
     Checks HEAD and, in a worktree, every branch the worktree acted on while it was checked out
     (its own HEAD reflog: a commit, reset, merge or rebase, not a checkout passing through), since
     `refs/heads` is shared with every other worktree. A main checkout checks only its current
     branch. Remote-tracking refs are fetched and pruned first, so a deleted remote branch doesn't
-    count as a remote copy; a failed fetch is None. A branch is safe when no commit on it is
+    count as a remote copy. A branch is safe when no commit on it is
     missing from every remote, or when a merged PR's head contains its tip (a squash merge leaves
     the branch's own commits on no remote).
     """
     dirs = git(cwd, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
     if dirs.returncode != 0:
-        return None
+        if "not a git repository" in dirs.stderr:
+            return []  # a plain folder: archiving deletes no worktree
+        return "could not read the worktree: " + first_line(dirs.stderr)
     git_dir, common = (dirs.stdout.splitlines() + ["", ""])[:2]
-    if not fetch_remotes(cwd, common):
-        return None
+    failed = fetch_remotes(cwd, common)
+    if failed:
+        return "fetch failed: " + failed
     current = git(cwd, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
     names = {current} if current else set()
+    detached: list[str] = []  # commits made with no branch checked out, which only the reflog keeps
     if norm(git_dir) != norm(common):
-        log = git(cwd, "reflog", "show", "--format=%gs", "HEAD")
-        subjects = list(reversed(log.stdout.splitlines())) if log.returncode == 0 else []
-        moves = [re.match(r"checkout: moving from (\S+) to (\S+)$", s) for s in subjects]
+        log = git(cwd, "reflog", "show", "--format=%H %gs", "HEAD")
+        entries = [line.partition(" ")[::2] for line in reversed(log.stdout.splitlines())] if log.returncode == 0 else []
+        moves = [re.match(r"checkout: moving from (\S+) to (\S+)$", subject) for _, subject in entries]
         first = next((m for m in moves if m), None)
         on = first.group(1) if first else current
-        for m in moves:
+        for (sha, _), m in zip(entries, moves):
             if m:
                 on = m.group(2)
+            elif on == "HEAD" or (on and re.fullmatch(r"[0-9a-f]{7,40}", on)):
+                detached.append(sha)
             elif on:
                 names.add(on)
     lost = []
@@ -279,35 +316,89 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | None:
             continue  # a branch since deleted, or a commit id from a detached checkout
         count = git(cwd, "rev-list", "--count", ref, "--not", "--remotes")
         if count.returncode != 0:
-            return None
+            return f"could not count {ref}'s commits: " + first_line(count.stderr)
         if int(count.stdout.strip() or 0) == 0:
             continue
         branch = ref.removeprefix("refs/heads/")
         if ref != "HEAD" and slug:
             try:
                 merged = [p["head_sha"] for p in prs_for(slug, branch, None) if p.get("merged_at") and p.get("head_sha")]
-            except RuntimeError:
-                return None
+            except RuntimeError as exc:
+                return f"could not look up {branch}'s PRs: {exc}"
             sha = tip.stdout.strip()
             if any(h == sha or git(cwd, "merge-base", "--is-ancestor", sha, h).returncode == 0 for h in merged):
                 continue
         lost.append(f"{branch}: {count.stdout.strip()} commit(s) on no remote")
+    if detached:
+        count = git(cwd, "rev-list", "--count", *detached, "--not", "--branches", "--remotes")
+        if count.returncode != 0:
+            return "could not count the detached commits: " + first_line(count.stderr)
+        if int(count.stdout.strip() or 0):
+            lost.append(f"detached HEAD: {count.stdout.strip()} commit(s) on no branch or remote")
     return lost
 
 
-_FETCHED: dict[str, bool] = {}
+def first_line(text: str) -> str:
+    return (text.strip().splitlines() or ["no detail"])[0][:200]
 
 
-def fetch_remotes(cwd: str, common_dir: str) -> bool:
-    """Fetch and prune every remote once per clone, never prompting for credentials."""
+# Fetch results by clone: "" for a good fetch, else why it failed. One run fetches each clone once.
+_FETCHED: dict[str, str] = {}
+# A clone fetched successfully this recently, by any run, is not fetched again: the nightly routine
+# runs the script once per manager, and every run would otherwise fetch every clone.
+FETCH_CACHE = Path.home() / ".claude" / "scratch" / "housekeeping-fetch-times.json"
+FETCH_FRESH_SECONDS = 600
+# All fetches in one run share this budget, so a run stays under the Bash tool's 120 s default
+# even when several clones are slow. A clone left unfetched is "could not confirm", never passed.
+FETCH_BUDGET_SECONDS = 75
+_FETCH_SPENT = [0.0]
+
+
+def _fetch_times() -> dict:
+    try:
+        data = json.loads(FETCH_CACHE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def fetch_remotes(cwd: str, common_dir: str) -> str:
+    """Fetch and prune every remote once per clone, never prompting: "" on success, else why not.
+
+    `--no-write-fetch-head` keeps this read-only check off the shared FETCH_HEAD of a canonical
+    checkout. SSH runs in batch mode and HTTP gives up on a stalled transfer, and the whole tree is
+    killed at the timeout (see run).
+    """
     key = norm(common_dir)
-    if key not in _FETCHED:
-        if not git(cwd, "remote").stdout.strip():
-            _FETCHED[key] = True
-        else:
-            env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
-            done = run(["git", "-C", cwd, "fetch", "--all", "--prune", "--quiet"], timeout=90, env=env)
-            _FETCHED[key] = done.returncode == 0
+    if key in _FETCHED:
+        return _FETCHED[key]
+    if not git(cwd, "remote").stdout.strip():
+        _FETCHED[key] = ""
+        return ""
+    times = _fetch_times()
+    if isinstance(times.get(key), (int, float)) and time.time() - times[key] < FETCH_FRESH_SECONDS:
+        _FETCHED[key] = ""
+        return ""
+    left = FETCH_BUDGET_SECONDS - _FETCH_SPENT[0]
+    if left < 5:
+        _FETCHED[key] = f"this run's {FETCH_BUDGET_SECONDS} s fetch budget was spent on other clones"
+        return _FETCHED[key]
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never",
+               GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15")
+    start = time.monotonic()
+    done = run(["git", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20", "-C", cwd, "fetch",
+                "--all", "--prune", "--quiet", "--no-write-fetch-head"], timeout=min(60, left), env=env)
+    _FETCH_SPENT[0] += time.monotonic() - start
+    _FETCHED[key] = "" if done.returncode == 0 else first_line(done.stderr)
+    if done.returncode == 0:
+        times = dict(_fetch_times(), **{key: time.time()})
+        try:
+            FETCH_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = FETCH_CACHE.with_name(f"{FETCH_CACHE.name}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(times), encoding="utf-8")
+            os.replace(tmp, FETCH_CACHE)
+        except OSError:
+            pass  # the cache only saves time
     return _FETCHED[key]
 
 
@@ -352,19 +443,20 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
                       if any(pr_re.search(str(i)) for i in h.get("items") or [])), None)
             stubs = journal_stubs(journal, slug.split("/")[1], p["number"], iso_epoch(h["ts"])) if h else []
             if h and stubs:
-                held.append(f"#{p['number']} to {h['successor']} ({h['ts']}; stub {stubs[0]})")
+                held.append(f"#{p['number']} to {h['successor']} ({h['ts']}; stubs {', '.join(stubs)})")
             else:
                 still_open.append(f"#{p['number']}" + ("" if not h else " (handed off, but no stub line after it)"))
+        # A PR closed without merging may be abandoned work or a mistake: a person decides.
+        closed = ", ".join(f"#{p['number']}" for p in prs if p["state"] != "open" and not p["merged_at"])
+        closed_why = f"closed without merging: {closed}; confirm the work was dropped on purpose" if closed else ""
         if still_open:
             crit["1_prs_merged"] = {"met": False, "why": "open: " + ", ".join(still_open)}
         elif held:
             crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: confirm the successor holds "
-                                    + "; ".join(held), "handed_off": held}
-        elif [p for p in prs if not p["merged_at"]]:
-            # A PR closed without merging may be abandoned work or a mistake: a person decides.
-            closed = ", ".join(f"#{p['number']}" for p in prs if not p["merged_at"])
-            crit["1_prs_merged"] = {"met": None, "why": f"needs-transcript: closed without merging: {closed}; "
-                                    "confirm the work was dropped on purpose"}
+                                    + "; ".join(held) + (f"; and {closed_why}" if closed else ""),
+                                    "handed_off": held}
+        elif closed:
+            crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: " + closed_why}
         elif prs:
             crit["1_prs_merged"] = {"met": True, "why": f"{len(prs)} merged"}
         else:
@@ -390,7 +482,7 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
         crit["unpushed"] = {"met": True, "why": "no folder to lose"}
     else:
         lost = unpushed_commits(cwd, slug, prs_for)
-        crit["unpushed"] = ({"met": None, "why": "needs-transcript: could not read its branches"} if lost is None
+        crit["unpushed"] = ({"met": False, "why": "could not confirm: " + lost} if isinstance(lost, str)
                             else {"met": False, "why": "push or delete on purpose: " + "; ".join(lost)} if lost
                             else {"met": True, "why": "every commit is on a remote or in a merged PR"})
 
@@ -424,11 +516,10 @@ def cmd_sessions(args) -> int:
     sessions = load_list(args.list_file)
     by_parent: dict[str, list[dict]] = {}
     # --exclude-subtree drops a session and everything under it, e.g. the current manager's tree
-    # from a previous manager's descendants and children (dev-env#1735). A detached session no
-    # longer belongs to the session that started it.
+    # from a previous manager's descendants and children (dev-env#1735).
     excluded = set(args.exclude_subtree or [])
     for s in sessions:
-        if s.get("startedBy") and not s.get("detached") and s["sessionId"] not in excluded:
+        if s.get("startedBy") and s["sessionId"] not in excluded:
             by_parent.setdefault(s["startedBy"], []).append(s)
     ids = {s["sessionId"] for s in sessions}
     missing = [i for i in (args.session or []) + ([args.descendants_of] if args.descendants_of else []) if i not in ids]
@@ -447,7 +538,16 @@ def cmd_sessions(args) -> int:
     journal = args.journal or resolve_journal_path()
     memo: dict = {}
     handoffs = load_handoffs(args.log)
-    prs_for = functools.lru_cache(maxsize=None)(fetch_prs)
+    by_branch = functools.lru_cache(maxsize=None)(lambda slug, branch: fetch_prs(slug, branch, None))
+    by_number = functools.lru_cache(maxsize=None)(lambda slug, n: fetch_prs(slug, None, n))
+
+    def prs_for(slug, branch, pr_number):
+        """fetch_prs, with the branch listing and each single-PR lookup cached apart, so criterion 1
+        and the unpushed check share the one branch listing."""
+        listed = by_branch(slug, branch) if branch else []
+        if pr_number and pr_number not in {p["number"] for p in listed}:
+            listed = sorted(listed + by_number(slug, pr_number), key=lambda p: p["number"])
+        return listed
     out = [assess_session(s, by_parent, journal=journal, prs_for=prs_for, journal_stubs=journal_stubs_after,
                           handoffs=handoffs, _memo=memo) for s in targets]
     json.dump(out, sys.stdout, indent=1)
@@ -836,15 +936,20 @@ class _audit_lock:
 
 
 def cmd_audit_history(args) -> int:
-    """For one session, how many lines of each action the log holds and when the last was."""
-    out: dict[str, dict] = {}
+    """For each --session, how many lines of each action the log holds and when the last was: one
+    JSON line per session, from one read of the log."""
+    out: dict[str, dict[str, dict]] = {sid: {} for sid in args.session}
     for line in audit_log_entries(args.log):
-        if line.get("sessionId") == args.session:
-            entry = out.setdefault(str(line.get("action")), {"count": 0, "last": None})
+        if line.get("sessionId") in out:
+            entry = out[line["sessionId"]].setdefault(str(line.get("action")), {"count": 0, "last": None})
             entry["count"] += 1
             entry["last"] = max(entry["last"] or "", str(line.get("ts") or "")) or None
-    json.dump({"session": args.session, "actions": out}, sys.stdout)
-    print()
+            if line.get("action") == "handed-off" and line.get("successor"):
+                entry.setdefault("successors", [])
+                if line["successor"] not in entry["successors"]:
+                    entry["successors"].append(line["successor"])
+    for sid, actions in out.items():
+        print(json.dumps({"session": sid, "actions": actions}))
     return 0
 
 
@@ -914,7 +1019,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--record-file", required=True)
     a.add_argument("--log", default=str(AUDIT_LOG))
     h = sub.add_parser("audit-history")
-    h.add_argument("--session", required=True)
+    h.add_argument("--session", required=True, action="append", help="repeatable")
     h.add_argument("--log", default=str(AUDIT_LOG))
     args = ap.parse_args(argv)
     try:

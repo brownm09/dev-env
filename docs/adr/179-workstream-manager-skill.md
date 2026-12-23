@@ -240,3 +240,17 @@ https://github.com/brownm09/dev-env/pull/1737#issuecomment-7983539199).**
   hand-over before the first old tree is archived doesn't drop it from every sweep.
 - *The audit log's lock is an operating-system lock,* released when its holder dies, so no stale
   lock is ever taken over; readers include the rotated files.
+
+**Changes from the third review (2026-12-23).**
+
+- *A previous manager must be confirmed by its hand-over record.* The `Previous manager:` line is
+  written by sessions, so the nightly routine accepts an id only when its own `handed-off` audit
+  line names the next manager as successor, and traces a standing request only to the manager or
+  a confirmed previous manager. A stray id would otherwise put an unrelated tree under an
+  agreement the owner gave elsewhere. Rejected: trusting the file, which the first two reviews did.
+- *The fetch is bounded.* All fetches in one run share a 75-second budget, the process tree is
+  killed at a timeout, SSH runs in batch mode, `FETCH_HEAD` is left alone, and a clone fetched in
+  the last ten minutes is not fetched again. A clone left unfetched is "could not confirm", which
+  blocks the archive rather than passing it.
+- *Commits on a detached HEAD the worktree left count as unpushed,* and a folder that is not a git
+  repository has nothing to lose.

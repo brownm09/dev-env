@@ -37,7 +37,8 @@ for one manager's family.
    it holds exactly 500 sessions, the list was cut off: run it again with a higher `limit`.
 2. **Script:** first `git -C C:/Users/brown/Git/engineering-journal fetch --tags origin`, so
    composed stubs are reachable, then
-   `py -3 C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <copy> [--all]`.
+   `py -3 C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <copy> [--all]`, with
+   a Bash `timeout` of 300000: it fetches each clone first, within a 75-second budget.
    For each session it returns `criteria` and a `verdict`. Each criterion's `met` is `true` (the
    script checked and it passed), `false` (it failed, with the reason) or `null`
    ("needs-transcript": the script couldn't check it). `2_deployed`, `3_followups_filed` and
@@ -65,9 +66,9 @@ for one manager's family.
      child's own last commit proves nothing, since it commits just before handing off); and the
      stub line the script found is the handing-off session's own `Write` or `Edit`, as in 5,
      again. Otherwise it is open and fails criterion 1.
-   - **unpushed:** when it is `null`, the script couldn't fetch or read the worktree's branches:
-     unmet, "could not confirm". Never substitute a check of every local branch, which other
-     sessions' branches would fail.
+   - **unpushed:** a `could not confirm: …` result (a failed fetch, a git or PR lookup error) stays
+     unmet; the transcript can't settle it. Never substitute a check of every local branch, which
+     other sessions' branches would fail.
    - **2:** the project's deploy pipeline (lifting-logbook's `Deploy` workflow, as the detail
      section shows) ran `deploy-production` successfully for a commit containing the merge. No
      pipeline: met, and say so.
@@ -117,7 +118,8 @@ for one manager's family.
    - **Hand-over record** (`/workstreams` Step 7): one entry per session handing work to a
      successor, `action` `handed-off`, with `sessionId`, `title`, `successor` (the successor's id)
      and `items`, a list naming each PR by its full URL, each branch with no PR as
-     `branch: <name>` and each queued item as `queue: <title>`. It needs no `criteria`.
+     `branch: <name>`, each queued item as `queue: <title>` and, on the old manager's own entry,
+     `manager: <slug>`. It needs no `criteria`.
    - **Results record**, written after the calls: the **same** `run`, `source`, `actor` and
      `agreement`, and one entry per call with `action` `archived` or `archive-refused` and the
      call's result text as `detail`. Add an `archived` entry for each side session the result says

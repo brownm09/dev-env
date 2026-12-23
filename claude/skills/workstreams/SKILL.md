@@ -1,6 +1,6 @@
 ---
 name: workstreams
-description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Hands the manager role to a successor session when the user asks or a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | handover].
+description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | handover].
 argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | handover]"
 allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task
 ---
@@ -95,8 +95,9 @@ for `gh` calls. **Config** is the short sha of the dev-env commit this manager l
 and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
 (`git -C C:/Users/brown/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
 `· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
-at its next write, and the check skips that time. **Previous manager** is the session it took
-over from (Step 7), or `none`. A file written in an older shape is rewritten into this one at its next write. **The nightly archive sweep** (the `workstreams-archive-sweep` routine, daily at 04:15) archives
+at its next write, and the check skips that time. **Previous manager** lists every session that
+held the role before this one, comma-separated and newest last, each marked `(archived)` once it
+is archived (Step 7), or `none`. Never shorten the list when rewriting the header. A file written in an older shape is rewritten into this one at its next write. **The nightly archive sweep** (the `workstreams-archive-sweep` routine, daily at 04:15) archives
 this manager's finished descendants only when a standing request asks for it **and names the
 owner's message it came from**, so the routine can check that the owner typed it. Write every
 standing request only from a message the owner typed in this session, quoting their words, in
@@ -162,8 +163,8 @@ running and show so. When the nightly archive sweep has messaged a summary since
 report, add its Log line and print "Archived overnight: …" and "Kept: …" (with each reason, from
 its report file) after the lists below. After a hand-over, the children still nested under the
 previous manager aren't in this session's linked list: read each row's session with `get_session`
-by the id in the file. A "Queued to start at your next message" line goes above the table. The refresh also runs Step 7's config check; if it finds a change, say so in
-one line above the table and hand over after the report.
+by the id in the file. A "Queued to start at your next message" line goes above the table. The refresh also runs Step 7's config check; if it finds a change, put
+"Hand-over due: <commit lines>" above the table, and hand over only once the user agrees.
 
 1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
    row numbers: `# | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
@@ -297,8 +298,9 @@ started and archived, acting on nothing.
    --descendants-of <this session's id>`, which checks only this session's descendants. For each
    previous manager on the file's line that is neither this session nor marked `(archived)` (the
    successor's case, Step 7's successor step 4), run it again with `--session <it>
-   --descendants-of <it> --exclude-subtree <this session's id>`, which checks it and its tree in
-   one run. Name each unmet
+   --descendants-of <it> --exclude-subtree <this session's id>`, adding an `--exclude-subtree` for
+   each other manager on the line, which checks it and its tree in one run. Run each
+   `housekeeping.py sessions` call with a Bash `timeout` of 300000: it fetches every clone first. Name each unmet
    criterion for the others. The top session is never offered. A descendant that hasn't written or updated its stub
    since its last merge is asked to, without asking the user first (global `CLAUDE.md`; not on
    `--dry-run`), and the request is logged when sent, as `/housekeeping` Step 1.4 says.
@@ -393,8 +395,9 @@ nested under the successor.**
    Write a hand-over note in the shared notes folder as `<stream>-handover-<YYYY-MM-DD-HHMM>.md` (the
    stream name in lower case, spaces as hyphens),
    message `<successor id>` with its path, and stop." (`SendMessage` and `send_message` reach a
-   session the same way.) Log a `handed-off` line for each such child
-   (and for this session's own Queue items) with `housekeeping.py audit`: one record, `run`
+   session the same way.) Log a `handed-off` line for each such child,
+   and one for this session itself whose items are `manager: <slug>` and its Queue items (the
+   nightly sweep accepts a previous manager only when this line names the successor), with `housekeeping.py audit`: one record, `run`
    `handover-<YYYY-MM-DD-HHMM>-<slug>`, `source` `handover`, `agreement` the owner's hand-over request
    (or their agreement to a config-check hand-over) quoted and dated, holding these lines and the `kept` lines of step 5 (its stub requests were logged when
    sent, and any archive in step 5 has its own records, as Step 1.7 says). Each `handed-off` line has `successor` the successor's id
