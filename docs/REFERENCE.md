@@ -1512,8 +1512,8 @@ it end its turn with the question instead, and resumes it with the owner's answe
 [ADR-182](adr/182-headless-runs-relay-questions-as-validated-output.md)).
 
 1. Write the brief to a file, and keep it until the run is done: a run that never started is started
-   again from it. Start the run in the background (`run_in_background: true`). The app reports when
-   it exits, so don't poll.
+   again from it. The script adds the rule for asking to the brief, so the brief needn't. Start the
+   run in the background (`run_in_background: true`). The app reports when it exits, so don't poll.
    ```bash
    py -3 ~/.claude/scripts/headless-relay.py start --host ANGSTROM-B \
      --cwd C:/Users/brown/Git/<repo> --brief-file <brief> --state <new state file>
@@ -1572,8 +1572,8 @@ other sign-in or key that `claude auth status` shows
   ([Detail: User references](#detail-user-references)). Until then, brief only work that needs
   neither. `ssh <host> gh auth status` shows which case you're in.
 - The run also loses tile cards, Auto-fix and permission prompts. It starts in `auto` permission
-  mode, and `permission_denials` lists what it was refused. Pass `--permission-mode` to change that.
-  The shared settings default to plan mode, which a headless run can't leave.
+  mode, and the output's `permission_denials` lists what it was refused. Pass `--permission-mode` to
+  change that. The shared settings default to plan mode, which a headless run can't leave.
 - Nothing wakes the run between turns, so a brief that waits on CI has to wait inside its turn.
 - For a Switchyard item, use Switchyard's own question path
   ([switchyard#193](https://github.com/brownm09/switchyard/issues/193)).
