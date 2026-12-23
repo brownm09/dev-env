@@ -2,7 +2,7 @@
 name: workstreams
 description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Pauses and resumes streams on the user's word, and drains a manager (finish what's running, start nothing, then hand over) on the user's word. Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover].
 argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover]"
-allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task mcp__terminal__run_in_terminal
+allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task mcp__terminal__run_in_terminal mcp__terminal__read_terminal
 ---
 
 A manager session starts child sessions, one per workstream, and stays with the user while they
@@ -28,7 +28,8 @@ Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Man
 session, invoked or not, and Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
 those duties end: it only passes reports on to the successor. The session tools (`start_session`, `list_sessions`,
 `get_session`, `list_events`, `dismiss_task`, `archive_session`, `detach_session`, `SendMessage`,
-and for Step 7 `set_pinned`, `list_scheduled_tasks`, `update_scheduled_task`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
+and for Step 7 `set_pinned`, `list_scheduled_tasks`, `update_scheduled_task`; for a user's step
+`run_in_terminal`, `read_terminal`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
 one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
 machine's `~/.claude/workstreams/`.
 
@@ -189,8 +190,8 @@ its line above the table.
      with no session link. When several deploys are queued, link the one blocking the rest and name
      the others as behind it.
    - **A Switchyard escalation** gives its `switchyard answer` command with the ids filled in, one
-     command per option the user can pick. The list shows the commands; the manager runs the one
-     for the option the user picks (below).
+     command per option the user can pick, led by its run's PR URL (else the escalation and run
+     ids). The entry says "asked below; I run the one you pick", so the user doesn't run one too.
 
    A pending question is copied verbatim with its options (read it
    with `get_session`, or the child's last report), so the user can decide from the report and
@@ -203,7 +204,7 @@ its line above the table.
    the next only after the answer (global *Asking the User*; the owner, 2026-12-23,
    dev-env#1739). The list above is the index; the dialog is where the user decides. Each question
    stands on its own: it opens with the same lead link as its list entry (the session, else the
-   PR or readout URL; a deploy, its run), says what is
+   PR or readout URL; a deploy, its run; a Switchyard escalation, its run's PR URL), says what is
    being decided, and offers the real options (a child's question: its own options, copied; a
    sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step on another page,
    such as a deploy approval: "Done", "Not now"). Pass each answer on to the session that asked,
@@ -215,11 +216,14 @@ its line above the table.
    **Run the user's step yourself wherever this machine can** (global *User-Actionable
    References*; dev-env#1731). A question offers choices, never a command: no command goes inside
    an `AskUserQuestion` question or option. After the answer, the manager runs the step (a
-   `switchyard answer`, a resume, a `gh` command) and reports the result. When the step needs a
-   secret or other keystrokes only the user may type, start the command in the user's Terminal
-   panel (`run_in_terminal`), link the tab, and ask only for the typing, such as the token at a
-   hidden prompt. Only a step the machine can't run (a page in another account, a phone) goes to
-   the user as a list line with its link and steps.
+   `switchyard answer`, a resume, a `gh` command) and reports the result; an answer to a child's
+   question goes to the child with `SendMessage` instead. When the step needs a secret or other
+   keystrokes only the user may type, start the command in the user's Terminal panel
+   (`run_in_terminal`), link the tab, and say in prose what to type there, such as the token at a
+   hidden prompt (nothing to choose, so no dialog); read the result with `read_terminal` once they
+   say it's done. A step that follows from an answer (a resume after "retry") runs only after that
+   answer. Only a step the machine can't run (a page in another account, a phone) goes to the user
+   as a list line with its link and steps.
 3. **Not started**: a numbered list (its own numbering, 1..N) of the Queue and the Not started
    table, with why each waits.
 4. Only then, one line each when they apply: "Started: …" (queued items started this turn),
