@@ -1053,6 +1053,12 @@ For a one-line navigational map of the older tests, see
     no-remote repo's skips and report dates in last-run state (saved, committed and reloaded as
     a non-baseline state) while its registered worktrees' stored skips stand, an orphan scan error keeps the stored orphan skips and dates while a scan that ran clears a gone one (each with and without a remote), and removes and counts once a folder its own
     part-failed removal just touched. The junction cases print `skipped:` and pass off Windows.
+    `/signoff` screenshot worktrees (dev-env#1754), made in a real repo the way Step 2b makes
+    them and placed outside `.claude/worktrees/`: a detached one and one on a local branch, both
+    pushed to `origin/signoff-assets`, clean and idle, are removed without `--include-named` and
+    the branch deleted; one with an unpushed commit, one with an uncommitted file and one
+    recently active are each kept with their reason. Replacing the containment check with a
+    constant `False` or `True` turns these two cases red.
 
     ```bash
     py -3 claude/scripts/tests/test_prune_merged_worktrees.py
