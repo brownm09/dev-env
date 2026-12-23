@@ -1511,7 +1511,7 @@ it end its turn with the question instead, and resumes it with the owner's answe
    py -3 ~/.claude/scripts/headless-relay.py start --host ANGSTROM-B \
      --cwd C:/Users/brown/Git/<repo> --brief-file <brief> --state <new state file>
    ```
-2. Read the JSON it prints:
+2. Read the JSON it prints. A plain message instead means nothing was sent, and says why:
 
    | # | `status` | What to do |
    |---|---|---|
@@ -1524,21 +1524,25 @@ it end its turn with the question instead, and resumes it with the owner's answe
 
 Turns are numbered, and `--turn` names the one being answered, so each question takes one answer and
 an old command can't answer a newer question. If the host refused the turn or `ssh` couldn't start,
-the script says so and the same command can be sent again.
+the same command can be sent again.
 
-**After a dropped connection, or if the script was killed** (no output, and the state file says
-`running`), the run may still be working, so don't start it again:
+**After a dropped connection, or if the script was killed** (its background command has ended with no
+output, and the state file says `running`), the run may still be working, so don't start it again:
 
-1. See when it last wrote its transcript, with the `session_id` from the state file:
-   `ssh <host> "dir /s /t:w .claude\projects\<session_id>.jsonl"`. "File Not Found" means it never
-   started, so start again with a new state file.
-2. Once it has stopped writing, send it a message with `answer --turn <turn in the state file>`: ask
+1. Wait a minute, then look for its process, with the `session_id` from the state file. A quiet
+   transcript proves nothing, since a long command writes nothing to it.
+   ```bash
+   ssh <host> "powershell -NoProfile (Get-CimInstance Win32_Process).CommandLine | findstr <session_id> | findstr /v findstr"
+   ```
+2. Once that prints nothing, send the run a message with `answer --turn <turn in the state file>`: ask
    where it got to, and repeat any answer it may have missed. It resumes with its context intact.
+3. If that fails with "No conversation found", the run never started, so start it again with a new
+   state file.
 
 **Billing.** Nothing starts unless the claude.ai plan sign-in is what the run would use. On the host,
-the script refuses any `ANTHROPIC_*` or `CLAUDE_CODE_USE_*` variable, in the environment or in the
-`env` block of the user's or project's settings, a federation profile, and any other sign-in or key
-that `claude auth status` shows
+the script refuses any `ANTHROPIC_*`, `CLAUDE_CODE_USE_*` or `CLAUDE_CONFIG_DIR` variable, in the
+environment or in the `env` block of the user's or project's settings, any Anthropic profile, and any
+other sign-in or key that `claude auth status` shows
 ([precedence](https://code.claude.com/docs/en/authentication#authentication-precedence)).
 `list_price_usd_not_a_charge` estimates how much of the plan's limits the run has used.
 

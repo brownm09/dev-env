@@ -11,7 +11,7 @@ the same run with the answer (dev-env#1420, ADR-182).
 
 Each call runs one turn and blocks until it ends, so run it in the background and read its output
 when it exits. It prints one JSON object. `status` is `question` (ask the owner, then `answer`),
-`done`, or `failed` (exit 1). Usage and limits: docs/REFERENCE.md, "Headless question relay".
+`done`, or `failed` (exit 1). A call that sent nothing exits 1 with a plain message instead. Usage and limits: docs/REFERENCE.md, "Headless question relay".
 """
 import argparse
 import json
@@ -48,6 +48,7 @@ SCHEMA = {
         },
     },
     "required": ["status", "message", "question", "options"],
+    "additionalProperties": False,
 }
 
 RULE = """
@@ -67,7 +68,7 @@ available. A coordinating session reads your final output and can put a question
 # Runs on the target host as `py -3 -`. It refuses, before `claude -p` starts, whatever outranks the
 # claude.ai login (https://code.claude.com/docs/en/authentication#authentication-precedence).
 # `claude auth status` names an apiKeyHelper or key variable only in `apiKeySource`, and shows
-# neither a variable set in a settings file nor a federation profile, so those are read directly.
+# neither a variable set in a settings file nor an Anthropic profile, so those are looked for directly.
 LAUNCHER = r'''
 import json, os, pathlib, shutil, subprocess, sys
 P = json.loads(%s)
@@ -86,12 +87,12 @@ for f in (pathlib.Path.home() / ".claude/settings.json", cwd / ".claude/settings
             names |= set(json.loads(f.read_text(encoding="utf-8-sig")).get("env") or {})
         except (ValueError, AttributeError, TypeError, OSError):
             emit(refused="could not read %%s to check billing" %% f)
-paid = sorted(k for k in names if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_")))
+paid = sorted(k for k in names if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CONFIG_DIR")))
 if paid:
     emit(refused="these variables can bill the run outside the subscription: " + ", ".join(paid))
-profiles = pathlib.Path(os.environ.get("APPDATA") or pathlib.Path.home() / ".config") / "Anthropic" / "configs"
-if any("oidc_federation" in f.read_text(encoding="utf-8", errors="replace") for f in profiles.glob("*") if f.is_file()):
-    emit(refused="a federation profile in %%s can bill the run outside the subscription" %% profiles)
+profiles = pathlib.Path(os.environ["APPDATA"], "Anthropic", "configs")
+if any(profiles.glob("*")):
+    emit(refused="an Anthropic profile in %%s can bill the run outside the subscription" %% profiles)
 a = subprocess.run([exe, "auth", "status"], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
 try:
     auth = json.loads(a.stdout.decode("utf-8", "replace"))
@@ -185,10 +186,12 @@ def answer_command(path, state):
 
 def recovery(path, state):
     """What to do about a turn whose outcome is unknown."""
-    return (f"Turn {state['turn']} may still be working on {state['host']}, so don't start it again. See when it last "
-            f'wrote its transcript: ssh {state["host"]} "dir /s /t:w .claude\\projects\\{state["session_id"]}.jsonl" '
-            f"(no such file: it never started, so start again with a new state file). Once it has stopped, carry on by "
-            f"writing it a message, with any answer it may have missed, and running: {answer_command(path, state)}")
+    return (f"Unless the error says claude exited, turn {state['turn']} may still be working on {state['host']}, so don't "
+            f"start it again. Wait a minute, then look for its process: ssh {state['host']} \"powershell -NoProfile "
+            f"(Get-CimInstance Win32_Process).CommandLine | findstr {state['session_id']} | findstr /v findstr\" . Once "
+            f"that prints nothing, carry on by writing the run a message, with any answer it may have missed, and "
+            f"running: {answer_command(path, state)} . If that fails with 'No conversation found', the run never "
+            f"started: start it again with a new state file.")
 
 
 def take_turn(path, state, prompt):
@@ -205,10 +208,13 @@ def take_turn(path, state, prompt):
         outcome["next"] = ("Ask the owner with AskUserQuestion, write their answer to a file, then run: "
                            + answer_command(path, state))
     outcome = {k: v for k, v in outcome.items() if v not in (None, "", [])}
-    # Printed first: this is the coordinator's only copy if the save fails.
-    print(json.dumps({**outcome, "turn": state["turn"], "host": state["host"], "session_id": state["session_id"]},
-                     indent=2), flush=True)
-    save(path, {**state, **outcome})
+    try:  # each is the only copy of the outcome if the other fails
+        print(json.dumps({**outcome, "turn": state["turn"], "host": state["host"], "session_id": state["session_id"]},
+                         indent=2), flush=True)
+    finally:
+        # A turn that was given up on can still end late; it must not overwrite the one that followed.
+        if json.loads(path.read_text(encoding="utf-8"))["turn"] == state["turn"]:
+            save(path, {**state, **outcome})
     return 1 if outcome["status"] == "failed" else 0
 
 
@@ -253,7 +259,8 @@ def answer(a):
     try:
         claim.touch(exist_ok=False)
     except FileExistsError:
-        raise SystemExit(f"headless-relay: turn {a.turn} was already answered by another process") from None
+        raise SystemExit(f"headless-relay: another process is answering turn {a.turn}. If {path} still shows that turn "
+                         f"in a minute, nothing was sent: delete {claim} and try again") from None
     try:
         save(path, state)
     except OSError:

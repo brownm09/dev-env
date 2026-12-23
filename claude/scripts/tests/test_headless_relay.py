@@ -47,7 +47,7 @@ sys.exit(reply.get("exit", 0))
 
 OPTIONS = [{"label": "Red", "description": "the warm one"}, {"label": "Blue", "description": "the cool one"}]
 QUESTION = {"status": "question", "message": "Half done.", "question": "Which colour \N{EM DASH} red or blue?",
-            "options": OPTIONS}
+            "options": OPTIONS, "multi_select": True}
 DONE = {"status": "done", "message": "Painted it.", "question": "", "options": []}
 
 
@@ -73,7 +73,7 @@ class RelayCase(unittest.TestCase):
             exe.chmod(0o755)
         self.home = self.dir / "home"  # the billing check reads the host's settings and profiles
         (self.home / ".claude").mkdir(parents=True)
-        clean = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_"))}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CONFIG_DIR"))}
         clean.update(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", RELAY_STUB_DIR=str(self.dir),
                      USERPROFILE=str(self.home), HOME=str(self.home), APPDATA=str(self.home))
         for p in (mock.patch.dict(os.environ, clean, clear=True),
@@ -129,7 +129,7 @@ class RelayCase(unittest.TestCase):
 
 class Questions(RelayCase):
     def test_question_is_relayed_and_answered_once(self):
-        self.replies(reply(QUESTION), reply(DONE))
+        self.replies(reply(QUESTION, permission_denials=[{"tool_name": "Bash"}]), reply(DONE))
         code, out = self.start()
         self.assertEqual((code, out["status"], out["question"], out["options"]),
                          (0, "question", QUESTION["question"], OPTIONS))
@@ -140,6 +140,9 @@ class Questions(RelayCase):
         self.assertTrue(first["prompt"].startswith("Paint the shed."))
         self.assertIn('"question"', first["prompt"])
         self.assertEqual(json.loads(first["args"][first["args"].index("--json-schema") + 1]), relay.SCHEMA)
+        self.assertEqual(first["args"][first["args"].index("--permission-mode") + 1], "auto")
+        self.assertEqual((out["multi_select"], out["list_price_usd_not_a_charge"]), (True, 0.1))
+        self.assertEqual(out["permission_denials"], [{"tool_name": "Bash"}])
 
         code, out = self.answer()
         self.assertEqual((code, out["status"], out["message"]), (0, "done", "Painted it."))
@@ -149,6 +152,7 @@ class Questions(RelayCase):
         self.assertNotIn("--session-id", second["args"])
         self.assertIn("Blue \N{EM DASH} the cool one", second["prompt"])
         self.assertIn(QUESTION["question"], second["prompt"])
+        self.assertTrue(second["prompt"].endswith(relay.RULE))
         self.assertEqual(second["cwd"], first["cwd"])
 
         self.refused(self.answer, "the run is done")
@@ -169,7 +173,7 @@ class Questions(RelayCase):
         asked = self.state.read_text(encoding="utf-8")
         self.answer()
         self.state.write_text(asked, encoding="utf-8")  # what a second process read before the first wrote
-        self.refused(self.answer, "already answered")
+        self.refused(self.answer, "another process is answering turn 1")
         self.assertEqual(len(self.calls()), 2)
 
     def test_a_question_left_in_the_message_is_still_asked(self):
@@ -206,6 +210,7 @@ class Failures(RelayCase):
             "unknown status": reply({"status": "maybe", "message": "x"}),
             "question with no text": reply({"status": "question", "message": " ", "question": ""}),
             "error result": reply(DONE, is_error=True),
+            "no error flag": reply(DONE, is_error=None),
             "another session": reply(DONE, session_id="other"),
             "non-zero exit": {**reply(DONE), "exit": 3},
         }
@@ -242,6 +247,7 @@ class Failures(RelayCase):
         self.assertNotIn("question", out)
         self.assertNotIn("message", out)
         self.assertIn("may still be working", out["next"])
+        self.assertIn(f"findstr {out['session_id']}", out["next"])
         self.refused(self.answer, "turn 1 can't be answered")
         self.assertEqual(len(self.calls()), 2)
         self.assertEqual(self.answer(turn=2)[1]["status"], "done")  # the documented way to carry on
@@ -261,6 +267,24 @@ class Failures(RelayCase):
             self.start()
         self.assertEqual(json.loads(self.printed)["question"], QUESTION["question"])
         self.assertEqual(self.answer()[1]["status"], "done")
+
+    def test_an_outcome_that_cannot_be_printed_is_still_saved(self):
+        self.replies(reply(QUESTION))
+        with mock.patch("builtins.print", side_effect=BrokenPipeError), self.assertRaises(BrokenPipeError):
+            self.start()
+        self.assertEqual(json.loads(self.state.read_text(encoding="utf-8"))["question"], QUESTION["question"])
+
+    def test_a_turn_that_ends_late_never_overwrites_the_next_one(self):
+        self.replies(reply(QUESTION))
+        real, later = relay.run_turn, {"turn": 3, "status": "question", "question": "And the door?"}
+
+        def late(state, prompt):
+            out = real(state, prompt)
+            self.state.write_text(json.dumps(later), encoding="utf-8")
+            return out
+        with mock.patch.object(relay, "run_turn", late):
+            self.start()
+        self.assertEqual(json.loads(self.state.read_text(encoding="utf-8")), later)
 
     def test_an_answer_that_could_not_be_recorded_can_be_sent_again(self):
         self.replies(reply(QUESTION), reply(DONE))
@@ -294,7 +318,7 @@ class Refusals(RelayCase):
     def test_a_variable_that_could_bill_the_api_is_refused(self):
         self.replies(reply(DONE))
         for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
-                    "CLAUDE_CODE_USE_BEDROCK"):
+                    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CONFIG_DIR"):
             with self.subTest(var), mock.patch.dict(os.environ, {var: "x"}):
                 self.refused(self.start, var)
         for folder, name in ((self.home, "settings.json"), (self.dir, "settings.json"),
@@ -302,7 +326,7 @@ class Refusals(RelayCase):
             with self.subTest(folder=folder.name, name=name):
                 f = folder / ".claude" / name
                 f.parent.mkdir(exist_ok=True)
-                f.write_text(json.dumps({"env": {"ANTHROPIC_API_KEY": "x"}}), encoding="utf-8")
+                f.write_text(json.dumps({"env": {"ANTHROPIC_API_KEY": "x"}}), encoding="utf-8-sig")
                 self.refused(self.start, "ANTHROPIC_API_KEY")
                 f.write_text("{", encoding="utf-8")
                 self.refused(self.start, "to check billing")
@@ -311,7 +335,7 @@ class Refusals(RelayCase):
 
     def test_a_sign_in_other_than_the_plan_is_refused(self):
         self.replies(reply(DONE))
-        for status in ({"loggedIn": False}, {"loggedIn": True, "authMethod": "api_key"}, {},
+        for status in ({"loggedIn": False, "authMethod": "claude.ai"}, {"loggedIn": True, "authMethod": "api_key"}, {},
                        {"loggedIn": True, "authMethod": "claude.ai", "apiKeySource": "apiKeyHelper"}):
             with self.subTest(status):
                 self.auth(**status)
@@ -319,8 +343,8 @@ class Refusals(RelayCase):
         self.auth(loggedIn=True, authMethod="claude.ai")
         profile = pathlib.Path(self.home, "Anthropic", "configs", "work.json")
         profile.parent.mkdir(parents=True)
-        profile.write_text('{"type": "oidc_federation"}', encoding="utf-8")
-        self.refused(self.start, "federation profile")
+        profile.write_text("{}", encoding="utf-8")
+        self.refused(self.start, "an Anthropic profile")
         self.assertEqual(self.calls(), [])
 
     def test_a_host_cannot_be_an_ssh_option(self):
