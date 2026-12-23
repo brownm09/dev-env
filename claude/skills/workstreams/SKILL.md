@@ -201,7 +201,8 @@ its line above the table.
    **Then put each entry to the user through `AskUserQuestion`, one decision per call**, sending
    the next only after the answer (global *Asking the User*; the owner, 2026-12-23,
    dev-env#1739). The list above is the index; the dialog is where the user decides. Each question
-   stands on its own: it opens with the session link, then the PR or readout URL, says what is
+   stands on its own: it opens with the same lead link as its list entry (the session, else the
+   PR or readout URL; a deploy, its run), says what is
    being decided, and offers the real options (a child's question: its own options, copied; a
    sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step on another page,
    such as a deploy approval: "Done", "Not now"). Pass each answer on to the session that asked,
