@@ -2,7 +2,7 @@
 name: workstreams
 description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Pauses and resumes streams on the user's word, and drains a manager (finish what's running, start nothing, then hand over) on the user's word. Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover].
 argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover]"
-allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_title mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task mcp__terminal__run_in_terminal mcp__terminal__read_terminal SendUserFile
+allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_title mcp__ccd_session_mgmt__stop_session mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task mcp__terminal__run_in_terminal mcp__terminal__read_terminal SendUserFile
 ---
 
 A manager session starts child sessions, one per workstream, and stays with the user while they
@@ -28,7 +28,7 @@ Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Man
 session, invoked or not, and Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
 those duties end: it only passes reports on to the successor. The session tools (`start_session`, `list_sessions`,
 `get_session`, `list_events`, `dismiss_task`, `archive_session`, `detach_session`, `SendMessage`,
-and for Step 7 `set_pinned`, `set_session_title`, `list_scheduled_tasks`, `update_scheduled_task`; for a user's step
+and for Step 7 `set_pinned`, `set_session_title`, `stop_session`, `list_scheduled_tasks`, `update_scheduled_task`; for a user's step
 `run_in_terminal`, `read_terminal`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
 one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
 machine's `~/.claude/workstreams/`.
@@ -83,7 +83,9 @@ Standing requests (the user's words, dated):
 
 **State** is one of `running`, `waiting on you`, `waiting on CI`, `queued`, `held`, `blocked`,
 `done`; a stream with a session at work is `running` even when its next part is queued, and one
-whose session has stopped with its next item in the Queue is `queued`. `held` means the user
+whose session has stopped with its next item in the Queue is `queued`. A continuation started to
+wait for a child's hand-over note (Step 7, case 3) counts as at work: the stream is `running`.
+`held` means the user
 paused it (Step 6, *Pause and resume*), whether or not its child is still reaching its stop point,
 and its Waiting on cell starts `paused by you <date>; was: `, followed by what it read before. **Session** is the stream's
 latest session, at work or stopped; when its next item starts in a new session, replace the cell
@@ -556,11 +558,14 @@ nested under the successor.**
    successor that takes over, case 1, both need it).
 3. **Start the successor:** `start_session` with `initiation: "user_asked"`, `context: "fresh"`,
    `model: "claude-opus-5-5"` (confirm it with `get_session` after the start, and switch it with
-   `set_session_model` if not), in the file's `Folder`, titled `<Slug> workstream coordinator`.
+   `set_session_model` if not), in the file's `Folder`, titled
+   `<Slug> workstream coordinator`; then retitle
+   this session `<Slug> workstream coordinator (handing over)` (`set_session_title`).
    Its brief, in full: "You are the `<slug>` workstream manager, taking over from
    `<this session's id>`. Load the `/workstreams` skill for the file
-   `C:/Users/brown/.claude/workstreams/<slug>.md` and follow its Step 7 successor steps, not a
-   status report. Read the file, the brief files its rows name and the
+   `C:/Users/brown/.claude/workstreams/<slug>.md` (read it; don't run it with an argument) and
+   follow its Step 7 successor steps, not a status report. Read the file, the brief files its
+   rows name and the
    hand-over note `<path>` first, then wait, writing no file and starting nothing (a short reply
    is fine; a child's note that arrives meanwhile waits too), until `<this session's id>` messages
    you that the hand-over is done; then take the successor's first steps. Your first reply says
@@ -588,8 +593,9 @@ nested under the successor.**
    (`run` `handover-repair-<YYYY-MM-DD>-<slug>`).
 5. **Classify the children:** run the sweep's steps 4 and 5 (Step 6) over this session's
    descendants. Archive the ready ones with the user's agreement (the sweep's step 5: asking to hand
-   over is not agreement to archive), and ask the ones missing a stub to write it, logged as
-   logged when sent, like the sweep's. Each child that isn't ready falls in one of two groups:
+   over is not agreement to archive), and ask the ready-but-unjournaled ones to write their stub,
+   logged when sent, like the sweep's (a child with work gets its stub request inside step 6's
+   message, not separately). Each child that isn't ready falls in one of two groups:
    - **It still has work** (a PR open, a pushed or unpushed branch with no PR, a queued item it
      carries on to, an unstarted card, or still running): it is re-homed in step 6.
    - **Only bookkeeping is left** (its stub, a deploy of a merged PR): it stays where it is, is
@@ -686,7 +692,8 @@ the owner's turn, a child's report or a status refresh.
      2). Its report opens with step 8's "Archived", "Handing over" and "Stays" lines.
 2. **The owner writes to the successor while the hand-over still runs.** The successor writes
    nothing, starts nothing, asks nothing and skips the config check. It answers with the Step 4
-   report built from the file as it stands (no live PR or session reads; the table says "as of
+   report built from the file as it stands (no live PR or child-session reads, only case 1's read of the old
+   manager; the table says "as of
    <Updated>", and Waiting on you entries say "asked once the hand-over finishes"), under one
    line: the hand-over is still running in
    `[<old title>](#<old id>)`; send any message once that session reports done, or if it stops
@@ -709,10 +716,12 @@ the owner's turn, a child's report or a status refresh.
 5. **A child doesn't answer the re-home message.** At each status refresh in a later turn than
    the message was sent, the successor checks each child the manager's hand-over note names that
    hasn't sent its own note. `working`: wait (a child still `working` after two refreshes goes
-   to the owner below, as if silent). Otherwise send the re-home message once more, adding "If
+   to the owner below; "Take its branch over" then first stops it with `stop_session`, so two
+   sessions never push to one branch). Otherwise send the re-home message once more, adding "If
    you can't finish, push nothing more: the branch may be taken over.", and log it. Still no
    note at the next refresh, or the child failed, stopped or was archived: put it under Waiting
-   on you and ask through `AskUserQuestion`, "Take its branch over" or "Wait for it". On "Take its branch over"
+   on you and ask through `AskUserQuestion`, "Take its branch over" or "Wait for it" (asked again at each
+   later refresh until a note comes). On "Take its branch over"
    the successor writes the brief file from the child's branch, PR and stub (`sessions/<project>/`
    in the journal, the stream's repo), and sends its path to the waiting continuation (case 3),
    or starts one if there is none. The child gets at most two messages in all: step 6's re-home
