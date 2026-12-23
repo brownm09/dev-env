@@ -102,6 +102,7 @@ Per-repo opt-in config (.claude/hook-config.json):
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import argparse
 import json
+import math
 import os
 import re
 import stat
@@ -157,6 +158,7 @@ SKIP_ORPHAN_TOO_NEW = "orphan candidate changed in the last 10 minutes: may stil
 # one Bash call, and the Bash tool allows at most 10 minutes; stopping at 7 leaves the rest of the
 # repos and the report their time. What is left is deleted on the next run.
 ORPHAN_DELETE_STOP_SECONDS = 7 * 60
+SKIP_ORPHAN_SCAN_FAILED = "orphan scan stopped by an unexpected error (see the ERROR line)"
 SKIP_ORPHAN_DEFERRED = "orphaned worktree dir left for a later run (this run's delete time is used up)"
 SKIP_ORPHAN_UNDELETABLE = "orphaned worktree dir only partly removed (locked or undeletable files remain); retried next run"
 # A leftover whose .git file points at an admin folder git has deleted may hold uncommitted work.
@@ -517,15 +519,25 @@ def _stamp(epoch: float) -> str:
 
 
 def committed_report_dates(section: dict) -> dict:
-    """The committed report dates as epoch seconds. A value that won't parse counts as not
-    committed, which restarts that wait and never ends one early."""
+    """The committed report dates as epoch seconds. A value that won't parse, or isn't a finite
+    positive number (only a hand-edited file holds one: nan, inf, -inf or 0 would end a wait at
+    once or fail every run), counts as not committed, which restarts that wait. A future date
+    only delays a delete, so it stands."""
     dates = {}
     for key, value in section.items():
         try:
-            dates[key] = float(value)
+            epoch = float(value)
         except (TypeError, ValueError):
-            pass
+            continue
+        if math.isfinite(epoch) and epoch > 0:
+            dates[key] = epoch
     return dates
+
+
+def _keep_committed(committed: dict, reports_out: dict) -> None:
+    """Carry every committed report date forward unchanged. LastRun.record() replaces the whole
+    section, so a scan that didn't look at the folders must do this or the record wipes them."""
+    reports_out.update({k: _stamp(v) for k, v in committed.items()})
 
 
 def stale_link_wait_reason(path: str, gh_repo: "str | None", now: float, committed: dict) -> str:
@@ -648,7 +660,6 @@ def find_and_remove_orphaned_worktrees(
     run's own removals failed on. Returns (removed, skipped) in prune_one()'s shapes.
     """
     if not primary:
-        reports_out.update({k: _stamp(v) for k, v in committed.items()})  # not examined: dates stand
         return [], []
     root = Path(primary) / ".claude" / "worktrees"
     orphans = [Path(p).as_posix() for p in find_orphaned_worktree_dirs(list_worktree_subdirs(root), worktrees)]
@@ -702,7 +713,7 @@ def scan_orphans(
         except (subprocess.TimeoutExpired, OSError):
             pass
     if not worktrees:
-        reports_out.update({k: _stamp(v) for k, v in committed.items()})  # not examined: dates stand
+        _keep_committed(committed, reports_out)
         return [], []
     try:
         return find_and_remove_orphaned_worktrees(
@@ -711,8 +722,16 @@ def scan_orphans(
         )
     except Exception as exc:  # noqa: BLE001 -- the repo's counts and last-run state still record
         print(f"  ERROR: orphan scan in {repo}: {type(exc).__name__}: {exc}")
-        reports_out.update({k: _stamp(v) for k, v in committed.items()})
-        return [], [(f"{repo} (orphan scan)", "orphan scan stopped by an unexpected error (see the ERROR line)")]
+        _keep_committed(committed, reports_out)
+        return [], [(f"{repo} (orphan scan)", SKIP_ORPHAN_SCAN_FAILED)]
+
+
+def _unscanned_orphan_skips(skipped: list, prior: dict, registered: "set[str] | None") -> list[str]:
+    """The stored orphan-folder skips to keep when this run's orphan scan stopped on an error:
+    those folders weren't looked at, so their skips stand rather than read as cleared."""
+    if not any(reason == SKIP_ORPHAN_SCAN_FAILED for _, reason in skipped):
+        return []
+    return [p for p in prior if registered is None or os.path.normcase(p) not in registered]
 
 
 def _registered_paths(repo: str) -> "set[str] | None":
@@ -814,6 +833,7 @@ def prune_one(
         unexamined = [p for p in prior if registered is None or os.path.normcase(p) in registered]
         removed, orphan_skips = scan_orphans(repo, None, dry_run, liveness_window_seconds, None,
                                              committed, reports_out, orphan_deadline)
+        unexamined += [p for p in _unscanned_orphan_skips(orphan_skips, prior, registered) if p not in unexamined]
         _report_skips(repo, orphan_skips, unexamined, last_run, verbose)
         if last_run is not None:
             last_run.record(repo, ORPHAN_REPORT_SECTION, reports_out)
@@ -1042,6 +1062,9 @@ def prune_one(
     )
     if last_run is not None:
         last_run.record(repo, ORPHAN_REPORT_SECTION, reports_out)
+    registered = {os.path.normcase(w["path"]) for w in worktrees}
+    prior_skips = last_run.prior(repo, SKIPPED_SECTION) if last_run is not None else {}
+    unscanned = _unscanned_orphan_skips(orphans_skipped, prior_skips, registered)
     skipped, pruned = merge_orphan_results(skipped, pruned, orphans_removed, orphans_skipped)
 
     if verbose:
@@ -1049,7 +1072,7 @@ def prune_one(
         if errors:
             suffix = f", errors {len(errors)}{suffix}"
         print(f"  Done — pruned {len(pruned)}, skipped {len(skipped)}{suffix}")
-    _report_skips(repo, skipped, errors, last_run, verbose)
+    _report_skips(repo, skipped, errors + unscanned, last_run, verbose)
 
     return len(pruned), len(skipped), fetch_problem, errors
 

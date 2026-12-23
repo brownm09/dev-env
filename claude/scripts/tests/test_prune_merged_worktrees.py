@@ -1955,6 +1955,43 @@ def test_prune_one_removes_orphaned_worktree_dir_end_to_end() -> str:
     return "prune_one() runs the scan, counts it, and reads git worktree list once when nothing failed"
 
 
+def test_prune_one_orphan_scan_error_keeps_stored_orphan_skips() -> str:
+    """When the orphan scan stops on an error, the folders weren't looked at: their stored skips
+    and report dates stand, with or without a GitHub remote, rather than reading as cleared."""
+    for remote_ok in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = str(Path(tmp).resolve())
+            stale = _stale_orphan(primary, "stale-err", 30 * _DAY)
+            key = stale.as_posix()
+            porcelain = f"worktree {Path(primary).as_posix()}\nHEAD abc123\nbranch refs/heads/main\n\n"
+            state = Path(tmp) / "state" / "s.json"
+            state.parent.mkdir()
+            state.write_text(json.dumps({primary: {
+                prune.SKIPPED_SECTION: {key: "leftover worktree with a stale .git link"},
+                prune.ORPHAN_REPORT_SECTION: {os.path.normcase(key): "1700000000"},
+            }}), encoding="utf-8")
+            last_run = prune.LastRun(state)
+            out = io.StringIO()
+            with unittest.mock.patch("subprocess.run", side_effect=_dispatch_for_orphan_integration(porcelain, remote_ok=remote_ok)):
+                with unittest.mock.patch.object(prune, "find_and_remove_orphaned_worktrees", side_effect=OSError("boom")):
+                    with redirect_stdout(out):
+                        prune.prune_one(repo=primary, dry_run=False, liveness_window_seconds=86400, last_run=last_run)
+            assert "no longer skipped" not in out.getvalue(), f"remote_ok={remote_ok}: the stored skip must stand:\n{out.getvalue()}"
+            assert last_run.gone[prune.SKIPPED_SECTION] == 0, f"remote_ok={remote_ok}"
+            assert last_run.gone[prune.ORPHAN_REPORT_SECTION] == 0, f"remote_ok={remote_ok}: the date must stand"
+    return "prune_one: an orphan scan error keeps the stored orphan skips and dates, with and without a remote"
+
+
+def test_committed_report_dates_rejects_values_that_would_end_a_wait() -> str:
+    """Only a finite positive date counts as committed; anything else restarts the wait, and a
+    future one, which only delays a delete, stands."""
+    future = f"{time.time() + 3600:.0f}"
+    got = prune.committed_report_dates({"a": "1700000000", "b": "nan", "c": "-inf", "d": "inf",
+                                         "e": "0", "f": future, "g": "x"})
+    assert got == {"a": 1700000000.0, "f": float(future)}, f"got {got}"
+    return "committed_report_dates keeps only finite positive dates"
+
+
 def test_prune_one_records_no_remote_repo_skips_in_last_run_state() -> str:
     """A repo with no readable GitHub remote is still scanned: its skips and report dates reach
     the last-run state, and the stored skips of its registered worktrees, which weren't looked
@@ -2149,6 +2186,8 @@ def main() -> int:
         ("scan_orphans: never raises", test_scan_orphans_never_raises),
         ("prune_one() end-to-end: removes an orphaned worktree dir", test_prune_one_removes_orphaned_worktree_dir_end_to_end),
         ("prune_one() end-to-end: no-remote repo's skips recorded, stored ones stand", test_prune_one_records_no_remote_repo_skips_in_last_run_state),
+        ("prune_one() end-to-end: an orphan scan error keeps stored orphan skips", test_prune_one_orphan_scan_error_keeps_stored_orphan_skips),
+        ("committed_report_dates: only a finite positive date counts", test_committed_report_dates_rejects_values_that_would_end_a_wait),
         ("prune_one() end-to-end: same-run orphan removed and counted once", test_prune_one_catches_same_run_orphan_via_refetch),
     ]
     # Cases that only launch the script and git in their own temp dir run on a thread pool,
