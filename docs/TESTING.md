@@ -1025,20 +1025,23 @@ For a one-line navigational map of the older tests, see
     `gitdir:` link; a relative one; a stale one; an MSYS or WSL spelling on Windows and an
     unreadable `.git`, both counted as working; a `.git` directory); `is_reparse_point()`;
     `changed_since()` (a deep change counts, a junction isn't walked); `remove_tree()` (removes a
-    junction, not its target; stops at the deadline); and `find_and_remove_orphaned_worktrees()`:
+    junction, not its target; stops at the deadline; an interrupted delete has already removed
+    the `.git` file); and `find_and_remove_orphaned_worktrees()`:
     a safe orphan is deleted, including one holding a real read-only file; a junction, a
     `.keep-worktree` file, a working `.git` link, a live session and a change anywhere in the last
     ten minutes each keep a folder with their own reason; `--dry-run` deletes nothing; an
     undeletable orphan gets the fixed `SKIP_ORPHAN_UNDELETABLE` reason and the next is still
-    removed; an unexpected error is one skip; past the deadline a folder is deferred with a
-    reported skip. The stale-link rules: in lifting-logbook a folder goes once idle 7 days; elsewhere
-    the first run records a report date (nothing is written into the folder), repeats the same
-    reason, and deletes 7 days later; the date is dropped after a repair or once the folder is gone;
-    `--dry-run` records nothing; `.keep-worktree` keeps it everywhere; the report-date file
-    round-trips and a corrupt one gives `{}`. `merge_orphan_results()` keeps one entry per folder and
+    removed; an unexpected error is one skip; past the deadline a deletable folder is deferred
+    with a reported skip while a kept one keeps its own reason. The stale-link rules: in
+    lifting-logbook a folder goes once idle 7 days; elsewhere the first run proposes a report date
+    (nothing is written into the folder), the wait counts only from a committed date, the reason
+    names the same date each run, and the folder goes 7 days after a committed report; the date is
+    kept through a passing skip and dropped after a repair or once the folder is gone;
+    `.keep-worktree` keeps it everywhere. `merge_orphan_results()` keeps one entry per folder and
     never lets a passing scan skip hide a failed removal. `scan_orphans()` never raises, and
     `prune_one()` end to end removes an orphan reading `git worktree list` once, records a
-    no-remote repo's skips in last-run state, and removes and counts once a folder its own
+    no-remote repo's skips and report dates in last-run state while its registered worktrees'
+    stored skips stand, and removes and counts once a folder its own
     part-failed removal just touched. The junction cases print `SKIPPED` and pass off Windows.
 
     ```bash

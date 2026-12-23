@@ -45,13 +45,17 @@ three months with no report ([dev-env#1104](https://github.com/brownm09/dev-env/
       uncommitted work git can no longer see. The user's rule (2026-12-23):
       - in lifting-logbook (`STALE_LINK_IDLE_REPOS`), it is deleted once nothing in it has changed
         for 7 days;
-      - elsewhere, it is reported, and deleted 7 days after that first report. The report dates are
-        kept in `prune-orphan-reports.json` beside the last-run state, not in the folder, so a date
-        can't outlive a repair, show in `git status`, or be committed. A date is dropped once its
-        folder is gone or its link works again. A missing or unreadable file only restarts waits.
+      - elsewhere, it is reported, and deleted 7 days after that report. The report date is kept
+        in the ADR-161 last-run state (section `orphan_reported`), which the routine commits only
+        after delivering the report, so the 7 days count from a report the user received. A run
+        without last-run state (`--full`, `--repo-path`) starts no wait and deletes none of these.
+        Nothing is written into the folder, so a date can't outlive a repair or show in
+        `git status`. A date is dropped once its folder is gone or its link works again, and kept
+        through a passing skip (a recent change, a live session).
       - Each report names the `.keep-worktree` path to create.
 
-   Otherwise it deletes the folder deepest-first, never entering a link (a link inside is removed,
+   Otherwise it deletes the `.git` file first (so a delete the deadline interrupts leaves no stale
+   link to wait on again), then the folder deepest-first, never entering a link (a link inside is removed,
    its target left alone), clearing the read-only bit and retrying on `PermissionError` (git marks
    pack files read-only). A folder that still can't be fully deleted is one skip with a fixed reason,
    retried next run. `--dry-run` deletes nothing and records no report date. Paths are spelled as
@@ -60,17 +64,19 @@ three months with no report ([dev-env#1104](https://github.com/brownm09/dev-env/
 3. **`prune_one()` runs the scan once per repo through `scan_orphans()`, which never raises,** so a
    failure there can't lose the repo's counts or its ADR-161 last-run record. It runs:
    - on the early return for a repo with no GitHub remote too, since the scan needs nothing from
-     GitHub; those skips are recorded and reported like any others;
+     GitHub; those skips are recorded and reported like any others, and the stored skips of the
+     repo's registered worktrees, not examined on that path, stand;
    - after the removal loop, re-reading `git worktree list` only when this run's own removal failed.
      A folder that removal just orphaned skips the age check (the failed removal is what touched it)
      and, once deleted, counts once as pruned. A scan skip replaces the earlier "remove failed" skip
      only when it is itself a finding, so a passing reason can't hide the failure.
 
-   Skips go through the same ADR-161 new-skip reporting as every other skip. Only a folder changed
-   in the last 10 minutes is a passing skip.
+   Skips go through the same ADR-161 new-skip reporting as every other skip. A folder changed in
+   the last 10 minutes and a live session's folder are passing skips.
 
 4. **A deadline.** No orphan delete starts, or continues past its current folder, once the run is
-   7 minutes old. The routine runs the script in one Bash call, which the Bash tool caps at 10
+   7 minutes old. Only a folder that would otherwise be deleted is deferred; one kept for any other
+   reason keeps that reason. The routine runs the script in one Bash call, which the Bash tool caps at 10
    minutes, so 3 minutes remain for the other repos and the report. The rest are deferred with a
    reported skip, so a backlog that never clears is seen once rather than never.
 
@@ -102,12 +108,13 @@ run, a natural backoff that adds no latency and needs no guess at how long a loc
   including a real read-only file and (on Windows) real junctions, the stale-link rules and their
   report dates, the deadline, `scan_orphans()` never raising, and `prune_one()` end to end with and
   without a GitHub remote and after its own part-failed removal.
-- **Observability.** One line per folder removed, kept or failed. Kept and failed folders reach the
-  run's report through the ADR-161 new-skip list, each once, because their reasons don't change from
-  run to run.
+- **Observability.** A full report prints one line per folder removed, kept or failed; in last-run
+  mode kept and failed folders reach the run's report through the ADR-161 new-skip list, each once,
+  because their reasons don't change from run to run.
 - **Security.** N/A: local filesystem cleanup, no secrets or authentication.
 - **Resilience.** Errors are caught per folder and per repo; a missing `.claude/worktrees/` is a
-  no-op; the deadline bounds deleting to one folder past it.
+  no-op; the deadline is checked while listing and between folders, so deleting stops within one
+  folder past it.
 - **Performance.** One `os.scandir()` per repo, plus a walk of each candidate that stops at the
   first recent change and skips `node_modules`' contents. A second `git worktree list` only after a
   failed removal.
