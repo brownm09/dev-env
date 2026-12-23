@@ -167,12 +167,12 @@ one line above the table and hand over after the report.
 
 1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
    row numbers: `# | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
-   session as `[Stream](#local_<full id>)` and each PR by its full URL. A wait on CI goes in the
+   session as `[Stream](#<session id>)` (the full id, which starts with `local_`) and each PR by its full URL. A wait on CI goes in the
    table only.
 2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a
    deploy approval, a decision, a session in `needs_input` or `failed`, a Switchyard approval or
    escalation), each with its exact link and what to do there: the session as
-   `[Stream](#local_<full id>)`, a PR by its full URL, a Switchyard escalation by its
+   `[Stream](#<session id>)`, a PR by its full URL, a Switchyard escalation by its
    `switchyard answer` command with the ids filled in, one command per option the user can pick. A pending question is copied verbatim with its options (read it
    with `get_session`, or the child's last report), so the user can decide from the report and
    answer in the session (global *User-Actionable References*; dev-env#1650). Write "Nothing."
@@ -294,7 +294,7 @@ started and archived, acting on nothing.
    "limit": 500}`, saved to a scratch file, as the list for `py -3
    C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <file>` and
    `--descendants-of <this session's id>`, which checks only this session's descendants, run again
-   while the file names a previous manager with `--descendants-of <Previous manager>
+   while the file names a previous manager other than this session (the successor's case) with `--descendants-of <Previous manager>
    --exclude-subtree <this session's id>` and once with `--session <Previous manager>` for that
    session itself (Step 7, the successor's step 4). Name each unmet
    criterion for the others. The top session is never offered. A descendant that hasn't written or updated its stub
@@ -350,8 +350,9 @@ nested under the successor.**
    `model: "claude-opus-5-5"` (confirm it with `get_session` after the start, and switch it with
    `set_session_model` if not), in the file's `Folder`, titled `<Slug> workstream coordinator`.
    Its brief, in full: "You are the `<slug>` workstream manager, taking over from
-   `<this session's id>`. Run `/workstreams` from `C:/Users/brown/.claude/workstreams/<slug>.md`
-   and follow Step 7's successor steps. Read the file, the brief files its rows name and the
+   `<this session's id>`. Load the `/workstreams` skill for the file
+   `C:/Users/brown/.claude/workstreams/<slug>.md` and follow its Step 7 successor steps, not a
+   status report. Read the file, the brief files its rows name and the
    hand-over note `<path>` first, then wait, writing no file and starting nothing (a short reply
    is fine; a child's note that arrives meanwhile waits too), until `<this session's id>` messages
    you that the hand-over is done; then take the successor's first steps." `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's path in `background`. If the app refuses
@@ -370,7 +371,8 @@ nested under the successor.**
    - **It still has work** (a PR open, a pushed or unpushed branch with no PR, a queued item it
      carries on to, an unstarted card, or still running): it is re-homed in step 6.
    - **Only bookkeeping is left** (its stub, a deploy of a merged PR): it stays where it is, is
-     told its coordinator is now `<successor id>`, and the successor's sweep archives it once it
+     sent, with the stub request if it needs one, "Your coordinator is now `<successor id>`: send
+     your reports there.", and the successor's sweep archives it once it
      is ready (successor step 4). Its stream's Next goes in the Queue for the successor; this
      session starts nothing new.
 6. **Re-home children with work.** The tools can't move a session under another one
@@ -390,7 +392,8 @@ nested under the successor.**
    `successor` the successor's id and `items` each PR's full URL and queued item (`queue: <title>`)
    it hands off (`/housekeeping` Step 1.7). That line, the child's stub line and the successor
    taking the PR over let the child be archived before the PR merges (archive criterion 1). Set
-   the stream's Session cell to `<old name> (<id>), handing over to the successor`, and add a Queue
+   the stream's Session cell to `<old name> (<id>), handing over to the successor` and its State
+   to `queued`, and add a Queue
    row for its continuation: brief `the hand-over note from <id>` (the successor writes the full
    brief, Step 5's lines included, from the note before starting it), After `hand-over note from
    <id>`. The successor starts it when the note arrives (Step 5); a note that arrives in an event
