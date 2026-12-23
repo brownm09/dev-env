@@ -35,6 +35,18 @@ Safe: skips the current worktree, dirty worktrees, live-session worktrees (ADR-0
       off unless a repo explicitly configures it.
 Uses git branch -d (not -D), git worktree remove (no --force), and git checkout -b (parking).
 
+Also scans each repo's .claude/worktrees/ for folders `git worktree list` no longer lists,
+on every run (dev-env#1104, ADR-146). On Windows, `git worktree remove` can fail part-way
+(Permission denied / Filename too long / Directory not empty): git deletes the working tree,
+then its admin folder even after a failure, so the worktree leaves `git worktree list` while
+its folder stays, invisible to every check above. A candidate is deleted when it is a plain
+folder (not a junction), holds no `.keep-worktree` file, has no working `.git` link, has had
+nothing in it change for ten minutes, and has no live session. One whose `.git` file points at
+a deleted admin folder may hold uncommitted work, so it is deleted only after a wait: once idle
+7 days in lifting-logbook, and elsewhere 7 days after it is first reported (the dates are kept
+in the last-run state, so a run without it, such as --full, deletes none). Deleting stops 7
+minutes into a run.
+
 Auto-detects the GitHub repo slug from the remote URL, so the script works
 correctly in any repo — not just brownm09/dev-env.
 
@@ -90,10 +102,13 @@ Per-repo opt-in config (.claude/hook-config.json):
 import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import argparse
 import json
+import math
 import os
 import re
+import stat
 import subprocess
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -105,6 +120,7 @@ from _worktree_liveness import git_activity_skip_reason, liveness_minutes_arg, w
 from _worktree_topology import (
     DETACHED,
     DRAFT_BRANCH_RE,
+    find_orphaned_worktree_dirs,
     main_squatter,
     non_canonical_worktrees_matching,
     park_branch_for,
@@ -130,9 +146,42 @@ REMOTE_SECTION = "remote"
 
 SKIP_PRIMARY_OR_CURRENT = "primary or current worktree"
 SKIP_LIVE_SESSION = "active Claude session (recent transcript activity)"
-# Which worktree is current changes every run, and a session's worktree is live for a day and
-# then isn't. Neither says anything about the worktree, so neither counts as a change.
-_PASSING_SKIPS = frozenset({SKIP_PRIMARY_OR_CURRENT, SKIP_LIVE_SESSION})
+
+# The orphaned-worktree-directory scan (dev-env#1104, ADR-146).
+GIT_LINK_ABSENT, GIT_LINK_STALE, GIT_LINK_PRESENT = "absent", "stale", "present"
+# `git worktree add` (and the app) create the folder a moment before writing its .git file, so a
+# folder this new may be a worktree being born. Ten minutes is far above that gap and far below
+# the nightly interval.
+ORPHAN_MIN_AGE_SECONDS = 10 * 60
+SKIP_ORPHAN_TOO_NEW = "orphan candidate changed in the last 10 minutes: may still be being created"
+# No orphan delete starts or continues once the run is this old. The routine runs this script in
+# one Bash call, and the Bash tool allows at most 10 minutes; stopping at 7 leaves the rest of the
+# repos and the report their time. What is left is deleted on the next run.
+ORPHAN_DELETE_STOP_SECONDS = 7 * 60
+SKIP_ORPHAN_SCAN_FAILED = "orphan scan stopped by an unexpected error (see the ERROR line)"
+SKIP_ORPHAN_DEFERRED = "orphaned worktree dir left for a later run (this run's delete time is used up)"
+SKIP_ORPHAN_UNDELETABLE = "orphaned worktree dir only partly removed (locked or undeletable files remain); retried next run"
+# A leftover whose .git file points at an admin folder git has deleted may hold uncommitted work.
+# The user's rule (2026-12-23, dev-env#853): in lifting-logbook, delete it once idle 7 days;
+# elsewhere, report it first and delete it 7 days after the report. A KEEP_MARKER file in any
+# leftover keeps it. A report date is kept in the last-run state (ORPHAN_REPORT_SECTION), so it
+# counts only once the routine has delivered the report and committed that state.
+STALE_LINK_IDLE_REPOS = frozenset({"merickvaughn/lifting-logbook"})
+STALE_LINK_WAIT_DAYS = 7
+STALE_LINK_WAIT_SECONDS = STALE_LINK_WAIT_DAYS * 24 * 60 * 60
+KEEP_MARKER = ".keep-worktree"
+ORPHAN_REPORT_SECTION = "orphan_reported"
+# prune_one()'s removal-failure reasons, which mean git may just have unregistered the worktree.
+REMOVE_FAILED = "worktree remove failed"
+REMOVE_TIMED_OUT = "git worktree remove timed out"
+PARKED_REMOVE_FAILED = "parked but remove failed"
+PARKED_REMOVE_TIMED_OUT = "parked, but git worktree remove timed out"
+_REMOVAL_FAILED = (REMOVE_FAILED, REMOVE_TIMED_OUT, PARKED_REMOVE_FAILED, PARKED_REMOVE_TIMED_OUT)
+
+# Skips that say nothing lasting about a worktree, so they never count as a change: which
+# worktree is current changes every run, a session's worktree is live for a day and then isn't,
+# and a folder is new for ten minutes.
+_PASSING_SKIPS = frozenset({SKIP_PRIMARY_OR_CURRENT, SKIP_LIVE_SESSION, SKIP_ORPHAN_TOO_NEW})
 
 
 def _nonempty(value: str) -> str:
@@ -375,9 +424,378 @@ def scan_result(repos: int, pruned: int, skipped: int, fetch_failed: int, dry_ru
     return line
 
 
+def list_worktree_subdirs(root: Path) -> list[str]:
+    """Immediate subdirectories of `root`, or [] if it doesn't exist or can't be scanned.
+
+    follow_symlinks=False, as in _repo_scan.find_git_repos(): a junction is never scanned into.
+    """
+    try:
+        with os.scandir(root) as it:
+            return [e.path for e in it if e.is_dir(follow_symlinks=False)]
+    except OSError:
+        return []
+
+
+def git_link_state(path: str) -> str:
+    """What path/.git says about a folder git no longer lists: GIT_LINK_ABSENT, GIT_LINK_STALE (a
+    .git file whose gitdir: admin folder is gone) or GIT_LINK_PRESENT.
+
+    git's remove_worktree() deletes the working tree first and the admin folder after, even when
+    the first step failed, so a part-failed removal can leave a .git file behind pointing at
+    nothing (dev-env#1104). Anything that can't be read or resolved counts as present: a doubt
+    never deletes.
+    """
+    link = os.path.join(path, ".git")
+    try:
+        st = os.lstat(link)
+    except FileNotFoundError:
+        return GIT_LINK_ABSENT
+    except OSError:
+        return GIT_LINK_PRESENT
+    if not stat.S_ISREG(st.st_mode):
+        return GIT_LINK_PRESENT  # a .git directory is a clone, never debris
+    try:
+        with open(link, encoding="utf-8") as f:
+            first = f.readline().strip()
+    except (OSError, UnicodeDecodeError):
+        return GIT_LINK_PRESENT
+    if not first.startswith("gitdir:"):
+        return GIT_LINK_PRESENT
+    target = first[len("gitdir:"):].strip()
+    if os.name == "nt" and target.startswith(("/", "\\")) and not os.path.splitdrive(target)[0]:
+        return GIT_LINK_PRESENT  # an MSYS or WSL spelling (/c/..., /mnt/c/...) this can't resolve
+    if not os.path.isabs(target):
+        target = os.path.join(path, target)
+    try:
+        os.lstat(target)
+    except FileNotFoundError:
+        return GIT_LINK_STALE
+    except OSError:
+        return GIT_LINK_PRESENT
+    return GIT_LINK_PRESENT
+
+
+def is_reparse_point(path: str) -> bool:
+    """True when `path` is itself a symlink or a Windows junction. Checked before anything else:
+    resolve() and exists() follow one to its target, so a junction is never treated as a leftover."""
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
+def _walk_dirs(path: str):
+    """os.walk over `path` that never enters a symlink or junction (os.walk enters junctions on
+    Windows). Yields (root, dirs, files) with the links left out of dirs and reported in files."""
+    for root, dirs, files in os.walk(path):
+        links = [d for d in dirs if is_reparse_point(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if d not in links]
+        yield root, dirs, files + links
+
+
+def changed_since(path: str, cutoff: float) -> bool:
+    """True when `path` or anything under it has an mtime after `cutoff`.
+
+    Creating or editing a file deep inside doesn't touch the top folder's mtime, so this walks,
+    stopping at the first hit. node_modules is checked as an entry but not walked: it is
+    regenerable and by far the largest part of a leftover."""
+    if os.lstat(path).st_mtime > cutoff:
+        return True
+    for root, dirs, files in _walk_dirs(path):
+        for name in dirs + files:
+            try:
+                if os.lstat(os.path.join(root, name)).st_mtime > cutoff:
+                    return True
+            except OSError:
+                pass
+        dirs[:] = [d for d in dirs if d != "node_modules"]
+    return False
+
+
+def _day(epoch: float) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(epoch))
+
+
+def _stamp(epoch: float) -> str:
+    """A report date as the last-run state stores it: every value there is a string."""
+    return f"{epoch:.0f}"
+
+
+def committed_report_dates(section: dict) -> dict:
+    """The committed report dates as epoch seconds. A value that won't parse, or isn't a finite
+    positive time less than one wait past now, counts as not committed, which restarts that wait.
+    Only a hand-edited or damaged file holds one, and nan, inf or a date centuries away would
+    otherwise fail every run. A past date the routine never wrote can't be told from a real one."""
+    dates = {}
+    latest = time.time() + STALE_LINK_WAIT_SECONDS
+    for key, value in section.items():
+        try:
+            epoch = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(epoch) and 0 < epoch < latest:
+            dates[key] = epoch
+    return dates
+
+
+def _keep_committed(committed: dict, reports_out: dict) -> None:
+    """Carry every committed report date forward unchanged. LastRun.record() replaces the whole
+    section, so a scan that didn't look at the folders must do this or the record wipes them."""
+    reports_out.update({k: _stamp(v) for k, v in committed.items()})
+
+
+def stale_link_wait_reason(path: str, gh_repo: "str | None", now: float, committed: dict) -> str:
+    """Why a leftover with a stale .git link isn't deleted yet, or "" when it is due (dev-env#1104).
+
+    It may hold uncommitted work git can no longer see, so the user's rule decides: in a repo
+    listed in STALE_LINK_IDLE_REPOS it is deleted once nothing in it changed for
+    STALE_LINK_WAIT_SECONDS; elsewhere it is deleted that long after it was reported. `committed`
+    maps a normcased path to when it was first reported, from the last-run state the routine
+    commits only after delivering the report, so a report nobody received starts no clock. The
+    reason names the same due date on the night of the report and after, so it is reported once.
+    """
+    how_to_keep = f"unless you create {os.path.join(path, KEEP_MARKER)}"
+    if gh_repo in STALE_LINK_IDLE_REPOS:
+        if not changed_since(path, now - STALE_LINK_WAIT_SECONDS):
+            return ""
+        return (f"leftover worktree with a stale .git link (may hold uncommitted work): deleted once "
+                f"nothing in it has changed for {STALE_LINK_WAIT_DAYS} days, {how_to_keep}")
+    reported = committed.get(os.path.normcase(path))
+    if reported is not None and now >= reported + STALE_LINK_WAIT_SECONDS:
+        return ""
+    due = (now if reported is None else reported) + STALE_LINK_WAIT_SECONDS
+    return (f"leftover worktree with a stale .git link (may hold uncommitted work): deleted on or "
+            f"after {_day(due)} {how_to_keep}")
+
+
+def orphan_skip_reason(path: str, gh_repo: "str | None", liveness_window_seconds: int,
+                       committed: dict, reports_out: dict, check_age: bool = True) -> str:
+    """Why an unregistered folder under .claude/worktrees/ must be left alone now, or "" to delete it.
+
+    A stale-link leftover's committed report date is carried into `reports_out` whatever else
+    keeps it, so a passing skip never restarts its wait. A new date is proposed only with the
+    reported wait reason: a passing skip prints nothing, so it must start no clock. check_age False skips the
+    age check, for a folder this run's own `git worktree remove` just failed on: that removal is
+    what touched it."""
+    if is_reparse_point(path):
+        return "orphan candidate is a symlink or junction, not a leftover: left alone"
+    if os.path.lexists(os.path.join(path, KEEP_MARKER)):
+        return f"orphan candidate kept: {KEEP_MARKER} is in it"
+    state = git_link_state(path)
+    if state == GIT_LINK_PRESENT:
+        return "orphan candidate still has a working .git link: left for manual review"
+    now = time.time()
+    key = os.path.normcase(path)
+    dated = state == GIT_LINK_STALE and gh_repo not in STALE_LINK_IDLE_REPOS
+    if dated and key in committed:
+        reports_out[key] = _stamp(committed[key])
+    if check_age and changed_since(path, now - ORPHAN_MIN_AGE_SECONDS):
+        return SKIP_ORPHAN_TOO_NEW
+    if worktree_session_is_live(path, window_seconds=liveness_window_seconds):
+        return SKIP_LIVE_SESSION
+    if state == GIT_LINK_STALE:
+        reason = stale_link_wait_reason(path, gh_repo, now, committed)
+        if dated and reason and key not in committed:
+            reports_out[key] = _stamp(now)
+        return reason
+    return ""
+
+
+def _delete_entry(p: str, is_dir: bool) -> bool:
+    """Delete one file, link or empty folder; Windows refuses a read-only one, so clear that bit
+    and retry. A link to a folder is removed itself, never followed. True when it is gone."""
+    def once() -> None:
+        if is_dir:
+            os.rmdir(p)
+        elif os.name == "nt" and os.path.isdir(p):
+            os.rmdir(p)  # a junction or folder symlink: rmdir removes the link, not its target
+        else:
+            os.unlink(p)
+    try:
+        once()
+        return True
+    except PermissionError:
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            once()
+            return True
+        except OSError:
+            return False
+    except OSError:
+        return False
+
+
+def remove_tree(path: str, deadline: "float | None") -> "tuple[bool, bool]":
+    """Delete `path` and everything under it, deepest folders first, never entering a link.
+
+    The .git file goes first, so a delete the deadline interrupts leaves a folder with no .git
+    link, which the next run finishes without another stale-link wait. Stops while listing or
+    between folders once `deadline` (time.monotonic()) passes. Returns (whether everything it
+    reached was deleted, whether it got to the end)."""
+    git_file = os.path.join(path, ".git")
+    ok = not os.path.isfile(git_file) or _delete_entry(git_file, is_dir=False)
+    order = []
+    for entry in _walk_dirs(path):
+        if deadline is not None and time.monotonic() > deadline:
+            return ok, False
+        order.append(entry)
+    for root, _dirs, files in reversed(order):
+        if deadline is not None and time.monotonic() > deadline:
+            return ok, False
+        for name in files:
+            ok = _delete_entry(os.path.join(root, name), is_dir=False) and ok
+        ok = _delete_entry(root, is_dir=True) and ok
+    return ok, True
+
+
+def find_and_remove_orphaned_worktrees(
+    primary: str, worktrees: list[dict], dry_run: bool, liveness_window_seconds: int,
+    gh_repo: "str | None", committed: dict, reports_out: dict, deadline: "float | None" = None,
+    just_failed: "frozenset[str]" = frozenset(),
+) -> tuple[list[str], list[tuple[str, str]]]:
+    """Delete folders under <primary>/.claude/worktrees/ that `git worktree list` no longer lists.
+
+    A `git worktree remove` that fails part-way on Windows unregisters the worktree but leaves its
+    folder, which no check that starts from `git worktree list` can see (dev-env#1104, ADR-146).
+    orphan_skip_reason() decides each one; past the deadline a folder it would delete is deferred.
+    Paths come back spelled as git spells them, so they match the other skips' keys. `committed`
+    holds the stale-link report dates the last-run state has committed; `reports_out` receives the
+    dates of the stale-link leftovers still there. `just_failed` holds the normcased paths this
+    run's own removals failed on. Returns (removed, skipped) in prune_one()'s shapes.
+    """
+    if not primary:
+        return [], []
+    root = Path(primary) / ".claude" / "worktrees"
+    orphans = [Path(p).as_posix() for p in find_orphaned_worktree_dirs(list_worktree_subdirs(root), worktrees)]
+    removed: list[str] = []
+    skipped: list[tuple[str, str]] = []
+    for path in orphans:
+        try:
+            reason = orphan_skip_reason(path, gh_repo, liveness_window_seconds, committed, reports_out,
+                                        check_age=os.path.normcase(path) not in just_failed)
+            if reason:
+                skipped.append((path, reason))
+                continue
+            if dry_run:
+                removed.append(path)
+                print(f"  [dry-run] would remove orphaned worktree dir (not in git worktree list): {path}")
+                continue
+            if deadline is not None and time.monotonic() > deadline:
+                skipped.append((path, SKIP_ORPHAN_DEFERRED))
+                continue
+            print(f"  removing orphaned worktree dir (not in git worktree list): {path}", flush=True)
+            ok, finished = remove_tree(path, deadline)
+            if not finished:
+                skipped.append((path, SKIP_ORPHAN_DEFERRED))
+            elif not ok:
+                skipped.append((path, SKIP_ORPHAN_UNDELETABLE))
+            else:
+                reports_out.pop(os.path.normcase(path), None)
+                removed.append(path)
+        except Exception as exc:  # noqa: BLE001 -- one candidate's error never stops the scan
+            print(f"  ERROR: {path}: {type(exc).__name__}: {exc}")
+            skipped.append((path, "orphan check stopped by an unexpected error (see the ERROR line)"))
+    return removed, skipped
+
+
+def scan_orphans(
+    repo: str, worktrees: "list[dict] | None", dry_run: bool, liveness_window_seconds: int,
+    gh_repo: "str | None", committed: dict, reports_out: dict, deadline: "float | None",
+    just_failed: "frozenset[str]" = frozenset(),
+) -> tuple[list[str], list[tuple[str, str]]]:
+    """Run the orphan scan for one repo without ever raising.
+
+    worktrees None, or a non-empty just_failed, reads `git worktree list` here: after a failed
+    removal in this run, the earlier list still shows the worktree git has just unregistered. A
+    failed read falls back to `worktrees`.
+    """
+    if worktrees is None or just_failed:
+        try:
+            r = run(["git", "worktree", "list", "--porcelain"], cwd=repo)
+            if r.returncode == 0:
+                worktrees = parse_worktree_porcelain(r.stdout)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+    if not worktrees:
+        _keep_committed(committed, reports_out)
+        return [], []
+    try:
+        return find_and_remove_orphaned_worktrees(
+            primary_worktree_path(worktrees), worktrees, dry_run, liveness_window_seconds, gh_repo,
+            committed, reports_out, deadline, just_failed,
+        )
+    except Exception as exc:  # noqa: BLE001 -- the repo's counts and last-run state still record
+        print(f"  ERROR: orphan scan in {repo}: {type(exc).__name__}: {exc}")
+        _keep_committed(committed, reports_out)
+        return [], [(f"{repo} (orphan scan)", SKIP_ORPHAN_SCAN_FAILED)]
+
+
+def _unscanned_orphan_skips(skipped: list, prior: dict, registered: "set[str] | None") -> list[str]:
+    """The stored orphan-folder skips to keep when this run's orphan scan stopped on an error:
+    those folders weren't looked at, so their skips stand rather than read as cleared."""
+    if not any(reason == SKIP_ORPHAN_SCAN_FAILED for _, reason in skipped):
+        return []
+    return [p for p in prior if registered is None or os.path.normcase(p) not in registered]
+
+
+def _read_worktrees(repo: str) -> "list[dict] | None":
+    """`git worktree list` for repo, parsed, or None if it can't be read."""
+    try:
+        r = run(["git", "worktree", "list", "--porcelain"], cwd=repo)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if r.returncode != 0:
+        return None
+    return parse_worktree_porcelain(r.stdout)
+
+
+def merge_orphan_results(
+    skipped: list[tuple[str, str]], pruned: list[str],
+    orphans_removed: list[str], orphans_skipped: list[tuple[str, str]],
+) -> "tuple[list[tuple[str, str]], list[str]]":
+    """Fold the orphan scan into prune_one()'s results so no folder gains a second entry.
+
+    A folder the scan removed loses its earlier skip and counts once as pruned. A scan skip
+    replaces an earlier skip of the same folder only when it is itself a finding: a passing one
+    ("changed in the last 10 minutes") must not hide that the removal failed.
+    """
+    removed = {os.path.normcase(p) for p in orphans_removed}
+    scan_reason = {os.path.normcase(p): r for p, r in orphans_skipped}
+    kept: list[tuple[str, str]] = []
+    held: set[str] = set()
+    for p, r in skipped:
+        k = os.path.normcase(p)
+        if k in removed or (k in scan_reason and scan_reason[k] not in _PASSING_SKIPS):
+            continue
+        kept.append((p, r))
+        held.add(k)
+    kept += [(p, r) for p, r in orphans_skipped if os.path.normcase(p) not in held]
+    return kept, [p for p in pruned if os.path.normcase(p) not in removed] + orphans_removed
+
+
+def _report_skips(repo: str, skipped: list[tuple[str, str]], errors: list[str],
+                  last_run: "LastRun | None", verbose: bool) -> None:
+    """Record a repo's skips in the last-run state and print them: all of them in a full report,
+    otherwise only the new ones and the ones that cleared (ADR-161)."""
+    skip_new: list[str] = []
+    skip_gone: list[str] = []
+    if last_run is not None:
+        prior = last_run.prior(repo, SKIPPED_SECTION)
+        findings = skip_findings(skipped, prior)
+        # An errored worktree wasn't looked at, so whatever was on record for it still stands.
+        findings.update({path: prior[path] for path in errors if path in prior})
+        skip_new, skip_gone = last_run.record(repo, SKIPPED_SECTION, findings)
+    if verbose:
+        for path, reason in skipped:
+            print(f"    skipped {path}: {reason}")
+        return
+    reasons = dict(skipped)
+    for path in skip_new:
+        print(f"    skipped {path}: {reasons[path]}")
+    for path in skip_gone:
+        print(f"    no longer skipped: {path}")
+
+
 def prune_one(
     repo: str, dry_run: bool, liveness_window_seconds: int, include_named: bool = False,
-    last_run: "LastRun | None" = None,
+    last_run: "LastRun | None" = None, orphan_deadline: "float | None" = None,
 ) -> "tuple[int, int, str | None, list[str]]":
     """Prune merged claude/* worktrees in a single repo.
 
@@ -395,8 +813,13 @@ def prune_one(
     Every line that can still print names a full path or the repo, so no header is needed. A
     repo whose GitHub remote can't be read is a finding of its own; one that returns early
     after that keeps its stored findings.
+
+    orphan_deadline is the time.monotonic() after which no orphan delete runs (ADR-146). The
+    stale-link report dates live in last_run, so a run without it starts no 7-day wait.
     """
     verbose = last_run is None or last_run.is_baseline
+    committed = committed_report_dates(last_run.prior(repo, ORPHAN_REPORT_SECTION)) if last_run is not None else {}
+    reports_out: dict = {}
 
     try:
         gh_repo = detect_gh_repo(repo)
@@ -404,7 +827,21 @@ def prune_one(
         remote_new = last_run.record(repo, REMOTE_SECTION, {"origin": str(exc)})[0] if last_run else []
         if verbose or remote_new:
             print(f"  SKIP {repo}: {exc}")
-        return 0, 0, None, []
+        # The orphan scan needs nothing from GitHub, and its skips are reported like any others.
+        # The registered worktrees weren't looked at, so their stored skips stand.
+        # One read serves both: a second read that failed alone would scan nothing yet wipe the
+        # stored orphan skips. Unreadable, every stored skip stands and the scan looks at nothing.
+        listed = _read_worktrees(repo)
+        registered = None if listed is None else {os.path.normcase(w["path"]) for w in listed}
+        prior = last_run.prior(repo, SKIPPED_SECTION) if last_run is not None else {}
+        unexamined = [p for p in prior if registered is None or os.path.normcase(p) in registered]
+        removed, orphan_skips = scan_orphans(repo, listed or [], dry_run, liveness_window_seconds, None,
+                                             committed, reports_out, orphan_deadline)
+        unexamined += [p for p in _unscanned_orphan_skips(orphan_skips, prior, registered) if p not in unexamined]
+        _report_skips(repo, orphan_skips, unexamined, last_run, verbose)
+        if last_run is not None:
+            last_run.record(repo, ORPHAN_REPORT_SECTION, reports_out)
+        return len(removed), len(orphan_skips), None, []
     if last_run is not None and last_run.record(repo, REMOTE_SECTION, {})[1] and not verbose:
         print(f"  GitHub remote resolves again: {repo}")
 
@@ -535,15 +972,15 @@ def prune_one(
                     try:
                         rm = run(["git", "worktree", "remove", path], cwd=repo, timeout=300)
                     except subprocess.TimeoutExpired:
-                        skipped.append((path, "parked, but git worktree remove timed out — retry manually"))
+                        skipped.append((path, f"{PARKED_REMOVE_TIMED_OUT} — retry manually"))
                         pruned.append(path)
                         continue
                     except OSError as exc:
-                        skipped.append((path, f"parked but remove failed: {exc}"))
+                        skipped.append((path, f"{PARKED_REMOVE_FAILED}: {exc}"))
                         pruned.append(path)
                         continue
                     if rm.returncode != 0:
-                        skipped.append((path, f"parked but remove failed: {rm.stderr.strip()}"))
+                        skipped.append((path, f"{PARKED_REMOVE_FAILED}: {rm.stderr.strip()}"))
                         pruned.append(path)
                         continue
                     print(f"  parked + removed: {path} (was {branch})")
@@ -597,10 +1034,10 @@ def prune_one(
             try:
                 r = run(["git", "worktree", "remove", path], cwd=repo, timeout=300)
             except subprocess.TimeoutExpired:
-                skipped.append((path, "git worktree remove timed out — worktree may be large; retry manually"))
+                skipped.append((path, f"{REMOVE_TIMED_OUT} — worktree may be large; retry manually"))
                 continue
             if r.returncode != 0:
-                skipped.append((path, f"worktree remove failed: {r.stderr.strip()}"))
+                skipped.append((path, f"{REMOVE_FAILED}: {r.stderr.strip()}"))
                 continue
 
             # Worktree already gone; branch delete failure is non-fatal
@@ -620,29 +1057,26 @@ def prune_one(
             traceback.print_exc()
             errors.append(path)
 
-    skip_new: list[str] = []
-    skip_gone: list[str] = []
+    # Every run, so leftovers from past runs are retried too (dev-env#1104). A removal that failed
+    # above may have just unregistered its worktree, so then the list is read again first.
+    just_failed = frozenset(os.path.normcase(p) for p, r in skipped if r.startswith(_REMOVAL_FAILED))
+    orphans_removed, orphans_skipped = scan_orphans(
+        repo, worktrees, dry_run, liveness_window_seconds, gh_repo, committed, reports_out,
+        orphan_deadline, just_failed,
+    )
     if last_run is not None:
-        prior = last_run.prior(repo, SKIPPED_SECTION)
-        findings = skip_findings(skipped, prior)
-        # An errored worktree wasn't looked at, so whatever was on record for it still stands.
-        findings.update({path: prior[path] for path in errors if path in prior})
-        skip_new, skip_gone = last_run.record(repo, SKIPPED_SECTION, findings)
+        last_run.record(repo, ORPHAN_REPORT_SECTION, reports_out)
+    registered = {os.path.normcase(w["path"]) for w in worktrees}
+    prior_skips = last_run.prior(repo, SKIPPED_SECTION) if last_run is not None else {}
+    unscanned = _unscanned_orphan_skips(orphans_skipped, prior_skips, registered)
+    skipped, pruned = merge_orphan_results(skipped, pruned, orphans_removed, orphans_skipped)
 
     if verbose:
         suffix = f" [fetch {fetch_problem} — results may use stale origin/{default_branch}]" if fetch_problem else ""
         if errors:
             suffix = f", errors {len(errors)}{suffix}"
         print(f"  Done — pruned {len(pruned)}, skipped {len(skipped)}{suffix}")
-        if skipped:
-            for path, reason in skipped:
-                print(f"    skipped {path}: {reason}")
-    else:
-        reasons = dict(skipped)
-        for path in skip_new:
-            print(f"    skipped {path}: {reasons[path]}")
-        for path in skip_gone:
-            print(f"    no longer skipped: {path}")
+    _report_skips(repo, skipped, errors + unscanned, last_run, verbose)
 
     return len(pruned), len(skipped), fetch_problem, errors
 
@@ -653,6 +1087,7 @@ def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
+    run_start = time.monotonic()
     args = _parse_args(sys.argv[1:])
     if _gh_rest.is_cloud():  # gh pr is rejected in cloud (dev-env#1410)
         print(_gh_rest.CLOUD_SKIP_NOTE, file=sys.stderr)
@@ -664,6 +1099,7 @@ def main() -> None:
 
     if dry_run:
         print("[dry-run] no changes will be made")
+    orphan_deadline = run_start + ORPHAN_DELETE_STOP_SECONDS
 
     if scan_dir:
         last_run = None if args.full else LastRun(args.state_file)
@@ -685,7 +1121,8 @@ def main() -> None:
             # Any other git call can also time out (`git status` on a large worktree, `gh pr
             # list`): one repo must never stop the sweep of the rest (dev-env#1087).
             try:
-                p, s, fetch_problem, errors = prune_one(repo, dry_run, liveness_window_seconds, include_named, last_run)
+                p, s, fetch_problem, errors = prune_one(repo, dry_run, liveness_window_seconds, include_named, last_run,
+                                                         orphan_deadline)
             except Exception as exc:  # noqa: BLE001
                 # Lines already printed for this repo record what it changed; its counts are lost.
                 print(f"  ERROR: {repo}: {type(exc).__name__}: {exc} -- its counts are not in the total")
@@ -717,7 +1154,7 @@ def main() -> None:
             sys.exit(1)
     else:
         repo = str(Path(args.repo_path).resolve()) if args.repo_path is not None else _DEFAULT_REPO
-        *_, errors = prune_one(repo, dry_run, liveness_window_seconds, include_named)
+        *_, errors = prune_one(repo, dry_run, liveness_window_seconds, include_named, None, orphan_deadline)
         if errors:
             sys.exit(1)
 

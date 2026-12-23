@@ -871,7 +871,15 @@ For a one-line navigational map of the older tests, see
     non-canonical squatter of a pattern, not just the first; the canonical itself is never flagged
     even when it legitimately holds the pattern), and `pattern_squat_action` (`warn-live` /
     `park-and-remove` / `park-only`, keyed on the caller-supplied `live`/`dirty`/`fully_pushed`
-    booleans — see [ADR-105](adr/105-draft-branch-worktree-squat-guard.md)).
+    booleans — see [ADR-105](adr/105-draft-branch-worktree-squat-guard.md)). Also pins the
+    dev-env#1104/ADR-146 addition, `find_orphaned_worktree_dirs(disk_dirs, worktrees)` — this
+    module's "fifth concern" (a directory `git worktree remove` already deregistered on a failed
+    Windows delete, so no check elsewhere in this module can see it): every disk dir registered ->
+    `[]`; a mix of registered and unregistered -> only the unregistered one returned; empty
+    `disk_dirs` -> `[]`; and a path-normalization case (a redundant `.` segment still resolves to
+    the same registered spelling via the shared `_norm()`, so it is never falsely flagged as an
+    orphan). The caller's filesystem checks and delete are exercised in item 26 below, not here:
+    this function stays pure.
 
     ```bash
     py -3 claude/scripts/tests/test_worktree_topology.py
@@ -1011,6 +1019,32 @@ For a one-line navigational map of the older tests, see
     ([dev-env#1344](https://github.com/brownm09/dev-env/issues/1344)). A worktree path holding U+4E2D,
     run with stdout and stderr as strict cp1252 streams, is removed and counted once with exit 0 in
     both modes ([dev-env#1358](https://github.com/brownm09/dev-env/issues/1358)).
+
+    Also exercises the dev-env#1104/ADR-146 orphaned-worktree-directory scan against real
+    temporary folders: `list_worktree_subdirs()`; `git_link_state()` (no `.git`; a working
+    `gitdir:` link; a relative one; a stale one; an MSYS or WSL spelling on Windows and an
+    unreadable `.git`, both counted as working; a `.git` directory); `is_reparse_point()`;
+    `changed_since()` (a deep change counts, a junction isn't walked); `remove_tree()` (removes a
+    junction, not its target; stops at the deadline; an interrupted delete has already removed
+    the `.git` file); and `find_and_remove_orphaned_worktrees()`:
+    a safe orphan is deleted, including one holding a real read-only file; a junction, a
+    `.keep-worktree` file, a working `.git` link, a live session and a change anywhere in the last
+    ten minutes each keep a folder with their own reason; `--dry-run` deletes nothing; an
+    undeletable orphan gets the fixed `SKIP_ORPHAN_UNDELETABLE` reason and the next is still
+    removed; an unexpected error is one skip; past the deadline a deletable folder is deferred
+    with a reported skip while a kept one keeps its own reason. The stale-link rules: in
+    lifting-logbook a folder goes once idle 7 days; elsewhere the first run proposes a report date
+    (nothing is written into the folder), the wait counts only from a committed date, the reason
+    names the same date each run, and the folder goes 7 days after a committed report; a committed
+    date is kept through a passing skip, a passing skip with nothing committed starts no date, and
+    a date is dropped after a repair or once the folder is gone; a scan that didn't run keeps the
+    committed dates; only a finite stored date in range counts;
+    `.keep-worktree` keeps it everywhere. `merge_orphan_results()` keeps one entry per folder and
+    never lets a passing scan skip hide a failed removal. `scan_orphans()` never raises, and
+    `prune_one()` end to end removes an orphan reading `git worktree list` once, records a
+    no-remote repo's skips and report dates in last-run state (saved, committed and reloaded as
+    a non-baseline state) while its registered worktrees' stored skips stand, an orphan scan error keeps the stored orphan skips and dates while a scan that ran clears a gone one (each with and without a remote), and removes and counts once a folder its own
+    part-failed removal just touched. The junction cases print `SKIPPED` and pass off Windows.
 
     ```bash
     py -3 claude/scripts/tests/test_prune_merged_worktrees.py
