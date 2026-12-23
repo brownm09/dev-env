@@ -1147,6 +1147,7 @@ rows stop at the scripts that existed on 2026-11-07, so a newer utility appears 
 | `run-hook-tests.py` | `py -3 run-hook-tests.py [--list] [--timeout N] [--max-retries N] [--jobs N \| --serial]` | Discovers and runs the whole hook/script test suite — every `test_*.py` plus every bash `*.sh` gate across the two test directories (`claude/scripts/tests/` and `claude/hooks/tests/`) — reporting pass/fail/skip and exiting non-zero iff any failed. `--jobs N` runs up to N test files at once (default: the CPU count, at most 4) and `--serial` runs one at a time in discovery order; each file's lines print whole when it finishes, and the summary's counts and lists follow discovery order (dev-env#843). A zero-Python-test discovery (broken `REPO_ROOT`/glob) is a loud failure, never a silent green. `--list` prints what would run without running it; `--timeout` overrides the 300 s per-test cap; `--max-retries` (default 2) re-runs a failing test file that many additional times before counting it a final failure — absorbs transient Windows-runner resource contention without masking a real regression, since a deterministic failure still fails on every retry; `0` disables retries and every retry is visibly printed (`RETRY` lines, `[retried Nx]`, a `Retried:` summary line), never silently folded into a plain `PASS` (dev-env#994, [ADR-134](adr/134-run-hook-tests-retry-mechanism.md)). Runner-skips only `test_pyw_stdio.py` (a real-`pyw` Windows-subsystem stdio probe a non-interactive runner can't host — run it locally) and passes each bash gate's own `SKIP:` self-exit (no shellcheck, unauthenticated gh) through as non-failing. It runs the bash gates with PATH's bash unless that is WSL's launcher (`System32\bash.exe`, which a PowerShell PATH finds first), and then with Git Bash beside `git` or under `%ProgramFiles%\Git`; with no Git Bash they skip with a WARNING, and the runner prints the bash it used (dev-env#887, ADR-103 Amendment 1). The engine behind the `hook-tests` CI workflow (`.github/workflows/hook-tests.yml`, `windows-latest`, `pull_request`). Before running (not for `--list`) it takes a machine-wide test slot, so it may first wait for other sessions' suites ([Machine-wide test slots](#detail-machine-wide-test-slots)). See Script verification suite below. [ADR-103](adr/103-shared-hookout-emitter.md) |
 | `test-slot.py` | `py -3 ~/.claude/scripts/test-slot.py -- <command> [args...]` | Runs a full test-suite command once one of N machine-wide test slots is free and returns its exit code, so concurrent sessions don't overload the host. While waiting it prints a status line on stderr at once and every 60 s. N comes from `CLAUDE_TEST_SLOTS`, else `max_slots` in `~/.claude/test-slots/config.json`, else a default from cores and free memory; `0` turns it off. Logic in `_test_slot.py`. See [Machine-wide test slots](#detail-machine-wide-test-slots) and [ADR-169](adr/169-machine-wide-test-slot-limit.md). |
 | `tile-respawn.py` | `py -3 ~/.claude/scripts/tile-respawn.py <project> <issue> [--journal-repo PATH]` | Prints the `start_session` payload to re-propose one tile shard on this machine: `cwd` resolved here (worktree path → repo root, author home moved, else the `~/Git` clone whose `origin` matches, else a `gh repo clone` command), `C:/Users/brown` paths in the prompt moved, and a prompt that opens with the repo path and a `tile-started` start claim. Checks the issue's state and labels and the repo's open PRs over REST, then gives a verdict: `ready`/`unverified` exit 0, `closed`/`claimed`/`pr-open` exit 1, a missing or invalid shard exit 2. Never writes the shard or runs the claim. See [Tile shards](#tile-shards-sessionsprojecttilesissue-numberjson). [ADR-118](adr/118-tile-persistence-shards.md) Amendment 10 |
+| `headless-relay.py` | `py -3 headless-relay.py start --host HOST --cwd DIR --brief-file F --state F [--permission-mode MODE] [--model M]`<br>`py -3 headless-relay.py answer --state F --answer-file F` | Runs a brief with `claude -p` on another Windows machine over SSH and relays its questions: prints one JSON object per turn (`question`, `done` or `failed`), then resumes the same run with the owner's answer, once. Refuses a host that isn't signed in to a claude.ai plan. Exits 1 on failure. See [Headless question relay](#headless-question-relay) (dev-env#1420). |
 | `retro-chain-status.py` | `py -3 retro-chain-status.py --repo <owner/repo> [--repo <owner/repo> ...] [--journal-repo PATH]` | Read-only, per-repo classifier for the retro-action chained-tile backlog (dev-env#967): reports one of `ALIVE` / `UNRESOLVED` / `NO_QUEUE_FOUND` / `QUEUE_EXHAUSTED` / `ALL_TILED` / `AMBIGUOUS` / `NEEDS_REFILL` per repo. Never mutates anything; a per-repo failure (including a total `gh` transport failure while fetching queue issues) lands in that repo's own `{"status": "ERROR", "error": "..."}` entry rather than aborting the batch or masquerading as a false `NO_QUEUE_FOUND`. Identifies the queue issue **structurally** (the open, `retro-action`-labeled issue whose body contains real `- [ ]`/`* [ ]`/`+ [ ]` checklist lines, not an "Escalations" bullet) rather than by "newest labeled issue," since a repo can carry several open queue issues at once (career-playbook: five). Flags AMBIGUOUS rather than guessing when an untagged shard was spawned on/after the most recent chain-tagged shard's own `spawned` date (or the queue's `createdAt` only when no chain shard exists yet for this queue) — narrower than "since the queue was created" unconditionally, which would flag routine tile activity across a queue issue's entire ~2-week life. Engine behind the `retro-chain-refill` skill. [ADR-131](adr/131-retro-chain-idempotent-refill.md) |
 | `prune-closed-tile-shards.py` | `py -3 prune-closed-tile-shards.py [--journal PATH [--apply]]` | Checks every journal tile shard's issue through its own REST endpoint (eight lookups at a time) and, with `--apply`, deletes only shards whose issue answers CLOSED. A failed lookup, an invalid `url`, a `url` or `issue` number that differs from the filename, or an unreadable file keeps the shard and prints an `UNVERIFIED` line; age never removes one. `--apply` requires `--journal`, so it never deletes in the shared checkout by default; never runs git. If the first 25 lookups all fail it deletes nothing and exits 3. Prints `PRUNE`/`UNVERIFIED` lines, a `REASONS` line and a `SUMMARY pruned= open= unverified= total= applied= aborted=` line. Run weekly by the `prune-closed-tile-shards` routine (dev-env#973). [ADR-118](adr/118-tile-persistence-shards.md) Amendment 8 |
 | `deferred-followup-sweep.py` | `py -3 deferred-followup-sweep.py --pr <owner/repo#N> \| --repo <owner/repo> [--closed-since YYYY-MM-DD]` | Report-only (dev-env#1292). Reads merged PRs' deferred acceptance criteria and reports a follow-up closed after the merge as not planned, or by a PR whose body says it doesn't close that issue. Any other closure counts as "not judged", not delivered: it finds 2 of the 4 silent drops in its corpus. Exits 1 on a failed read, and warns when it found no deferral at all. Run by `biweekly-retro` Step 3.5. [ADR-153](adr/153-acceptance-criteria-filing-and-verification.md) |
@@ -1494,6 +1495,49 @@ can't carry a folder. To start it there right away, on the user's word, pass the
 `initiation: "user_asked"` instead —
 [dev-env#1112](https://github.com/brownm09/dev-env/issues/1112) adds a helper that resolves `cwd`
 and checks whether the tile was already started elsewhere.
+
+### Headless question relay
+
+A session can run a brief on another machine with `claude -p` over SSH, where `start_session` can't
+place one (it refuses a Windows SSH host). The run loads that machine's own `~/.claude`, so its
+rules, hooks, skills and journaling apply. It has no `AskUserQuestion`, so `headless-relay.py` makes
+it end its turn with the question instead, and resumes it with the owner's answer
+([dev-env#1420](https://github.com/brownm09/dev-env/issues/1420)).
+
+1. Write the brief to a file and start the run in the background (`run_in_background: true`). The
+   app reports when it exits, so don't poll.
+   ```bash
+   py -3 ~/.claude/scripts/headless-relay.py start --host ANGSTROM-B \
+     --cwd C:/Users/brown/Git/<repo> --brief-file <brief> --state <new state file>
+   ```
+2. Read the JSON it prints:
+
+   | # | `status` | What to do |
+   |---|---|---|
+   | 1 | `question` | Ask the owner with `AskUserQuestion`, using `question`, `options` and `multi_select`. |
+   | 2 | `done` | The run finished. `message` is its outcome; check it before reporting it as done. |
+   | 3 | `failed` (exit 1) | `error` says why, and `next` says how to pick the run up by hand. |
+
+3. Write the owner's answer to a file and run the `answer` command that `next` gives, in the
+   background again. Repeat until `done`.
+
+Each question takes one answer: a second `answer` is refused. If the answer never reached the run,
+the question stays open and the same command can be sent again. If the connection dropped after the
+turn began, the state is `failed`, because the run may still be working there.
+
+**Billing.** The script starts nothing unless `claude auth status` on that host shows a claude.ai
+plan sign-in and no API-billing variable is set there. `list_price_usd_not_a_charge` estimates how
+much of the plan's limits the run has used.
+
+**Limits**
+- The host must be Windows, with `py` and `claude` on `PATH`, and `ssh <host>` must work without a
+  prompt.
+- The run also loses tile cards, Auto-fix and permission prompts. It starts in `auto` permission
+  mode, and `permission_denials` lists what it was refused. Pass `--permission-mode` to change that.
+  The shared settings default to plan mode, which a headless run can't leave.
+- Nothing wakes the run between turns, so a brief that waits on CI has to wait inside its turn.
+- For a Switchyard item, use Switchyard's own question path
+  ([switchyard#193](https://github.com/brownm09/switchyard/issues/193)).
 
 ### Cloud environment setup
 
