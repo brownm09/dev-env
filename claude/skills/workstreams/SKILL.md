@@ -192,8 +192,10 @@ by the id in the file. A "Queued to start at your next message" line goes above 
    being decided, and offers the real options (a child's question: its own options, copied; a
    sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step on another page,
    such as a deploy approval: "Done", "Not now"). Pass each answer on to the session that asked,
-   with `SendMessage`, and write the file. An entry with nothing to choose, such as a failed
-   session to look at, stays a list line only.
+   with `SendMessage`, and write the file. Ask only what is still open: an entry the user has
+   already answered in the child's session (`get_session` no longer shows it `needs_input`, or
+   the readout's Approve merge box is ticked) is dropped, not asked twice. An entry with nothing to
+   choose, such as a failed session to look at, stays a list line only.
 3. **Not started**: a numbered list (its own numbering, 1..N) of the Queue and the Not started
    table, with why each waits.
 4. Only then, one line each when they apply: "Started: …" (queued items started this turn),
@@ -278,7 +280,8 @@ When it refuses:
    same way; still try each other ready item.
 2. **Case 4 only:** propose each start over the limit as a card (`start_session`,
    `initiation: "own_initiative"`, the item's full brief) and remove its Queue row, logging the
-   card's `task_id`, so the work can't start twice. A card can't carry a folder: it opens in this
+   card's `task_id`, so the work can't start twice; a card the app refuses stays queued with that
+   reason, for the next message. A card can't carry a folder: it opens in this
    manager's project, so a card for work in another repo has a brief that first runs
    `git worktree add <path> -b <branch> origin/<default branch>` against that repo's clone (named
    by its path) and works only there.
