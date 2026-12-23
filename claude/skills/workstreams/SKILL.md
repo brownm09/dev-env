@@ -560,7 +560,10 @@ nested under the successor.**
    status report. Read the file, the brief files its rows name and the
    hand-over note `<path>` first, then wait, writing no file and starting nothing (a short reply
    is fine; a child's note that arrives meanwhile waits too), until `<this session's id>` messages
-   you that the hand-over is done; then take the successor's first steps." `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's path in `background`. If the app refuses
+   you that the hand-over is done; then take the successor's first steps. Your first reply says
+   the hand-over is still running in `<this session's id>`, and that your starts need one more
+   message from the owner after it reports done. If the owner writes to you before then, follow
+   Step 7, *When the hand-over doesn't finish cleanly*." `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's path in `background`. If the app refuses
    the start (an event turn, or over Remote Control), queue it as Step 6 does, say "Queued to start
    at your next message: successor manager.", and finish steps 4 to 8 when it has started.
 4. **Make the successor the manager.** `detach_session` it, so archiving this session leaves it
@@ -614,10 +617,10 @@ nested under the successor.**
    to `queued`, and add a Queue
    row for its continuation: brief `the hand-over note from <id>` (the successor writes the full
    brief, Step 5's lines included, from the note before starting it), After `hand-over note from
-   <id>`. The successor starts it when the note arrives (Step 5); a note that arrives in an event
-   turn stays queued until the user's next message (Step 6), and the successor's reports list it. Children answer the successor, not this session, so don't wait for them: a
-   child that doesn't answer stays listed in the note under step 2, and the successor asks it
-   again.
+   <id>`. The successor starts it at the owner's first message, whether or not the note has
+   arrived (*When the hand-over doesn't finish cleanly*, case 3). Children answer the successor,
+   not this session, so don't wait for them: a child that doesn't answer stays listed in the note
+   under step 2, and the successor follows it up (case 5).
 7. **Journal.** Update this session's stub with the hand-over: the successor's id, the reason
    (the user's words, or the config change), what was archived, and what was re-homed and what
    stays. Commit and push it as the global workflow says. Then message the successor: "Hand-over
@@ -627,7 +630,7 @@ nested under the successor.**
    release its queued starts"** (a session started by another session can't start sessions until
    the user writes to it, and never over Remote Control: Step 6, case 2); then "Archived: …", "Handing over: …" and "Stays: …" lines, each "none" when empty. Afterwards
    this session only passes any report that reaches it on to the successor, with
-   `SendMessage`, and starts nothing.
+   `SendMessage`, and starts nothing; a message from the owner gets case 4's reply.
 
 **The successor's first steps**, in the turn the old manager's "Hand-over done" message begins
 (until then it only reads; the file then already holds the continuation rows):
@@ -640,10 +643,43 @@ nested under the successor.**
    condition holds (Step 6, sub-step 4). The app refuses starts in this turn, because another
    session's prompt began it, so expect the "Queued to start at your next message" line. The user's
    first message to this session typed in the desktop app releases them; over Remote Control they
-   stay queued (Step 6, case 2).
+   stay queued (Step 6, case 2). At that message, a continuation whose note hasn't arrived starts
+   too, with the waiting brief of case 3 below.
 4. From now on, each sweep also checks the previous manager's descendants, leaving out this
    session's own tree, and the previous manager itself (the sweep's step 4 gives the commands). Once
    every descendant of the previous manager is ready, offer the previous manager itself for
    archiving in the same multi-select, if its own check is ready too. When it is archived, mark its id `(archived)` on the `Previous manager:` line:
    the nightly sweep still traces standing requests through it, but no longer checks its tree.
 5. Report in the Step 4 shape.
+
+**When the hand-over doesn't finish cleanly** (dev-env#1738). No timers: each case is settled at
+the owner's turn, a child's report or a status refresh.
+
+1. **The old manager never sends "Hand-over done"** (it crashed, compacted or was stopped part-way).
+   At the owner's first message, the successor reads the old manager with `get_session`.
+   `working` or `needs_input` means it is still running: case 2. Any other state means it stopped:
+   the successor messages it "Taking over the hand-over at step <n>; write nothing more to the
+   file and stop.", then does the old manager's undone steps 4 to 7 itself, judging which are done
+   from the file's header (`Manager:`), the audit log (the `handed-off` lines) and the note. It
+   writes the old manager's own `handed-off` line if missing, logs "took over the hand-over at step
+   <n>", and goes on with its first steps in the same turn, where starts are allowed.
+2. **The owner writes to the successor while the hand-over still runs.** The successor writes
+   nothing and starts nothing. It replies in one line: the hand-over is still running in
+   `[<old title>](#<old id>)`, and its starts need one more message from the owner once that
+   session reports done. The old manager's step 8 report says the same.
+3. **A child's hand-over note hasn't arrived by the owner's message.** The successor starts the
+   continuation anyway, with the brief "Continue `<stream>` from `<child id>`, whose hand-over
+   note hasn't arrived. Write nothing and start nothing until `<successor id>` sends you the note's
+   path; then follow it." When the note arrives (an event turn, where messages work and starts
+   don't), the successor writes the full brief to the brief file and sends the continuation the
+   note's path and the brief file's path with `SendMessage`. No second owner message is needed.
+4. **The owner writes to the old manager after the hand-over.** It acts on nothing. It replies in
+   one line: the manager is now `[<Slug> workstream coordinator](#<successor id>)`, the owner's
+   message quoted back to paste there, and that any open answer will be asked again by the
+   successor.
+5. **A child doesn't answer the re-home message.** At each status refresh the successor checks
+   each child the note names that hasn't sent its note. `working`: wait. Otherwise send the
+   re-home message once more and log it. Still no note at the next refresh, or the child failed,
+   stopped or was archived: put it under Waiting on you and ask through `AskUserQuestion`, "Take
+   its branch over" (the successor writes the continuation's brief from the child's branch, PR
+   and stub, and starts it) or "Wait for it". The child gets at most two messages.

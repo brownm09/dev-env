@@ -376,3 +376,36 @@ before handing it to the user. The skill hadn't applied it to its own waits.
 **Consequences.** The manager makes one more tool call per answer, and a secret costs a second
 round trip (the owner says it's done). A step the machine can't take, such as a page in another
 account or a phone, still goes to the owner with its link and steps.
+
+## Amendment 7 (2026-12-23): when the hand-over doesn't finish cleanly
+
+**Context.** The usability tests of Amendment 2's hand-over (PR
+[#1737](https://github.com/brownm09/dev-env/pull/1737)) found five ways it stalls or makes the
+owner write again ([dev-env#1738](https://github.com/brownm09/dev-env/issues/1738)):
+1. the old manager never sends "Hand-over done"
+2. the owner writes to the successor early
+3. a child's note arrives after the owner's message
+4. the owner keeps writing to the old manager
+5. a child never answers
+
+**Decision.** Step 7 gains *When the hand-over doesn't finish cleanly*, with one rule per case.
+None uses a timer: each is settled at the owner's turn, a child's report or a status refresh.
+1. At the owner's first message, the successor checks the old manager. If it has stopped, the successor tells it to stop writing, finishes the old manager's undone steps 4 to 7, and logs that it took over.
+2. While the old manager still runs, the successor writes nothing and says in one line that one more owner message is needed after "Hand-over done".
+3. A late child's continuation starts at the owner's message with a brief to wait. The successor forwards the note's path when it arrives, since messages work in event turns.
+4. The old manager acts on nothing, and points the owner to the successor with their message quoted.
+5. A silent child gets one more message at the next refresh. After that, the owner chooses "Take its branch over" or "Wait for it".
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | A time-out on "Hand-over done" | Needs a timer or polling |
+| 2 | Ask the owner whether to take over a stopped hand-over | Their message to the successor is the go-ahead |
+| 3 | The successor takes over while the old manager still writes | Two writers of one file |
+| 4 | Keep a late child's row queued until the owner's next message | The stall the issue reports |
+| 5 | The old manager forwards the owner's message for the successor to act on | Another session's message is information, not the owner's instruction |
+| 6 | Re-ask a silent child at every refresh | Never resolves |
+
+**Consequences.** A successor can finish another session's hand-over steps; the audit log and
+Log line record that it did. A late child costs one idle session until its note arrives.
