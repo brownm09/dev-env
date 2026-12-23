@@ -301,3 +301,43 @@ standing permission to start every continuation and queued row when ready, and a
 **Consequences.** Over Remote Control a successor's children still wait for a desktop message;
 the manager now says so in one line instead of queueing silently. Each decision costs the owner
 one dialog rather than one line in a list.
+
+## Amendment 5 (2026-12-23): draining a manager
+
+**Context.** The owner told the lifting-logbook manager: "Finish the work (child sessions)
+currently in-progress here, then handover to a new session (once all in-progress changes to
+/workstreams have completed). Don't allow any new work to be started in this session unless I
+explicitly override", and asked for the skill to say so
+([dev-env#1744](https://github.com/brownm09/dev-env/issues/1744)). Amendment 4's `pause` stops
+children at the next clean point, and Amendment 2's hand-over moves work at once; neither lets
+children finish while nothing new starts, nor waits for the skill itself to settle.
+
+**Decision.**
+
+1. **A `drain` action** (Step 6, *Drain*), recorded as a `Draining:` header line quoting the
+   owner's words, so it survives compaction. While it is on, no start check, sweep, resume or
+   hand-over note starts a session or proposes a card; ready items queue with `draining` for the
+   successor. Only a message the owner typed naming what to start overrides it, and the owner's
+   words end it.
+2. **Running children are told to finish their current item** through merge and post-merge,
+   report, and stop, taking nothing new even where their brief says to carry on.
+3. **The hand-over waits for in-flight `/workstreams` changes**, checked live at each refresh,
+   report and owner turn: open dev-env PRs touching `claude/skills/workstreams/`, and running
+   dev-env workstream rows on `/workstreams` issues. A PR no session is working on is put to the
+   owner once (wait, or hand over without it). The canonical checkout must be at `origin/main`
+   before Step 7 runs, so the successor loads the final skill.
+4. **A finished drain is Step 7's third trigger**, its request standing as the agreement. The
+   drain ends with the old manager: it removes the `Draining:` line before freezing the file, so
+   the successor starts the queued work as usual.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | `pause all`, then `handover` | Pause stops children mid-item; the hand-over then re-homes half-done work |
+| 2 | A `handover --drain` flag | The drain lasts many turns and must survive compaction; a flag on a one-shot action has nowhere to live |
+| 3 | Wait on every open PR touching the skill | Stale PRs (dev-env#1706, dev-env#1670) would block the hand-over indefinitely |
+| 4 | Freeze the in-flight list when the drain starts | Misses a skill PR opened during the drain, so the successor could load a superseded skill |
+
+**Consequences.** A draining manager can sit idle for hours while children finish; the status
+report says what it waits on. Each stale skill PR costs the owner one dialog.
