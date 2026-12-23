@@ -206,8 +206,9 @@ its line above the table.
    stands on its own: it opens with the same lead link as its list entry (the session, else the
    PR or readout URL; a deploy, its run; a Switchyard escalation, its run's PR URL), says what is
    being decided, and offers the real options (a child's question: its own options, copied; a
-   sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step on another page,
-   such as a deploy approval: "Done", "Not now"). Pass each answer on to the session that asked,
+   sign-off: Approve merge, Request changes, Hold, as `/signoff` asks; a step this machine can
+   run, such as a deploy approval through `gh`: "Run it", "Not now"; a step only the user can take
+   on another page: "Done", "Not now"). Pass each answer on to the session that asked,
    with `SendMessage`, and write the file. Ask only what is still open: an entry the user has
    already answered in the child's session (`get_session` no longer shows it `needs_input`, or
    the readout's Approve merge box is ticked) is dropped, not asked twice. An entry with nothing to
@@ -219,11 +220,11 @@ its line above the table.
    `switchyard answer`, a resume, a `gh` command) and reports the result; an answer to a child's
    question goes to the child with `SendMessage` instead. When the step needs a secret or other
    keystrokes only the user may type, start the command in the user's Terminal panel
-   (`run_in_terminal`), link the tab as `[<its title>](#terminal/<tab id>)`, and say in prose what to type there, such as the token at a
-   hidden prompt (nothing to choose, so no dialog); read the result with `read_terminal` once they
-   say it's done. A step that follows from an answer (a resume after "retry") runs only after that
-   answer. Only a step the machine can't run (a page in another account, a phone) goes to the user
-   as a list line with its link and steps.
+   (`run_in_terminal`), link the tab as `[<its title>](#terminal/<tab id>)`, and say in prose
+   what to type there, such as the token at a hidden prompt (nothing to choose, so no dialog);
+   read the result with `read_terminal` once they say it's done. A step that follows from an
+   answer (a resume after "retry") runs only after that answer. Only a step the machine can't run
+   (a page in another account, a phone) goes to the user, with its link and steps.
 3. **Not started**: a numbered list (its own numbering, 1..N) of the Queue and the Not started
    table, with why each waits.
 4. Only then, one line each when they apply: "Started: …" (queued items started this turn),
