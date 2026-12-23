@@ -3,7 +3,7 @@
 **Date:** 2026-12-12
 **Status:** Accepted
 **Closes:** [dev-env#1638](https://github.com/brownm09/dev-env/issues/1638), [dev-env#1640](https://github.com/brownm09/dev-env/issues/1640)
-**Tags:** skills, sessions, manager, tiles, compaction, claude-md
+**Tags:** skills, sessions, manager, tiles, compaction, claude-md, terminal
 **Related:** [ADR-046](046-post-merge-followup-tiles.md), [ADR-091](091-journal-stop-check-archive-reminder-blocking.md), [ADR-109](109-tile-gate-deferral-question-trigger.md), [ADR-159](159-instruction-files-hold-rules-not-stories.md)
 
 ---
@@ -341,3 +341,38 @@ children finish while nothing new starts, nor waits for the skill itself to sett
 
 **Consequences.** A draining manager can sit idle for hours while children finish; the status
 report says what it waits on. Each stale skill PR costs the owner one dialog.
+
+## Amendment 6 (2026-12-23): the manager runs the user's step
+
+**Context.** Amendment 4's status report puts each decision to the owner through
+`AskUserQuestion`. The owner then found the manager giving them commands it could have run
+itself, and once putting a command inside a question
+([dev-env#1731](https://github.com/brownm09/dev-env/issues/1731) and its comment). The global
+*User-Actionable References* rule already says to check whether this machine can run a step
+before handing it to the user. The skill hadn't applied it to its own waits.
+
+**Decision.**
+
+1. **A question offers choices, never a command.** After the answer, the manager runs the step
+   itself (a `switchyard answer`, a resume, a `gh` command such as a deploy approval) and reports
+   the result. An answer to a child's question still goes to the child.
+2. **Keystrokes only the owner may type go through the Terminal panel.** The manager starts the
+   command there (`run_in_terminal`), links the tab, says what to type, and reads the result with
+   `read_terminal`. The secret never enters the conversation.
+3. **A Switchyard entry keeps its filled-in commands** (the global rule on what a Switchyard wait
+   shows), says that the manager runs the one picked, and leads with its run's PR URL.
+4. **The sweep routes the same way** (Step 6, sub-step 3), so a sweep and a status report never
+   differ in what they ask.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep handing the owner commands to copy | Costs the owner a step the signed-in machine can take, and breaks the global rule |
+| 2 | Put the command in the option label | The owner ruled it out: a question is for choosing, and a long command hides the choice |
+| 3 | Ask for a secret in chat | It would stay in the transcript and the journal |
+| 4 | Drop the commands from Switchyard entries | The global rule says a Switchyard wait shows its filled-in command, which lets the owner check what will run |
+
+**Consequences.** The manager makes one more tool call per answer, and a secret costs a second
+round trip (the owner says it's done). A step the machine can't take, such as a page in another
+account or a phone, still goes to the owner with its link and steps.
