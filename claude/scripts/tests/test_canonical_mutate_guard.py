@@ -839,6 +839,21 @@ def test_segment_redirect_dirs_first_line_only() -> str:
     return "_segment_redirect_dirs captures first-line redirects only, ignores heredoc-body mentions"
 
 
+def test_segment_redirect_dirs_expands_home() -> str:
+    """dev-env#1587: the instructions write `git -C ~/Git/<repo>`, and the hook sees the raw
+    text. An unexpanded `~` or `$HOME` would never resolve, so the guard would fail open."""
+    want = os.path.expanduser("~") + "/Git/dev-env"
+    for cmd in ("git -C ~/Git/dev-env checkout -b x",
+                'git -C "$HOME/Git/dev-env" checkout -b x',
+                "git -C ${HOME}/Git/dev-env checkout -b x"):
+        got = cmg._segment_redirect_dirs(cmd)
+        if got != [want]:
+            raise AssertionError(f"{cmd!r}: expected [{want!r}], got {got!r}")
+    if cmg._segment_redirect_dirs("git -C $HOMEDIR/x checkout -b x") != ["$HOMEDIR/x"]:
+        raise AssertionError("only a whole $HOME token is expanded, not a longer name")
+    return "_segment_redirect_dirs expands ~, $HOME and ${HOME} in a -C target"
+
+
 def test_is_allowlisted_root_journal_carveout() -> str:
     """dev-env#576 carve-out: a redirect target whose resolved toplevel EXACTLY
     matches the configured journal path (default: the real
@@ -1294,6 +1309,7 @@ def main_unit() -> list:
         ("_parse_git_prefix captures redirect dirs (dev-env#576)", test_parse_git_prefix_captures_redirect_dirs),
         ("--work-tree/--git-dir/-C redirect classified as mutating (dev-env#576)", test_work_tree_and_git_dir_redirect_classified_as_mutating),
         ("_segment_redirect_dirs first-line only (dev-env#576)", test_segment_redirect_dirs_first_line_only),
+        ("_segment_redirect_dirs expands ~ and $HOME (dev-env#1587)", test_segment_redirect_dirs_expands_home),
         ("_is_allowlisted_root journal carve-out (dev-env#576)", test_is_allowlisted_root_journal_carveout),
         ("_tokenize captures quoted space-bearing redirect path (dev-env#576/PR#584)", test_tokenize_quoted_redirect_path_with_space),
         ("_tokenize falls back on unbalanced quote (dev-env#576/PR#584)", test_tokenize_falls_back_on_unbalanced_quote),

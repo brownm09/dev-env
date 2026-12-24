@@ -111,8 +111,10 @@ sequential post-loop script:
 
 ```bash
 # projdir e.g. "C--Users-brown-Git-lifting-logbook"
-base="${projdir#C--Users-brown-Git-}"     # -> "lifting-logbook"
-wt="$HOME/Git/${base}"           # working tree (may not exist)
+home=$(cd ~ && { pwd -W 2>/dev/null || pwd; })   # "C:/Users/<you>" in Git Bash, "/home/<you>" on Linux
+pre="$(printf '%s' "$home" | sed 's#[:/\\.]#-#g')-Git-"   # -> "C--Users-<you>-Git-"
+base="${projdir#"$pre"}"                  # -> "lifting-logbook"
+wt="$HOME/Git/${base}"                    # working tree (may not exist)
 slug=""                                    # GitHub "owner/repo", empty if no remote
 if [ -d "$wt" ]; then
   url=$(git -C "$wt" remote get-url origin 2>/dev/null || true)

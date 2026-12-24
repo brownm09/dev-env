@@ -245,7 +245,7 @@ same repo, is refused unless the session moves into it. Check, as its own Bash c
 git rev-parse --path-format=absolute --git-common-dir
 ```
 
-If it prints `~/Git/engineering-journal/.git` (the session's directory is the
+If it prints your home's `Git/engineering-journal/.git`, written out absolute (`C:/Users/<you>/...`; the session's directory is the
 canonical or any worktree of it), call the **`EnterWorktree` tool with `path` set to `$WT`'s
 literal path**. That makes `$WT` this session's own worktree, for the coordinator and every
 Phase 1 subagent, so Write and Edit reach it directly; Step 11 leaves it with `ExitWorktree`
@@ -492,7 +492,7 @@ You are composing the engineering journal for one project. Follow these steps ex
 
 **Date:** YYYY-MM-DD
 **Project path:** sessions/<project>/
-**Compose worktree root:** ~/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD
+**Compose worktree root:** <absolute path of $WT>
 **Stub files (in order):** <stub1>, <stub2>, ...
 
 SCOPE: THE ONLY OUTPUT YOU PRODUCE IS YOUR OWN JOURNAL, AT
@@ -578,7 +578,7 @@ Step 5 — Compose the 11-section document. Follow SKILL.md Step 5 exactly.
 Step 6 — Write the output file to:
   <worktree-root>/sessions/<project>/YYYY-MM-DD-<slug>.md
   **Worktree-root path check.** Your output path must begin with the compose worktree root given
-  above — NOT `~/Git/engineering-journal/sessions/` (the shared canonical checkout,
+  above — NOT the `sessions/` folder of the shared canonical checkout (the one under your home's `Git/engineering-journal/`,
   which this compose must never write to), and NOT any path under your own session's working
   directory. Writing anywhere else breaks the commit flow and can leak output into an unrelated
   repo's worktree.
@@ -855,7 +855,7 @@ Token data comes from two sources. Collect both; the JSONL log is authoritative.
 TMPFILE="$HOME/.claude/scratch/tmp_tokens_YYYY-MM-DD.json"   # <-- substitute the compose date
 py -3 ~/.claude/scripts/token-report.py --date YYYY-MM-DD --format json > "$TMPFILE"
 node -e "
-  const d = JSON.parse(require('fs').readFileSync('$TMPFILE','utf8'));
+  const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
   console.log('SESSION_COUNT=' + d.length);
   d.forEach((s, i) => {
     const t = s.tokens || {};
@@ -870,7 +870,7 @@ node -e "
     console.log('S' + i + '_COST=' + (s.model_unpriced ? 'unpriced' : (s.estimated_cost_usd||0).toFixed(4)));
     console.log('S' + i + '_SUB=' + (s.subagent_count||0));
   });
-"
+" "$TMPFILE"
 ```
 
 Cleanup is optional. If you do it, make it its own Bash call with the literal path (`$TMPFILE` is
@@ -1050,7 +1050,7 @@ For each JSONL session row (matched to a draft slug where possible):
 
 Name the JSONL session id in every per-session table: the raw report in 7b lists every project's
 sessions, so an id cited only there attributes nothing. The sessions that belong to this project
-are the rows whose `S<i>_CWD` is this project's folder under `~\Git\` or one of its
+are the rows whose `S<i>_CWD` is this project's folder under your home's `Git\` (an absolute path, `C:\Users\<you>\Git\...`) or one of its
 worktrees; `verify` checks exactly those. Never report a stub's `input=0 output=0`
 comment as a session's usage (a scheduled run cannot see its own, so it writes that placeholder);
 quote it in backticks if you mention it. A stub with no JSONL row for the date (a session resumed
@@ -1240,7 +1240,7 @@ Write the composed document to:
 ```
 
 - **Worktree-root path check.** The output path must begin with the compose worktree root
-  created in Step 0.6 (`$WT`) — NOT `~/Git/engineering-journal/sessions/` (the
+  created in Step 0.6 (`$WT`, compared as an absolute path) — NOT `~/Git/engineering-journal/sessions/` (the
   shared canonical checkout, which this compose must never write to). Writing anywhere else
   breaks the commit flow.
 
@@ -1811,7 +1811,7 @@ state and remove it if resolved:
 RECONCILED=""
 for SHARD in "$WT"/sessions/<project>/open-prs/*.json; do
   [ -f "$SHARD" ] || continue
-  URL=$(node -e "console.log((JSON.parse(require('fs').readFileSync('$SHARD','utf8')).url)||'')")
+  URL=$(node -e "console.log((JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).url)||'')" "$SHARD")
   N=$(basename "$SHARD" .json)
   REPO=$(echo "$URL" | sed -E 's#https://github.com/([^/]+/[^/]+)/pull/.*#\1#')
   if [ -z "$REPO" ]; then

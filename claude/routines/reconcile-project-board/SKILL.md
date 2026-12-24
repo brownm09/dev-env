@@ -121,7 +121,7 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
 > so a live copy that embeds this routine's steps can never self-heal (it drifted on 2026-11-29 and
 > 2026-12-01). The live copy must therefore be a **thin wrapper**: the execute-now block below, then a
 > step that reads this file from `origin/main` at run time and follows it (ANGSTROM-B's copy does this
-> with `git -C ~/Git/dev-env fetch origin main --quiet` and
+> with a fetch such as `git -C ~/Git/dev-env fetch origin main --quiet` and
 > `git show origin/main:claude/routines/reconcile-project-board/SKILL.md`, and stops with a
 > notification if the read fails). With a wrapper, an edit to this file takes effect on the next run
 > with no `update_scheduled_task` call. A live copy that instead embeds the steps must add a

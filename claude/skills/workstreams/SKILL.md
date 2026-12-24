@@ -34,8 +34,7 @@ The session tools (`start_session`, `list_sessions`,
 and for Step 7 `set_pinned`, `set_session_title`, `stop_session`, `list_scheduled_tasks`,
 `update_scheduled_task`; for a user's step
 `run_in_terminal`, `read_terminal`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
-one call). The examples use `~/.claude/workstreams/`; on another machine, use that
-machine's `~/.claude/workstreams/`.
+one call).
 
 ## Step 1 — The workstream file
 

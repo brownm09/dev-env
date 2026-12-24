@@ -34,7 +34,7 @@ See [ADR-038](../docs/adr/038-durable-preferences-documented-in-repo.md), [ADR-0
 - **Package manager:** npm (workspaces where applicable)
 - **`jq` is NOT available.** Parse JSON with `node -e` reading a temp file in the scratch directory. [Detail](../docs/REFERENCE.md#detail-platform-and-environment)
 - **Never use `/tmp/`** for temp files.
-- **Paths:** `~` is home (`$HOME` inside quotes); the journal path is `$DEV_ENV_JOURNAL_PATH` when set.
+- **Paths:** `~` is home (`$HOME` in quotes or after `@`); `~/Git/engineering-journal` is `$DEV_ENV_JOURNAL_PATH` if set.
 - **Scratch directory:** `~/.claude/scratch/`: all temp files (`gh` output, JSON intermediaries) go here, never in a project repo. Cleanup is optional. If you clean up, run it as its own standalone `rm -f` Bash call naming a literal path or a non-recursive glob, never chained onto another command: only that form is auto-approved ([ADR-147](../docs/adr/147-scratch-only-rm-auto-allow-hook.md)), and shell state doesn't persist between calls. A file you'll delete later needs a fixed name, not `$$`. Every session shares the directory, so start each filename you choose with this session's worktree name, or a short task tag outside a worktree (`<worktree>_pr_body.md`); a `$$` name is already unique. A Write that refuses, or reports "updated" for, a file you never made means another session owns that path: pick a new name. [Detail](../docs/REFERENCE.md#detail-platform-and-environment)
 - **`gh` CLI** is available and authenticated. The `project` scope must be added separately when needed: `gh auth refresh -s project`.
 - **Prefer Git Bash** over PowerShell for scripting.

@@ -154,7 +154,8 @@ unchecked-item list:
    composed text from sub-step 3, and
    `background` the one-to-two sentence `tldr` expanded to at least 80 characters. Pass no `cwd`:
    the app refuses a folder on a proposal card. The shard (sub-step 5) still records `tldr` and
-   `cwd`, this repo's local clone path from the table above (forward slashes, per
+   `cwd`, this repo's local clone path from the table above, written out absolute with `~` expanded
+   (`C:/Users/<you>/Git/<repo>`; forward slashes, per
    [ADR-118](../../../docs/adr/118-tile-persistence-shards.md) Amendment 4). **Read the result.** A
    refusal can come back with no error flag ("Nothing was proposed"). Unless the result says the card
    was proposed (`Proposed "..." (task_id: ...)`), write no shard, because a chain shard with an open

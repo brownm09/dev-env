@@ -47,7 +47,7 @@ fetch failure, branch-class-aware sync (Claude-managed worktree branch / `main` 
 abort-on-rebase-failure with push notification.
 
 Parameters:
-- `REPO` = `~/Git/career-playbook`
+- `REPO` = `$HOME/Git/career-playbook`
 - `VERIFY_FILE` = `.claude/skills/batch-cover-letters/SKILL.md`
 - `PREFIX` = `nightly-cover-letters`
 

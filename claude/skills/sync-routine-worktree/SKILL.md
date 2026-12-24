@@ -13,7 +13,7 @@ This skill is invoked **by other routines**, not directly by users. It is a buil
 
 | Name | Required | Description | Example |
 |---|---|---|---|
-| `REPO` | yes | Absolute path to the target repo whose working tree must be synced. | `~/Git/career-playbook` |
+| `REPO` | yes | Absolute path to the target repo whose working tree must be synced. | `$HOME/Git/career-playbook` |
 | `VERIFY_FILE` | no | Repo-relative path that must exist after sync. Used as a sanity check that the file the routine intends to read is present on `origin/main`. | `.claude/skills/batch-cover-letters/SKILL.md` |
 | `PREFIX` | yes | Short string used to namespace push notifications so the user can tell which routine emitted the abort signal. | `nightly-cover-letters` |
 

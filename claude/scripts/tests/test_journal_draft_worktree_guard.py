@@ -37,6 +37,7 @@ Exit 0 = all pass.
 """
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -177,6 +178,18 @@ def test_find_checkout_candidates_redirect_captured() -> str:
     if len(got) != 1 or got[0]["redirect_dirs"] != ["C:/Users/brown/Git/engineering-journal"]:
         raise AssertionError(f"expected the -C target captured as redirect_dirs, got {got}")
     return "-C <dir> checkout draft/YYYY-MM-DD -> candidate with redirect_dirs captured (resolution deferred to main())"
+
+
+def test_find_checkout_candidates_redirect_expands_home() -> str:
+    """dev-env#1587: `git -C ~/Git/engineering-journal` is the documented form; the hook sees it
+    unexpanded, and an unexpanded `~` would be joined onto the cwd and fail open."""
+    want = os.path.expanduser("~") + "/Git/engineering-journal"
+    for cmd in ("git -C ~/Git/engineering-journal checkout draft/2026-07-12",
+                'git -C "$HOME/Git/engineering-journal" checkout draft/2026-07-12'):
+        got = jdwg.find_checkout_candidates(cmd)
+        if len(got) != 1 or got[0]["redirect_dirs"] != [want]:
+            raise AssertionError(f"{cmd!r}: expected redirect_dirs [{want!r}], got {got}")
+    return "-C ~/... and -C \"$HOME/...\" are expanded to the home directory"
 
 
 def test_find_checkout_candidates_not_draft_branch_allowed() -> str:
@@ -464,6 +477,7 @@ def main() -> int:
         ("find_checkout_candidates: basic", test_find_checkout_candidates_basic),
         ("find_checkout_candidates: switch", test_find_checkout_candidates_switch),
         ("find_checkout_candidates: redirect captured", test_find_checkout_candidates_redirect_captured),
+        ("find_checkout_candidates: redirect expands ~ and $HOME (dev-env#1587)", test_find_checkout_candidates_redirect_expands_home),
         ("find_checkout_candidates: non-draft allowed", test_find_checkout_candidates_not_draft_branch_allowed),
         ("find_checkout_candidates: file restore allowed", test_find_checkout_candidates_file_restore_allowed),
         ("find_checkout_candidates: trailing -- still switches", test_find_checkout_candidates_trailing_dash_dash_still_switches),

@@ -50,8 +50,8 @@ git -C ~/Git/dev-env log --oneline -1 origin/main
 
 When a memory claims an instruction home (a `CLAUDE.md` section, an `ADR-NNN`,
 a doc path), **confirm the cited file/section actually exists on `origin/main`**
-(`MSYS_NO_PATHCONV=1 git -C C:/Users/brown/Git/dev-env show origin/main:<path>` or grep the working tree only if
-it is on `origin/main`). A claim that points at a non-existent ADR or section is
+(`(cd ~/Git/dev-env && MSYS_NO_PATHCONV=1 git show origin/main:<path>)` or grep the working tree only if
+its `HEAD` is `origin/main`). A claim that points at a non-existent ADR or section is
 **drift**, not proof of immortalization. (This guard exists because the audit that
 created this skill first produced a false "drift" finding from a stale worktree base.)
 
