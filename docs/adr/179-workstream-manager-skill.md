@@ -390,11 +390,11 @@ owner write again ([dev-env#1738](https://github.com/brownm09/dev-env/issues/173
 
 **Decision.** Step 7 gains *When the hand-over doesn't finish cleanly*, with one rule per case.
 None uses a timer: each is settled at the owner's turn, a child's report or a status refresh.
-1. At the owner's first message, the successor checks the old manager. If it has stopped, the successor tells it to stop writing, finishes the old manager's undone steps 4 to 7, and logs that it took over.
-2. While the old manager still runs, the successor writes nothing and says in one line that one more owner message is needed after "Hand-over done".
+1. At each owner message until the hand-over is done, the successor checks the old manager. If it has stopped, the successor judges which steps are done, takes the header, tells it to stop writing, finishes the old manager's undone steps 4 to 7, and logs that it took over.
+2. While the old manager still runs, the successor writes nothing and answers with a read-only report from the file, under one line saying one more owner message is needed after "Hand-over done".
 3. A late child's continuation starts at the owner's message with a brief to wait. The successor forwards the note's path when it arrives, since messages work in event turns.
 4. The old manager acts on nothing, and points the owner to the successor with their message quoted.
-5. A silent child gets one more message at the next refresh. After that, the owner chooses "Take its branch over" or "Wait for it".
+5. A silent child gets one more message at a later refresh. After that, the owner chooses "Take its branch over" (a child still working is stopped first, so two sessions never push to one branch) or "Wait for it".
 
 **Alternatives rejected.**
 

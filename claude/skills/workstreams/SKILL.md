@@ -28,7 +28,8 @@ Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Man
 session, invoked or not, and Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
 those duties end: it only passes reports on to the successor. The session tools (`start_session`, `list_sessions`,
 `get_session`, `list_events`, `dismiss_task`, `archive_session`, `detach_session`, `SendMessage`,
-and for Step 7 `set_pinned`, `set_session_title`, `stop_session`, `list_scheduled_tasks`, `update_scheduled_task`; for a user's step
+and for Step 7 `set_pinned`, `set_session_title`, `stop_session`, `list_scheduled_tasks`,
+`update_scheduled_task`; for a user's step
 `run_in_terminal`, `read_terminal`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
 one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
 machine's `~/.claude/workstreams/`.
@@ -558,20 +559,21 @@ nested under the successor.**
    successor that takes over, case 1, both need it).
 3. **Start the successor:** `start_session` with `initiation: "user_asked"`, `context: "fresh"`,
    `model: "claude-opus-5-5"` (confirm it with `get_session` after the start, and switch it with
-   `set_session_model` if not), in the file's `Folder`, titled
-   `<Slug> workstream coordinator`; then retitle
-   this session `<Slug> workstream coordinator (handing over)` (`set_session_title`).
+   `set_session_model` if not), in the file's `Folder`, titled `<Slug> workstream coordinator`;
+   then retitle this session `<Slug> workstream coordinator (handing over)` (`set_session_title`).
    Its brief, in full: "You are the `<slug>` workstream manager, taking over from
    `<this session's id>`. Load the `/workstreams` skill for the file
    `C:/Users/brown/.claude/workstreams/<slug>.md` (read it; don't run it with an argument) and
    follow its Step 7 successor steps, not a status report. Read the file, the brief files its
-   rows name and the
-   hand-over note `<path>` first, then wait, writing no file and starting nothing (a short reply
+   rows name and the hand-over note `<path>` first, then wait, writing no file and starting nothing
+   (a short reply
    is fine; a child's note that arrives meanwhile waits too), until `<this session's id>` messages
    you that the hand-over is done; then take the successor's first steps. Your first reply says
    the hand-over is still running in `<this session's id>`, and that your starts need one more
    message from the owner once it reports done, or if it stops without reporting. If the owner
-   writes to you before then, follow Step 7, *When the hand-over doesn't finish cleanly*." `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's path in `background`. If the app refuses
+   writes to you before then, follow Step 7, *When the hand-over doesn't finish cleanly*."
+   `<Slug>` is the slug with its first letter capitalised. Put the file's path and the note's
+   path in `background`. If the app refuses
    the start (an event turn, or over Remote Control), queue it as Step 6 does, say "Queued to start
    at your next message: successor manager.", and finish steps 4 to 8 when it has started.
 4. **Make the successor the manager.** `detach_session` it, so archiving this session leaves it
@@ -675,8 +677,8 @@ the owner's turn, a child's report or a status refresh.
      old id means not done), the pins and the brief files; steps 5 and 6 from the audit log (the
      `handed-off` lines) and the Log lines the old manager wrote as it messaged each child; step 7
      from the old manager's stub (the journal's `sessions/<project>/` stubs that name its id).
-     Then it writes `Manager: <successor id>` in the file's header
-     (old id appended to `Previous manager:`), so the old manager, if it wakes, sees it is no
+     Then it writes `Manager: <successor id>` in the file's header (old id appended to `Previous
+     manager:`), so the old manager, if it wakes, sees it is no
      longer the manager, and messages it "Taking over the hand-over at step <n>; write nothing
      more to the file and stop." An old manager that gets this message stops at once and writes
      nothing.
@@ -692,10 +694,9 @@ the owner's turn, a child's report or a status refresh.
      2). Its report opens with step 8's "Archived", "Handing over" and "Stays" lines.
 2. **The owner writes to the successor while the hand-over still runs.** The successor writes
    nothing, starts nothing, asks nothing and skips the config check. It answers with the Step 4
-   report built from the file as it stands (no live PR or child-session reads, only case 1's read of the old
-   manager; the table says "as of
-   <Updated>", and Waiting on you entries say "asked once the hand-over finishes"), under one
-   line: the hand-over is still running in
+   report built from the file as it stands (no live PR or child-session reads, only case 1's read
+   of the old manager; the table says "as of <Updated>", and Waiting on you entries say "asked
+   once the hand-over finishes"), under one line: the hand-over is still running in
    `[<old title>](#<old id>)`; send any message once that session reports done, or if it stops
    without reporting, and the successor then starts what's queued (case 1 if it stopped).
 3. **A child's hand-over note hasn't arrived by the owner's message.** The successor starts the
@@ -720,9 +721,9 @@ the owner's turn, a child's report or a status refresh.
    sessions never push to one branch). Otherwise send the re-home message once more, adding "If
    you can't finish, push nothing more: the branch may be taken over.", and log it. Still no
    note at the next refresh, or the child failed, stopped or was archived: put it under Waiting
-   on you and ask through `AskUserQuestion`, "Take its branch over" or "Wait for it" (asked again at each
-   later refresh until a note comes). On "Take its branch over"
-   the successor writes the brief file from the child's branch, PR and stub (`sessions/<project>/`
+   on you and ask through `AskUserQuestion`, "Take its branch over" or "Wait for it" (asked
+   again at each later refresh until a note comes). On "Take its branch over" the successor writes
+   the brief file from the child's branch, PR and stub (`sessions/<project>/`
    in the journal, the stream's repo), and sends its path to the waiting continuation (case 3),
    or starts one if there is none. The child gets at most two messages in all: step 6's re-home
    message (which is also its stub request) and this re-send.
