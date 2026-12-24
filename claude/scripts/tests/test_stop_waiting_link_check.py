@@ -228,6 +228,16 @@ def test_this_session_wait_not_flagged():
 
 def test_first_person_wait_not_flagged():
     assert mod.missing_link("I need you to approve this merge.") is None
+    assert mod.missing_link("I'm waiting on you to choose: merge now or hold?") is None
+
+
+def test_this_pr_and_spaced_this_session_not_flagged():
+    assert mod.missing_link("Does this PR need your review?") is None
+    assert mod.missing_link("this  session needs your approval to merge.") is None
+
+
+def test_clause_after_semicolon_still_read():
+    assert mod.missing_link("None of these PRs need your review; the child session needs your answer.")
 
 
 def test_open_a_terminal_not_flagged():

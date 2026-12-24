@@ -70,8 +70,8 @@ _NOT_WAITING_RE = re.compile(
     r"|\bI(?:'m|\s+am)?\s+(?:need|waiting)\b",
     re.IGNORECASE,
 )
-# The writer itself: a sentence about "this session" is not a wait elsewhere, except in a tab.
-_THIS_SESSION_RE = re.compile(r"\bthis\s+session\b", re.IGNORECASE)
+# The writer itself: "this session" or "this PR" is not a wait elsewhere, except in a tab.
+_THIS_SESSION_RE = re.compile(r"\bthis\s+(?:session|PR|pull\s+request)\b", re.IGNORECASE)
 # A quoted name ("Waiting on you" as a step or notice title) is not a wait.
 _QUOTED_RE = re.compile(
     r"\"[^\"\n]{1,80}\"|\N{LEFT DOUBLE QUOTATION MARK}[^\N{RIGHT DOUBLE QUOTATION MARK}\n]{1,80}"

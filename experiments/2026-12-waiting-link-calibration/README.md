@@ -69,7 +69,7 @@ Every change traces to a design-half miss or false positive:
 | 4 | Quoted names are not waits (a `"Waiting on you"` step title) | False positives in workstream reports |
 | 5 | Not a wait now: "no session is waiting", "will/then/without ... need", "when/if/once ... waits", "your next message" | False positives on status lines and future sign-offs |
 | 6 | After review: the kind named first in the sentence decides the link, and a Terminal tab named anywhere in it also needs its tab link; a Switchyard wait is also satisfied by the tab link | Reviewer probes: "The child session needs you to type the token in the terminal tab ..." took the tab's link only |
-| 7 | After review: "this session" keeps only a Terminal-tab wait; "I need" / "I'm waiting" is the writer; "Open a terminal" no longer names a tab | Reviewer probes |
+| 7 | After review: "this session" or "this PR" keeps only a Terminal-tab wait; "I need" / "I'm waiting" is the writer; "Open a terminal" no longer names a tab | Reviewer probes |
 | 8 | After review: sentences also split at `;` and ", but", so "No session waits on you, but the PR needs your sign-off" is still read | Reviewer probe |
 | 9 | After review: `AskUserQuestion` questions are not scanned: a question is the writer's own ask | Both halves: 10 false positives and no hits on question surfaces |
 
