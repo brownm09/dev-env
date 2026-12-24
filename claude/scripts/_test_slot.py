@@ -37,6 +37,13 @@ so a waiting run sees memory change. ``0`` turns the limit off.
 environment, and any run started under it (a test suite that runs another wrapped
 command) goes straight through instead of waiting on the slot its parent holds.
 
+**Host load.** While a run holds its slot, ``LoadSampler`` reads CPU and free
+memory every 15 s; when it ends, one stderr line summarizes them and the same
+summary, with the exit code its caller passed to ``record_exit``, is appended
+to ``<dir>/history.jsonl``. It only reports: free memory at a run's start did
+not separate passing suites from failing ones, so a wait on load waits for this
+history to calibrate it (dev-env#1779, dev-env#1785, ADR-169 Amendment 1).
+
 Status lines go to stderr, so a wrapped command's stdout (``jest --json``) stays
 parseable. Tests: ``claude/scripts/tests/test_test_slot.py``.
 """
