@@ -93,7 +93,7 @@ _KINDS = (
      f"{_PR_LINK}|{_SY_CMD}|{_SESSION_LINK}|#terminal/\\S",
      "the PR URL or the filled-in switchyard command"),
     ("pr", r"\b(?:PRs?|pull\s+requests?|merge|sign-?offs?|readout)\b", f"{_PR_LINK}|{_SESSION_LINK}",
-     "each PR's full URL, or the session holding it"),
+     "each PR's full URL (or, if another session holds it, that session's link)"),
 )
 _KINDS = tuple((k, re.compile(s, re.I), re.compile(link, re.I), need) for k, s, link, need in _KINDS)
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
@@ -102,6 +102,8 @@ _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 _SEGMENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+|;\s+|,\s+but\s+")
 # A question dialog is the writer's own ask, not a report of a wait elsewhere.
 SKIPPED_SURFACES = ("question",)
+
+SURFACE_NAMES = {"text": "your message", "recap": "the wrap_up recap"}
 
 ASK_TOOL = "AskUserQuestion"
 WRAP_UP_SUFFIX = "ccd_turn__wrap_up"  # the app's wrap-up tool, whatever its server prefix
@@ -223,7 +225,8 @@ def block_message(found: list) -> str:
         "message" + (", leading with the session link:" if lead else ":")
     ]
     for e in found:
-        lines.append(f'- ({e["surface"]}) "{e["segment"]}" needs {e["needs"]}.')
+        where = SURFACE_NAMES.get(e["surface"], e["surface"])
+        lines.append(f'- In {where}: "{e["segment"]}" needs {e["needs"]}.')
     lines.append("If nothing waits on the user, or the link is already shown, say so in one line.")
     return _hookout.ascii_sanitize("\n".join(lines))
 

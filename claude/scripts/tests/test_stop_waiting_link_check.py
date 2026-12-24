@@ -293,7 +293,7 @@ def test_e2e_flag_blocks_once_with_ascii_message_and_ledger():
         r = _run(json.dumps({"session_id": SID, "transcript_path": str(tp)}), Path(tmp) / "l")
         assert r.returncode == 2 and r.stdout == "", r
         assert r.stderr.startswith("[wait-link]") and "#local_" in r.stderr, r.stderr
-        assert r.stderr.isascii(), r.stderr
+        assert r.stderr.isascii() and "- In your message:" in r.stderr, r.stderr
         lines = (Path(tmp) / "l" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
         row = json.loads(lines[0])
         assert len(lines) == 1 and row["session_id"] == SID and row["surface"] == "text", lines
