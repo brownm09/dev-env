@@ -113,3 +113,26 @@ the Consequences above.
 
 What a real cloud session prints for `git commit` and `git push`, with and without a worktree, is
 still unchecked: [dev-env#1580](https://github.com/brownm09/dev-env/issues/1580).
+
+## Amendment 3 (2026-12-23): instruction prose names home paths as `~` and `$HOME`
+
+From [dev-env#1587](https://github.com/brownm09/dev-env/issues/1587), split from #1543, which the
+Consequences above left the prose literals to. Cloud sessions now load the skills, routines and
+`claude/CLAUDE.md`, and these named `C:/Users/brown/...` in about 250 lines, which a session with
+another home follows literally.
+
+- **Decision.** Every instruction line names a home path as `~` when it is unquoted, in prose, or a
+  Write-tool path. Inside double quotes or after `@` (`gh -F body=@`) it is `$HOME`. A one-line
+  **Paths** convention in `claude/CLAUDE.md` says so and names `$DEV_ENV_JOURNAL_PATH` as the
+  journal path when it is set. The places neither form works are in `docs/REFERENCE.md` →
+  *Detail: Platform and environment*: script text, `MSYS_NO_PATHCONV=1`, comparisons with tool
+  output, and data files.
+- **Consequence for the hooks.** A hook reads the command before bash expands it, so
+  `git -C ~/Git/<repo>` reached the canonical-mutate and journal-draft guards unexpanded, did not
+  resolve, and failed open. Both guards now expand a leading `~`, `$HOME` or `${HOME}` in a
+  redirect target.
+- **Rejected:** a per-machine absolute path in each line. It needs a rewrite on every machine and
+  breaks cloud sessions. Also rejected: making each code block read `$DEV_ENV_JOURNAL_PATH` now.
+  That is a larger change to every journal block, tracked by
+  [dev-env#1677](https://github.com/brownm09/dev-env/issues/1677). `README.md` and the rest of
+  `docs/REFERENCE.md` follow in [dev-env#1773](https://github.com/brownm09/dev-env/issues/1773).
