@@ -82,7 +82,9 @@ for one manager's family.
      card nobody started: unmet.
    - **5, again:** one of the candidate stubs is this session's: its own `Write` or `Edit` of that
      `.stub.md` after the merge, recording the merge. Someone else's stub doesn't count, nor does
-     a later edit about something else.
+     a later edit about something else. A candidate named `<date>-<slug>.md` (no `.stub.md`) is a
+     composed day, which holds the day's stubs after composing: it counts when the session's own
+     stub, written after the merge, recorded the merge and was composed into it.
    - **6:** for a session whose `6_children` lists `children`, run the script again with
      `--descendants-of <its id>` (same list file) for each child's own script checks, then give
      each child this same transcript check. The parent meets 6 only when every child is ready.

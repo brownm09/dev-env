@@ -1075,7 +1075,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--list-file", required=True)
     s.add_argument("--all", action="store_true", help="every session, not only pinned ones")
     s.add_argument("--journal")
-    s.add_argument("--descendants-of", help="check every descendant of this session id instead")
+    s.add_argument("--descendants-of", help="check every descendant of this session id instead; the id "
+                                            "may be missing from the list, which leaves out its caller")
     s.add_argument("--session", action="append", help="check only this session id (repeatable)")
     s.add_argument("--exclude-subtree", action="append",
                    help="leave out this session and its descendants, from the targets and from every "
