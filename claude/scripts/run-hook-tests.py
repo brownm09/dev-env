@@ -518,7 +518,9 @@ def main(argv=None) -> int:
     # Wait for a machine-wide test slot so concurrent sessions' suites don't
     # overload the host (dev-env#1452, ADR-169).
     with _test_slot.hold_slot(f"{REPO_ROOT.name}: run-hook-tests.py"):
-        return _run_suite(args, bash_bin, to_run, runner_skipped)
+        code = _run_suite(args, bash_bin, to_run, runner_skipped)
+        _test_slot.record_exit(code)
+        return code
 
 
 def retried_label(retries_used) -> str:
