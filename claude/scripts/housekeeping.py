@@ -22,8 +22,9 @@ already fails. `met` is true only for a check that ran and passed; anything it c
 including criteria 2 (deployed), 3 (follow-ups filed), 4 (cards started) and each child's own
 transcript criteria, comes back as null "needs-transcript" for the skill to settle. Criterion 5
 cannot tell which session wrote the stub; the skill confirms that from the transcript. A session's
-listed PR is looked up in its folder's repo unless `--pr-repo` names another; a PR missing there is
-left null. Criterion 5 reads the journal project of each PR's own repo, including composed days.
+listed PR (prNumber carries no repo) is looked up in the repo `--pr-repo` names; without it, one not
+from the session's branch leaves criteria 1 and 5 null. Criterion 5 reads the journal project of
+each PR's own repo, including a composed day's merge line.
 An open PR the session handed to a named successor leaves criterion 1 null, not false, when the
 audit log has a handed-off line naming it and a stub line naming it was added after that; the skill
 then confirms the successor holds it. `unpushed` is a blocker, not a criterion: archiving deletes
@@ -465,7 +466,6 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
     # the repo --pr-repo names (prRepo), or when it is one of the branch's own PRs (dev-env#1776).
     branch, number, pr_slug = s.get("branch"), s.get("prNumber"), s.get("prRepo")
     prs: list[dict] = []
-    unplaced = None  # a listed PR whose repo is unknown
     unplaced_why = f"PR #{number} is not from its branch, so its repo is unknown: run again with --pr-repo"
     if not (slug and branch) and not (pr_slug and number):
         crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: " + (
@@ -475,10 +475,9 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
             prs = [dict(p, repo=slug) for p in prs_for(slug, branch, None)] if slug and branch else []
             if number and pr_slug and (pr_slug, number) not in {(p["repo"], p["number"]) for p in prs}:
                 prs += [dict(p, repo=pr_slug) for p in prs_for(pr_slug, None, number)]
-            elif number and not pr_slug and number not in {p["number"] for p in prs}:
-                unplaced = number
         except RuntimeError as exc:
             crit["1_prs_merged"] = {"met": False, "why": f"could not read PRs: {exc}"}
+    unplaced = number if number and not pr_slug and number not in {p["number"] for p in prs} else None
     def ref(p):  # "#N" in the folder's repo, "owner/name#N" in another
         return f"#{p['number']}" if p["repo"] == slug else f"{p['repo']}#{p['number']}"
 
@@ -531,6 +530,8 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
         crit["5_journaled"] = (
             {"met": False, "why": "no stub after merge of " + ", ".join(missing)} if missing
             else {"met": True, "why": "confirm one is this session's: " + ", ".join(stubs), "stubs": stubs})
+    if unplaced and crit["5_journaled"]["met"]:
+        crit["5_journaled"] = {"met": None, "why": "needs-transcript: " + unplaced_why}
 
     cwd = s.get("cwd") or ""
     if not cwd or not Path(cwd).is_dir():

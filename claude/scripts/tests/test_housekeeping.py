@@ -334,7 +334,7 @@ class SessionsTest(CopiedFixture):
         c1 = r["criteria"]["1_prs_merged"]
         self.assertIsNone(c1["met"])
         self.assertIn("--pr-repo", c1["why"])
-        self.assertTrue(r["criteria"]["5_journaled"]["met"])  # no wrong PR to look for a stub of
+        self.assertIsNone(r["criteria"]["5_journaled"]["met"])  # unknown until its repo is known
         self.assertNotIn(("o/r", None, 316), calls)
         # No branch to list: the same, without any lookup.
         r, _ = self.assess_cross(self.session(prNumber=316, branch=None), {"o/r": [merged_pr(316)]})
