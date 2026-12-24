@@ -331,6 +331,18 @@ def test_session_message_starts_a_new_turn():
     assert _flags(records) == []
 
 
+def test_skill_body_mid_turn_does_not_split_the_turn():
+    # A skill's body is an isMeta record right after the Skill tool's result: still the same
+    # turn, so the text before it is scanned and the typed prompt is still read.
+    records = [_user("go"), _text("The child session needs your answer."),
+               _tool("Skill", {"skill": "review"}), _tool_result(),
+               _meta("Base directory for this skill: C:/x"), _text("Done.")]
+    assert [x["surface"] for x in _flags(records)] == ["text"]
+    turn, prompt = mod.split_turn(list(reversed(
+        [_user("skip wait-link"), _tool("Skill", {}), _tool_result(), _meta("Base directory")])))
+    assert prompt == "skip wait-link", prompt
+
+
 def test_e2e_session_message_turn_does_not_reflag_old_recap():
     old = _tool("mcp__ccd_turn__wrap_up", {"recap": "dev-env#1759's sign-off is waiting on you."})
     with tempfile.TemporaryDirectory() as tmp:
