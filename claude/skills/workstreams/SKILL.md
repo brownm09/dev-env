@@ -570,8 +570,8 @@ nested under the successor.**
    `C:/Users/brown/.claude/workstreams/<slug>.md` (open it with the Read tool; don't invoke it,
    which would run a status report) and
    follow its Step 7 successor steps, not a status report. Read the file, the brief files its
-   rows name and the hand-over note `<path>` first, then wait, writing no file and starting nothing
-   (a short reply
+   rows name and the hand-over note `<path>` first, then wait, writing no file and starting
+   nothing (a short reply
    is fine; a child's note that arrives meanwhile waits too), until `<this session's id>` messages
    you that the hand-over is done; then take the successor's first steps. Your first reply says
    the hand-over is still running in `<this session's id>`, and that your starts need one more
@@ -662,7 +662,8 @@ nested under the successor.**
    condition holds (Step 6, sub-step 4). The app refuses starts in this turn, because another
    session's prompt began it, so expect the "Queued to start at your next message" line (in
    case 1's take-over below the turn is the owner's, so these starts, and case 3's, go ahead).
-   The user's first message to this session typed in the desktop app releases them; over Remote Control they
+   The user's first message to this session typed in the desktop app releases them; over Remote
+   Control they
    stay queued (Step 6, case 2). At that message, a continuation whose note hasn't arrived starts
    too, with the waiting brief of case 3 below.
 4. From now on, each sweep also checks the previous manager's descendants, leaving out this
@@ -743,6 +744,6 @@ the owner's turn, a child's report or a status refresh.
      can't), and send its path to the waiting continuation (case 3), or start one if there is
      none. A note that arrives after this is forwarded to the continuation as information.
    - The child gets at most two messages in all: step 6's re-home message (which is also its
-     stub request) and this re-send. A child taken over gets no stub request from later sweeps:
-     the continuation's stub, naming the child's id and what it took over, counts as its journal
-     entry for archive criterion 5.
+     stub request) and this re-send. A child taken over gets no stub request from later sweeps,
+     which would wake it; the continuation's stub records its work. It stays unarchived, listed
+     with archive criterion 5 unmet, until the owner resumes it to write its own stub.
