@@ -11,11 +11,17 @@ ignore_errors=True) instead, which clears the read-only bit first.
 
 The check parses each file and flags a call to a function named exactly ``rmtree`` (shutil.rmtree,
 or rmtree imported from shutil) whose ignore_errors is True, by keyword or as the second positional
-argument. Calls to a helper with another name, such as _rmtree, pass. Its known-bad and known-good
-fixtures are below; origin/main before this check had 47 such calls in 14 test files.
+argument. It also flags a call that is handed ``rmtree`` itself with ``ignore_errors=True``, as in
+``addCleanup(shutil.rmtree, d, ignore_errors=True)`` or ``atexit.register(...)``. Calls to a
+helper with another name, such as _rmtree, pass. On origin/main before this check: 45 direct calls
+in 14 test files, plus 4 handed-over ones.
+
+Not covered: ``ignore_errors`` passed as a variable or through ``**kwargs``, and an ``onerror=`` or
+``onexc=`` handler that swallows everything (``_rmtree`` itself uses ``onexc``, so a handler can't
+be judged from the call). claude/hooks/tests holds no Python file today; it is scanned so one
+added there is covered.
 """
 import ast
-import os
 import sys
 from pathlib import Path
 
@@ -27,19 +33,21 @@ def _is_true(node) -> bool:
     return isinstance(node, ast.Constant) and node.value is True
 
 
+def _name(node):
+    return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)
+
+
 def offending_calls(source: str, filename: str = "<string>") -> "list[int]":
     """Line numbers of rmtree calls that ignore errors."""
     lines = []
     for node in ast.walk(ast.parse(source, filename)):
         if not isinstance(node, ast.Call):
             continue
-        func = node.func
-        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
-        if name != "rmtree":
-            continue
         by_keyword = any(k.arg == "ignore_errors" and _is_true(k.value) for k in node.keywords)
-        by_position = len(node.args) >= 2 and _is_true(node.args[1])
-        if by_keyword or by_position:
+        if _name(node.func) == "rmtree":
+            if by_keyword or (len(node.args) >= 2 and _is_true(node.args[1])):
+                lines.append(node.lineno)
+        elif by_keyword and any(_name(a) == "rmtree" for a in node.args):
             lines.append(node.lineno)
     return lines
 
@@ -50,6 +58,8 @@ KNOWN_BAD = [
     "import shutil\nshutil.rmtree(p, True)\n",
     "from shutil import rmtree\nrmtree(p, ignore_errors=True)\n",
     "import shutil\natexit.register(lambda: [shutil.rmtree(d, ignore_errors=True) for d in ds])\n",
+    "import shutil\nself.addCleanup(shutil.rmtree, d, ignore_errors=True)\n",
+    "import shutil\natexit.register(shutil.rmtree, p, ignore_errors=True)\n",
 ]
 KNOWN_GOOD = [
     "from _throwaway_repo import _rmtree\n_rmtree(p, ignore_errors=True)\n",
@@ -57,6 +67,7 @@ KNOWN_GOOD = [
     "import shutil\nshutil.rmtree(p, ignore_errors=False)\n",
     "import shutil\nshutil.rmtree(p, onexc=handler)\n",
     "# shutil.rmtree(p, ignore_errors=True) in a comment\nx = 'shutil.rmtree(p, ignore_errors=True)'\n",
+    "from _throwaway_repo import _rmtree\nself.addCleanup(_rmtree, d, ignore_errors=True)\n",
 ]
 
 
@@ -79,9 +90,13 @@ def test_no_test_file_ignores_rmtree_errors():
     found = []
     for directory in SCANNED:
         for path in sorted(directory.glob("*.py")):
-            source = path.read_text(encoding="utf-8")
-            for line in offending_calls(source, str(path)):
-                found.append(f"{path.relative_to(REPO).as_posix()}:{line}")
+            rel = path.relative_to(REPO).as_posix()
+            try:
+                lines = offending_calls(path.read_text(encoding="utf-8"), str(path))
+            except (SyntaxError, UnicodeDecodeError) as exc:
+                found.append(f"{rel}: could not be parsed ({type(exc).__name__}: {exc})")
+                continue
+            found.extend(f"{rel}:{line}" for line in lines)
     assert not found, (
         "rmtree(..., ignore_errors=True) leaves git's read-only files in %TEMP% on Windows; "
         "use _throwaway_repo._rmtree(path, ignore_errors=True):\n  " + "\n  ".join(found)
