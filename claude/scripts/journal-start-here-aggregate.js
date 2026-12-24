@@ -7,7 +7,8 @@
  * Sources, in order, until 5 entries: (1) `priorities` in the compose date's manifests (per-session
  * shards plus the legacy per-day file), (2) open-PR records (per-PR shards plus the legacy
  * open-prs.jsonl), (3) open issues labeled `start-here` in each repo listed in <mapfile>, which
- * journal-project-repo-map.py --json wrote. Writes a JSON array of
+ * journal-project-repo-map.py --json wrote. Up to 2 places are reserved for Source 3 when it has
+ * issues, taken from Source 2 only, so open PRs cannot starve it (dev-env#1059). Writes a JSON array of
  * {source, project, label, ref, why, url?} to <outfile> and prints PRIORITY_COUNT=N.
  *
  * This used to be an inline `node -e "..."` block in the skill. That block wrote a file, so the
@@ -105,10 +106,46 @@ const prState = (url) => {
   }
 };
 
-// Source 2: open PRs across projects -- per-PR shards (ADR-056) + legacy file (fills to 5)
+// Source 3 is queried before Source 2 is listed: up to RESERVE places are held for its issues,
+// taken from Source 2 only, so open PRs cannot starve it (dev-env#1059, ADR-032 Amendment 4).
+// Project -> repo slug comes from journal-project-repo-map.py (<mapfile>), which reads the root
+// README's canonical mapping and reports every project it could not resolve. Do NOT re-derive
+// slugs here -- dev-env#1045 was exactly that, and it was silent. query_order is already deduped
+// by slug, so each repo is queried once even when two projects share it.
+const RESERVE = 2;
+const issueCandidates = [];
 if (items.length < 5) {
+  let repoMap = { query_order: [] };
+  // Never swallow this read: an empty map here would silently zero out Source 3, which is the
+  // exact failure mode dev-env#1045 existed to end. Report and continue with zero entries.
+  try { repoMap = JSON.parse(fs.readFileSync(mapFile, 'utf8')); }
+  catch (e) { console.error('SOURCE3_MAP_UNREADABLE -- Source 3 contributing nothing: ' + e.message); }
+  for (const entry of (repoMap.query_order || [])) {
+    if (items.length + issueCandidates.length >= 5) break;
+    const slug = entry.slug;
+    let out = '';
+    try {
+      out = execFileSync('gh', ['issue', 'list', '--repo', slug, '--label', 'start-here', '--state', 'open',
+        '--json', 'number,title,url', '--limit', '5'], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    } catch (e) { console.error('SOURCE3_QUERY_FAILED ' + slug + ' -- ' + e.message); continue; }
+    let issues = [];
+    try { issues = JSON.parse(out); } catch (e) { console.error('SOURCE3_QUERY_UNPARSEABLE ' + slug); continue; }
+    for (const iss of issues) {
+      if (items.length + issueCandidates.length >= 5) break;
+      const ref = slug + '#' + iss.number;
+      if (seen.has(normRef(ref))) continue;  // already a flagged priority
+      issueCandidates.push({ source: 'issue', project: entry.project, label: iss.title, ref, why: 'open issue', url: iss.url });
+    }
+  }
+}
+const reserved = Math.min(RESERVE, issueCandidates.length, 5 - items.length);
+const prCap = 5 - reserved;
+
+// Source 2: open PRs across projects -- per-PR shards (ADR-056) + legacy file (fills to 5, less
+// the places reserved for Source 3)
+if (items.length < prCap) {
   for (const proj of projects) {
-    if (items.length >= 5) break;
+    if (items.length >= prCap) break;
     const projDir = path.join(sessionsDir, proj);
     const prLines = [];
     // per-PR shards: open-prs/<N>.json (one object each)
@@ -130,7 +167,7 @@ if (items.length < 5) {
       } catch (e) {}
     }
     for (const line of prLines) {
-      if (items.length >= 5) break;
+      if (items.length >= prCap) break;
       try {
         const o = JSON.parse(line);
         const ref = (o.url || '').replace(/^https:\/\/github.com\//, '').replace(/\/pull\//, '#');
@@ -149,33 +186,10 @@ if (items.length < 5) {
   }
 }
 
-// Source 3: open issues labeled 'start-here' across project repos (fills to 5).
-// Project -> repo slug comes from journal-project-repo-map.py (<mapfile>), which reads the root
-// README's canonical mapping and reports every project it could not resolve. Do NOT re-derive
-// slugs here -- dev-env#1045 was exactly that, and it was silent. query_order is already deduped
-// by slug, so each repo is queried once even when two projects share it.
-if (items.length < 5) {
-  let repoMap = { query_order: [] };
-  // Never swallow this read: an empty map here would silently zero out Source 3, which is the
-  // exact failure mode dev-env#1045 existed to end. Report and continue with zero entries.
-  try { repoMap = JSON.parse(fs.readFileSync(mapFile, 'utf8')); }
-  catch (e) { console.error('SOURCE3_MAP_UNREADABLE -- Source 3 contributing nothing: ' + e.message); }
-  for (const entry of (repoMap.query_order || [])) {
-    if (items.length >= 5) break;
-    const slug = entry.slug;
-    let out = '';
-    try {
-      out = execFileSync('gh', ['issue', 'list', '--repo', slug, '--label', 'start-here', '--state', 'open',
-        '--json', 'number,title,url', '--limit', '5'], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
-    } catch (e) { console.error('SOURCE3_QUERY_FAILED ' + slug + ' -- ' + e.message); continue; }
-    let issues = [];
-    try { issues = JSON.parse(out); } catch (e) { console.error('SOURCE3_QUERY_UNPARSEABLE ' + slug); continue; }
-    for (const iss of issues) {
-      if (items.length >= 5) break;
-      const ref = slug + '#' + iss.number;
-      push({ source: 'issue', project: entry.project, label: iss.title, ref, why: 'open issue', url: iss.url });
-    }
-  }
+// Source 3, listed last: its reserved places, plus any Source 2 left empty (fills to 5).
+for (const it of issueCandidates) {
+  if (items.length >= 5) break;
+  push(it);
 }
 
 fs.writeFileSync(outFile, JSON.stringify(items.slice(0, 5), null, 2));

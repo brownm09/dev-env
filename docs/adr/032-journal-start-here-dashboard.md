@@ -200,6 +200,29 @@ publishes, for a problem only the dashboard has. The stale records themselves ar
 
 ---
 
+## Amendment 4 — Up to 2 places are reserved for `start-here` issues (2026-12-23)
+
+**Closes:** [dev-env#1059](https://github.com/brownm09/dev-env/issues/1059)
+
+Amendment 1 made Source 3 resolve its repos, but Source 3 still filled the list only after Sources 1
+and 2. On 2026-08-25 there were 20 open-PR records, so Source 2 alone filled all 5 places on every
+compose and a `start-here` issue could never appear: the label stayed inert.
+
+**The decision.** When Source 3 has open `start-here` issues, up to 2 places are held for them, and
+the places come out of Source 2 only. Source 1's flagged priorities still come first and are never
+displaced; places Source 2 leaves empty go to Source 3 as before; with no labeled issues, Source 2
+fills the list exactly as it did. The display order stays priorities, then open PRs, then issues.
+To know whether there are issues, the script now queries Source 3 before listing Source 2, so every
+compose with fewer than 5 flagged priorities makes one `gh issue list` call per resolved repo.
+
+**Rejected:** (a) capping Source 2 at 3 places whatever else exists: it leaves places empty on a day
+with no labeled issues; (b) round-robin across the three sources: it makes one open PR equal to an
+explicitly flagged priority, against this ADR's ordering; (c) raising the cap when Source 3 has hits:
+it fights the cap of 5 above; (d) accepting the cascade and documenting `start-here` as a
+low-open-PR-day mechanism: it leaves the label doing nothing in practice.
+
+---
+
 ## References
 
 - [ADR-001 — Per-Session Stub Files for Journal Composition](001-per-session-stub-files.md)
