@@ -80,18 +80,37 @@ if not exe:
 cwd = pathlib.Path(P["cwd"]).expanduser()
 if not cwd.is_dir():
     emit(refused="no such folder on this host: %%s" %% cwd)
-found = {k: ["the environment"] for k in os.environ}
+def where(k):
+    """Where a variable of this process's environment comes from, by name only: never its value."""
+    out = []
+    try:
+        import winreg
+        for hive, key, label in ((winreg.HKEY_CURRENT_USER, "Environment", "the Windows user environment variables"),
+                                 (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+                                  "the Windows system environment variables")):
+            try:
+                with winreg.OpenKey(hive, key) as h:
+                    winreg.QueryValueEx(h, k)
+                out.append(label)
+            except OSError:
+                pass
+    except ImportError:
+        return ["the environment"]
+    return out or ["the environment of this ssh session only (not the Windows environment variables, so a profile or the SSH server sets it)"]
+found = {k: [] for k in os.environ}
 for f in (pathlib.Path.home() / ".claude/settings.json", cwd / ".claude/settings.json", cwd / ".claude/settings.local.json"):
     if f.is_file():
         try:
             for k in json.loads(f.read_text(encoding="utf-8-sig")).get("env") or {}:
-                found.setdefault(k, []).append(str(f))
+                found.setdefault(k, []).append("the env block of %%s" %% f)
         except (ValueError, AttributeError, TypeError, OSError):
             emit(refused="could not read %%s to check billing" %% f)
 paid = sorted(k for k in found if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CONFIG_DIR")))
 if paid:
-    emit(refused="these variables can bill the run outside the subscription: "
-         + "; ".join("%%s in %%s" %% (k, " and ".join(found[k])) for k in paid))
+    emit(refused="these variables can bill the run outside the subscription, so each must be removed where it is set "
+         "(to choose a model, pass --model instead of ANTHROPIC_MODEL): " + "; ".join(
+             "%%s in %%s" %% (k, " and in ".join((where(k) if k in os.environ else []) + found[k]))
+             for k in paid))
 profiles = pathlib.Path(os.environ["APPDATA"], "Anthropic", "configs")
 if any(profiles.glob("*")):
     emit(refused="an Anthropic profile in %%s can bill the run outside the subscription" %% profiles)

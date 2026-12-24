@@ -324,7 +324,9 @@ class Refusals(RelayCase):
         for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
                     "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CONFIG_DIR"):
             with self.subTest(var), mock.patch.dict(os.environ, {var: "secret-value"}):
-                self.refused(self.start, f"{var} in the environment")
+                self.refused(self.start, f"{var} in the ")
+                self.assertIn("environment", self.printed_refusal)
+                self.assertIn("so each must be removed where it is set", self.printed_refusal)
                 self.assertNotIn("secret-value", self.printed_refusal)
         for folder, name in ((self.home, "settings.json"), (self.dir, "settings.json"),
                              (self.dir, "settings.local.json")):
@@ -332,10 +334,16 @@ class Refusals(RelayCase):
                 f = folder / ".claude" / name
                 f.parent.mkdir(exist_ok=True)
                 f.write_text(json.dumps({"env": {"ANTHROPIC_API_KEY": "x"}}), encoding="utf-8-sig")
-                self.refused(self.start, f"ANTHROPIC_API_KEY in {f}")
-                with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "x", "ANTHROPIC_MODEL": "x"}):
-                    self.refused(self.start, f"ANTHROPIC_API_KEY in the environment and {f}; "
-                                             "ANTHROPIC_MODEL in the environment")
+                self.refused(self.start, f"ANTHROPIC_API_KEY in the env block of {f}")
+                # A name no real machine sets in its Windows environment variables, so the registry lookup
+                # finds it only in this session's environment.
+                only_here = "ANTHROPIC_RELAY_TEST_1759"
+                f.write_text(json.dumps({"env": {only_here: "x"}}), encoding="utf-8")
+                with mock.patch.dict(os.environ, {only_here: "x", "CLAUDE_CODE_USE_RELAY_TEST_1759": "x"}):
+                    session = "the environment of this ssh session only" if os.name == "nt" else "the environment"
+                    self.refused(self.start, f"CLAUDE_CODE_USE_RELAY_TEST_1759 in {session}")
+                    self.refused(self.start, f"{only_here} in {session}")
+                    self.assertIn(f" and in the env block of {f}", self.printed_refusal)
                 f.write_text("{", encoding="utf-8")
                 self.refused(self.start, "to check billing")
                 f.unlink()

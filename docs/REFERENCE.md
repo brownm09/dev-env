@@ -1541,10 +1541,11 @@ refused the turn or `ssh` couldn't start, nothing was sent: the same command can
 Nothing on the host is changed for you: ask the owner before removing what the message names. The
 check refuses every `ANTHROPIC_*` variable, even one that can't bill, such as `ANTHROPIC_MODEL` (to
 choose a model, pass `--model` instead). A billing refusal names where each variable is set, never
-its value: `ANTHROPIC_API_KEY in the environment and C:\Users\me\.claude\settings.json; ANTHROPIC_MODEL
-in the environment`. "The environment" is the host's environment for the `ssh` command; a path is
-a settings file whose `env` block sets it (dev-env#1759). Once it's fixed, send the same `start`
-command again.
+its value: the Windows user or system environment variables, the environment of the `ssh` session
+only (then a profile or the SSH server sets it), or the `env` block of a named settings file. For
+example, `ANTHROPIC_API_KEY in the Windows user environment variables and in the env block of
+C:\Users\me\.claude\settings.json; ANTHROPIC_MODEL in the environment of this ssh session only (...)`
+(dev-env#1759). Once it's fixed, send the same `start` command again.
 
 **After a dropped connection, or if the script was killed** (its background command has ended with no
 output, and the state file says `running`), the run may still be working, so don't start it again:
