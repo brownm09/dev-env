@@ -19,6 +19,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
+sys.path.insert(0, str(HERE))
+
+from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
+
+isolate_heartbeat()
 SCORE = ROOT / "experiments" / "2026-12-waiting-link-calibration" / "score.py"
 HOOK = ROOT / "claude" / "scripts" / "stop-waiting-link-check.py"
 OLD = ROOT / "experiments" / "2026-12-waiting-link-calibration" / "check_at_2aaf6dc.py"
