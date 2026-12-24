@@ -166,17 +166,25 @@ themes or GIF still missing.
    web editor, which the API can't do, so a committed `.webm` would show as a link.
 2. **Commit them to the repo's `signoff-assets` branch**, an orphan branch that is never merged,
    under `pr-<N>/<HEAD7>/`. Work in a separate worktree, never the canonical checkout. If the fetch
-   finds the branch, check it out; if it reports no such ref, create it (`--orphan` needs git 2.42
-   or later), and add a `README.md` saying what the branch holds and that it is never merged:
+   finds the branch, check it out detached, so no local branch is left to collide with the next
+   sign-off; if it reports no such ref, create it (`--orphan` needs git 2.42 or later), and add a
+   `README.md` saying what the branch holds and that it is never merged:
 
    ```bash
    git -C <repo> fetch origin signoff-assets
-   git -C <repo> worktree add -B signoff-assets <path> origin/signoff-assets   # branch found
-   git -C <repo> worktree add --orphan -b signoff-assets <path>                # no such ref
+   git -C <repo> worktree add --detach <path> origin/signoff-assets   # branch found
+   git -C <repo> worktree add --orphan -b signoff-assets <path>       # no such ref
    ```
 
-   Commit with a pathspec of the new folder (and the README, the first time), push, and store
-   **ASSETS_SHA**, the commit you pushed (`git -C <path> rev-parse HEAD`). Embed each image as
+   `git add` and commit with a pathspec of the new folder (and the README, when you created the
+   branch), push with `git -C <path> push origin HEAD:refs/heads/signoff-assets` (rejected because
+   another sign-off pushed first: `git -C <path> pull --rebase origin signoff-assets`, which works
+   detached, then push again), and once a push succeeds store **ASSETS_SHA**, the commit you pushed
+   (`git -C <path> rev-parse HEAD`; a rebase changes it, so read it after that push). Then remove
+   the worktree, and the local branch if you created one, so nothing is left behind (dev-env#1754):
+   `git -C <repo> worktree remove <path>`, then `git -C <repo> branch -D signoff-assets` only in
+   the orphan case. If no push succeeded, remove neither. The nightly prune removes any that a
+   failed run leaves. Embed each image as
    `<img src="https://github.com/<owner>/<repo>/blob/<ASSETS_SHA>/pr-<N>/<HEAD7>/<file>?raw=true" width="240" alt="<screen>, <theme> theme">`,
    pinned to the commit so a later push can't change what was approved. Keep quotation marks out
    of `alt` text: one ends the attribute and drops the image. After posting (the comment id ends
