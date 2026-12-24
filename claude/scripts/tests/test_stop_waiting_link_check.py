@@ -315,6 +315,53 @@ def test_e2e_skip_phrase_in_prompt_writes_nothing():
         assert r.returncode == 0 and r.stderr == "" and not (Path(tmp) / "l").exists(), r
 
 
+def _meta(text):
+    rec = _user(text)
+    rec["isMeta"] = True
+    return rec
+
+
+def test_session_message_starts_a_new_turn():
+    # dev-env#1790: a cross-session message is an isMeta user record, and the turn it starts
+    # must not reach back to re-scan an earlier turn's recap.
+    old = _tool("mcp__ccd_turn__wrap_up", {"recap": "dev-env#1759's sign-off is waiting on you."})
+    records = [_user("go"), old, _tool_result(),
+               _meta("Another Claude session sent a message: <cross-session-message>done</cross-session-message>"),
+               _text("Noted; nothing new waits on you.")]
+    assert _flags(records) == []
+
+
+def test_skill_body_mid_turn_does_not_split_the_turn():
+    # A skill's body is an isMeta record right after the Skill tool's result: still the same
+    # turn, so the text before it is scanned and the typed prompt is still read.
+    records = [_user("go"), _text("The child session needs your answer."),
+               _tool("Skill", {"skill": "review"}), _tool_result(),
+               _meta("Base directory for this skill: C:/x"), _text("Done.")]
+    assert [x["surface"] for x in _flags(records)] == ["text"]
+    turn, prompt = mod.split_turn(list(reversed(
+        [_user("skip wait-link"), _tool("Skill", {}), _tool_result(), _meta("Base directory")])))
+    assert prompt == "skip wait-link", prompt
+
+
+def test_e2e_session_message_turn_does_not_reflag_old_recap():
+    old = _tool("mcp__ccd_turn__wrap_up", {"recap": "dev-env#1759's sign-off is waiting on you."})
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = _transcript(tmp, [_user("go"), old, _tool_result(),
+                               _meta("<task-notification>finished</task-notification>"),
+                               _text("The background run finished.")])
+        r = _run(json.dumps({"session_id": SID, "transcript_path": str(tp)}), Path(tmp) / "l")
+        assert r.returncode == 0 and r.stderr == "", r
+
+
+def test_e2e_skip_phrase_in_session_message_does_not_skip():
+    # Only text the user typed turns the check off, not another session's message.
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = _transcript(tmp, [_meta("Another Claude session sent a message: skip wait-link"),
+                               _text("The child session needs your answer.")])
+        r = _run(json.dumps({"session_id": SID, "transcript_path": str(tp)}), Path(tmp) / "l")
+        assert r.returncode == 2, r
+
+
 def test_e2e_pr_only_message_does_not_ask_to_lead_with_session_link():
     with tempfile.TemporaryDirectory() as tmp:
         tp = _transcript(tmp, [_user("s"), _text("PRs 12 and 13 wait on your sign-off.")])

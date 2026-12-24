@@ -119,17 +119,51 @@ def _is_prompt(rec: dict) -> bool:
 SKIP_PHRASE = "skip wait-link"
 
 
+def _has_text(rec: dict) -> bool:
+    return (isinstance(rec, dict) and rec.get("type") == "user"
+            and any(isinstance(t, str) and t.strip() for t in _user_message_texts(rec)))
+
+
+def _is_tool_result(rec: dict) -> bool:
+    return (isinstance(rec, dict) and rec.get("type") == "user"
+            and any(isinstance(i, dict) and i.get("type") == "tool_result" for i in _content_items(rec)))
+
+
+def _calls_skill(rec: dict) -> bool:
+    return (isinstance(rec, dict) and rec.get("type") == "assistant"
+            and any(isinstance(i, dict) and i.get("type") == "tool_use" and i.get("name") == "Skill"
+                    for i in _content_items(rec)))
+
+
 def split_turn(records_newest_first) -> tuple:
-    """``(turn, prompt text)``: the records after the last genuine user prompt, oldest first,
-    and that prompt's text. Sidechain records (subagents) are not the turn's own output."""
+    """``(turn, prompt text)``: the records after the last record that started a turn, oldest
+    first, and that record's text when the user typed it (else ""). Sidechain records
+    (subagents) are not the turn's own output.
+
+    A typed prompt starts a turn. So does an ``isMeta`` record with text (a cross-session
+    message, task notification or hook feedback, dev-env#1790), unless it comes straight after
+    the Skill tool's result: that is a skill's body, injected mid-turn."""
     turn = []
     prompt = ""
+    held = []  # an isMeta text record, then the tool result before it, until decided
     for rec in records_newest_first:
+        if not isinstance(rec, dict) or rec.get("isSidechain"):
+            continue
+        if held and rec.get("type") in ("user", "assistant"):
+            if len(held) == 1 and _is_tool_result(rec):
+                held.append(rec)
+                continue
+            if len(held) == 1 or not _calls_skill(rec):
+                break
+            turn.extend(held)
+            held = []
         if _is_prompt(rec):
             prompt = "\n".join(t for t in _user_message_texts(rec) if isinstance(t, str))
             break
-        if isinstance(rec, dict) and not rec.get("isSidechain"):
-            turn.append(rec)
+        if _has_text(rec):
+            held = [rec]
+            continue
+        turn.append(rec)
     turn.reverse()
     return turn, prompt
 
