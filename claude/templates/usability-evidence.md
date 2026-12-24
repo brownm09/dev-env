@@ -146,7 +146,8 @@ check. Record the commit each re-run used (section 3).
    contrast, screen-reader behaviour). No tool can establish WCAG 2.2 conformance on its own; this is
    a partial check, recorded as one. The built-in browser's page reads can return element text
    rather than the accessibility tree, so a name, role or layout result from them is a lead, not a
-   finding: step 5 confirms it.
+   finding: step 5 confirms a failure, and a pass from such a read names that read in its
+   **Evidence**.
 
    **At phone size** the session adds two rows itself, after the tester has finished and at the
    same commit, measured with the browser's page-script tool or the project's scanner (then reset
@@ -178,12 +179,12 @@ check. Record the commit each re-run used (section 3).
    [CDP session](https://playwright.dev/docs/api/class-cdpsession); where the project has no
    Playwright, install it in a scratch folder, never in the project's dependencies. Layout alone
    may instead be measured with the browser's page-script tool (`getBoundingClientRect()`). Write
-   what the check
-   shows after the verdict in the **Checked against the code** cell: `confirmed: <tool> shows
-   <quote>` or `not confirmed: <tool> shows <quote>`. When no check can run (no Playwright and no
-   way to install it, say), the row is `not confirmed: no tree check could run (<why>)`, with
-   `none: not confirmed`. When the check disproves an accessibility-table `fail` or `partial`,
-   re-check everything that row covers the same way (every control, for the naming row), set its
+   what the check shows after the verdict in the **Checked against the code** cell:
+   `confirmed: <tool> shows <quote>` or `not confirmed: <tool> shows <quote>`. When no check can
+   run (no Playwright and no way to install it, say), the row is
+   `not confirmed: no tree check could run (<why>)`, with `none: not confirmed`. When the check
+   disproves an accessibility-table `fail` or `partial`, re-check everything that row covers the
+   same way (every control, for the naming row), set its
    **Result** to what that shows, and add the check's quote to its **Evidence** after the tester's.
    In one test the tester read a button's name as starting with its chevron; Chrome's tree named
    it without the chevron, which was `aria-hidden` all along (lifting-logbook#2806).

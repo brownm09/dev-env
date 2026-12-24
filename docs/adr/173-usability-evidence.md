@@ -211,6 +211,27 @@ dev-env PR #1693 was left with no usability evidence for that commit
   cause is inferred from the log, not read from the tester. The report form never had a place for
   that explanation.
 
+## Amendment (2026-12-23) — a text read's name, role or layout problem is checked in the tree
+
+In the lifting-logbook workout-timer test on 2026-12-23, the built-in browser's `read_page` and
+`get_page_text` gave element text, not the accessibility tree. The tester reported a chevron in a
+button's name that Chrome's tree didn't have, since the chevron was `aria-hidden`
+(lifting-logbook#2806, [dev-env#1760](https://github.com/brownm09/dev-env/issues/1760)).
+
+- **Decision.** The tester marks a name, role or layout problem it saw only in a text read
+  `unconfirmed (from <the read>)`. Before filing or fixing one, the session checks it in the
+  running page, at the size where it was seen. Names and roles come from the accessibility tree,
+  read with Playwright or the Chrome DevTools Protocol; layout comes from those or from the
+  page-script tool. The session quotes what the check shows in the problem table. A pass from a
+  text read names that read in its evidence.
+- **Rejected: trust the text read.** The incident shows it misreports names.
+- **Rejected: have the tester run Playwright.** That needs installs and setup outside the tester's
+  rules, and the tester's job is to use the UI, not to check it.
+- **Rejected: a hook or gate.** Whether a problem came from a text read is a model's judgement with
+  no calibration corpus ([ADR-144](144-gate-calibration-pass-3-dimension.md)).
+- **Cost of the choice:** a few tool calls per affected problem, and sometimes a scratch Playwright
+  install. Revisit if the built-in browser's reads start returning the real tree.
+
 ## References
 
 The full source list, with each source's load status and the searches run, is section 6 of the
