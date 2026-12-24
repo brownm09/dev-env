@@ -26,7 +26,10 @@ start is never a question.**
 
 Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Manager` is this
 session, invoked or not, and Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
-those duties end: it only passes reports on to the successor. The session tools (`start_session`, `list_sessions`,
+those duties end: it only passes reports on to the successor. A manager that finds another
+session named in the file's `Manager:` line, or gets a successor's "Taking over the hand-over"
+message, stops at once and writes nothing (Step 7, *When the hand-over doesn't finish cleanly*).
+The session tools (`start_session`, `list_sessions`,
 `get_session`, `list_events`, `dismiss_task`, `archive_session`, `detach_session`, `SendMessage`,
 and for Step 7 `set_pinned`, `set_session_title`, `stop_session`, `list_scheduled_tasks`,
 `update_scheduled_task`; for a user's step
@@ -318,7 +321,8 @@ Every child's brief carries, besides its task:
   `C:/Users/brown/.claude/workstreams/handovers/`) and
   message the coordinator with its path and what is left; the coordinator starts the continuation.
   Report follow-ups to the coordinator the same way. Your coordinator may hand over: a message
-  from it naming a successor id moves your reports to that session." When a child's message says it has handed
+  from it, or from the session the workstream file's `Manager:` line names, naming a successor
+  id moves your reports to that session." When a child's message says it has handed
   over, start the continuation from the note like any ready item (Step 6, queued if refused), and
   replace the Session cell; if a continuation is already waiting for that note (Step 7, *When the
   hand-over doesn't finish cleanly*, case 3), send it the note instead of starting another.
@@ -700,7 +704,9 @@ the owner's turn, a child's report or a status refresh.
    of the old manager; the table says "as of <Updated>", and Waiting on you entries say "asked
    once the hand-over finishes"), under one line: the hand-over is still running in
    `[<old title>](#<old id>)`; send any message once that session reports done, or if it stops
-   without reporting, and the successor then starts what's queued (case 1 if it stopped).
+   without reporting, and the successor then starts what's queued (case 1 if it stopped). If
+   the old manager is `needs_input`, the line also copies its open question and says to answer
+   it there first.
 3. **A child's hand-over note hasn't arrived by the owner's message.** The successor starts the
    continuation anyway, with the brief "Continue `<stream>` (row <n> of
    `C:/Users/brown/.claude/workstreams/<slug>.md`) from `<child id>`, whose hand-over note hasn't
@@ -728,11 +734,15 @@ the owner's turn, a child's report or a status refresh.
      "Wait for it" (asked again at each later refresh until a note comes).
    - On "Take its branch over": stop the child with `stop_session` if it is still `working`, so
      two sessions never push to one branch. Read its worktree (`get_session` gives its folder):
-     `git -C <folder> status --short` and `git -C <folder> log @{u}..`; commit anything left
-     there as a work-in-progress commit and push it, so nothing is lost. Then write the brief
+     `git -C <folder> status --short` and `git -C <folder> log @{u}..`. Commit tracked changes
+     only (`git add -u`) as a work-in-progress commit and push. If a rebase or merge is in
+     progress, the folder is a canonical checkout, there is no upstream, or the push fails, do
+     none of this: put it to the owner with what you found. Then write the brief
      file from the child's branch, PR and stub (`sessions/<project>/` in the journal, the
      stream's repo), telling the continuation to write the child's journal entry too (the child
      can't), and send its path to the waiting continuation (case 3), or start one if there is
      none. A note that arrives after this is forwarded to the continuation as information.
    - The child gets at most two messages in all: step 6's re-home message (which is also its
-     stub request) and this re-send.
+     stub request) and this re-send. A child taken over gets no stub request from later sweeps:
+     the continuation's stub, naming the child's id and what it took over, counts as its journal
+     entry for archive criterion 5.
