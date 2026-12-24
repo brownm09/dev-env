@@ -328,6 +328,10 @@ class Refusals(RelayCase):
                 self.assertIn("environment", self.printed_refusal)
                 self.assertIn("so each must be removed where it is set", self.printed_refusal)
                 self.assertNotIn("secret-value", self.printed_refusal)
+                self.assertNotIn("--model", self.printed_refusal)
+        with mock.patch.dict(os.environ, {"ANTHROPIC_MODEL": "secret-value"}):
+            self.refused(self.start, "(to choose a model, pass --model instead of ANTHROPIC_MODEL): ANTHROPIC_MODEL in ")
+            self.assertNotIn("secret-value", self.printed_refusal)
         for folder, name in ((self.home, "settings.json"), (self.dir, "settings.json"),
                              (self.dir, "settings.local.json")):
             with self.subTest(folder=folder.name, name=name):

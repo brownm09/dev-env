@@ -107,8 +107,9 @@ for f in (pathlib.Path.home() / ".claude/settings.json", cwd / ".claude/settings
             emit(refused="could not read %%s to check billing" %% f)
 paid = sorted(k for k in found if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CONFIG_DIR")))
 if paid:
-    emit(refused="these variables can bill the run outside the subscription, so each must be removed where it is set "
-         "(to choose a model, pass --model instead of ANTHROPIC_MODEL): " + "; ".join(
+    emit(refused="these variables can bill the run outside the subscription, so each must be removed where it is set"
+         + (" (to choose a model, pass --model instead of ANTHROPIC_MODEL)" if "ANTHROPIC_MODEL" in paid else "")
+         + ": " + "; ".join(
              "%%s in %%s" %% (k, " and in ".join((where(k) if k in os.environ else []) + found[k]))
              for k in paid))
 profiles = pathlib.Path(os.environ["APPDATA"], "Anthropic", "configs")
