@@ -3161,9 +3161,9 @@ For a one-line navigational map of the older tests, see
     can fail and a non-empty-discovery assertion proving it cannot pass vacuously,
     and `suite_discovery_error` (dev-env#730 review — the zero-Python-test floor guard that turns a
     broken `REPO_ROOT`/glob into a loud failure instead of a silent green). The `_run_one`
-    bash-missing branch (which returns a skip *without* shelling out) is covered too. The runner's
-    `main` and the subprocess-spawning path of `_run_one` (which shell out to run the real suite) are
-    not covered — the
+    bash-missing branch (which returns a skip *without* shelling out) is covered too, and its
+    subprocess path through `run_file`'s timeout retry (below). Running the real suite is not
+    covered here — the
     runner's end-to-end acceptance test is the first green run of the `hook-tests` CI workflow
     (`.github/workflows/hook-tests.yml`, `windows-latest`, `pull_request`), which is also how the
     whole suite is now gated on every PR ([ADR-103](adr/103-shared-hookout-emitter.md);
