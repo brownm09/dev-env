@@ -468,8 +468,11 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
     prs: list[dict] = []
     unplaced_why = f"PR #{number} is not from its branch, so its repo is unknown: run again with --pr-repo"
     if not (slug and branch) and not (pr_slug and number):
-        crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: " + (
-            unplaced_why if number else "no GitHub repo for its folder" if not slug else "no branch or PR to look up")}
+        if number:
+            why = unplaced_why
+        else:
+            why = "no GitHub repo for its folder" if not slug else "no branch or PR to look up"
+        crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: " + why}
     else:
         try:
             prs = [dict(p, repo=slug) for p in prs_for(slug, branch, None)] if slug and branch else []
@@ -478,6 +481,7 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
         except RuntimeError as exc:
             crit["1_prs_merged"] = {"met": False, "why": f"could not read PRs: {exc}"}
     unplaced = number if number and not pr_slug and number not in {p["number"] for p in prs} else None
+
     def ref(p):  # "#N" in the folder's repo, "owner/name#N" in another
         return f"#{p['number']}" if p["repo"] == slug else f"{p['repo']}#{p['number']}"
 
