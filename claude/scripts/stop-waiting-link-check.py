@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
-"""Claude Code Stop hook: log a wait on the user that names no link (dev-env#1650).
-Purpose: advisory, ledger-only check for the *User-Actionable References* rule on waits in
-another session or in Switchyard. Never shown, never blocks: it is uncalibrated (ADR-144).
+"""Claude Code Stop hook: block once when a wait on the user names no link (dev-env#1650, #1651).
+Purpose: enforce the *User-Actionable References* rule on waits elsewhere: when the final turn
+says another session, a Terminal tab, a Switchyard run or a PR waits on the user, the message
+must carry the link to get there. Calibrated on ten days of real messages (ADR-184).
 
-The rule: when the user must act on something in another Claude session or a Switchyard run,
-the message carries the session's link ``[title](#local_<id>)``, or for Switchyard the PR URL
-or the filled-in ``switchyard`` command, and the question copied in full. This reads the final
-turn's output (assistant text, each ``AskUserQuestion`` question with its options, and the
-``wrap_up`` recap and question) and, for each of those surfaces that says a session, child or
-Switchyard run waits on the user but carries no such link, appends one line to
-``~/.claude/scratch/waiting-link-check/ledger.jsonl``. Whether the question was copied is not
+The links each kind of wait needs, anywhere in the same surface:
+
+- a Terminal tab: ``[title](#terminal/<id>)``;
+- another session (a child, manager, coordinator, successor): ``[title](#local_<id>)``;
+- a Switchyard run or escalation: a PR URL, a filled-in ``switchyard`` command, or the session
+  link;
+- a PR, merge, sign-off or readout: a PR URL or the session link.
+
+This reads the final turn's output (assistant text, each ``AskUserQuestion`` question with its
+options, and the ``wrap_up`` recap and question). For each surface with such a wait and no such
+link, it appends one line to ``~/.claude/scratch/waiting-link-check/ledger.jsonl``, then exits 2
+with an ASCII message on stderr naming each sentence and the link it needs, so the session adds
+the link before it stops. A Stop re-fired after any gate blocked (``stop_hook_active``) is
+skipped, so it blocks at most once a turn. Whether the question was copied in full is not
 checked; only a reader can judge that.
 
-It always exits 0. A Stop hook's exit-0 output is never shown (ADR-091), which is the point:
-until a calibration against known-good and known-bad messages exists, the ledger is the corpus
-for it, and no false positive reaches the user or the session (dev-env#1637 held new gates).
+Calibration (experiments/2026-12-waiting-link-calibration/): on the held-out half it flagged
+3.9% of fine messages and caught 72% of linkless waits, against a pre-registered bar of at most
+5% and at least 50%. A pattern change re-runs that scorer before it merges.
 
-Usage: wired as a Stop hook through hook-dispatch.py; reads the Stop payload on stdin. The
-ledger is plain JSONL (``ts``, ``session_id``, ``surface``, ``segment``), read directly; a wired
-hook may not print (test_hook_output_contract.py), so there is no report mode.
-
+Usage: wired as a Stop hook through hook-dispatch.py; reads the Stop payload on stdin.
 ``WAITING_LINK_LEDGER_DIR`` overrides the ledger directory (tests). Pure transcript scan: no
 ``gh``, network or subprocess. Fail-open on every error.
 """
@@ -43,21 +48,43 @@ SNIPPET_MAX = 240
 # A wait on the user, in one sentence or line. Kept narrow: the user is the object.
 _WAIT_RE = re.compile(
     r"\b(?:needs?|needing)\s+your\s+(?:answer|input|approval|sign-?off|decision|reply|review|go-ahead|ok)\b"
-    r"|\b(?:waiting|waits)\s+(?:on|for)\s+(?:you|your)\b"
+    r"|\b(?:waiting|waits?)\s+(?:on|for)\s+(?:you|your|the\s+(?:\S+\s+)?token)\b"
     r"|\bawaiting\s+your\b"
     r"|\b(?:is|are)\s+asking\s+you\b"
+    r"|\bneeds?\s+you\b"
+    r"|\btype\s+(?:the|your)\s+(?:\S+\s+){0,2}token\b"
     r"|\bneeds_input\b",
     re.IGNORECASE,
 )
-# What the wait is in: another session or a Switchyard run.
-_SUBJECT_RE = re.compile(r"\b(?:sessions?|child|children|switchyard|escalations?)\b", re.IGNORECASE)
-# Where to act: a session link, a PR URL, or a filled-in switchyard command.
-_LINK_RE = re.compile(
-    r"#local_[0-9a-fA-F][0-9a-fA-F-]{7,}"
-    r"|https://github\.com/[^/\s)]+/[^/\s)]+/pull/\d+"
-    r"|\bswitchyard\s+(?:answer|approve|approve-fallback|merged|resume)\s+\S",
+# Not a wait now: "no session is waiting", a future or conditional wait, a start held for the
+# user's next message (the app's refusal, answered by typing here).
+_NOT_WAITING_RE = re.compile(
+    r"\b(?:no|nothing|none)\s+(?:\w+\s+){0,3}?(?:is\s+|are\s+)?(?:still\s+|now\s+)?(?:waiting|waits|needs?)\b"
+    r"|\b(?:will|shouldn't|won't|wouldn't|without|then)\s+(?:\w+\s+){0,2}?(?:wait|waits|need|needs|needing)\b"
+    r"|\b(?:when|whenever|if|once)\s+(?:\S+\s+){0,4}?(?:wait|waits|waiting|need|needs)\b"
+    r"|\byour\s+next\s+message\b",
     re.IGNORECASE,
 )
+# A quoted name ("Waiting on you" as a step or notice title) is not a wait.
+_QUOTED_RE = re.compile(
+    r"\"[^\"\n]{1,80}\"|\N{LEFT DOUBLE QUOTATION MARK}[^\N{RIGHT DOUBLE QUOTATION MARK}\n]{1,80}"
+    r"\N{RIGHT DOUBLE QUOTATION MARK}|`[^`\n]{1,80}`"
+)
+_SESSION_LINK = r"#local_[0-9a-fA-F][0-9a-fA-F-]{7,}"
+_PR_LINK = r"https://github\.com/[^/\s)]+/[^/\s)]+/pull/\d+"
+_SY_CMD = r"\bswitchyard\s+(?:answer|approve|approve-fallback|merged|resume)\s+\S"
+# (kind, what names it in the sentence, the link it needs anywhere in the surface, as told to
+# the session). The first kind a sentence names decides; "this session" is the writer itself.
+_KINDS = (
+    ("terminal", r"\bterminal\b|\btab\s+c\d+\b", r"#terminal/\S", "the tab link [title](#terminal/<id>)"),
+    ("session", r"(?<!this )\b(?:sessions?|child|children|manager|coordinator|successor)\b",
+     _SESSION_LINK, "the session link [title](#local_<id>)"),
+    ("switchyard", r"\b(?:switchyard|escalations?)\b", f"{_PR_LINK}|{_SY_CMD}|{_SESSION_LINK}",
+     "the PR URL or the filled-in switchyard command"),
+    ("pr", r"\b(?:PRs?|pull\s+requests?|merge|sign-?offs?|readout)\b", f"{_PR_LINK}|{_SESSION_LINK}",
+     "each PR's full URL, or the session holding it"),
+)
+_KINDS = tuple((k, re.compile(s, re.I), re.compile(link, re.I), need) for k, s, link, need in _KINDS)
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 _SEGMENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
@@ -114,26 +141,50 @@ def surfaces(turn: list) -> list:
     return out
 
 
-def wait_without_link(text: str):
-    """The first sentence or line naming a wait in another session or Switchyard, when the
-    surface carries no link; else None. Fenced code (an example, a quoted command) is ignored."""
+def missing_link(text: str):
+    """``(sentence, link needed)`` for the first sentence or line naming a wait whose link the
+    surface lacks; else None. Fenced code (an example, a quoted command) is ignored."""
     prose = _FENCE_RE.sub(" ", text or "")
-    if _LINK_RE.search(prose):
-        return None
     for seg in _SEGMENT_SPLIT_RE.split(prose):
-        if _WAIT_RE.search(seg) and _SUBJECT_RE.search(seg):
-            return seg.strip()[:SNIPPET_MAX]
+        bare = _QUOTED_RE.sub(" ", seg)
+        if not _WAIT_RE.search(bare) or _NOT_WAITING_RE.search(bare):
+            continue
+        for _kind, subject, link, need in _KINDS:
+            if subject.search(seg):
+                if not link.search(prose):
+                    return seg.strip()[:SNIPPET_MAX], need
+                break
     return None
+
+
+def wait_without_link(text: str):
+    """The flagged sentence, or None (the calibration scorer's entry point)."""
+    found = missing_link(text)
+    return found[0] if found else None
 
 
 def flags(turn: list) -> list:
     """One dict per surface that names a wait with no link."""
     found = []
     for kind, text in surfaces(turn):
-        seg = wait_without_link(text)
-        if seg:
-            found.append({"surface": kind, "segment": seg})
+        hit = missing_link(text)
+        if hit:
+            found.append({"surface": kind, "segment": hit[0], "needs": hit[1]})
     return found
+
+
+def block_message(found: list) -> str:
+    """The exit-2 stderr text. ASCII only: hook output is piped in the console code page."""
+    lines = [
+        "[wait-link] This turn tells the user something elsewhere waits on them, without the link "
+        "to get there (global rule: User-Actionable References). Add it in a short follow-up "
+        "message, leading with the session link:"
+    ]
+    for e in found:
+        seg = e["segment"].encode("ascii", "replace").decode("ascii")
+        lines.append(f'- ({e["surface"]}) "{seg}" needs {e["needs"]}.')
+    lines.append("If nothing waits on the user, or the link is already shown, say so in one line.")
+    return "\n".join(lines)
 
 
 def ledger_path() -> Path:
@@ -148,7 +199,8 @@ def append(entries: list, session_id: str) -> None:
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
     with open(path, "a", encoding="utf-8") as f:
         for e in entries:
-            f.write(json.dumps({"ts": stamp, "session_id": session_id, **e}) + "\n")
+            f.write(json.dumps({"ts": stamp, "session_id": session_id,
+                                "surface": e["surface"], "segment": e["segment"]}) + "\n")
 
 
 def main() -> None:
@@ -156,9 +208,8 @@ def main() -> None:
     data = load_hook_input()
     if data is None:
         sys.exit(0)
-    # A Stop re-fired after another gate blocked scans the same turn again; skip it so the
-    # calibration corpus (dev-env#1651) holds each flag once. Text added in that continuation
-    # goes unscanned, an accepted gap.
+    # A Stop re-fired after a gate blocked: the session already had its one chance. Blocking
+    # again could loop, and text added in that continuation goes unscanned, an accepted gap.
     if data.get("stop_hook_active"):
         sys.exit(0)
     session_id = data.get("session_id") or ""
@@ -167,11 +218,17 @@ def main() -> None:
         sys.exit(0)
     try:
         found = flags(final_turn(_hookutil.iter_records_reverse(tpath)))
-        if found:
+        if not found:
+            sys.exit(0)
+        try:
             append(found, session_id)
+        except OSError:
+            pass
+        message = block_message(found)
     except Exception:
-        pass
-    sys.exit(0)
+        sys.exit(0)
+    sys.stderr.write(message + "\n")
+    sys.exit(2)
 
 
 if __name__ == "__main__":

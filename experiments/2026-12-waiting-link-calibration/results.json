@@ -1,0 +1,10586 @@
+[
+{
+"id": 0,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 2,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 3,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 4,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 5,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 6,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 7,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 8,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 9,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 10,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 11,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 12,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 13,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 14,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 15,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 16,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 17,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 18,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 19,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 20,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 21,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 22,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 23,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 24,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 25,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 26,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 27,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 28,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 29,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 30,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 31,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 32,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 33,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 34,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 35,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 36,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 37,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 38,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 39,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 40,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 41,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 42,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 43,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 44,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 45,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 46,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 47,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 48,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 49,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 50,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 51,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 52,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 53,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 54,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 55,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 56,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 57,
+"half": "design",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 58,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 59,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 60,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 61,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 62,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 63,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 64,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 65,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 66,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 67,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 68,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 69,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 70,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 71,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 72,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 73,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 74,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 75,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 76,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 77,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 78,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 79,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 80,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 81,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 82,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 83,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 84,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 85,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 86,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 87,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 88,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 89,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 90,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 91,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 92,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 93,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 94,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 95,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 96,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 97,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 98,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 99,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 100,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 101,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 102,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 103,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 104,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 105,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 106,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 107,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 108,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 109,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 110,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 111,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 112,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 113,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 114,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 115,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 116,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 117,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 118,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 119,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 120,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 121,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 122,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 123,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 124,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 125,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 126,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 127,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 128,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 129,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 130,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 131,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 132,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 133,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 134,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 135,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 136,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 137,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 138,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 139,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 140,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 141,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 142,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 143,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 144,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 145,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 146,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 147,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 148,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 149,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 150,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 151,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 152,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 153,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 154,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 155,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 156,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 157,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 158,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 159,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 160,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 161,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 162,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 163,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 164,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 165,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 166,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 167,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 168,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 169,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 170,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 171,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 172,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 173,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 174,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 175,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 176,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 177,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 178,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 179,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 180,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 181,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 182,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 183,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 184,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 185,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 186,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 187,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 188,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 189,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 190,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 191,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 192,
+"half": "design",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 193,
+"half": "design",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 194,
+"half": "heldout",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 195,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 196,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 197,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 198,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 199,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 200,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 201,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 202,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 203,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 204,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 205,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 206,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 207,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 208,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 209,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 210,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 211,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 212,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 213,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 214,
+"half": "heldout",
+"label": "bad",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 215,
+"half": "heldout",
+"label": "good",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 216,
+"half": "design",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 217,
+"half": "design",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 218,
+"half": "heldout",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 219,
+"half": "heldout",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 220,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 221,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 222,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 223,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 224,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 225,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": false
+},
+{
+"id": 226,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 227,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 228,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 229,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 230,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 231,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 232,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 233,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 234,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 235,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 236,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 237,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 238,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 239,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 240,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 241,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 242,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 243,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 244,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 245,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 246,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 247,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 248,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 249,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 250,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 251,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 252,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 253,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 254,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 255,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 256,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 257,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 258,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 259,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 260,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 261,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 262,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 263,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 264,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 265,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 266,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 267,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 268,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 269,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 270,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 271,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 272,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 273,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 274,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 275,
+"half": "heldout",
+"label": "good",
+"kind": "switchyard",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 276,
+"half": "design",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 277,
+"half": "design",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 278,
+"half": "heldout",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 279,
+"half": "heldout",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 280,
+"half": "design",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 281,
+"half": "design",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 282,
+"half": "heldout",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 283,
+"half": "heldout",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 284,
+"half": "design",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 285,
+"half": "design",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 286,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 287,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 288,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 289,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 290,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 291,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 292,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 293,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 294,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 295,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 296,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 297,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 298,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 299,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 300,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 301,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 302,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 303,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 304,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 305,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 306,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 307,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 308,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 309,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 310,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 311,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 312,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 313,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 314,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 315,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 316,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 317,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 318,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 319,
+"half": "heldout",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 320,
+"half": "design",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 321,
+"half": "design",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 322,
+"half": "heldout",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 323,
+"half": "heldout",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 324,
+"half": "design",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 325,
+"half": "design",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 326,
+"half": "heldout",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 327,
+"half": "heldout",
+"label": "bad",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 328,
+"half": "design",
+"label": "good",
+"kind": "terminal",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 329,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 330,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 331,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 332,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 333,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 334,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 335,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 336,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 337,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 338,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 339,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 340,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 341,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 342,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 343,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 344,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 345,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 346,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 347,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 348,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 349,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 350,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 351,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 352,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 353,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 354,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 355,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 356,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 357,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 358,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 359,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 360,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 361,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 362,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 363,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 364,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 365,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 366,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 367,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 368,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 369,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 370,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 371,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 372,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 373,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 374,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 375,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 376,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 377,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 378,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 379,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 380,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 381,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 382,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 383,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 384,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 385,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 386,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 387,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 388,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 389,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 390,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 391,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 392,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 393,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 394,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 395,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 396,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 397,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 398,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 399,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 400,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 401,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 402,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 403,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 404,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 405,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 406,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 407,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 408,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 409,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 410,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 411,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 412,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 413,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 414,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 415,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 416,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 417,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 418,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 419,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 420,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 421,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 422,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 423,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 424,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 425,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 426,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": false
+},
+{
+"id": 427,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 428,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 429,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 430,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 431,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 432,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 433,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 434,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 435,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 436,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 437,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 438,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 439,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 440,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 441,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 442,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 443,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 444,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 445,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 446,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 447,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 448,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 449,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 450,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 451,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 452,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 453,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 454,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 455,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 456,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 457,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 458,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 459,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 460,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 461,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 462,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 463,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 464,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 465,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 466,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 467,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 468,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 469,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 470,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 471,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 472,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 473,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 474,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 475,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": false
+},
+{
+"id": 476,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 477,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 478,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 479,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 480,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 481,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 482,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 483,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 484,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 485,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 486,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 487,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 488,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 489,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 490,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 491,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 492,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 493,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 494,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 495,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 496,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 497,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 498,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 499,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 500,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 501,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 502,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 503,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 504,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 505,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 506,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 507,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 508,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 509,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 510,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 511,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 512,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 513,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 514,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 515,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 516,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 517,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 518,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 519,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 520,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 521,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 522,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 523,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 524,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 525,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 526,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 527,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 528,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 529,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 530,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 531,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 532,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 533,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 534,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 535,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 536,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 537,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 538,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 539,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 540,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 541,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 542,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 543,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 544,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 545,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 546,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 547,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 548,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 549,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 550,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 551,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 552,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 553,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 554,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 555,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 556,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 557,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 558,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 559,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 560,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 561,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 562,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 563,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 564,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 565,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 566,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 567,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 568,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 569,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 570,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 571,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 572,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 573,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 574,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 575,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 576,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 577,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 578,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 579,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 580,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 581,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 582,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 583,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 584,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 585,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 586,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 587,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 588,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 589,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 590,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 591,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 592,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 593,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 594,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 595,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 596,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 597,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 598,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 599,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 600,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 601,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 602,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 603,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 604,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 605,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 606,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 607,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 608,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 609,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 610,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 611,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 612,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 613,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 614,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 615,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 616,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 617,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 618,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 619,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 620,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 621,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 622,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 623,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 624,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 625,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 626,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 627,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 628,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 629,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 630,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 631,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 632,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 633,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 634,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 635,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 636,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 637,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 638,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 639,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 640,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 641,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 642,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 643,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 644,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 645,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 646,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 647,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 648,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 649,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 650,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 651,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 652,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 653,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 654,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 655,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 656,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 657,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 658,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 659,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 660,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 661,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 662,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 663,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 664,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 665,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 666,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 667,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 668,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 669,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 670,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 671,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 672,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 673,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 674,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 675,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 676,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 677,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 678,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 679,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 680,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 681,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 682,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 683,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 684,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 685,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 686,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 687,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 688,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 689,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 690,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 691,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 692,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 693,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 694,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 695,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 696,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 697,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 698,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 699,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 700,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 701,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 702,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 703,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 704,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 705,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 706,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 707,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 708,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 709,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 710,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 711,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 712,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 713,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 714,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 715,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 716,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 717,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 718,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 719,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 720,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 721,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 722,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 723,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 724,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 725,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 726,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 727,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 728,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 729,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 730,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 731,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 732,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 733,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 734,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 735,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 736,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 737,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 738,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 739,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 740,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 741,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 742,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 743,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 744,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 745,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 746,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 747,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 748,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 749,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 750,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 751,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 752,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 753,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 754,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 755,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 756,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 757,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 758,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 759,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 760,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 761,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 762,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 763,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 764,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 765,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 766,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 767,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 768,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 769,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 770,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 771,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 772,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 773,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 774,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 775,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 776,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 777,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 778,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 779,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 780,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 781,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 782,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 783,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 784,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 785,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 786,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 787,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 788,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 789,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 790,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 791,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 792,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 793,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 794,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 795,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 796,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 797,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 798,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 799,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 800,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 801,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 802,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 803,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 804,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 805,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 806,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 807,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 808,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 809,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 810,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 811,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 812,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 813,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 814,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 815,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 816,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 817,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 818,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 819,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 820,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 821,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 822,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 823,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 824,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 825,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 826,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 827,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 828,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 829,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 830,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 831,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 832,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 833,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 834,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 835,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 836,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 837,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 838,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 839,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 840,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 841,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 842,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 843,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 844,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 845,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 846,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 847,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 848,
+"half": "design",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 849,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 850,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 851,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 852,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 853,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 854,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 855,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 856,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 857,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 858,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 859,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 860,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 861,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 862,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 863,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 864,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 865,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 866,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 867,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 868,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 869,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 870,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 871,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 872,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 873,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 874,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 875,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 876,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 877,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 878,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 879,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 880,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 881,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 882,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 883,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 884,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 885,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 886,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 887,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 888,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 889,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 890,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 891,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 892,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 893,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 894,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 895,
+"half": "heldout",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 896,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 897,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 898,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 899,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 900,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 901,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 902,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 903,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 904,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 905,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 906,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 907,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 908,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 909,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 910,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 911,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 912,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 913,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 914,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 915,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 916,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 917,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 918,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 919,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 920,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 921,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 922,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 923,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 924,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 925,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 926,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 927,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 928,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 929,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 930,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 931,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 932,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 933,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 934,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 935,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 936,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 937,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 938,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 939,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 940,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 941,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 942,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 943,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 944,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 945,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 946,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 947,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 948,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 949,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 950,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 951,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 952,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 953,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 954,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 955,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 956,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 957,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 958,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 959,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 960,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 961,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 962,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 963,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 964,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 965,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 966,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 967,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 968,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 969,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 970,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 971,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 972,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 973,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 974,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 975,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 976,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 977,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 978,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 979,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 980,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 981,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 982,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 983,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 984,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 985,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 986,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 987,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 988,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 989,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 990,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 991,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 992,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 993,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 994,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 995,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 996,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 997,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 998,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 999,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1000,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1001,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1002,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1003,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1004,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1005,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1006,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1007,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1008,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1009,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1010,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1011,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1012,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1013,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1014,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1015,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1016,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1017,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1018,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1019,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1020,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1021,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1022,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1023,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1024,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1025,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1026,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1027,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1028,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1029,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1030,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1031,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1032,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1033,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1034,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1035,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1036,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1037,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1038,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1039,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1040,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 1041,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1042,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1043,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1044,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1045,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1046,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1047,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1048,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1049,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1050,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1051,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1052,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1053,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1054,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1055,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1056,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1057,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1058,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1059,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1060,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1061,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1062,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1063,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1064,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1065,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1066,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1067,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1068,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1069,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1070,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1071,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1072,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1073,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1074,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1075,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1076,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1077,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1078,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1079,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1080,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1081,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1082,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1083,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1084,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1085,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1086,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1087,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1088,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1089,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1090,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1091,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1092,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1093,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1094,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1095,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1096,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1097,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1098,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1099,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1100,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1101,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1102,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1103,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1104,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1105,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 1106,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1107,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1108,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1109,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1110,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1111,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1112,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1113,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1114,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1115,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1116,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": true,
+"flagged_revised": true
+},
+{
+"id": 1117,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1118,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1119,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1120,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1121,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1122,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1123,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1124,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1125,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1126,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1127,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1128,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1129,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1130,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1131,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1132,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1133,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1134,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1135,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1136,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1137,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1138,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1139,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1140,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1141,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1142,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1143,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1144,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1145,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1146,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1147,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1148,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1149,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1150,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1151,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1152,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1153,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1154,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1155,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1156,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1157,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1158,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1159,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1160,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1161,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1162,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1163,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1164,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1165,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1166,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1167,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1168,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1169,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1170,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1171,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1172,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1173,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1174,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1175,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1176,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1177,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1178,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1179,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1180,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1181,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1182,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1183,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1184,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1185,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1186,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1187,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1188,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1189,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1190,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1191,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1192,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1193,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1194,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1195,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1196,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1197,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1198,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1199,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1200,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1201,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1202,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1203,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1204,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1205,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1206,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1207,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1208,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1209,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1210,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1211,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1212,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1213,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1214,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1215,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1216,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1217,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1218,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1219,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1220,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1221,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1222,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1223,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1224,
+"half": "design",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1225,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1226,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1227,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1228,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1229,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1230,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1231,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1232,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1233,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1234,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1235,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1236,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1237,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1238,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1239,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1240,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1241,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1242,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1243,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1244,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1245,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1246,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1247,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1248,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1249,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1250,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1251,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1252,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1253,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1254,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1255,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1256,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1257,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1258,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1259,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1260,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1261,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1262,
+"half": "heldout",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1263,
+"half": "heldout",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1264,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1265,
+"half": "design",
+"label": "bad",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1266,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1267,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1268,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1269,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1270,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1271,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1272,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1273,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1274,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1275,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1276,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1277,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1278,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1279,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1280,
+"half": "design",
+"label": "good",
+"kind": "session",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1281,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1282,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1283,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1284,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1285,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1286,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1287,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1288,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1289,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1290,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1291,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1292,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1293,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1294,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1295,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1296,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1297,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1298,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1299,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1300,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1301,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1302,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1303,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1304,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1305,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1306,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1307,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1308,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1309,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1310,
+"half": "heldout",
+"label": "bad",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": true
+},
+{
+"id": 1311,
+"half": "heldout",
+"label": "good",
+"kind": "pr",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1312,
+"half": "design",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1313,
+"half": "design",
+"label": "bad",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1314,
+"half": "heldout",
+"label": "good",
+"kind": "other",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1315,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1316,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1317,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1318,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1319,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1320,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1321,
+"half": "design",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+},
+{
+"id": 1322,
+"half": "heldout",
+"label": "not-a-wait",
+"kind": "none",
+"flagged_current": false,
+"flagged_revised": false
+}
+]
