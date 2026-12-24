@@ -7,12 +7,13 @@ Run: py -3 claude/scripts/tests/test_stop_waiting_link_check.py
 Pure-helper cases pin what is flagged (a wait in a session, a Terminal tab, Switchyard or a PR
 with no link, in text, an AskUserQuestion question, or the wrap_up recap) and what is not (a
 linked wait, a Switchyard command, unrelated prose, a quoted title, "no session is waiting", a
-future wait, a wait only inside fenced code, an earlier turn's wait). Subprocess cases run the
+future wait, a wait only inside fenced code, an earlier turn's wait, a question dialog, this
+session's or the writer's own wait). The scorer entry point is pinned to the hook's decision. Subprocess cases run the
 real hook on a synthetic transcript and pin that a flag exits 2 with an ASCII stderr message and
-a ledger line, that a re-fired Stop and a linked wait exit 0 silently, and that bad stdin fails
-open. These are hand-written examples of the calibrated categories; the calibration itself, on
-real messages, is experiments/2026-12-waiting-link-calibration/ (re-run its scorer on a pattern
-change).
+a ledger line, that a re-fired Stop, a "skip wait-link" prompt and a linked wait exit 0
+silently, and that bad stdin fails open. These are hand-written examples of the calibrated categories; the calibration itself, on
+real messages, is experiments/2026-12-waiting-link-calibration/ (score a pattern change on a newly
+labeled corpus, dev-env#1780).
 """
 import importlib.util
 import json
@@ -74,11 +75,35 @@ def test_unlinked_switchyard_wait_in_text():
     assert len(f) == 1, f
 
 
-def test_unlinked_wait_in_question():
+def test_question_surface_not_flagged():
+    # A question dialog is the writer's own ask: 10 false flags and no hits in calibration.
     q = {"questions": [{"question": "The child session is asking you about units. Proceed?",
                         "options": [{"label": "Yes", "description": "go"}]}]}
-    f = _flags([_user("go"), _tool("AskUserQuestion", q)])
-    assert [x["surface"] for x in f] == ["question"], f
+    assert _flags([_user("go"), _tool("AskUserQuestion", q)]) == []
+    assert mod.wait_without_link("The child session needs your answer.", "question") is None
+
+
+def test_wait_without_link_matches_missing_link():
+    # The scorer's entry point and the hook make the same decision on a text surface.
+    for text in ("The child session needs your answer.", "Nothing waits on you.",
+                 "[X](#local_0123abcd-0000) needs your answer."):
+        hit = mod.missing_link(text)
+        assert mod.wait_without_link(text) == (hit[0] if hit else None), text
+
+
+def test_child_session_terminal_wait_needs_session_link():
+    t = "The child session needs you to type the token in the terminal tab [t](#terminal/c1)."
+    hit = mod.missing_link(t)
+    assert hit and "#local_" in hit[1], hit
+
+
+def test_no_session_but_pr_sign_off_flagged():
+    assert mod.missing_link("No session waits on you, but the PR needs your sign-off.")
+
+
+def test_quoted_subject_does_not_set_kind():
+    t = "The \N{LEFT DOUBLE QUOTATION MARK}Grouping session\N{RIGHT DOUBLE QUOTATION MARK} PR needs your sign-off at https://github.com/o/r/pull/3."
+    assert mod.missing_link(t) is None
 
 
 def test_unlinked_wait_in_recap():
@@ -193,6 +218,22 @@ def test_this_session_sign_off_with_pr_url_not_flagged():
     assert _flags([_user("s"), _text(t)]) == []
 
 
+def test_switchyard_session_with_command_not_flagged():
+    assert mod.missing_link("The Switchyard session needs your answer: run `switchyard answer 12 yes`.") is None
+
+
+def test_this_session_wait_not_flagged():
+    assert mod.missing_link("This session needs your approval to merge.") is None
+
+
+def test_first_person_wait_not_flagged():
+    assert mod.missing_link("I need you to approve this merge.") is None
+
+
+def test_open_a_terminal_not_flagged():
+    assert mod.missing_link("Open a terminal and type the token.") is None
+
+
 def test_unrelated_prose_not_flagged():
     t = "The tests need your review of the fixture names. I opened the session file."
     assert _flags([_user("s"), _text(t)]) == []
@@ -255,6 +296,20 @@ def test_e2e_refired_stop_writes_nothing():
         payload = {"session_id": SID, "transcript_path": str(tp), "stop_hook_active": True}
         r = _run(json.dumps(payload), Path(tmp) / "l")
         assert r.returncode == 0 and r.stderr == "" and not (Path(tmp) / "l").exists(), r
+
+
+def test_e2e_skip_phrase_in_prompt_writes_nothing():
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = _transcript(tmp, [_user("Skip wait-link this turn"), _text("The child session needs your answer.")])
+        r = _run(json.dumps({"session_id": SID, "transcript_path": str(tp)}), Path(tmp) / "l")
+        assert r.returncode == 0 and r.stderr == "" and not (Path(tmp) / "l").exists(), r
+
+
+def test_e2e_pr_only_message_does_not_ask_to_lead_with_session_link():
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = _transcript(tmp, [_user("s"), _text("PRs 12 and 13 wait on your sign-off.")])
+        r = _run(json.dumps({"session_id": SID, "transcript_path": str(tp)}), Path(tmp) / "l")
+        assert r.returncode == 2 and "leading with the session link" not in r.stderr, r.stderr
 
 
 def test_e2e_linked_writes_nothing():

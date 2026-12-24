@@ -1085,7 +1085,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": true,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 136,
@@ -1093,7 +1093,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": true,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 137,
@@ -1101,7 +1101,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": true,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 138,
@@ -1109,7 +1109,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": true,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 139,
@@ -1117,7 +1117,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": true,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 140,
@@ -1133,7 +1133,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": true,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 142,
@@ -1341,7 +1341,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": false,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 168,
@@ -1349,7 +1349,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": false,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 169,
@@ -1709,7 +1709,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": true,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 214,
@@ -2885,7 +2885,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": false,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 361,
@@ -3333,7 +3333,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": true,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 417,
@@ -3381,7 +3381,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": false,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 423,
@@ -5293,7 +5293,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": false,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 662,
@@ -9117,7 +9117,7 @@
 "label": "not-a-wait",
 "kind": "none",
 "flagged_current": false,
-"flagged_revised": true
+"flagged_revised": false
 },
 {
 "id": 1140,

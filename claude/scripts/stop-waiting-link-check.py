@@ -8,12 +8,12 @@ The links each kind of wait needs, anywhere in the same surface:
 
 - a Terminal tab: ``[title](#terminal/<id>)``;
 - another session (a child, manager, coordinator, successor): ``[title](#local_<id>)``;
-- a Switchyard run or escalation: a PR URL, a filled-in ``switchyard`` command, or the session
-  link;
+- a Switchyard run or escalation: a PR URL, a filled-in ``switchyard`` command, the session
+  link, or the Terminal tab link;
 - a PR, merge, sign-off or readout: a PR URL or the session link.
 
-This reads the final turn's output (assistant text, each ``AskUserQuestion`` question with its
-options, and the ``wrap_up`` recap and question). For each surface with such a wait and no such
+This reads the final turn's output (assistant text and the ``wrap_up`` recap and question;
+``AskUserQuestion`` questions are the writer's own ask and are not flagged). For each surface with such a wait and no such
 link, it appends one line to ``~/.claude/scratch/waiting-link-check/ledger.jsonl``, then exits 2
 with an ASCII message on stderr naming each sentence and the link it needs, so the session adds
 the link before it stops. A Stop re-fired after any gate blocked (``stop_hook_active``) is
@@ -21,8 +21,11 @@ skipped, so it blocks at most once a turn. Whether the question was copied in fu
 checked; only a reader can judge that.
 
 Calibration (experiments/2026-12-waiting-link-calibration/): on the held-out half it flagged
-3.9% of fine messages and caught 72% of linkless waits, against a pre-registered bar of at most
-5% and at least 50%. A pattern change re-runs that scorer before it merges.
+2.9% of fine messages and caught 72% of linkless waits, against a pre-registered bar of at most
+5% and at least 50%. A pattern change is scored on a newly labeled corpus with
+``score.py --corpus`` before it merges (dev-env#1780): the ten-day corpus has been seen.
+
+A user prompt containing ``skip wait-link`` turns the check off for that turn.
 
 Usage: wired as a Stop hook through hook-dispatch.py; reads the Stop payload on stdin.
 ``WAITING_LINK_LEDGER_DIR`` overrides the ledger directory (tests). Pure transcript scan: no
@@ -37,6 +40,7 @@ import sys
 import time
 from pathlib import Path
 
+import _hookout
 import _hookutil
 from _hookinput import load_hook_input
 from _hookutil import _content_items, _is_synthetic_user, _user_message_texts
@@ -62,9 +66,12 @@ _NOT_WAITING_RE = re.compile(
     r"\b(?:no|nothing|none)\s+(?:\w+\s+){0,3}?(?:is\s+|are\s+)?(?:still\s+|now\s+)?(?:waiting|waits|needs?)\b"
     r"|\b(?:will|shouldn't|won't|wouldn't|without|then)\s+(?:\w+\s+){0,2}?(?:wait|waits|need|needs|needing)\b"
     r"|\b(?:when|whenever|if|once)\s+(?:\S+\s+){0,4}?(?:wait|waits|waiting|need|needs)\b"
-    r"|\byour\s+next\s+message\b",
+    r"|\byour\s+next\s+message\b"
+    r"|\bI(?:'m|\s+am)?\s+(?:need|waiting)\b",
     re.IGNORECASE,
 )
+# The writer itself: a sentence about "this session" is not a wait elsewhere, except in a tab.
+_THIS_SESSION_RE = re.compile(r"\bthis\s+session\b", re.IGNORECASE)
 # A quoted name ("Waiting on you" as a step or notice title) is not a wait.
 _QUOTED_RE = re.compile(
     r"\"[^\"\n]{1,80}\"|\N{LEFT DOUBLE QUOTATION MARK}[^\N{RIGHT DOUBLE QUOTATION MARK}\n]{1,80}"
@@ -74,19 +81,27 @@ _SESSION_LINK = r"#local_[0-9a-fA-F][0-9a-fA-F-]{7,}"
 _PR_LINK = r"https://github\.com/[^/\s)]+/[^/\s)]+/pull/\d+"
 _SY_CMD = r"\bswitchyard\s+(?:answer|approve|approve-fallback|merged|resume)\s+\S"
 # (kind, what names it in the sentence, the link it needs anywhere in the surface, as told to
-# the session). The first kind a sentence names decides; "this session" is the writer itself.
+# the session). The kind named first in the sentence decides; a Terminal tab named anywhere
+# also needs its own link.
 _KINDS = (
-    ("terminal", r"\bterminal\b|\btab\s+c\d+\b", r"#terminal/\S", "the tab link [title](#terminal/<id>)"),
-    ("session", r"(?<!this )\b(?:sessions?|child|children|manager|coordinator|successor)\b",
+    ("terminal", r"\bterminal\s+(?:tab|panel)\b|\btab\s+c\d+\b", r"#terminal/\S",
+     "the tab link [title](#terminal/<id>)"),
+    ("session", r"\b(?:sessions?|child|children|manager|coordinator|successor)\b",
      _SESSION_LINK, "the session link [title](#local_<id>)"),
-    ("switchyard", r"\b(?:switchyard|escalations?)\b", f"{_PR_LINK}|{_SY_CMD}|{_SESSION_LINK}",
+    # A Switchyard token is typed in a Terminal tab, so the tab link also gets the user there.
+    ("switchyard", r"\b(?:switchyard|escalations?)\b",
+     f"{_PR_LINK}|{_SY_CMD}|{_SESSION_LINK}|#terminal/\\S",
      "the PR URL or the filled-in switchyard command"),
     ("pr", r"\b(?:PRs?|pull\s+requests?|merge|sign-?offs?|readout)\b", f"{_PR_LINK}|{_SESSION_LINK}",
      "each PR's full URL, or the session holding it"),
 )
 _KINDS = tuple((k, re.compile(s, re.I), re.compile(link, re.I), need) for k, s, link, need in _KINDS)
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
-_SEGMENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+# Sentences, lines, and clauses after ";" or ", but", so one clause's "no ... waits" can't
+# cancel another clause's wait.
+_SEGMENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+|;\s+|,\s+but\s+")
+# A question dialog is the writer's own ask, not a report of a wait elsewhere.
+SKIPPED_SURFACES = ("question",)
 
 ASK_TOOL = "AskUserQuestion"
 WRAP_UP_SUFFIX = "ccd_turn__wrap_up"  # the app's wrap-up tool, whatever its server prefix
@@ -99,17 +114,27 @@ def _is_prompt(rec: dict) -> bool:
     return any(isinstance(t, str) and t.strip() for t in _user_message_texts(rec))
 
 
-def final_turn(records_newest_first) -> list:
-    """The records after the last genuine user prompt, oldest first. Sidechain records
-    (subagents) are not the turn's own output and are skipped."""
+SKIP_PHRASE = "skip wait-link"
+
+
+def split_turn(records_newest_first) -> tuple:
+    """``(turn, prompt text)``: the records after the last genuine user prompt, oldest first,
+    and that prompt's text. Sidechain records (subagents) are not the turn's own output."""
     turn = []
+    prompt = ""
     for rec in records_newest_first:
         if _is_prompt(rec):
+            prompt = "\n".join(t for t in _user_message_texts(rec) if isinstance(t, str))
             break
         if isinstance(rec, dict) and not rec.get("isSidechain"):
             turn.append(rec)
     turn.reverse()
-    return turn
+    return turn, prompt
+
+
+def final_turn(records_newest_first) -> list:
+    """The records after the last genuine user prompt, oldest first."""
+    return split_turn(records_newest_first)[0]
 
 
 def surfaces(turn: list) -> list:
@@ -142,24 +167,40 @@ def surfaces(turn: list) -> list:
 
 
 def missing_link(text: str):
-    """``(sentence, link needed)`` for the first sentence or line naming a wait whose link the
-    surface lacks; else None. Fenced code (an example, a quoted command) is ignored."""
+    """``(sentence, link needed)`` for the first sentence or clause naming a wait whose link
+    the surface lacks; else None. Fenced code (an example, a quoted command) is ignored."""
     prose = _FENCE_RE.sub(" ", text or "")
     for seg in _SEGMENT_SPLIT_RE.split(prose):
         bare = _QUOTED_RE.sub(" ", seg)
         if not _WAIT_RE.search(bare) or _NOT_WAITING_RE.search(bare):
             continue
-        for _kind, subject, link, need in _KINDS:
-            if subject.search(seg):
-                if not link.search(prose):
-                    return seg.strip()[:SNIPPET_MAX], need
-                break
+        named = sorted((m.start(), i) for i, (_k, subject, _l, _n) in enumerate(_KINDS)
+                       for m in [subject.search(bare)] if m)
+        # About the writer itself, unless it points at one of its Terminal tabs.
+        if _THIS_SESSION_RE.search(bare):
+            named = [(pos, i) for pos, i in named if i == 0]
+        if not named:
+            continue
+        needed = [_KINDS[named[0][1]]]
+        if named[0][1] != 0 and any(i == 0 for _pos, i in named):
+            needed.append(_KINDS[0])
+        for _kind, _subject, link, need in needed:
+            if not link.search(prose):
+                return seg.strip()[:SNIPPET_MAX], need
     return None
 
 
-def wait_without_link(text: str):
+def surface_flag(text: str, surface: str = "text"):
+    """``(sentence, link needed)`` for one surface, or None. The one decision both the hook
+    and the calibration scorer make."""
+    if surface in SKIPPED_SURFACES:
+        return None
+    return missing_link(text)
+
+
+def wait_without_link(text: str, surface: str = "text"):
     """The flagged sentence, or None (the calibration scorer's entry point)."""
-    found = missing_link(text)
+    found = surface_flag(text, surface)
     return found[0] if found else None
 
 
@@ -167,7 +208,7 @@ def flags(turn: list) -> list:
     """One dict per surface that names a wait with no link."""
     found = []
     for kind, text in surfaces(turn):
-        hit = missing_link(text)
+        hit = surface_flag(text, kind)
         if hit:
             found.append({"surface": kind, "segment": hit[0], "needs": hit[1]})
     return found
@@ -175,16 +216,16 @@ def flags(turn: list) -> list:
 
 def block_message(found: list) -> str:
     """The exit-2 stderr text. ASCII only: hook output is piped in the console code page."""
+    lead = any("#local_" in e["needs"] for e in found)
     lines = [
         "[wait-link] This turn tells the user something elsewhere waits on them, without the link "
         "to get there (global rule: User-Actionable References). Add it in a short follow-up "
-        "message, leading with the session link:"
+        "message" + (", leading with the session link:" if lead else ":")
     ]
     for e in found:
-        seg = e["segment"].encode("ascii", "replace").decode("ascii")
-        lines.append(f'- ({e["surface"]}) "{seg}" needs {e["needs"]}.')
+        lines.append(f'- ({e["surface"]}) "{e["segment"]}" needs {e["needs"]}.')
     lines.append("If nothing waits on the user, or the link is already shown, say so in one line.")
-    return "\n".join(lines)
+    return _hookout.ascii_sanitize("\n".join(lines))
 
 
 def ledger_path() -> Path:
@@ -217,7 +258,10 @@ def main() -> None:
     if tpath is None:
         sys.exit(0)
     try:
-        found = flags(final_turn(_hookutil.iter_records_reverse(tpath)))
+        turn, prompt = split_turn(_hookutil.iter_records_reverse(tpath))
+        if SKIP_PHRASE in prompt.lower():
+            sys.exit(0)
+        found = flags(turn)
         if not found:
             sys.exit(0)
         try:

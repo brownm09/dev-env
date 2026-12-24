@@ -36,13 +36,17 @@ The pre-registration was posted on the issue before any label was read: https://
 | # | Version | Half | Known-good flagged (false positives) | Known-bad flagged (hits) |
 |---|---|---|---|---|
 | 1 | Current, `2aaf6dc` | design | 8 / 558 (1.4%) | 16 / 77 (21%) |
-| 2 | Revised | design | 22 / 558 (3.9%) | 58 / 77 (75%) |
+| 2 | Revised, as pre-registered | design | 22 / 558 (3.9%) | 58 / 77 (75%) |
 | 3 | Current, `2aaf6dc` | **held-out** | **6 / 558 (1.1%)** | **18 / 82 (22%)** |
-| 4 | Revised | **held-out** | **22 / 558 (3.9%)** | **59 / 82 (72%)** |
+| 4 | Revised, as pre-registered | **held-out** | **22 / 558 (3.9%)** | **59 / 82 (72%)** |
+| 5 | Revised, after review (merged) | design | 14 / 558 (2.5%) | 58 / 77 (75%) |
+| 6 | Revised, after review (merged) | held-out | 16 / 558 (2.9%) | 59 / 82 (72%) |
+
+Rows 5 and 6 are what merges; `results.json` holds their per-message readings. Row 6 re-reads the held-out half, which the pre-registration said would be scored once: see *Deviations* below.
 
 On the 21 out-of-scope `bad` messages in the held-out half, neither version fired. On the design half's 27, the revision fired on 4.
 
-**Margin.** The held-out bar allows 27 false positives out of 558. The revision has 22, so the margin is 5 messages, or 0.9 percentage points. Its hit rate clears the 50% bar by 18 messages. The current check misses the hit bar by 23 messages.
+**Margin.** The held-out bar allows 27 false positives out of 558. The pre-registered revision had 22, a margin of 5 messages (0.9 percentage points); the merged one has 16, a margin of 11. Its hit rate clears the 50% bar by 18 messages. The current check misses the hit bar by 23 messages.
 
 ### Why the current check missed
 
@@ -64,21 +68,29 @@ Every change traces to a design-half miss or false positive:
 | 3 | `this session` is the writer, not a session elsewhere | False positives where a session talked about its own sign-off |
 | 4 | Quoted names are not waits (a `"Waiting on you"` step title) | False positives in workstream reports |
 | 5 | Not a wait now: "no session is waiting", "will/then/without ... need", "when/if/once ... waits", "your next message" | False positives on status lines and future sign-offs |
+| 6 | After review: the kind named first in the sentence decides the link, and a Terminal tab named anywhere in it also needs its tab link; a Switchyard wait is also satisfied by the tab link | Reviewer probes: "The child session needs you to type the token in the terminal tab ..." took the tab's link only |
+| 7 | After review: "this session" keeps only a Terminal-tab wait; "I need" / "I'm waiting" is the writer; "Open a terminal" no longer names a tab | Reviewer probes |
+| 8 | After review: sentences also split at `;` and ", but", so "No session waits on you, but the PR needs your sign-off" is still read | Reviewer probe |
+| 9 | After review: `AskUserQuestion` questions are not scanned: a question is the writer's own ask | Both halves: 10 false positives and no hits on question surfaces |
 
 The first draft of the revision, before changes 3 to 5, flagged 6.8% of the design half's known-good messages. The final revision flags 3.9%.
 
 ### What still errs (held-out)
 
-- **22 false positives:** 21 are labeled `not-a-wait`: the session's own question or sign-off readout, often while it discusses this rule (12), a sign-off or approval still to come, in wording the exclusions miss (5), cards or queued starts in the writing session (3), and a count of PRs the status script couldn't read (1). The one known-good message flagged gives the Switchyard resume as `node bin/switchyard.mjs resume ...`, which the command pattern doesn't recognize. That fix was found on the held-out half, so it isn't made here (see Limitations).
+- **16 false positives** (merged version): 15 are labeled `not-a-wait`: the writing session's own PR or sign-off, not yet asked for (7), a description of the rule or of a status view (4), cards or queued starts in the writing session (2), a count of PRs the status script couldn't read (1), and the writer's own declined command (1). The one known-good message flagged gives the Switchyard resume as `node bin/switchyard.mjs resume ...`, which the command pattern doesn't recognize. That fix was found on the held-out half, so it isn't made here (see Limitations).
 - **23 misses:** waits whose sentence names no subject ("it waits for your Approve merge tick"), "the last step is your sign-off", and session waits the sentence names only by title ("Physique and focus has started waiting on you").
 
 ## Decision
 
-**The revised check blocks once at Stop.** The user chose this over a next-prompt note, staying ledger-only, or retiring the check (AskUserQuestion, 2026-12-23; [ADR-184](../../docs/adr/184-wait-link-check-blocks-once.md)). A flag exits 2 with an ASCII message naming the sentence and the link it needs. A Stop that re-fires after any gate blocked is skipped, so each turn is held at most once. Each flag is still written to the ledger, which is the tripwire: if the ledger's daily flags rise well above the corpus rate (165 flagged messages in ten days, about 16 a day), or the user reports a wrong block, re-run `score.py` on fresh transcripts.
+**The revised check blocks once at Stop.** The user chose this over a next-prompt note, staying ledger-only, or retiring the check (AskUserQuestion, 2026-12-23; [ADR-184](../../docs/adr/184-wait-link-check-blocks-once.md)). A flag exits 2 with an ASCII message naming the sentence and the link it needs. A Stop that re-fires after any gate blocked is skipped, so each turn is held at most once. Each flag is still written to the ledger, which is the tripwire: if the ledger's daily flags rise well above the corpus rate (151 flagged messages in ten days, about 15 a day, of which about 3 a day are false), or the user reports a wrong block, label fresh transcripts and score them with `score.py --corpus`. A user prompt containing `skip wait-link` turns the check off for that turn.
+
+## Deviations from the pre-registration
+
+1. **The held-out half was read a second time.** `/review` on PR 1784 found cases the pre-registered version handled wrongly (changes 6 to 9 above). Changes 6 to 8 came from the reviewers' synthetic sentences, not from either half; change 9 is supported by both halves. After making them, the held-out half was scored again (row 6). It still meets the bar, and the per-message difference from row 4 is 6 fewer false positives and the same hits, but it is no longer an untouched held-out test. The next change is scored on newer messages ([dev-env#1780](https://github.com/brownm09/dev-env/issues/1780)).
 
 ## Limitations
 
 - **Ten days, one machine.** The issue planned two weeks of the ledger from both machines.
 - **One labeler per message, no second coder.** The labelers flagged their judgment calls (deploy approvals, future sign-offs, the session's own readouts). Their reported calls on those cases agree across the four shards, but no one re-read the labels.
 - **The patterns were tuned on the design half.** The held-out half guards against that once. A further change, including the `switchyard.mjs` form above, must be scored on transcripts newer than 2026-12-23: [dev-env#1780](https://github.com/brownm09/dev-env/issues/1780).
-- **The rate is per message, not per turn.** The hook reads only the final turn, so the count of blocks a day is lower than the count of flagged messages.
+- **The rate is per message; a block is per turn.** The hook runs at every Stop and reads the turn that just ended, so every message is scanned once, as the corpus scored it. Several flagged surfaces in one turn make one block, so blocks a day are at most the flagged messages a day.

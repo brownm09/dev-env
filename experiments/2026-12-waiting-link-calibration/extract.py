@@ -16,17 +16,18 @@ import importlib.util
 import json
 import os
 import re
+import sys
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-_spec = importlib.util.spec_from_file_location("chk", HERE / "check_at_2aaf6dc.py")
 SCRIPTS = HERE.parent.parent / "claude" / "scripts"
-import sys  # noqa: E402
-
 sys.path.insert(0, str(SCRIPTS))
+# The 2aaf6dc copy supplies surfaces(): which parts of a record the user saw.
+_spec = importlib.util.spec_from_file_location("chk", HERE / "check_at_2aaf6dc.py")
 chk = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(chk)
+FENCE = re.compile(r"```.*?```", re.DOTALL)
 
 # Broader than any version of the check, so the corpus holds the check's misses too.
 BROAD = re.compile(
@@ -68,7 +69,7 @@ def main():
                             continue
                         for kind, text in chk.surfaces([r]):
                             h = digest(text)
-                            if h in seen or not BROAD.search(chk._FENCE_RE.sub(" ", text)):
+                            if h in seen or not BROAD.search(FENCE.sub(" ", text)):
                                 continue
                             seen.add(h)
                             n += 1
