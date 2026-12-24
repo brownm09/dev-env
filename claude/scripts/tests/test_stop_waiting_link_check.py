@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Tests for stop-waiting-link-check.py, the ledger-only wait-link check (dev-env#1650).
+"""Tests for stop-waiting-link-check.py, the block-once wait-link check (dev-env#1650, #1651).
 
 Required when changing claude/scripts/stop-waiting-link-check.py.
 Run: py -3 claude/scripts/tests/test_stop_waiting_link_check.py
 
-Pure-helper cases pin what is flagged (a wait in a session or Switchyard with no link, in text,
-an AskUserQuestion question, or the wrap_up recap) and what is not (a linked wait, a Switchyard
-command, unrelated prose, a wait only inside fenced code, an earlier turn's wait). Subprocess
-cases run the real hook on a synthetic transcript and pin that it always exits 0 with no output,
-writes the ledger only when it flags, and fails open on bad stdin. The fixtures are hand-written
-examples, not a calibration corpus: the check stays advisory until one exists.
+Pure-helper cases pin what is flagged (a wait in a session, a Terminal tab, Switchyard or a PR
+with no link, in text, an AskUserQuestion question, or the wrap_up recap) and what is not (a
+linked wait, a Switchyard command, unrelated prose, a quoted title, "no session is waiting", a
+future wait, a wait only inside fenced code, an earlier turn's wait, a question dialog, this
+session's or the writer's own wait). The scorer entry point is pinned to the hook's decision. Subprocess cases run the
+real hook on a synthetic transcript and pin that a flag exits 2 with an ASCII stderr message and
+a ledger line, that a re-fired Stop, a "skip wait-link" prompt and a linked wait exit 0
+silently, and that bad stdin fails open. These are hand-written examples of the calibrated categories; the calibration itself, on
+real messages, is experiments/2026-12-waiting-link-calibration/ (score a pattern change on a newly
+labeled corpus, dev-env#1780).
 """
 import importlib.util
 import json
@@ -71,11 +75,35 @@ def test_unlinked_switchyard_wait_in_text():
     assert len(f) == 1, f
 
 
-def test_unlinked_wait_in_question():
+def test_question_surface_not_flagged():
+    # A question dialog is the writer's own ask: 10 false flags and no hits in calibration.
     q = {"questions": [{"question": "The child session is asking you about units. Proceed?",
                         "options": [{"label": "Yes", "description": "go"}]}]}
-    f = _flags([_user("go"), _tool("AskUserQuestion", q)])
-    assert [x["surface"] for x in f] == ["question"], f
+    assert _flags([_user("go"), _tool("AskUserQuestion", q)]) == []
+    assert mod.wait_without_link("The child session needs your answer.", "question") is None
+
+
+def test_wait_without_link_matches_missing_link():
+    # The scorer's entry point and the hook make the same decision on a text surface.
+    for text in ("The child session needs your answer.", "Nothing waits on you.",
+                 "[X](#local_0123abcd-0000) needs your answer."):
+        hit = mod.missing_link(text)
+        assert mod.wait_without_link(text) == (hit[0] if hit else None), text
+
+
+def test_child_session_terminal_wait_needs_session_link():
+    t = "The child session needs you to type the token in the terminal tab [t](#terminal/c1)."
+    hit = mod.missing_link(t)
+    assert hit and "#local_" in hit[1], hit
+
+
+def test_no_session_but_pr_sign_off_flagged():
+    assert mod.missing_link("No session waits on you, but the PR needs your sign-off.")
+
+
+def test_quoted_subject_does_not_set_kind():
+    t = "The \N{LEFT DOUBLE QUOTATION MARK}Grouping session\N{RIGHT DOUBLE QUOTATION MARK} PR needs your sign-off at https://github.com/o/r/pull/3."
+    assert mod.missing_link(t) is None
 
 
 def test_unlinked_wait_in_recap():
@@ -87,6 +115,40 @@ def test_unlinked_wait_in_recap():
 def test_needs_input_state_word():
     f = _flags([_user("status?"), _text("Session body-meas is needs_input.")])
     assert len(f) == 1, f
+
+
+def test_terminal_tab_wait_without_tab_link():
+    t = ("Please type the brownm09-switchyard token at the hidden prompt in the Terminal tab "
+         "**Switchyard token resume 4** in this session.")
+    f = _flags([_user("s"), _text(t)])
+    assert len(f) == 1 and "#terminal/" in f[0]["needs"], f
+
+
+def test_terminal_tab_wait_with_only_session_link_flagged():
+    t = ("[Manager](#local_0123abcd-0000-0000-0000-000000000000): Switchyard still waits for the "
+         "token in Terminal tab c1.")
+    assert len(_flags([_user("s"), _text(t)])) == 1
+
+
+def test_session_wait_with_only_pr_url_flagged():
+    t = ("The physique session waits for your sign-off on "
+         "https://github.com/merickvaughn/lifting-logbook/pull/2495.")
+    f = _flags([_user("s"), _text(t)])
+    assert len(f) == 1 and "#local_" in f[0]["needs"], f
+
+
+def test_prs_by_number_only_flagged():
+    f = _flags([_user("s"), _text("Eight PRs now wait for your sign-off: #2479, #2487 and #2498.")])
+    assert len(f) == 1, f
+
+
+def test_escalations_need_you_flagged():
+    assert len(_flags([_user("s"), _text("Three escalations on run-e1067741 still need you.")])) == 1
+
+
+def test_manager_wait_flagged():
+    t = "The manager hasn't read the hand-over yet: it's waiting on you."
+    assert len(_flags([_user("s"), _text(t)])) == 1
 
 
 def test_turn_after_tool_results_still_scanned():
@@ -110,6 +172,76 @@ def test_pr_url_satisfies():
 def test_switchyard_command_satisfies():
     t = "Switchyard's escalation is waiting on you. Run `switchyard answer esc-12 retry`."
     assert _flags([_user("s"), _text(t)]) == []
+
+
+def test_terminal_tab_link_satisfies():
+    t = "Switchyard waits for the token in [Switchyard token resume 4](#terminal/c4)."
+    assert _flags([_user("s"), _text(t)]) == []
+
+
+def test_pr_wait_with_session_link_satisfies():
+    t = ("[Macrocycle page](#local_521f1d68-6876-43dd-a833-afc291be0b57) is still waiting for "
+         "your sign-offs.")
+    assert _flags([_user("s"), _text(t)]) == []
+
+
+def test_pr_url_satisfies_pr_wait():
+    t = "PR https://github.com/brownm09/dev-env/pull/1706 waits for your sign-off."
+    assert _flags([_user("s"), _text(t)]) == []
+
+
+def test_no_session_waiting_not_flagged():
+    for t in ("No session is waiting on you.", "Nothing is waiting on you from this run."):
+        assert _flags([_user("s"), _text(t)]) == [], t
+
+
+def test_future_wait_not_flagged():
+    for t in ("The merge will wait for your approval once CI is green.",
+              "It waits for CI, then needs your sign-off.",
+              "Overnight runs now notify you when a sign-off waits on you."):
+        assert _flags([_user("s"), _text(t)]) == [], t
+
+
+def test_next_message_start_not_flagged():
+    t = "The app refused the start, so the session waits for your next message here."
+    assert _flags([_user("s"), _text(t)]) == []
+
+
+def test_quoted_title_not_flagged():
+    t = 'Step 4\'s "Waiting on you" list now leads with each session.'
+    assert _flags([_user("s"), _text(t)]) == []
+
+
+def test_this_session_sign_off_with_pr_url_not_flagged():
+    t = ("Merging https://github.com/merickvaughn/lifting-logbook/pull/2415 waits on your sign-off "
+         "in this session.")
+    assert _flags([_user("s"), _text(t)]) == []
+
+
+def test_switchyard_session_with_command_not_flagged():
+    assert mod.missing_link("The Switchyard session needs your answer: run `switchyard answer 12 yes`.") is None
+
+
+def test_this_session_wait_not_flagged():
+    assert mod.missing_link("This session needs your approval to merge.") is None
+
+
+def test_first_person_wait_not_flagged():
+    assert mod.missing_link("I need you to approve this merge.") is None
+    assert mod.missing_link("I'm waiting on you to choose: merge now or hold?") is None
+
+
+def test_this_pr_and_spaced_this_session_not_flagged():
+    assert mod.missing_link("Does this PR need your review?") is None
+    assert mod.missing_link("this  session needs your approval to merge.") is None
+
+
+def test_clause_after_semicolon_still_read():
+    assert mod.missing_link("None of these PRs need your review; the child session needs your answer.")
+
+
+def test_open_a_terminal_not_flagged():
+    assert mod.missing_link("Open a terminal and type the token.") is None
 
 
 def test_unrelated_prose_not_flagged():
@@ -155,14 +287,17 @@ def _transcript(tmp, records):
     return p
 
 
-def test_e2e_flag_writes_ledger_and_exits_0():
+def test_e2e_flag_blocks_once_with_ascii_message_and_ledger():
     with tempfile.TemporaryDirectory() as tmp:
-        tp = _transcript(tmp, [_user("s"), _text("The child session needs your answer.")])
+        tp = _transcript(tmp, [_user("s"), _text("The child session \N{EM DASH} Grouping \N{EM DASH} needs your answer.")])
         r = _run(json.dumps({"session_id": SID, "transcript_path": str(tp)}), Path(tmp) / "l")
-        assert r.returncode == 0 and r.stdout == "" and r.stderr == "", r
+        assert r.returncode == 2 and r.stdout == "", r
+        assert r.stderr.startswith("[wait-link]") and "#local_" in r.stderr, r.stderr
+        assert r.stderr.isascii() and "- In your message:" in r.stderr, r.stderr
         lines = (Path(tmp) / "l" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
         row = json.loads(lines[0])
         assert len(lines) == 1 and row["session_id"] == SID and row["surface"] == "text", lines
+        assert set(row) == {"ts", "session_id", "surface", "segment"}, row
 
 
 def test_e2e_refired_stop_writes_nothing():
@@ -170,7 +305,21 @@ def test_e2e_refired_stop_writes_nothing():
         tp = _transcript(tmp, [_user("s"), _text("The child session needs your answer.")])
         payload = {"session_id": SID, "transcript_path": str(tp), "stop_hook_active": True}
         r = _run(json.dumps(payload), Path(tmp) / "l")
-        assert r.returncode == 0 and not (Path(tmp) / "l").exists(), r
+        assert r.returncode == 0 and r.stderr == "" and not (Path(tmp) / "l").exists(), r
+
+
+def test_e2e_skip_phrase_in_prompt_writes_nothing():
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = _transcript(tmp, [_user("Skip wait-link this turn"), _text("The child session needs your answer.")])
+        r = _run(json.dumps({"session_id": SID, "transcript_path": str(tp)}), Path(tmp) / "l")
+        assert r.returncode == 0 and r.stderr == "" and not (Path(tmp) / "l").exists(), r
+
+
+def test_e2e_pr_only_message_does_not_ask_to_lead_with_session_link():
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = _transcript(tmp, [_user("s"), _text("PRs 12 and 13 wait on your sign-off.")])
+        r = _run(json.dumps({"session_id": SID, "transcript_path": str(tp)}), Path(tmp) / "l")
+        assert r.returncode == 2 and "leading with the session link" not in r.stderr, r.stderr
 
 
 def test_e2e_linked_writes_nothing():

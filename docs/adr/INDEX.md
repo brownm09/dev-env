@@ -186,3 +186,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [181](181-triage-skill.md) | A Standalone /triage Skill Groups the Open Backlog into Ranked Workstreams and Hands Off the Start | 2026-12-22 | Accepted | skills, issues, prioritization, workstreams, sessions |
 | [182](182-headless-runs-relay-questions-as-validated-output.md) | Headless Runs on Another Machine Relay Their Questions as Validated Output | 2026-12-23 | Accepted | scripts, headless, ssh, machines, sessions, questions |
 | [183](183-desk-ping.md) | Ping Desktop and Phone, Repeatedly, While a Step Needs the User at the Desk | 2026-12-23 | Accepted | notifications, windows, phone, ntfy, idle-detection, scheduled-tasks, claude-md |
+| [184](184-wait-link-check-blocks-once.md) | The Wait-Link Check Blocks Once at Stop, After Calibration | 2026-12-23 | Accepted | hooks, stop, gates, calibration, sessions, links, terminal, switchyard, claude-md |
