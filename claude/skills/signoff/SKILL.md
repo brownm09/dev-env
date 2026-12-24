@@ -176,13 +176,15 @@ themes or GIF still missing.
    git -C <repo> worktree add --orphan -b signoff-assets <path>       # no such ref
    ```
 
-   Commit with a pathspec of the new folder (and the README, the first time), push with
-   `git -C <path> push origin HEAD:refs/heads/signoff-assets` (rejected because another sign-off
-   pushed first: `git -C <path> pull --rebase origin signoff-assets`, then push again), and store
-   **ASSETS_SHA**, the commit you pushed (`git -C <path> rev-parse HEAD`). Then remove the
-   worktree, and the local branch if you created one, so nothing is left behind (dev-env#1754):
+   `git add` and commit with a pathspec of the new folder (and the README, when you created the
+   branch), push with `git -C <path> push origin HEAD:refs/heads/signoff-assets` (rejected because
+   another sign-off pushed first: `git -C <path> pull --rebase origin signoff-assets`, which works
+   detached, then push again), and once a push succeeds store **ASSETS_SHA**, the commit you pushed
+   (`git -C <path> rev-parse HEAD`; a rebase changes it, so read it after that push). Then remove
+   the worktree, and the local branch if you created one, so nothing is left behind (dev-env#1754):
    `git -C <repo> worktree remove <path>`, then `git -C <repo> branch -D signoff-assets` only in
-   the orphan case. The nightly prune removes any that a failed run leaves. Embed each image as
+   the orphan case. If no push succeeded, remove neither. The nightly prune removes any that a
+   failed run leaves. Embed each image as
    `<img src="https://github.com/<owner>/<repo>/blob/<ASSETS_SHA>/pr-<N>/<HEAD7>/<file>?raw=true" width="240" alt="<screen>, <theme> theme">`,
    pinned to the commit so a later push can't change what was approved. Keep quotation marks out
    of `alt` text: one ends the attribute and drops the image. After posting (the comment id ends
