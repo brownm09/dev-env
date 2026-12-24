@@ -37,7 +37,7 @@ test, because a test may cover a script without naming it.
 
 Tests for internal `_foo.py` libraries that live in `claude/scripts/` and get imported by
 multiple hooks, rather than being wired as a hook themselves. `_hook_wiring.py`,
-`_heartbeat_isolation.py`, `_throwaway_repo.py` and `_cases.sh` are the exceptions: they live in *this* directory because they're
+`_heartbeat_isolation.py`, `_throwaway_repo.py`, `_patient_timeouts.py` and `_cases.sh` are the exceptions: they live in *this* directory because they're
 test-support infrastructure, not production code.
 
 | Test file | Covers | Purpose |
@@ -70,6 +70,7 @@ test-support infrastructure, not production code.
 | — | `_hook_wiring.py` | Not itself a test. Parses `claude/settings.shared.json` into wired hooks/events/timeouts once, shared by the four structural gates below and imported by `dev-env-doctor.py` (so a change here re-runs item 110 too). |
 | — | `_throwaway_repo.py` | Not itself a test. `ThrowawayRepo` builds a temp repo with a local bare origin and a merged worktree, so `test_prune_merged_worktrees.py` and `test_reclaim_worktree_disk.py` can run the real scripts with no network and no risk to a real repo. |
 | — | `_heartbeat_isolation.py` | Not itself a test. `isolate_heartbeat()` points `HOOK_HEARTBEAT_DIR_OVERRIDE` at a temp dir for the calling test process, so a test that runs a real hook never writes the production heartbeat ledger (dev-env#1163). |
+| — | `_patient_timeouts.py` | Not itself a test. `patient_timeouts()` raises any `subprocess.run` timeout below 180 s to 180 s, and `patient_argv(script)` runs a script as `__main__` with that applied, so a hook's 5 to 24 s `git`/`gh` timeout can't make it fail open on a loaded machine in a test that isn't about timeouts (dev-env#1766, dev-env#1768). Tested by `test_patient_timeouts.py`. |
 | — | `_cases.sh` | Not itself a test. `run_cases` runs a bash self-test's independent cases a few at a time, prints them in order and adds up their counts; a case that dies counts as a failure (dev-env#1685). Tested by `test-cases-helper.sh`. |
 
 ## Structural / fleet-wide gates
