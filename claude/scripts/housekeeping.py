@@ -8,7 +8,7 @@ checking each one again.
 Usage:
   py -3 housekeeping.py sessions --list-file <list_sessions.json>
         [--all | --descendants-of ID [--exclude-subtree ID ...] | --session ID ...] [--journal PATH]
-        [--log ~/.claude/workstreams/archive-audit.jsonl]
+        [--pr-repo ID=OWNER/NAME ...] [--log ~/.claude/workstreams/archive-audit.jsonl]
   py -3 housekeeping.py folders --list-file <list_sessions.json> [--root C:/Users/brown/Git] [--sizes]
   py -3 housekeeping.py delete --list-file <list_sessions.json> [--root <dir>] PATH [PATH ...]
   py -3 housekeeping.py audit --record-file <run.json> [--log ~/.claude/workstreams/archive-audit.jsonl]
@@ -21,7 +21,9 @@ was added to a stub after the merge), whether the session is busy, and whether a
 already fails. `met` is true only for a check that ran and passed; anything it could not check,
 including criteria 2 (deployed), 3 (follow-ups filed), 4 (cards started) and each child's own
 transcript criteria, comes back as null "needs-transcript" for the skill to settle. Criterion 5
-cannot tell which session wrote the stub; the skill confirms that from the transcript.
+cannot tell which session wrote the stub; the skill confirms that from the transcript. A session's
+listed PR is looked up in its folder's repo unless `--pr-repo` names another; a PR missing there is
+left null. Criterion 5 reads the journal project of each PR's own repo, including composed days.
 An open PR the session handed to a named successor leaves criterion 1 null, not false, when the
 audit log has a handed-off line naming it and a stub line naming it was added after that; the skill
 then confirms the successor holds it. `unpushed` is a blocker, not a criterion: archiving deletes
@@ -181,6 +183,9 @@ def iso_epoch(value: str) -> float:
 
 
 _JOURNAL_LOGS: dict[tuple[str, str], tuple[float, list[tuple[int, str, str]]]] = {}
+# A composed day, sessions/<project>/YYYY-MM-DD-<slug>.md: once a day is composed, its stubs' draft
+# commits are reachable only through a composed/* tag, which a canonical may not have (dev-env#1776).
+COMPOSED_DAY = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.md"
 
 
 def journal_added_lines(journal: str | Path, project: str, since: float) -> list[tuple[int, str, str]]:
@@ -195,7 +200,8 @@ def journal_added_lines(journal: str | Path, project: str, since: float) -> list
     if cached and cached[0] <= since:
         return cached[1]
     r = git(journal, "log", "--all", f"--since={datetime.fromtimestamp(since).isoformat()}",
-            "--diff-filter=AM", "--format=@%ct", "-p", "-U0", "--", f"sessions/{project}/*.stub.md")
+            "--diff-filter=AM", "--format=@%ct", "-p", "-U0", "--", f"sessions/{project}/*.stub.md",
+            f"sessions/{project}/{COMPOSED_DAY}")
     if r.returncode != 0:
         return []
     entries: list[tuple[int, str, str]] = []
@@ -225,6 +231,10 @@ def journal_stubs_after(journal: str | Path, project: str, pr: int, merged_epoch
                           re.IGNORECASE)
     found: list[str] = []
     for epoch, path, text in journal_added_lines(journal, project, since):
+        # Composing copies in every stub line, the PR-open ones too: a composed line counts only
+        # when it records the merge.
+        if not path.endswith(".stub.md") and not re.search(r"merg", text, re.IGNORECASE):
+            continue
         if epoch >= since and path not in found and mentions.search(text):
             found.append(path)
     return found
@@ -450,31 +460,43 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
 
     clone = canonical_clone_for(s.get("cwd") or "")
     slug = repo_slug(clone) if clone else None
+    # The branch lives in the folder's repo; the listed PR may be in another (prRepo, from
+    # --pr-repo), e.g. a dev-env worktree whose session opened a switchyard PR (dev-env#1776).
+    branch, number, pr_slug = s.get("branch"), s.get("prNumber"), s.get("prRepo") or slug
     prs: list[dict] = []
-    if not slug or not (s.get("branch") or s.get("prNumber")):
+    if not (slug and branch) and not (pr_slug and number):
         crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: " + (
-            "no GitHub repo for its folder" if not slug else "no branch or PR to look up")}
+            "no GitHub repo for its folder" if not pr_slug else "no branch or PR to look up")}
     else:
         try:
-            prs = prs_for(slug, s.get("branch"), s.get("prNumber"))
+            prs = [dict(p, repo=slug) for p in prs_for(slug, branch, None)] if slug and branch else []
+            if number and pr_slug and (pr_slug, number) not in {(p["repo"], p["number"]) for p in prs}:
+                prs += [dict(p, repo=pr_slug) for p in prs_for(pr_slug, None, number)]
         except RuntimeError as exc:
-            crit["1_prs_merged"] = {"met": False, "why": f"could not read PRs: {exc}"}
+            if not s.get("prRepo") and "Not Found" in str(exc) and f"/pulls/{number}" in str(exc):
+                crit["1_prs_merged"] = {"met": None, "why": f"needs-transcript: PR #{number} is not in {slug}; "
+                                        "find its repo and run again with --pr-repo"}
+            else:
+                crit["1_prs_merged"] = {"met": False, "why": f"could not read PRs: {exc}"}
+    def ref(p):  # "#N" in the folder's repo, "owner/name#N" in another
+        return f"#{p['number']}" if p["repo"] == slug else f"{p['repo']}#{p['number']}"
+
     if "1_prs_merged" not in crit:
         open_prs = [p for p in prs if p["state"] == "open"]
         # An open PR handed to a named successor counts when the audit log and a later stub line
         # both name it; whether the successor holds it is a transcript check (dev-env#1735).
         held, still_open = [], []
         for p in open_prs:
-            pr_re = re.compile(rf"/{re.escape(slug)}/pull/{p['number']}(?!\d)", re.IGNORECASE)
+            pr_re = re.compile(rf"/{re.escape(p['repo'])}/pull/{p['number']}(?!\d)", re.IGNORECASE)
             h = next((h for h in (handoffs or {}).get(s["sessionId"], [])
                       if any(pr_re.search(str(i)) for i in h.get("items") or [])), None)
-            stubs = journal_stubs(journal, slug.split("/")[1], p["number"], iso_epoch(h["ts"])) if h else []
+            stubs = journal_stubs(journal, p["repo"].split("/")[1], p["number"], iso_epoch(h["ts"])) if h else []
             if h and stubs:
-                held.append(f"#{p['number']} to {h['successor']} ({h['ts']}; stubs {', '.join(stubs)})")
+                held.append(f"{ref(p)} to {h['successor']} ({h['ts']}; stubs {', '.join(stubs)})")
             else:
-                still_open.append(f"#{p['number']}" + ("" if not h else " (handed off, but no stub line after it)"))
+                still_open.append(ref(p) + ("" if not h else " (handed off, but no stub line after it)"))
         # A PR closed without merging may be abandoned work or a mistake: a person decides.
-        closed = ", ".join(f"#{p['number']}" for p in prs if p["state"] != "open" and not p["merged_at"])
+        closed = ", ".join(ref(p) for p in prs if p["state"] != "open" and not p["merged_at"])
         closed_why = f"closed without merging: {closed}; confirm the work was dropped on purpose" if closed else ""
         if still_open:
             crit["1_prs_merged"] = {"met": False, "why": "open: " + ", ".join(still_open)}
@@ -493,15 +515,15 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
     if not merged:
         crit["5_journaled"] = {"met": True, "why": "nothing merged"}
     else:
-        project = slug.split("/")[1]
         missing, stubs = [], []
         for p in merged:
-            found = journal_stubs(journal, project, p["number"], iso_epoch(p["merged_at"]))
+            # The journal project of the PR's own repo, not the folder's.
+            found = journal_stubs(journal, p["repo"].split("/")[1], p["number"], iso_epoch(p["merged_at"]))
             stubs += [s_ for s_ in found if s_ not in stubs]
             if not found:
-                missing.append(p["number"])
+                missing.append(ref(p))
         crit["5_journaled"] = (
-            {"met": False, "why": "no stub after merge of " + ", ".join(f"#{n}" for n in missing)} if missing
+            {"met": False, "why": "no stub after merge of " + ", ".join(missing)} if missing
             else {"met": True, "why": "confirm one is this session's: " + ", ".join(stubs), "stubs": stubs})
 
     cwd = s.get("cwd") or ""
@@ -549,7 +571,22 @@ def cmd_sessions(args) -> int:
         if s.get("startedBy") and s["sessionId"] not in excluded:
             by_parent.setdefault(s["startedBy"], []).append(s)
     ids = {s["sessionId"] for s in sessions}
-    missing = [i for i in (args.session or []) + ([args.descendants_of] if args.descendants_of else []) if i not in ids]
+    # list_sessions leaves out the calling session, so a manager checking its own tree passes an id
+    # the list lacks; its children's startedBy still names it (dev-env#1776).
+    missing = [i for i in (args.session or []) if i not in ids]
+    if args.descendants_of and args.descendants_of not in ids and args.descendants_of not in by_parent:
+        missing.append(args.descendants_of)
+    pr_repos = {}
+    for item in args.pr_repo or []:
+        sid, _, repo = item.partition("=")
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise ValueError(f"--pr-repo {item}: expected <session-id>=<owner>/<name>")
+        if sid not in ids:
+            missing.append(sid)
+        pr_repos[sid] = repo
+    for s in sessions:
+        if s["sessionId"] in pr_repos:
+            s["prRepo"] = pr_repos[s["sessionId"]]
     if missing:
         raise ValueError(f"not in the list file: {', '.join(missing)} (use the full list, not linked only)")
     targets: list[dict] = [s for s in sessions if s["sessionId"] in set(args.session or [])]
@@ -1032,6 +1069,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--exclude-subtree", action="append",
                    help="leave out this session and its descendants, from the targets and from every "
                         "session's children (repeatable)")
+    s.add_argument("--pr-repo", action="append", metavar="ID=OWNER/NAME",
+                   help="the repo this session's listed PR is in, when not its folder's (repeatable)")
     s.add_argument("--log", default=str(AUDIT_LOG), help="audit log read for handed-off PRs")
     # folders and delete need the session list: a folder an open session uses is never offered.
     f = sub.add_parser("folders")

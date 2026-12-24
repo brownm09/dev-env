@@ -499,7 +499,8 @@ started and archived, acting on nothing.
    500}` (the full list: a previous manager's sessions aren't in this session's linked list),
    saved to a scratch file, as the list for `py -3
    ~/.claude/scripts/housekeeping.py sessions --list-file <file>
-   --descendants-of <this session's id>`, which checks only this session's descendants. For each
+   --descendants-of <this session's id>`, which checks only this session's descendants (add
+   `--pr-repo <child id>=<owner/name>` for each child whose PR is in another repo than its folder). For each
    previous manager on the file's line that is neither this session nor marked `(archived)` (the
    successor's case, Step 7's successor step 4), run it again with `--session <it>
    --descendants-of <it> --exclude-subtree <this session's id>`, adding an `--exclude-subtree` for

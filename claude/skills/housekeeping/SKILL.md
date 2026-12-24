@@ -57,7 +57,10 @@ for one manager's family.
    `null` criterion:
    - **busy:** with no state reported, the session's last event shows whether it is still working.
    - **1, again:** a `gh pr create` URL the script did not list (sessions often push a branch other
-     than their worktree's). Look it up; an open one fails criterion 1. Name any PR closed without
+     than their worktree's). Look it up; an open one fails criterion 1. A `gh pr create` URL in
+     another repo than the session's folder (a dev-env worktree that opened a switchyard PR): run
+     the script again for that session with `--session <id> --pr-repo <id>=<owner/name>`, which
+     reads criteria 1 and 5 from that repo and its journal project. Name any PR closed without
      merging in the table: its work never landed, so it stays unmet unless the transcript shows the
      work was dropped on purpose. When the script couldn't look PRs up at all
      (no repo, no branch), the transcript's `gh pr create` URLs are the whole check. For each

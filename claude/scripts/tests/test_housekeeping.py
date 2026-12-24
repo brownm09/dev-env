@@ -279,6 +279,79 @@ class SessionsTest(CopiedFixture):
                      "--exclude-subtree", "new"])
         self.assertNotIn('"new"', json.dumps(json.loads(out.getvalue())[0]["criteria"]["6_children"]))
 
+    def test_descendants_of_a_root_missing_from_the_list(self):
+        # list_sessions leaves out the caller, so a manager checking its own tree is not in the
+        # list; its children's startedBy still names it (dev-env#1776).
+        out_cwd = str(self.root / "scratch")
+        sessions = [self.session("c1", cwd=out_cwd, branch=None, startedBy="me"),
+                    self.session("g1", cwd=out_cwd, branch=None, startedBy="c1")]
+        f = self.root / "list.json"
+        f.write_text(json.dumps(sessions), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = hk.main(["sessions", "--list-file", str(f), "--descendants-of", "me", "--journal", str(self.root)])
+        self.assertEqual(rc, 0)
+        self.assertEqual([r["sessionId"] for r in json.loads(out.getvalue())], ["c1", "g1"])
+
+    def assess_cross(self, s, by_repo, stubs_by_project=None, raise_for=()):
+        """assess_session with PRs per repo; raise_for holds (repo, number) lookups that 404."""
+        calls = []
+
+        def prs_for(slug, branch, n):
+            calls.append((slug, branch, n))
+            if (slug, n) in raise_for:
+                raise RuntimeError(f"gh api repos/{slug}/pulls/{n}: gh: Not Found (HTTP 404)")
+            return [p for p in by_repo.get(slug, []) if n is None or p["number"] == n]
+
+        r = hk.assess_session(s, {}, journal="j", prs_for=prs_for,
+                              journal_stubs=lambda j, p, n, t: list((stubs_by_project or {}).get((p, n), [])))
+        return r, calls
+
+    def test_pr_in_another_repo_is_read_from_that_repo(self):
+        s = self.session(prNumber=316, prRepo="o/switchyard")
+        r, calls = self.assess_cross(s, {"o/switchyard": [merged_pr(316)]},
+                                     {("switchyard", 316): ["sessions/switchyard/a.stub.md"]})
+        self.assertIn(("o/switchyard", None, 316), calls)
+        self.assertNotIn(("o/r", None, 316), calls)
+        self.assertTrue(r["criteria"]["1_prs_merged"]["met"], r["criteria"]["1_prs_merged"])
+        self.assertTrue(r["criteria"]["5_journaled"]["met"], r["criteria"]["5_journaled"])
+        self.assertEqual(r["prs"][0]["repo"], "o/switchyard")
+
+    def test_journal_project_follows_the_pr_repo(self):
+        # A stub under sessions/r/ doesn't journal a switchyard PR.
+        s = self.session(prNumber=316, prRepo="o/switchyard")
+        r, _ = self.assess_cross(s, {"o/switchyard": [merged_pr(316)]}, {("r", 316): ["sessions/r/a.stub.md"]})
+        self.assertFalse(r["criteria"]["5_journaled"]["met"])
+
+    def test_pr_not_found_in_the_folder_repo_is_left_to_the_transcript(self):
+        s = self.session(prNumber=313)
+        r, _ = self.assess_cross(s, {}, raise_for={("o/r", 313)})
+        c1 = r["criteria"]["1_prs_merged"]
+        self.assertIsNone(c1["met"])
+        self.assertIn("--pr-repo", c1["why"])
+        # Named explicitly and still missing: a real failure.
+        r, _ = self.assess_cross(self.session(prNumber=313, prRepo="o/sy"), {}, raise_for={("o/sy", 313)})
+        self.assertFalse(r["criteria"]["1_prs_merged"]["met"])
+
+    def test_pr_repo_flag(self):
+        out_cwd = str(self.root / "scratch")
+        f = self.root / "list.json"
+        f.write_text(json.dumps([self.session("a", cwd=out_cwd, branch=None, prNumber=5)]), encoding="utf-8")
+        seen = []
+        with mock.patch.object(hk, "fetch_prs", lambda slug, b, n: seen.append((slug, b, n)) or [merged_pr(n)]), \
+                mock.patch.object(hk, "journal_stubs_after", lambda *a: ["x.stub.md"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = hk.main(["sessions", "--list-file", str(f), "--session", "a", "--journal", str(self.root),
+                              "--pr-repo", "a=o/switchyard"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen, [("o/switchyard", None, 5)])
+        self.assertTrue(json.loads(out.getvalue())[0]["criteria"]["1_prs_merged"]["met"])
+        for bad in ("a", "a=noslash", "gone=o/x"):
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(hk.main(["sessions", "--list-file", str(f), "--session", "a",
+                                          "--journal", str(self.root), "--pr-repo", bad]), 2, bad)
+
     def test_an_id_missing_from_the_list_is_an_error(self):
         f = self.root / "list.json"
         f.write_text(json.dumps([self.session("a")]), encoding="utf-8")
@@ -339,6 +412,23 @@ class SessionsTest(CopiedFixture):
         (d / "2026-12-03_000000.stub.md").write_text("Merged r#18.\n", encoding="utf-8")
         self.commit_at(j, int(merge) + 9900, "this repo's PR 18")
         self.assertEqual(self.stubs_after(j, 18, merge), ["sessions/r/2026-12-03_000000.stub.md"])
+
+    def test_composed_day_file_stands_in_for_an_unreachable_stub(self):
+        # The day was composed: the stub's draft commit is on no ref here (no composed/* tag
+        # fetched), and its lines live on in sessions/<project>/<date>-<slug>.md (dev-env#1776).
+        merge = hk.iso_epoch("2026-12-24T02:55:41Z")
+        j = make_repo(self.root / "journal", files=("x",))
+        d = j / "sessions" / "r"
+        (d / "reports").mkdir(parents=True)
+        (d / "reports" / "2026-12-23-audit.md").write_text("PR #316 was squash-merged.\n", encoding="utf-8")
+        (d / "README.md").write_text("- PR #316 merged\n", encoding="utf-8")
+        self.commit_at(j, int(merge) + 600, "a report and the README")
+        self.assertEqual(self.stubs_after(j, 316, merge), [])  # neither is a stub or a composed day
+        (d / "2026-12-23-flaky-host-failover.md").write_text(
+            "**Merged:** PR #310 squash-merged as baa53ff.\nOpened PR #316 for review.\n", encoding="utf-8")
+        self.commit_at(j, int(merge) + 3600, "2026-12-23: compose (#401)")
+        self.assertEqual(self.stubs_after(j, 310, merge), ["sessions/r/2026-12-23-flaky-host-failover.md"])
+        self.assertEqual(self.stubs_after(j, 316, merge), [])  # composed, but only the opening line names it
 
 
 class FoldersTest(CopiedFixture):
