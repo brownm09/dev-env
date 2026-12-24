@@ -80,16 +80,18 @@ if not exe:
 cwd = pathlib.Path(P["cwd"]).expanduser()
 if not cwd.is_dir():
     emit(refused="no such folder on this host: %%s" %% cwd)
-names = set(os.environ)
+found = {k: ["the environment"] for k in os.environ}
 for f in (pathlib.Path.home() / ".claude/settings.json", cwd / ".claude/settings.json", cwd / ".claude/settings.local.json"):
     if f.is_file():
         try:
-            names |= set(json.loads(f.read_text(encoding="utf-8-sig")).get("env") or {})
+            for k in json.loads(f.read_text(encoding="utf-8-sig")).get("env") or {}:
+                found.setdefault(k, []).append(str(f))
         except (ValueError, AttributeError, TypeError, OSError):
             emit(refused="could not read %%s to check billing" %% f)
-paid = sorted(k for k in names if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CONFIG_DIR")))
+paid = sorted(k for k in found if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CONFIG_DIR")))
 if paid:
-    emit(refused="these variables can bill the run outside the subscription: " + ", ".join(paid))
+    emit(refused="these variables can bill the run outside the subscription: "
+         + "; ".join("%%s in %%s" %% (k, " and ".join(found[k])) for k in paid))
 profiles = pathlib.Path(os.environ["APPDATA"], "Anthropic", "configs")
 if any(profiles.glob("*")):
     emit(refused="an Anthropic profile in %%s can bill the run outside the subscription" %% profiles)

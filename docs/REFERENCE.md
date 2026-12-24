@@ -1540,7 +1540,11 @@ refused the turn or `ssh` couldn't start, nothing was sent: the same command can
 **A refused start** prints `the run never started: refused on <host>: <why>` and leaves no state file.
 Nothing on the host is changed for you: ask the owner before removing what the message names. The
 check refuses every `ANTHROPIC_*` variable, even one that can't bill, such as `ANTHROPIC_MODEL` (to
-choose a model, pass `--model` instead). Once it's fixed, send the same `start` command again.
+choose a model, pass `--model` instead). A billing refusal names where each variable is set, never
+its value: `ANTHROPIC_API_KEY in the environment and C:\Users\me\.claude\settings.json; ANTHROPIC_MODEL
+in the environment`. "The environment" is the host's environment for the `ssh` command; a path is
+a settings file whose `env` block sets it (dev-env#1759). Once it's fixed, send the same `start`
+command again.
 
 **After a dropped connection, or if the script was killed** (its background command has ended with no
 output, and the state file says `running`), the run may still be working, so don't start it again:

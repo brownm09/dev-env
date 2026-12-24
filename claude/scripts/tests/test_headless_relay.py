@@ -116,7 +116,8 @@ class RelayCase(unittest.TestCase):
     def refused(self, call, text):
         with self.assertRaises(SystemExit) as e:
             call()
-        self.assertIn(text, str(e.exception))
+        self.printed_refusal = str(e.exception)
+        self.assertIn(text, self.printed_refusal)
 
     def dropped_connection(self):
         """The launcher runs to its end on the host, but nothing it printed comes back."""
@@ -322,15 +323,19 @@ class Refusals(RelayCase):
         self.replies(reply(DONE))
         for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
                     "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CONFIG_DIR"):
-            with self.subTest(var), mock.patch.dict(os.environ, {var: "x"}):
-                self.refused(self.start, var)
+            with self.subTest(var), mock.patch.dict(os.environ, {var: "secret-value"}):
+                self.refused(self.start, f"{var} in the environment")
+                self.assertNotIn("secret-value", self.printed_refusal)
         for folder, name in ((self.home, "settings.json"), (self.dir, "settings.json"),
                              (self.dir, "settings.local.json")):
             with self.subTest(folder=folder.name, name=name):
                 f = folder / ".claude" / name
                 f.parent.mkdir(exist_ok=True)
                 f.write_text(json.dumps({"env": {"ANTHROPIC_API_KEY": "x"}}), encoding="utf-8-sig")
-                self.refused(self.start, "ANTHROPIC_API_KEY")
+                self.refused(self.start, f"ANTHROPIC_API_KEY in {f}")
+                with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "x", "ANTHROPIC_MODEL": "x"}):
+                    self.refused(self.start, f"ANTHROPIC_API_KEY in the environment and {f}; "
+                                             "ANTHROPIC_MODEL in the environment")
                 f.write_text("{", encoding="utf-8")
                 self.refused(self.start, "to check billing")
                 f.unlink()
