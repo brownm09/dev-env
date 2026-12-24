@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-08
 **Status:** Accepted
-**Amended:** 2026-07-09, 2026-08-15, 2026-08-16, 2026-10-30, 2026-11-05, 2026-12-08 (six amendments — see Amendment sections below)
+**Amended:** 2026-07-09, 2026-08-15, 2026-08-16, 2026-10-30, 2026-11-05, 2026-12-08, 2026-12-11, 2026-12-13, 2026-12-22, 2026-12-24 (eleven amendments — see Amendment sections below)
 **Tags:** hooks, stop, journal, archive, session-archiving, exit-code, stderr, claude-facing, adr-021, adr-088, false-positive, manifest, open-prs, session-scoping, sentinel, adr-064, cross-session, in-flight-work, todowrite, background-agent, latency, network, remote-tracking-refs, archive-criteria
 
 ---
@@ -692,3 +692,17 @@ The 26 sessions already archived are left as they are.
 **The cost.** One or two REST `gh` calls per session with a repo, and an event read per session that passes the script, on the subscription.
 
 **References:** [dev-env#1714](https://github.com/brownm09/dev-env/issues/1714).
+
+---
+
+## Amendment 11 (2026-12-24): a listed PR's repo is named, never guessed (dev-env#1776)
+
+**The problem.** `list_sessions` gives a session's `prNumber` with no repo, and Amendment 10's script looked it up in the folder's repo. A dev-env worktree that opened switchyard PR #316 was then checked against dev-env PR #316, which exists and is merged: criterion 1 passed and criterion 5 failed, both for the wrong PR. Criterion 5 also searched only the folder's journal project, and `--descendants-of` refused the calling manager, which `list_sessions` leaves out.
+
+**The decision.** A listed PR that is not one of the branch's own PRs is looked up only in the repo `--pr-repo <id>=<owner/name>` names. Without the flag, criteria 1 and 5 come back "needs-transcript", with a reason that says to re-run with it, and the skill takes the repo from the transcript's `gh pr create` URL. Criterion 5 reads the journal project of each PR's own repo, and also a composed day file `sessions/<project>/YYYY-MM-DD-*.md`, whose line counts only when it names the PR and records a merge. `--descendants-of` accepts an id that some session's `startedBy` names.
+
+**Alternatives considered.** (1) Fall back to the folder's repo: the wrong-PR match above. (2) Try the user's other repos: the same number exists in several, so it would match silently. (3) Read the transcript from the script: a desktop `local_` id doesn't map simply to a transcript file.
+
+**The cost.** More "needs-transcript" results, including a same-repo PR pushed from another branch, each settled by a transcript read or a re-run, on the subscription. A "needs-transcript" never archives anything, so the cost is time, not a wrong archive.
+
+**References:** [dev-env#1776](https://github.com/brownm09/dev-env/issues/1776), [PR #1795](https://github.com/brownm09/dev-env/pull/1795).
