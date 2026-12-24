@@ -3208,7 +3208,8 @@ For a one-line navigational map of the older tests, see
     Under memory pressure (dev-env#1720, ADR-134 Amendment 4): `MemoryGate`, driven through
     `run_files` with four 0.2 s fake files at `--jobs 4` and a stubbed memory reader, lets one file
     run at a time at 1.5 GB free (and prints one line saying so), all four at 12 GB, and all four
-    when memory can't be read. `quiet_git_template` sets `GIT_TEMPLATE_DIR` so a `git init` repo
+    when memory can't be read; a file the gate held when STOP was set never starts (dropping
+    that check starts both files). `quiet_git_template` sets `GIT_TEMPLATE_DIR` so a `git init` repo
     has `maintenance.auto=false` and an `info/exclude`, then restores the variable. Replacing the
     gate with a no-op, or the template with one that sets nothing, turns those cases red. The
     `--jobs` cases that run `main` stub free memory at 64 GB, so a starved host keeps them parallel.

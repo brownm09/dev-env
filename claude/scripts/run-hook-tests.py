@@ -637,7 +637,8 @@ def run_files(paths, run_file, jobs: int, emit, gate=None):
     """
     def _one(path):
         with gate.slot() if gate else contextlib.nullcontext():
-            result = run_file(path)
+            # A file held by the gate when Ctrl-C came is past map's cancelling; don't start it.
+            result = ("fail", 0.0, "not run: the run was interrupted", 0) if STOP.is_set() else run_file(path)
         with PRINT_LOCK:
             emit(result_block(path.name, *result))
         return result
@@ -689,7 +690,11 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
             "and the Failed: and Retried: lists keep discovery order.",
             flush=True,
         )
-    gate = MemoryGate(notify=lambda line: print(line, flush=True)) if args.jobs > 1 else None
+    def _notify(line):
+        with PRINT_LOCK:
+            print(line, flush=True)
+
+    gate = MemoryGate(notify=_notify) if args.jobs > 1 else None
     results = run_files(to_run, _run_file, args.jobs, lambda block: print(block, flush=True), gate)
     # Counted in discovery order, so the summary's lists don't depend on finish order.
     for p, (status, _elapsed, output, retries_used) in zip(to_run, results):

@@ -829,6 +829,19 @@ def test_memory_gate_never_holds_when_memory_cannot_be_read():
     assert peak == 4 and told == [], (peak, told)
 
 
+def test_a_file_held_by_the_gate_does_not_start_after_an_interrupt():
+    calls = []
+    gate = mod.MemoryGate(low_gb=6, read_memory=lambda: 1.0, poll_s=0.05)
+    mod.STOP.set()
+    try:
+        results = mod.run_files([Path("a"), Path("b")], lambda p: calls.append(p) or ("pass", 0, "", 0),
+                                2, lambda _b: None, gate)
+    finally:
+        mod.STOP.clear()
+    assert calls == [], f"started {calls} after the interrupt"
+    assert all(r[0] == "fail" for r in results), results
+
+
 def test_quiet_git_template_turns_auto_maintenance_off_and_restores_the_variable():
     import subprocess
     before = os.environ.get("GIT_TEMPLATE_DIR")
