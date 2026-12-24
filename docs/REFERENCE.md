@@ -1540,7 +1540,17 @@ refused the turn or `ssh` couldn't start, nothing was sent: the same command can
 **A refused start** prints `the run never started: refused on <host>: <why>` and leaves no state file.
 Nothing on the host is changed for you: ask the owner before removing what the message names. The
 check refuses every `ANTHROPIC_*` variable, even one that can't bill, such as `ANTHROPIC_MODEL` (to
-choose a model, pass `--model` instead). Once it's fixed, send the same `start` command again.
+choose a model, pass `--model` instead). A billing refusal names where each variable is set, never
+its value: the Windows user or system environment variables, the `ssh` session's environment alone,
+or the `env` block of a named settings file. For example, `ANTHROPIC_API_KEY in the Windows user
+environment variables and in the env block of C:\Users\me\.claude\settings.json` (dev-env#1759).
+A variable in the `ssh` session's environment alone is set by the host's SSH server (a `SetEnv` line
+in `C:\ProgramData\ssh\sshd_config`) or by a startup file of the shell it runs (the PowerShell
+`$PROFILE`, or `.bashrc` or `.bash_profile` for Git Bash): look there. Only the folder given as
+`--cwd` is checked, so a fix in another project's settings file doesn't show until a start from that
+folder. Once it's fixed, send the same `start` command again. If the same refusal comes back,
+the SSH server may still hold the old value: ask the owner to restart it (`Restart-Service sshd`,
+elevated) or the host.
 
 **After a dropped connection, or if the script was killed** (its background command has ended with no
 output, and the state file says `running`), the run may still be working, so don't start it again:
