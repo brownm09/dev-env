@@ -90,7 +90,9 @@ class CopiedFixture(unittest.TestCase):
 
     def setUp(self):
         self.base = self._dir / "case"
-        shutil.copytree(self._dir / "template", self.base, symlinks=True)  # fails on a leftover copy
+        if self.base.exists():
+            remove_tree(self.base)  # an earlier test's cleanup failed: start fresh, don't fail every test after it
+        shutil.copytree(self._dir / "template", self.base, symlinks=True)
         self.addCleanup(remove_tree, self.base)
 
 
