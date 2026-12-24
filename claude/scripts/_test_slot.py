@@ -37,6 +37,13 @@ so a waiting run sees memory change. ``0`` turns the limit off.
 environment, and any run started under it (a test suite that runs another wrapped
 command) goes straight through instead of waiting on the slot its parent holds.
 
+**Host load.** While a run holds its slot, ``LoadSampler`` reads CPU and free
+memory every 15 s; when it ends, one stderr line summarizes them and the same
+summary, with the exit code its caller passed to ``record_exit``, is appended
+to ``<dir>/history.jsonl``. It only reports: free memory at a run's start did
+not separate passing suites from failing ones, so a wait on load waits for this
+history to calibrate it (dev-env#1779, dev-env#1785, ADR-169 Amendment 1).
+
 Status lines go to stderr, so a wrapped command's stdout (``jest --json``) stays
 parseable. Tests: ``claude/scripts/tests/test_test_slot.py``.
 """
@@ -46,6 +53,7 @@ import ctypes
 import json
 import os
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -73,6 +81,10 @@ CORES_PER_SLOT = 8
 
 POLL_SECONDS = 1.0
 STATUS_EVERY_SECONDS = 60.0
+# How often a run's host load is sampled (dev-env#1779). A full suite takes minutes,
+# so 15 s gives dozens of samples at a negligible cost.
+LOAD_SAMPLE_SECONDS = 15.0
+HISTORY_FILE = "history.jsonl"
 
 
 def default_slots(cores, avail_gb):
@@ -113,6 +125,104 @@ def available_memory_gb():
     except (OSError, ValueError, IndexError):
         pass
     return None
+
+
+def cpu_times():
+    """Cumulative ``(idle, total)`` CPU time across all cores, in any one unit,
+    or ``None`` when it cannot be read."""
+    if os.name == "nt":
+        idle, kernel, user = (ctypes.c_ulonglong() for _ in range(3))
+        if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        # Kernel time includes idle time.
+        return idle.value, kernel.value + user.value
+    try:
+        with open("/proc/stat", encoding="ascii") as f:
+            fields = [int(v) for v in f.readline().split()[1:]]
+        # idle + iowait count as idle.
+        return fields[3] + fields[4], sum(fields)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def busy_percent(before, after):
+    """Percent of CPU time busy between two ``cpu_times()`` readings, or ``None``."""
+    if before is None or after is None or after[1] <= before[1]:
+        return None
+    return 100.0 * (1 - (after[0] - before[0]) / (after[1] - before[1]))
+
+
+class LoadSampler:
+    """Samples CPU and free memory on a daemon thread while a run holds its slot,
+    so a failure can be read against the load the run met (dev-env#1779). It only
+    reports: whether the slot should also wait on load is left until these records
+    can calibrate a threshold (ADR-169 Amendment 1)."""
+
+    def __init__(self, every=None, read_cpu=cpu_times, read_memory=available_memory_gb):
+        self._every = LOAD_SAMPLE_SECONDS if every is None else every
+        self._read_cpu, self._read_memory = read_cpu, read_memory
+        self._busy, self._free = [], []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def _sample(self, last):
+        now = self._read_cpu()
+        busy = busy_percent(last, now)
+        if busy is not None:
+            self._busy.append(busy)
+        free = self._read_memory()
+        if free is not None:
+            self._free.append(free)
+        return now
+
+    def _loop(self):
+        last = self._sample(None)
+        self._first = last
+        while not self._stop.wait(self._every):
+            last = self._sample(last)
+        self._sample(last)
+
+    def start(self):
+        self._started = time.time()
+        self._thread.start()
+        return self
+
+    def stop(self):
+        """Stop sampling and return the summary as a dict."""
+        self._stop.set()
+        self._thread.join(timeout=5)
+        overall = busy_percent(getattr(self, "_first", None), self._read_cpu())
+        summary = {"seconds": round(time.time() - self._started, 1), "samples": len(self._free)}
+        if overall is not None:
+            summary["cpu_mean"] = round(overall, 1)
+        if self._busy:
+            summary["cpu_max"] = round(max(self._busy), 1)
+        if self._free:
+            summary["free_min_gb"] = round(min(self._free), 2)
+            summary["free_mean_gb"] = round(sum(self._free) / len(self._free), 2)
+        return summary
+
+
+def describe_load(summary):
+    """The one stderr line a run's load summary prints."""
+    parts = []
+    if "cpu_mean" in summary:
+        cpu = f"CPU {summary['cpu_mean']:.0f}% on average"
+        if "cpu_max" in summary:
+            cpu += f", {summary['cpu_max']:.0f}% over its busiest {LOAD_SAMPLE_SECONDS:.0f} s"
+        parts.append(cpu)
+    if "free_min_gb" in summary:
+        parts.append(f"free memory {summary['free_min_gb']:.1f} GB at the lowest, {summary['free_mean_gb']:.1f} GB on average")
+    return f"[test-slot] host load during this run ({summary['seconds']:.0f}s): {'; '.join(parts) or 'unreadable'}"
+
+
+_exit_code = None
+
+
+def record_exit(code):
+    """Note the wrapped run's exit code, for the load history ``hold_slot`` writes."""
+    global _exit_code
+    _exit_code = code
 
 
 _warned = set()
@@ -346,13 +456,31 @@ def hold_slot(label):
     except OSError as exc:
         _warn_once(f"test slot unavailable ({exc}); running without one")
         acquired = None
-    if acquired is None:
-        yield None
-        return
-    held, index = acquired
-    os.environ[HELD_ENV] = str(index)
+    sampler = LoadSampler().start()
     try:
-        yield index
+        if acquired is None:
+            yield None
+            return
+        held, index = acquired
+        os.environ[HELD_ENV] = str(index)
+        try:
+            yield index
+        finally:
+            os.environ.pop(HELD_ENV, None)
+            _unlock(held)
     finally:
-        os.environ.pop(HELD_ENV, None)
-        _unlock(held)
+        _report_load(slot_dir, label, sampler.stop())
+
+
+def _report_load(slot_dir, label, summary):
+    """Print the run's load line and append it, with the exit code ``record_exit``
+    noted, to the slot directory's history, which a later calibration reads
+    (dev-env#1779). Like the slot itself, a fault here only warns."""
+    print(describe_load(summary), file=sys.stderr, flush=True)
+    entry = {"label": label, "started": round(time.time() - summary["seconds"]), "exit": _exit_code, **summary}
+    try:
+        slot_dir.mkdir(parents=True, exist_ok=True)
+        with open(slot_dir / HISTORY_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError as exc:
+        _warn_once(f"couldn't record this run's load ({exc})")

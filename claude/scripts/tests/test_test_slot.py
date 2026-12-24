@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import queue
 import re
@@ -111,6 +112,12 @@ def _waiter(env, code="print('ran')"):
         [sys.executable, CLI, "--", sys.executable, "-c", code],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
     )
+
+
+def _without_load_line(err):
+    """``err`` less the load line every finished run prints (dev-env#1779), which
+    the cases that pin a silent start are not about."""
+    return "".join(line for line in err.splitlines(keepends=True) if not line.startswith("[test-slot] host load during this run"))
 
 
 def _cleanup(*procs):
@@ -277,7 +284,7 @@ def test_free_slot_runs_at_once_silently_and_passes_exit_code():
         try:
             _, err = w.communicate(timeout=30)
             assert w.returncode == 7
-            assert err == "", err
+            assert _without_load_line(err) == "", err
         finally:
             _cleanup(w)
 
@@ -290,7 +297,7 @@ def test_nested_run_under_a_holder_does_not_wait():
             a = _holder(env)
             w = _waiter(dict(env, **{ts.HELD_ENV: "0"}))
             out, err = w.communicate(timeout=30)
-            assert out.strip() == "ran" and err == "", (out, err)
+            assert out.strip() == "ran" and _without_load_line(err) == "", (out, err)
         finally:
             _cleanup(a, w)
 
@@ -307,7 +314,7 @@ def test_holder_marks_its_children_so_a_nested_run_goes_through():
         try:
             w = _waiter(_env(d, 1), nested)
             out, err = w.communicate(timeout=30)
-            assert (w.returncode, out.strip(), err) == (0, "ran", ""), (out, err)
+            assert (w.returncode, out.strip(), _without_load_line(err)) == (0, "ran", ""), (out, err)
         finally:
             _cleanup(w)
 
@@ -319,7 +326,7 @@ def test_limit_zero_does_not_wait():
             a = _holder(_env(d, 1))
             w = _waiter(_env(d, 0))
             out, err = w.communicate(timeout=30)
-            assert out.strip() == "ran" and err == "", (out, err)
+            assert out.strip() == "ran" and _without_load_line(err) == "", (out, err)
         finally:
             _cleanup(a, w)
 
@@ -363,7 +370,7 @@ def test_stalled_waiter_ahead_does_not_block_a_second_free_slot():
             ahead = _locker(Path(d) / "queue" / f"{1:020d}-1.lock")
             w = _waiter(_env(d, 2))
             out, err = w.communicate(timeout=30)
-            assert (w.returncode, out.strip(), err) == (0, "ran", ""), (out, err)
+            assert (w.returncode, out.strip(), _without_load_line(err)) == (0, "ran", ""), (out, err)
         finally:
             _cleanup(ahead, w)
 
@@ -469,6 +476,65 @@ def test_cmd_target_with_cmd_metacharacters_warns():
             )
             _, err = w.communicate(timeout=30)
             assert "runs through cmd.exe" in err, err
+        finally:
+            _cleanup(w)
+
+
+# ---------------------------------------------------------------------------
+# Host load during a run (dev-env#1779)
+# ---------------------------------------------------------------------------
+
+def test_busy_percent_from_two_readings():
+    assert ts.busy_percent((100, 1000), (130, 1100)) == 70.0
+    assert ts.busy_percent(None, (1, 2)) is None
+    assert ts.busy_percent((1, 2), (1, 2)) is None
+
+
+def test_cpu_times_reads_this_host():
+    first = ts.cpu_times()
+    assert first is not None and 0 <= first[0] <= first[1], first
+
+
+def test_sampler_summarizes_cpu_and_memory():
+    cpu = iter([(0, 0), (50, 100), (60, 200), (100, 300)])
+    memory = iter([4.0, 1.0, 2.5, 9.9])
+    sampler = ts.LoadSampler(every=0.05, read_cpu=lambda: next(cpu, (100, 300)), read_memory=lambda: next(memory, 9.9))
+    sampler.start()
+    time.sleep(0.2)
+    summary = sampler.stop()
+    # 50% then 90% busy in the two intervals; (300-100)/300 idle overall.
+    assert summary["cpu_max"] == 90.0, summary
+    assert summary["cpu_mean"] == round(100 * (1 - 100 / 300), 1), summary
+    assert summary["free_min_gb"] == 1.0, summary
+    assert summary["samples"] >= 3, summary
+    line = ts.describe_load(summary)
+    assert line.startswith("[test-slot] host load during this run"), line
+    assert "1.0 GB at the lowest" in line and "90% over its busiest" in line, line
+
+
+def test_finished_run_prints_its_load_and_records_it_with_its_exit_code():
+    with tempfile.TemporaryDirectory() as d:
+        w = _waiter(_env(d, 1), "import sys; sys.exit(7)")
+        try:
+            _, err = w.communicate(timeout=30)
+            assert w.returncode == 7
+            assert "[test-slot] host load during this run" in err, err
+            entries = [json.loads(line) for line in (Path(d) / ts.HISTORY_FILE).read_text(encoding="utf-8").splitlines()]
+            assert len(entries) == 1, entries
+            entry = entries[0]
+            assert entry["exit"] == 7, entry
+            assert "free_min_gb" in entry and "cpu_mean" in entry, entry
+        finally:
+            _cleanup(w)
+
+
+def test_nested_run_records_no_load_of_its_own():
+    with tempfile.TemporaryDirectory() as d:
+        w = _waiter(dict(_env(d, 1), **{ts.HELD_ENV: "0"}))
+        try:
+            _, err = w.communicate(timeout=30)
+            assert err == "", err
+            assert not (Path(d) / ts.HISTORY_FILE).exists()
         finally:
             _cleanup(w)
 

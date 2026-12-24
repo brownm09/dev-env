@@ -28,7 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from _test_slot import _warn_once, hold_slot
+from _test_slot import _warn_once, hold_slot, record_exit
 
 USAGE = """usage: test-slot.py [--] COMMAND [ARGS...]
 
@@ -144,10 +144,12 @@ def main(argv=None):
     try:
         with hold_slot(label):
             try:
-                return _run(argv)
+                code = _run(argv)
             except FileNotFoundError:
                 print(f"[test-slot] command not found: {argv[0]}", file=sys.stderr)
-                return 127
+                code = 127
+            record_exit(code)
+            return code
     except KeyboardInterrupt:  # Ctrl-C while queued
         return 130
 

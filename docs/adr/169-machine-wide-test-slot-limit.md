@@ -115,3 +115,49 @@ more sessions started.
   limit on, but the baseline ran under the heaviest load, so the registered win bar could
   not attribute the drop. A clean re-measure needs the adoption issues landed, so other
   sessions' suites also go through the slot.
+
+## Amendment 1 (2026-12-23): record each run's host load; wait on load only once calibrated
+
+**Context.** The slot counts only full suites, and always lets one run. On 2026-12-23 suites
+on a host saturated by other sessions' work failed many tests on their time budgets
+(switchyard#315: 49 failures at CPU 87 to 100% and 0.5 to 4.6 GB free; dev-env#1766 at
+340 MB free). The user first chose to have the slot also hold a suite while the host is
+saturated ([dev-env#1779](https://github.com/brownm09/dev-env/issues/1779)).
+
+**What the calibration found.** The slot's own status lines record free memory while a run
+waits. Across the 2026-12-23 logs in `~/.claude/scratch`, free memory just before a suite
+started did not separate passing runs from failing ones:
+
+| # | Run | Free at start | Result |
+|---|---|---|---|
+| 1 | switchyard, `ws309_full` | 1.0 GB | 0 failed |
+| 2 | dev-env, `sleepy_tests` | 0.9 GB | 0 failed |
+| 3 | dev-env, `stoic-einstein-c83f7c_suite` | 1.3 GB | 0 failed |
+| 4 | switchyard, `ws10-187-suite` | 2.1 GB | 0 failed |
+| 5 | switchyard, `ws309_full_round4` | 1.5 GB | 50 failed |
+| 6 | dev-env, `lucid-cray_suite` | 4.7 GB | 1 failed |
+| 7 | dev-env, `modest-fermat_suite2` | 7.2 GB | 1 failed |
+
+Any threshold that holds rows 5 to 7 also holds rows 1 to 4. The load arrives during a run,
+from other sessions, after the slot has let it start. Under
+[ADR-144](144-gate-calibration-pass-3-dimension.md) an uncalibrated check may report but not
+hold a run.
+
+**Decision.** The user chose to record load now and gate later. While a run holds its slot,
+`_test_slot.LoadSampler` reads CPU (`GetSystemTimes` on Windows, `/proc/stat` elsewhere) and
+free memory every 15 s. When the run ends the slot prints one stderr line (CPU on average and
+over its busiest 15 s, free memory at the lowest and on average), and appends that summary, the
+run's label and its exit code (callers pass it to `record_exit`) as one JSON line to
+`history.jsonl` in the slot directory. No run is held on load. The wait itself is
+[dev-env#1785](https://github.com/brownm09/dev-env/issues/1785), to be calibrated from that
+history.
+
+**Alternatives rejected.** An uncalibrated wait with a guessed threshold (holds many runs that
+would pass, and misses load that arrives mid-run); declaring a saturated host out of scope in
+switchyard alone (no record, and no help for other repos); raising the time budgets (a real
+hang then takes much longer to fail).
+
+**Consequences.** Every finished run prints one more stderr line, so "a free slot starts at
+once and prints nothing" now holds only until the run ends. `history.jsonl` grows by one line
+of about 200 bytes per run and is never trimmed. A nested run under a holder records nothing,
+since its parent's record covers it.
