@@ -1,6 +1,6 @@
-<!-- SOURCE OF TRUTH: C:/Users/brown/Git/dev-env/claude/CLAUDE.md -->
+<!-- SOURCE OF TRUTH: ~/Git/dev-env/claude/CLAUDE.md -->
 <!-- ~/.claude/CLAUDE.md is a symlink to this file. Edit here, not at ~/.claude/. -->
-<!-- To commit: cd C:/Users/brown/Git/dev-env && git add claude/CLAUDE.md && git commit -->
+<!-- To commit: cd ~/Git/dev-env && git add claude/CLAUDE.md && git commit -->
 
 # Claude Code — Global Configuration
 
@@ -9,7 +9,7 @@ Project-specific CLAUDE.md files extend these conventions — they do not repeat
 
 > **ADRs:** The design decisions behind the rules in this file are recorded in [`docs/adr/`](../docs/adr/INDEX.md) in the dev-env repo. Consult the relevant ADR before overriding any rule, hook, skill, or config.
 
-> **Rules here, stories in REFERENCE.** This file holds each rule. The reasoning, incidents and edge cases live in [`docs/REFERENCE.md` → Instruction Detail](../docs/REFERENCE.md#instruction-detail); read a rule's linked detail before overriding it or when an edge case applies. Relative links resolve from `C:/Users/brown/Git/dev-env/claude/`. This file loads in every session, so its size is capped by `test_claude_md_size.py`: write a new rule as a line or two here and put its story in REFERENCE ([ADR-159](../docs/adr/159-instruction-files-hold-rules-not-stories.md)).
+> **Rules here, stories in REFERENCE.** This file holds each rule. The reasoning, incidents and edge cases live in [`docs/REFERENCE.md` → Instruction Detail](../docs/REFERENCE.md#instruction-detail); read a rule's linked detail before overriding it or when an edge case applies. Relative links resolve from `~/Git/dev-env/claude/`. This file loads in every session, so its size is capped by `test_claude_md_size.py`: write a new rule as a line or two here and put its story in REFERENCE ([ADR-159](../docs/adr/159-instruction-files-hold-rules-not-stories.md)).
 
 ---
 
@@ -34,7 +34,8 @@ See [ADR-038](../docs/adr/038-durable-preferences-documented-in-repo.md), [ADR-0
 - **Package manager:** npm (workspaces where applicable)
 - **`jq` is NOT available.** Parse JSON with `node -e` reading a temp file in the scratch directory. [Detail](../docs/REFERENCE.md#detail-platform-and-environment)
 - **Never use `/tmp/`** for temp files.
-- **Scratch directory:** `C:/Users/brown/.claude/scratch/`: all temp files (`gh` output, JSON intermediaries) go here, never in a project repo. Cleanup is optional. If you clean up, run it as its own standalone `rm -f` Bash call naming a literal path or a non-recursive glob, never chained onto another command: only that form is auto-approved ([ADR-147](../docs/adr/147-scratch-only-rm-auto-allow-hook.md)), and shell state doesn't persist between calls. A file you'll delete later needs a fixed name, not `$$`. Every session shares the directory, so start each filename you choose with this session's worktree name, or a short task tag outside a worktree (`<worktree>_pr_body.md`); a `$$` name is already unique. A Write that refuses, or reports "updated" for, a file you never made means another session owns that path: pick a new name. [Detail](../docs/REFERENCE.md#detail-platform-and-environment)
+- **Paths:** `~` is home (`$HOME` inside quotes); the journal path is `$DEV_ENV_JOURNAL_PATH` when set.
+- **Scratch directory:** `~/.claude/scratch/`: all temp files (`gh` output, JSON intermediaries) go here, never in a project repo. Cleanup is optional. If you clean up, run it as its own standalone `rm -f` Bash call naming a literal path or a non-recursive glob, never chained onto another command: only that form is auto-approved ([ADR-147](../docs/adr/147-scratch-only-rm-auto-allow-hook.md)), and shell state doesn't persist between calls. A file you'll delete later needs a fixed name, not `$$`. Every session shares the directory, so start each filename you choose with this session's worktree name, or a short task tag outside a worktree (`<worktree>_pr_body.md`); a `$$` name is already unique. A Write that refuses, or reports "updated" for, a file you never made means another session owns that path: pick a new name. [Detail](../docs/REFERENCE.md#detail-platform-and-environment)
 - **`gh` CLI** is available and authenticated. The `project` scope must be added separately when needed: `gh auth refresh -s project`.
 - **Prefer Git Bash** over PowerShell for scripting.
 - **Run an elevated command yourself with `sudo <command>`; don't ask the user to open an elevated terminal or run it for you.** Windows `sudo` is in Inline mode here, so output and exit code return. If `sudo config` says it's disabled, ask the user to re-enable it (Settings → For developers, Inline); meanwhile run a one-shot script logging to a file via `Start-Process powershell -Verb RunAs -Wait`. Ask the user only if both fail, and say what failed. This changes how a session runs a command, not what it may run: confirm-first rules for risky or hard-to-reverse actions still apply. Scripts are unchanged: they still fail fast and never relaunch (see *No spawning new terminal windows*).
@@ -108,7 +109,7 @@ Before writing a `gh` or other CLI automation script — or acting on what one r
 
 1. Run `<command> --help` first to confirm flag names and syntax
 2. Confirm which JSON tools are available (`jq` is NOT available — use `node -e`)
-3. Write temp files to `C:/Users/brown/.claude/scratch/`, not `/tmp/` or a project repo directory
+3. Write temp files to `~/.claude/scratch/`, not `/tmp/` or a project repo directory
 4. Check whether any additional `gh` auth scopes are needed
 5. **An absence claim needs an absolute path, the right ref, and, after a write, a fresh read.** Before concluding a file, pattern, or config is *not present*, re-run the check rooted at the repo root (an absolute path, or `git -C <root>`) with stderr showing. Each of these turns a partial view into something that looks like a genuine miss ([Detail](../docs/REFERENCE.md#detail-cli-scripting-checklist)):
    - **cwd scoping.** `git ls-files`, `git ls-tree`, `git grep`, `find`, and `ls` report only what is under the cwd, and a `cd` from an earlier call can persist. Scope every command explicitly.
@@ -163,7 +164,7 @@ Projects that run process experiments **should** add an `## Experiments` section
 - **Branch naming:** `feat/`, `fix/`, `config/`, `chore/`, `draft/` — match the repo's convention.
 - **Branch creation in squash-merge repos:** use `new-branch <name>` (sources `~/.claude/scripts/new-branch.sh`) or `git checkout -b <name> origin/main`. Never cut from a squash-merged branch (its commits are gone from main; rebase fails). Verify `git merge-base HEAD origin/main` equals `git rev-parse origin/main`.
 - **Verify branch before editing and before every commit** with `git branch --show-current`; worktrees and `git checkout` shift context silently. If wrong: switch if no edits are on disk; else `git stash`, switch, `git stash pop`. Pass `--head <branch>` to `gh pr create` rather than relying on the current checkout. Hooks flag drift without blocking. [Detail](../docs/REFERENCE.md#detail-branch-checks)
-- **Worktree Bash commands must not `cd` to the main repo.** In a worktree session, don't prefix git/npm commands with `cd C:/Users/brown/Git/<repo>`: edits land in the worktree while commits and `git status` act on main. Use the default cwd, and `git -C <path>` for another repo. Tell: `git status` clean but Read shows uncommitted edits ([ADR-066](../docs/adr/066-worktree-session-safety-rules.md)).
+- **Worktree Bash commands must not `cd` to the main repo.** In a worktree session, don't prefix git/npm commands with `cd ~/Git/<repo>`: edits land in the worktree while commits and `git status` act on main. Use the default cwd, and `git -C <path>` for another repo. Tell: `git status` clean but Read shows uncommitted edits ([ADR-066](../docs/adr/066-worktree-session-safety-rules.md)).
 - **A bare local `main` ref can be silently stale: read `origin/main`, not `main`, from a worktree or compose flow.** `git fetch` doesn't move local `main`. Use `git show origin/main:<path>`, or fast-forward first with `git fetch origin main:main` when `main` isn't checked out anywhere. `session-start-sync.py` does this once at session start, so it can go stale again mid-session. [Detail](../docs/REFERENCE.md#detail-branch-checks)
 - **In a worktree session `CLAUDE.md` is read from the worktree, but project skills may load from the main checkout.** A stale canonical can then supply the skill the session runs, and the run still completes and records the stale version. Check: compare the loaded skill's version or file list with the worktree's copy. [Detail](../docs/REFERENCE.md#detail-worktree-skill-resolution)
 - **`EnterWorktree` targets the session's primary repo only; it cannot be pointed at a different repo.** For repo B from a repo A session, use `git worktree add <path> -b <branch> origin/<default-branch>` against repo B, and reach it with explicit paths or `git -C <path>`, never `cd` ([dev-env#610](https://github.com/brownm09/dev-env/issues/610)).
@@ -518,7 +519,7 @@ Applies to every table shown to the user: chat replies, PR and issue bodies, rev
 After each session (or at natural breakpoints for long sessions), create or update a session
 transcript in `brownm09/engineering-journal`.
 
-**Repo path:** `C:/Users/brown/Git/engineering-journal`
+**Repo path:** `~/Git/engineering-journal`
 
 Each project's CLAUDE.md defines its **project journal path** (e.g., `sessions/lifting-logbook/`).
 Use that path wherever `sessions/<project>/` appears below.
@@ -533,7 +534,7 @@ Use that path wherever `sessions/<project>/` appears below.
   Then stop — do not compose.
 
 - **Flag incomplete journals; never compose proactively.** Incomplete: a past day's `draft/*`
-  branch on the remote (`git -C C:/Users/brown/Git/engineering-journal ls-remote --heads origin "draft/*"`)
+  branch on the remote (`git -C ~/Git/engineering-journal ls-remote --heads origin "draft/*"`)
   or an open engineering-journal PR (`gh pr list --repo brownm09/engineering-journal`). On learning
   of one, tell the user once at the next pause, naming each; suggest `/journal-compose <date>`,
   then carry on: never compose, merge or ask. [Detail](../docs/REFERENCE.md#detail-journal-composition)
@@ -556,7 +557,7 @@ Use that path wherever `sessions/<project>/` appears below.
 
 **An explicit pathspec can also drop half of a rename; check `git status --short` after committing.** Include the **old** path in the `git commit -- <paths>` list for a rename (after `git mv`, `git add` on it fails, so `add` and `commit` take different lists). After **any** explicit-pathspec commit, `git status --short` should print nothing. [Detail](../docs/REFERENCE.md#detail-journal-shards)
 
-**An orphaned open-PR or tile shard *deletion* is yours to commit,** the one exception to "commit only your own files." `reconcile-open-prs.py` and `reconcile-pending-tiles.py` unlink shards at session start but never commit. When a hook reports an open-PR shard whose PR it **confirmed MERGED**, run `py -3 ~/.claude/scripts/post-merge-bookkeeping.py` first, then the commit command it prints, which books the merge and carries the deletion. Commit a lone deletion at once, stub or no stub, only when there's nothing to book (a PR closed unmerged, or a tile shard), naming each path, never the bare directory: `git -C C:/Users/brown/Git/engineering-journal commit -m "journal: close open-pr shard #<N> (closed)" -- sessions/<project>/open-prs/<N>.json`. (Tile form: `sessions/<project>/tiles/<issue-number>.json`, message `journal: close tile shard #<issue-number> (issue closed)`.) A path *added or modified* is a concurrent session's shard: leave it alone. A deletion whose state couldn't be confirmed isn't committed blind, and one that came back **open** is restored with `git checkout HEAD -- <path>`. [Detail](../docs/REFERENCE.md#detail-journal-orphaned-shards)
+**An orphaned open-PR or tile shard *deletion* is yours to commit,** the one exception to "commit only your own files." `reconcile-open-prs.py` and `reconcile-pending-tiles.py` unlink shards at session start but never commit. When a hook reports an open-PR shard whose PR it **confirmed MERGED**, run `py -3 ~/.claude/scripts/post-merge-bookkeeping.py` first, then the commit command it prints, which books the merge and carries the deletion. Commit a lone deletion at once, stub or no stub, only when there's nothing to book (a PR closed unmerged, or a tile shard), naming each path, never the bare directory: `git -C ~/Git/engineering-journal commit -m "journal: close open-pr shard #<N> (closed)" -- sessions/<project>/open-prs/<N>.json`. (Tile form: `sessions/<project>/tiles/<issue-number>.json`, message `journal: close tile shard #<issue-number> (issue closed)`.) A path *added or modified* is a concurrent session's shard: leave it alone. A deletion whose state couldn't be confirmed isn't committed blind, and one that came back **open** is restored with `git checkout HEAD -- <path>`. [Detail](../docs/REFERENCE.md#detail-journal-orphaned-shards)
 
 **Branch:** `draft/YYYY-MM-DD` — created at the first session of the day, merged to main at day end.
 
@@ -568,7 +569,7 @@ Use that path wherever `sessions/<project>/` appears below.
 
 **Stale edit in the canonical: apply the clean fix, and don't hold your stub back to ask.** An uncommitted journal edit you didn't make, at least 24 hours old: commit it with an explicit pathspec to its filename date's branch and push, then move to today's branch and commit your stub. If that day is already composed, commit it renamed to today. If no clean fix exists, leave it and tell the user. Never use git plumbing. Your own leftover edit blocks your Stop; hooks commit it once you're idle. [Detail](../docs/REFERENCE.md#detail-journal-stale-edit)
 
-**Never create a dedicated worktree to write a stub; always operate directly on the canonical via `-C`.** `draft/YYYY-MM-DD` can be checked out in only one place, so a session whose primary repo is another project still runs every step as `git -C C:/Users/brown/Git/engineering-journal <command>`, never `EnterWorktree` or `git worktree add`. `pre-tool-use-journal-draft-worktree-guard.py` blocks this. [Detail](../docs/REFERENCE.md#detail-journal-canonical)
+**Never create a dedicated worktree to write a stub; always operate directly on the canonical via `-C`.** `draft/YYYY-MM-DD` can be checked out in only one place, so a session whose primary repo is another project still runs every step as `git -C ~/Git/engineering-journal <command>`, never `EnterWorktree` or `git worktree add`. `pre-tool-use-journal-draft-worktree-guard.py` blocks this. [Detail](../docs/REFERENCE.md#detail-journal-canonical)
 
 **Stub filename:** `sessions/<project>/YYYY-MM-DD_HHMMSS.stub.md`
 where `YYYY-MM-DD` is the **local calendar date** and `HHMMSS` is the **local start time**
@@ -577,7 +578,7 @@ operational artifacts (compose lock files, log file timestamps). [Detail](../doc
 
 **Sync the canonical with `fetch` + `merge --ff-only origin/<branch>`, never `git pull`.** Concurrent sessions share `.git/FETCH_HEAD`, so `git pull` can merge the wrong branch. If the fast-forward fails on divergence, run the same `merge` without `--ff-only`. [Detail](../docs/REFERENCE.md#detail-journal-canonical)
 
-**Writing a stub.** Every command is `git -C C:/Users/brown/Git/engineering-journal ...`. [Detail](../docs/REFERENCE.md#detail-journal-steps)
+**Writing a stub.** Every command is `git -C ~/Git/engineering-journal ...`. [Detail](../docs/REFERENCE.md#detail-journal-steps)
 1. **Get on today's branch.** If `draft/YYYY-MM-DD` exists on origin: `fetch origin draft/YYYY-MM-DD`, `checkout` it, `merge --ff-only origin/draft/YYYY-MM-DD`. Otherwise: `fetch origin main`, `checkout main`, `merge --ff-only origin/main`, `checkout -b draft/YYYY-MM-DD`, and check `merge-base HEAD origin/main` equals `rev-parse origin/main` (if not, `branch -D` it and redo).
 2. Read the open-PR records (`sessions/<project>/open-prs/*.json`, plus any legacy `open-prs.jsonl`), and for a later session only the `<!-- next-session-context -->` paragraph of the day's latest stub.
 3. With the Write tool, create the stub (ending with a `<!-- tokens: input=N output=N cost≈$N -->` comment) and this session's manifest shard ([Engineering Journal Internals](../docs/REFERENCE.md#engineering-journal-internals)).

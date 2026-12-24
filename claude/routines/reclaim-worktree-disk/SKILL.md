@@ -1,18 +1,18 @@
 ---
 name: reclaim-worktree-disk
-description: Strip regenerable node_modules/.turbo from idle Claude worktrees across all repos under C:/Users/brown/Git, reclaiming disk between daily prune runs.
+description: Strip regenerable node_modules/.turbo from idle Claude worktrees across all repos under ~/Git, reclaiming disk between daily prune runs.
 schedule: "0 */6 * * *"
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-reclaim-worktree-disk-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-reclaim-worktree-disk-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine reclaim-worktree-disk --file C:/Users/brown/.claude/scratch/routine-finding-reclaim-worktree-disk-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine reclaim-worktree-disk --file ~/.claude/scratch/routine-finding-reclaim-worktree-disk-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output. `sync-routine-worktree` does this itself on its abort paths.
 
-Reclaim regenerable disk artifacts from idle Claude session worktrees across all git repos under `C:/Users/brown/Git`. Run fully autonomously — do not ask the user anything.
+Reclaim regenerable disk artifacts from idle Claude session worktrees across all git repos under `~/Git`. Run fully autonomously — do not ask the user anything.
 
 > **Autonomous-run guard (do not strip when regenerating the live copy).** This is an unattended
 > scheduled run with no human present. Do **not** open with a greeting, a question, or any "how can I
@@ -26,7 +26,7 @@ Reclaim regenerable disk artifacts from idle Claude session worktrees across all
 > pin is **inert** — the scheduler ignores it — making this imperative the sole effective, model-agnostic
 > mitigation). See the **Restorable live-copy imperative** at the bottom of this file.
 
-**Objective:** For every git repo directly under `C:/Users/brown/Git`, strip `node_modules` and `.turbo` from Claude-managed worktrees (those under `.claude/worktrees/`) that are **idle** — clean working tree **and** (branch merged into `origin/main` **or** zero commits ahead of `origin/main`). These artifacts are regenerable: `worktree-npm-install.py` (ADR-016) reinstalls `node_modules` on the next prompt in any Claude-managed worktree, so reclamation is self-healing. This reclaims the bulk of duplicated dependencies without removing the worktree, preventing C: saturation between the daily `prune-stale-worktrees` runs (dev-env#306). Report reclaimed totals per repo and a combined total.
+**Objective:** For every git repo directly under `~/Git`, strip `node_modules` and `.turbo` from Claude-managed worktrees (those under `.claude/worktrees/`) that are **idle** — clean working tree **and** (branch merged into `origin/main` **or** zero commits ahead of `origin/main`). These artifacts are regenerable: `worktree-npm-install.py` (ADR-016) reinstalls `node_modules` on the next prompt in any Claude-managed worktree, so reclamation is self-healing. This reclaims the bulk of duplicated dependencies without removing the worktree, preventing C: saturation between the daily `prune-stale-worktrees` runs (dev-env#306). Report reclaimed totals per repo and a combined total.
 
 **Steps:**
 0. Determine the current worktree's git root, then sync it to `origin/main`:
@@ -38,7 +38,7 @@ Reclaim regenerable disk artifacts from idle Claude session worktrees across all
 1. Run the reclaim script in scan-dir mode:
    ```bash
    python "$WORKTREE_ROOT/claude/scripts/reclaim-worktree-disk.py" \
-     --scan-dir C:/Users/brown/Git
+     --scan-dir ~/Git
    ```
 2. Report the per-repo output: how much was reclaimed in each repo, and the reason for each skipped worktree.
 3. If the combined total reclaimed is meaningful (≥ 1 GB), send a push notification summarizing the amount reclaimed so the user has visibility into disk hygiene.
@@ -48,7 +48,7 @@ Reclaim regenerable disk artifacts from idle Claude session worktrees across all
 - Only worktrees under `.claude/worktrees/` are considered (they auto-reinstall via ADR-016). The primary repo and manual sibling worktrees are left untouched.
 - Dirty worktrees, the primary worktree, the current/protected worktree, worktrees with an active Claude session (transcript activity within 6h — shorter than prune's 24h since stripping is self-healing; ADR-051), and worktrees with unpushed commits ahead of `origin/main` (and not merged) are never touched.
 - Repos with no GitHub remote are silently skipped.
-- Temp files (if needed) go to `C:/Users/brown/.claude/scratch/`.
+- Temp files (if needed) go to `~/.claude/scratch/`.
 
 ---
 

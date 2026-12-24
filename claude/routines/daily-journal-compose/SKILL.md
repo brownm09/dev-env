@@ -33,7 +33,7 @@ out across projects internally), then report the resulting PR URL(s).
 **Steps:**
 0. **Fetch the engineering-journal repo** (read-only) before reading any stubs:
    ```bash
-   git -C C:/Users/brown/Git/engineering-journal fetch origin
+   git -C ~/Git/engineering-journal fetch origin
    ```
    No canonical-checkout sync is needed here — `/journal-compose` isolates itself into its own
    detached worktree ([ADR-082](https://github.com/brownm09/dev-env/blob/main/docs/adr/082-journal-compose-worktree-isolation.md))
@@ -44,7 +44,7 @@ out across projects internally), then report the resulting PR URL(s).
 
 1. List the dates to compose, oldest first:
    ```bash
-   DATES=$(py -3 C:/Users/brown/.claude/scripts/uncomposed-journal-dates.py) || exit 1
+   DATES=$(py -3 ~/.claude/scripts/uncomposed-journal-dates.py) || exit 1
    ```
    The script prints each **local** calendar date `D` from 14 days ago up to yesterday whose
    `origin/draft/<D>` still holds a date-matching stub (`sessions/<project>/<D>_HHMMSS.stub.md`).
@@ -82,10 +82,10 @@ out across projects internally), then report the resulting PR URL(s).
    that line is the only place the meta outcome is visible.
 
 **Constraints:**
-- Engineering journal repo: `C:/Users/brown/Git/engineering-journal`
+- Engineering journal repo: `~/Git/engineering-journal`
 - Sessions root: `sessions/` — subdirectories are project names (e.g., `job-search`, `lifting-logbook`, `meta`)
 - Never commit directly to `main`
-- Use Git Bash syntax. Temp files go to `C:/Users/brown/.claude/scratch/`
+- Use Git Bash syntax. Temp files go to `~/.claude/scratch/`
 - Never prompt the user. If stubs span multiple projects, the single `/journal-compose` call's
   own multi-project mode handles them in parallel — do not ask, and do not invoke the skill more
   than once per date.

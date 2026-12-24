@@ -7,10 +7,10 @@ schedule: "15 4 * * *"
 # machine-local, so each machine sweeps only its own managers.
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification and every failed message to a manager in this run. Right after it, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-workstreams-archive-sweep-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the text you meant to deliver after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification and every failed message to a manager in this run. Right after it, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-workstreams-archive-sweep-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the text you meant to deliver after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine workstreams-archive-sweep --file C:/Users/brown/.claude/scratch/routine-finding-workstreams-archive-sweep-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine workstreams-archive-sweep --file ~/.claude/scratch/routine-finding-workstreams-archive-sweep-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, put its error and the text in the run's final output.
@@ -34,8 +34,8 @@ has traced it to a message the owner typed.
 days. It never starts, stops, detaches, unpins or deletes a session, never edits a workstream or
 briefs file (the manager is their only writer), and never deletes any other file or folder.
 
-The scripts are at `C:/Users/brown/.claude/scripts/`; scratch files go in
-`C:/Users/brown/.claude/scratch/`, named `archive-sweep-<YYYY-MM-DD>-...`.
+The scripts are at `~/.claude/scripts/`; scratch files go in
+`~/.claude/scratch/`, named `archive-sweep-<YYYY-MM-DD>-...`.
 
 ## Step 1 — Read the session list once
 
@@ -44,22 +44,22 @@ The scripts are at `C:/Users/brown/.claude/scripts/`; scratch files go in
    `select:` call). The result is too big to return inline: the tool saves it to a file and prints
    its path. Copy that file to `archive-sweep-<date>-list.json` in scratch. If it
    holds exactly 500 sessions, run it again with a higher `limit`.
-2. `git -C C:/Users/brown/Git/engineering-journal fetch --tags origin`, so composed stubs are
-   reachable, and `git -C C:/Users/brown/Git/dev-env fetch origin main`. Read `/housekeeping`'s
+2. `git -C ~/Git/engineering-journal fetch --tags origin`, so composed stubs are
+   reachable, and `git -C ~/Git/dev-env fetch origin main`. Read `/housekeeping`'s
    Step 1 and `docs/REFERENCE.md#detail-session-archive` from `origin/main` (`git -C
-   C:/Users/brown/Git/dev-env show origin/main:<path>`), the same commit as this routine's text.
+   ~/Git/dev-env show origin/main:<path>`), the same commit as this routine's text.
    The script runs from the canonical checkout: when its `HEAD` differs from `origin/main`, say
    so, with both commits, in each manager message.
 
 ## Step 2 — For each workstream file
 
-The workstream files are the `C:/Users/brown/.claude/workstreams/*.md` files whose header has a
+The workstream files are the `~/.claude/workstreams/*.md` files whose header has a
 `Manager:` line; skip every other file there (briefs files, notes). For each one, read its header
 and its `Standing requests` list:
 
 - **Manager:** the `Manager:` id. **Previous managers:** every id on the `Previous manager:`
   line (comma-separated, newest last), each noted as `(archived)` or not, if not `none`.
-  **Verify each one** with one `py -3 C:/Users/brown/.claude/scripts/housekeeping.py audit-history
+  **Verify each one** with one `py -3 ~/.claude/scripts/housekeeping.py audit-history
   --session <id> [--session <id> ...]` call for them all: an id counts only when its
   `handed-off` entry lists, under `successors`, the next manager on the line (the one after it,
   or the Manager for the newest). Leave any other id out of every step below and name it in the
@@ -80,7 +80,7 @@ and its `Standing requests` list:
 ## Step 3 — Check the descendants
 
 1. Run each of these with a Bash `timeout` of 300000 (the script fetches every clone first):
-   `py -3 C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <copy>
+   `py -3 ~/.claude/scripts/housekeeping.py sessions --list-file <copy>
    --descendants-of <Manager>`. For each previous manager not marked `(archived)`, run it again
    with `--session <it> --descendants-of <it> --exclude-subtree <Manager>`, adding an
    `--exclude-subtree` for each other manager on the line: that checks the previous manager and
@@ -88,7 +88,7 @@ and its `Standing requests` list:
    missing from the list, an unreadable file) goes in the manager message; archive nothing for
    that manager.
 2. For each `check-transcript` session, settle every `null` criterion from its events exactly as
-   `/housekeeping` Step 1.3 says (`C:/Users/brown/Git/dev-env/claude/skills/housekeeping/SKILL.md`).
+   `/housekeeping` Step 1.3 says (`~/Git/dev-env/claude/skills/housekeeping/SKILL.md`).
    Record for each criterion its evidence: a PR URL and state, a stub path, a Deploy run URL, or
    the closing summary's event uuid. **Anything not settled is `met: null` with "could not
    confirm"**, never a guess.
@@ -111,7 +111,7 @@ and its `Standing requests` list:
 ## Step 4 — Ask for missing stubs
 
 Read the history of every **stub only** session in one call, `py -3
-C:/Users/brown/.claude/scripts/housekeeping.py audit-history --session <id> [--session <id> ...]`
+~/.claude/scripts/housekeeping.py audit-history --session <id> [--session <id> ...]`
 (one JSON line per session). For each, if its `stub-requested` count is under 3 and the last one is more
 than 3 days ago (or there is none), `send_message`: "The nightly archive sweep found your stub not
 updated after your last merge (<PR URL>). Update your journal stub to record the merge, as the
@@ -123,7 +123,7 @@ archived on a later run, once the check confirms its stub.
 
 ## Step 5 — Log, archive, log
 
-Every decision goes into the archive audit log, `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`,
+Every decision goes into the archive audit log, `~/.claude/workstreams/archive-audit.jsonl`,
 through the script, **before** any archive call, so a run that stops partway still names what it
 meant to archive. The record format is defined once, in `/housekeeping` Step 1.7; this run uses
 `run` `nightly-<date>-<slug>`, `source` `nightly`, `actor` its own session id (`get_session self`)
@@ -145,13 +145,13 @@ and `agreement` the traced line (or empty).
 
 ## Step 6 — Report to the manager
 
-1. Write `C:/Users/brown/.claude/workstreams/<slug>.sweeps/<YYYY-MM-DD>.md` (create the folder):
+1. Write `~/.claude/workstreams/<slug>.sweeps/<YYYY-MM-DD>.md` (create the folder):
    a heading with the date and the agreement quoted (or "no standing archive request", with why),
    then one numbered table `# | Session | Action | Unmet or unconfirmed criteria | Evidence`,
    archived rows first, linking each session as `[title](#<sessionId>)`, then "Stubs requested:
    …". Delete this folder's own report files dated more than 90 days ago.
 2. `send_message` to the Manager: "Nightly archive sweep <date>: archived <n>, kept <m>, stubs
-   requested <k>. Report: <path>. Audit log: C:/Users/brown/.claude/workstreams/archive-audit.jsonl.
+   requested <k>. Report: <path>. Audit log: ~/.claude/workstreams/archive-audit.jsonl.
    Add a Log line and show 'Archived overnight' and 'Kept' in your next status report." When a
    standing archive request couldn't be traced, add: "The archive request in the file can't be
    traced to a message the owner typed; ask the owner to repeat it in your session and record it

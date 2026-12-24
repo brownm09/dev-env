@@ -23,7 +23,7 @@ The active project's memory lives at
 List the directory and read `MEMORY.md`:
 
 ```bash
-ls -1 "C:/Users/brown/.claude/projects/<project-dir>/memory/"
+ls -1 "$HOME/.claude/projects/<project-dir>/memory/"
 ```
 
 (`<project-dir>` is the slugified project path Claude Code already uses for this
@@ -44,8 +44,8 @@ memory *claims*.
 For the dev-env repo specifically:
 
 ```bash
-git -C C:/Users/brown/Git/dev-env fetch origin --quiet
-git -C C:/Users/brown/Git/dev-env log --oneline -1 origin/main
+git -C ~/Git/dev-env fetch origin --quiet
+git -C ~/Git/dev-env log --oneline -1 origin/main
 ```
 
 When a memory claims an instruction home (a `CLAUDE.md` section, an `ADR-NNN`,

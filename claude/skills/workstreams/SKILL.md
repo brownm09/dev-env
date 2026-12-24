@@ -34,12 +34,12 @@ The session tools (`start_session`, `list_sessions`,
 and for Step 7 `set_pinned`, `set_session_title`, `stop_session`, `list_scheduled_tasks`,
 `update_scheduled_task`; for a user's step
 `run_in_terminal`, `read_terminal`) are usually deferred: load them once with `ToolSearch` (`select:` and the names, in
-one call). The examples use `C:/Users/brown/.claude/workstreams/`; on another machine, use that
+one call). The examples use `~/.claude/workstreams/`; on another machine, use that
 machine's `~/.claude/workstreams/`.
 
 ## Step 1 — The workstream file
 
-**Location:** `~/.claude/workstreams/<slug>.md` (Windows: `C:/Users/brown/.claude/workstreams/<slug>.md`),
+**Location:** `~/.claude/workstreams/<slug>.md`,
 one file per manager, `<slug>` a short name such as `lifting-logbook`. It is machine-local: a
 manager runs on one machine, and the file is never committed (it holds session ids). Create the
 directory if it is missing. Put the path in every child's brief, so a fresh session, or this one
@@ -53,7 +53,7 @@ finished one keeps its number with state `done`.
 ```markdown
 # Workstreams: lifting-logbook
 
-Manager: local_00000000-0000-0000-0000-000000000001 · Previous manager: none · Folder: C:/Users/brown/Git/lifting-logbook · Updated: 2026-12-12 15:40
+Manager: local_00000000-0000-0000-0000-000000000001 · Previous manager: none · Folder: ~/Git/lifting-logbook · Updated: 2026-12-12 15:40
 Config: dev-env 598e694 · checked 2026-12-23
 Repos: lifting-logbook = merickvaughn/lifting-logbook
 Standing requests (the user's words, dated):
@@ -105,7 +105,7 @@ a compaction nothing else will: the full `start_session` prompt, Step 5's lines 
 queued start runs without another read. **Repos** maps each short repo name to its `owner/name`,
 for `gh` calls. **Config** is the short sha of the dev-env commit this manager loaded its skill
 and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
-(`git -C C:/Users/brown/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
+(`git -C ~/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
 `· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
 at its next write, and the check skips that time. **Draining**, a header line present only while
 the manager drains (Step 6, *Drain*), sits under `Config`: `Draining: <date> (owner message <event
@@ -120,7 +120,7 @@ being that message's id in `list_events` on this session. A line without one (an
 rewritten when the owner next repeats the request; until then the sweep can't trace it. Any condition the request adds also applies. Without one, or when
 the routine can't find that message, the sweep only checks, asks for missing stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
 busy or current manager session, and logs every decision to
-`C:/Users/brown/.claude/workstreams/archive-audit.jsonl`
+`~/.claude/workstreams/archive-audit.jsonl`
 ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). Its report is
 `~/.claude/workstreams/<slug>.sweeps/<date>.md`, plus a message to the manager. The Log is newest first, one line per change; trim lines older than
 a week. Bump `Updated` with the local time (`date +"%Y-%m-%d %H:%M"`) on every write.
@@ -148,8 +148,8 @@ Answer whether it is in a stream from the files alone, with no transcript search
 the repo-qualified form when the user names the repo, the bare form otherwise:
 
 ```bash
-grep -n -E "lifting-logbook#1866([^0-9]|$)" C:/Users/brown/.claude/workstreams/*.md
-grep -n -E "#1866([^0-9]|$)" C:/Users/brown/.claude/workstreams/*.md
+grep -n -E "lifting-logbook#1866([^0-9]|$)" ~/.claude/workstreams/*.md
+grep -n -E "#1866([^0-9]|$)" ~/.claude/workstreams/*.md
 ```
 
 Worked example against the file in Step 1:
@@ -318,7 +318,7 @@ Every child's brief carries, besides its task:
   user whether to continue in a fresh session. If you must stop before your task is done (context
   full, a broken environment, a restart), write a hand-over note in the group's shared notes
   folder (the one the app names in your first message; else
-  `C:/Users/brown/.claude/workstreams/handovers/`) and
+  `~/.claude/workstreams/handovers/`) and
   message the coordinator with its path and what is left; the coordinator starts the continuation.
   Report follow-ups to the coordinator the same way. Your coordinator may hand over: a message
   from it, or from the session the workstream file's `Manager:` line names, naming a successor
@@ -446,7 +446,7 @@ finish its current item, wait until no `/workstreams` change is in flight, then 
    touches `claude/skills/workstreams/`:
    `gh pr list --repo brownm09/dev-env --state open --limit 100 --json number,title,updatedAt,files`,
    keeping the PRs with a file path under that folder; or while a row of a dev-env workstream file
-   (`grep -l "brownm09/dev-env" C:/Users/brown/.claude/workstreams/*.md`, other than this one) is
+   (`grep -l "brownm09/dev-env" ~/.claude/workstreams/*.md`, other than this one) is
    `running`, `waiting on you` or `waiting on CI` on an issue with `/workstreams` in its title
    (`gh issue list --repo brownm09/dev-env --state open --search "workstreams in:title" --json
    number,title`). For each such PR that no session is at work on (no `working` session in
@@ -456,9 +456,9 @@ finish its current item, wait until no `/workstreams` change is in flight, then 
    fails, don't hand over: say so and check again next time.
 5. **Hand over** once every child told in sub-step 3 has reported its merge or its hand-over
    note, and sub-step 4 finds nothing in flight. First confirm the canonical checkout has the
-   final skill: `GIT_TERMINAL_PROMPT=0 timeout 60 git -C C:/Users/brown/Git/dev-env -c
+   final skill: `GIT_TERMINAL_PROMPT=0 timeout 60 git -C ~/Git/dev-env -c
    credential.interactive=never fetch -q origin main`, then
-   `git -C C:/Users/brown/Git/dev-env rev-parse HEAD origin/main` print the same sha
+   `git -C ~/Git/dev-env rev-parse HEAD origin/main` print the same sha
    (`dev-env-sync.py` fast-forwards it at the owner's next prompt; until then, wait for that
    prompt). Then remove the `Draining:` line, log "drain done; handing over", and run Step 7 with
    the drain request as its trigger and its agreement: no further question. The drain ends with
@@ -499,7 +499,7 @@ started and archived, acting on nothing.
    transcript, and its audit record format in Step 1.7), with `list_sessions {"limit":
    500}` (the full list: a previous manager's sessions aren't in this session's linked list),
    saved to a scratch file, as the list for `py -3
-   C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <file>
+   ~/.claude/scripts/housekeeping.py sessions --list-file <file>
    --descendants-of <this session's id>`, which checks only this session's descendants. For each
    previous manager on the file's line that is neither this session nor marked `(archived)` (the
    successor's case, Step 7's successor step 4), run it again with `--session <it>
@@ -514,7 +514,7 @@ started and archived, acting on nothing.
    ask once, one multi-select `AskUserQuestion` listing the eligible sessions, not one question each.
    Log before and after archiving exactly as `/housekeeping` Step 1.7 does, with `source` `sweep`
    (or `handover` in Step 7), so every archive is in the audit log
-   `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`.
+   `~/.claude/workstreams/archive-audit.jsonl`.
 6. **Report** in the Step 4 shape, followed by "Started: …" and "Archived: …" lines.
 
 ## Step 7 — Handing the manager role to a successor
@@ -531,12 +531,12 @@ nested under the successor.**
 - a drain is done (Step 6, *Drain*, sub-step 5): its request is the user's agreement;
 - **the config check finds a relevant change.** At the first status refresh (Step 4) or sweep of
   each day (when today is later than the `Config` line's `checked` date), run
-  `GIT_TERMINAL_PROMPT=0 timeout 60 git -C C:/Users/brown/Git/dev-env -c credential.interactive=never fetch -q origin main`,
+  `GIT_TERMINAL_PROMPT=0 timeout 60 git -C ~/Git/dev-env -c credential.interactive=never fetch -q origin main`,
   then
-  `git -C C:/Users/brown/Git/dev-env log --oneline <Config sha>..origin/main -- claude/skills/workstreams claude/skills/housekeeping claude/scripts/housekeeping.py claude/CLAUDE.md docs/adr/179-workstream-manager-skill.md`,
+  `git -C ~/Git/dev-env log --oneline <Config sha>..origin/main -- claude/skills/workstreams claude/skills/housekeeping claude/scripts/housekeeping.py claude/CLAUDE.md docs/adr/179-workstream-manager-skill.md`,
   and write today's date as `checked`. A commit to the skill, the housekeeping files or ADR-179
   is a trigger. A commit that touches only `claude/CLAUDE.md` is one only when its diff
-  (`git -C C:/Users/brown/Git/dev-env show <sha> -- claude/CLAUDE.md`) changes the rules on
+  (`git -C ~/Git/dev-env show <sha> -- claude/CLAUDE.md`) changes the rules on
   coordinating sessions, tiles and hand-overs, archiving, or the journal; note any other in the
   Log and don't hand over for it. On a trigger, put "Hand-over due: <commit lines>" at the top
   of the status report and hand over once the user agrees, so the successor's start runs in a
@@ -554,7 +554,7 @@ nested under the successor.**
    message.
 2. **Write the hand-over note** in the group's shared notes folder (the one the app named in this
    session's first message, if any; else
-   `C:/Users/brown/.claude/workstreams/handovers/`, never the workstreams folder itself, which the
+   `~/.claude/workstreams/handovers/`, never the workstreams folder itself, which the
    nightly sweep reads) as `<slug>-manager-handover-<YYYY-MM-DD-HHMM>.md`, holding
    what the file has no column for. That covers each scheduled task working for this manager
    (`list_scheduled_tasks`: its name and what it does), each background deploy or CI watch still
@@ -567,7 +567,7 @@ nested under the successor.**
    then retitle this session `<Slug> workstream coordinator (handing over)` (`set_session_title`).
    Its brief, in full: "You are the `<slug>` workstream manager, taking over from
    `<this session's id>`. Load the `/workstreams` skill for the file
-   `C:/Users/brown/.claude/workstreams/<slug>.md` (open it with the Read tool; don't invoke it,
+   `~/.claude/workstreams/<slug>.md` (open it with the Read tool; don't invoke it,
    which would run a status report) and
    follow its Step 7 successor steps, not a status report. Read the file, the brief files its
    rows name and the hand-over note `<path>` first, then wait, writing no file and starting
@@ -710,7 +710,7 @@ the owner's turn, a child's report or a status refresh.
    it there first.
 3. **A child's hand-over note hasn't arrived by the owner's message.** The successor starts the
    continuation anyway, with the brief "Continue `<stream>` (row <n> of
-   `C:/Users/brown/.claude/workstreams/<slug>.md`) from `<child id>`, whose hand-over note hasn't
+   `~/.claude/workstreams/<slug>.md`) from `<child id>`, whose hand-over note hasn't
    arrived. Write nothing and start nothing until `<successor id>` sends you the path of your
    brief file (and of the note, if there is one); then follow the brief." Title it
    `<stream> (continued)`. Its Session cell reads `<name> (<id>), waiting for the note from

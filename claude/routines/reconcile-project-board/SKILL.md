@@ -1,13 +1,13 @@
 ---
 name: reconcile-project-board
-description: Add open issues and PRs missing from each configured repo's GitHub project board (across every repo under C:/Users/brown/Git with a .claude/hook-config.json) and surface any still missing a required field. Backstop for issues filed in background and SDK sessions where the add-hook is inert.
+description: Add open issues and PRs missing from each configured repo's GitHub project board (across every repo under ~/Git with a .claude/hook-config.json) and surface any still missing a required field. Backstop for issues filed in background and SDK sessions where the add-hook is inert.
 schedule: "0 6 * * *"
 ---
 
-**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `C:/Users/brown/.claude/scratch/routine-finding-reconcile-project-board-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
+**When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run, including one sent just before stopping. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-reconcile-project-board-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
-py -3 ~/.claude/scripts/routine-findings.py save --routine reconcile-project-board --file C:/Users/brown/.claude/scratch/routine-finding-reconcile-project-board-<HHMMSS>.txt
+py -3 ~/.claude/scripts/routine-findings.py save --routine reconcile-project-board --file ~/.claude/scratch/routine-finding-reconcile-project-board-<HHMMSS>.txt
 ```
 
 It saves nothing if the push was handed off. Otherwise the next interactive session shows the finding once. If the command fails for any reason, including a missing script, put its error and the push text in the run's final output. `sync-routine-worktree` does this itself on its abort paths.
@@ -56,9 +56,9 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
 1. Run the reconcile script in scan-dir mode (live — it adds orphans to each configured
    repo's board and sets no field values):
    ```bash
-   python "$WORKTREE_ROOT/claude/scripts/reconcile-project-board.py" --scan-dir C:/Users/brown/Git
+   python "$WORKTREE_ROOT/claude/scripts/reconcile-project-board.py" --scan-dir ~/Git
    ```
-   The script discovers every git repo directly under `C:/Users/brown/Git` with a
+   The script discovers every git repo directly under `~/Git` with a
    `.claude/hook-config.json` (`repo`/`project_number`/`project_owner` set) and reconciles
    each one; repos without one are skipped silently — board tracking is opt-in. It lists only
    the issues that are new or changed since its last run, and prints the full list when its
@@ -92,7 +92,7 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
 4. Once the notification is sent, or none was needed, commit this run's findings so the next
    run compares against them:
    ```bash
-   python "$WORKTREE_ROOT/claude/scripts/_last_run.py" commit C:/Users/brown/.claude/scratch/last-run/reconcile-project-board.json
+   python "$WORKTREE_ROOT/claude/scripts/_last_run.py" commit ~/.claude/scratch/last-run/reconcile-project-board.json
    ```
    A push that wasn't delivered but was saved by `routine-findings.py save` (above) counts as handled. Skip this step only when the finding reached neither: the next run then reports the same changes again.
 
@@ -109,7 +109,7 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
 - A single repo's non-scope `gh` failure (network blip, deleted repo, access change) does
   **not** abort the scan — it's isolated to that repo (counted in `repos_failed`) and the
   scan continues with the rest.
-- Temp files (if needed) go to `C:/Users/brown/.claude/scratch/`.
+- Temp files (if needed) go to `~/.claude/scratch/`.
 
 ---
 
@@ -121,12 +121,12 @@ documents, generalized by [ADR-070](../../docs/adr/070-reconcile-project-board-s
 > so a live copy that embeds this routine's steps can never self-heal (it drifted on 2026-11-29 and
 > 2026-12-01). The live copy must therefore be a **thin wrapper**: the execute-now block below, then a
 > step that reads this file from `origin/main` at run time and follows it (ANGSTROM-B's copy does this
-> with `git -C C:/Users/brown/Git/dev-env fetch origin main --quiet` and
+> with `git -C ~/Git/dev-env fetch origin main --quiet` and
 > `git show origin/main:claude/routines/reconcile-project-board/SKILL.md`, and stops with a
 > notification if the read fails). With a wrapper, an edit to this file takes effect on the next run
 > with no `update_scheduled_task` call. A live copy that instead embeds the steps must add a
 > **"Step 0.5 — Canonical read-through"** that reads
-> `C:/Users/brown/Git/dev-env/claude/routines/reconcile-project-board/SKILL.md`, follows it when
+> `~/Git/dev-env/claude/routines/reconcile-project-board/SKILL.md`, follows it when
 > readable and treats the embedded steps as the fallback (the `weekly-memory-audit` pattern,
 > ADR-003 amendment, ADR-069). Changes to the execute-now blocks still need the live copy updated by
 > hand.

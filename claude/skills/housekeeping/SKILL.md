@@ -14,13 +14,13 @@ settles the rest, and nothing is archived or deleted until the user ticks it.**
 |---|---|---|
 | 1 | `sessions` (or none) | Checks pinned sessions against the six archive criteria (Step 1) |
 | 2 | `sessions --all` | The same for every open session |
-| 3 | `folders` | Sorts every entry of `C:/Users/brown/Git` into keep or delete (Step 2) |
+| 3 | `folders` | Sorts every entry of `~/Git` into keep or delete (Step 2) |
 | 4 | `--dry-run` | With either mode: report only, ask nothing, change nothing |
 
 With no argument, run `sessions`, then `folders`. The session tools are usually deferred: load
 them once with `ToolSearch` (`select:` and the names in `allowed-tools`, in one call). The script
-is `C:/Users/brown/.claude/scripts/housekeeping.py`; its docstring has the details. Scratch files
-go in `C:/Users/brown/.claude/scratch/`, named with this session's worktree name or the tag
+is `~/.claude/scripts/housekeeping.py`; its docstring has the details. Scratch files
+go in `~/.claude/scratch/`, named with this session's worktree name or the tag
 `housekeeping`.
 
 ## Step 1 — Sessions
@@ -35,9 +35,9 @@ for one manager's family.
 1. **List:** `list_sessions` with `limit: 500`. The result is usually too big to return inline;
    it is saved to a file, whose path the tool prints. Copy that file to the scratch directory. If
    it holds exactly 500 sessions, the list was cut off: run it again with a higher `limit`.
-2. **Script:** first `git -C C:/Users/brown/Git/engineering-journal fetch --tags origin`, so
+2. **Script:** first `git -C ~/Git/engineering-journal fetch --tags origin`, so
    composed stubs are reachable, then
-   `py -3 C:/Users/brown/.claude/scripts/housekeeping.py sessions --list-file <copy> [--all]`, with
+   `py -3 ~/.claude/scripts/housekeeping.py sessions --list-file <copy> [--all]`, with
    a Bash `timeout` of 300000: it fetches each clone first, within a 75-second budget.
    For each session it returns `criteria` and a `verdict`. Each criterion's `met` is `true` (the
    script checked and it passed), `false` (it failed, with the reason) or `null`
@@ -102,7 +102,7 @@ for one manager's family.
    question at most, so split into consecutive questions in the same call). If the user's own
    words in this session already asked to archive ready sessions, quote them and skip the ask.
 7. **Log, then archive** only the ticked sessions with `archive_session`, and say which. Every
-   archive is traceable in the audit log `C:/Users/brown/.claude/workstreams/archive-audit.jsonl`
+   archive is traceable in the audit log `~/.claude/workstreams/archive-audit.jsonl`
    ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). **This is the one definition
    of the audit record**; `/workstreams` and the nightly `workstreams-archive-sweep` routine use it
    with their own `source` and `run` name: `housekeeping-<YYYY-MM-DD-HHMM>`,
@@ -124,7 +124,7 @@ for one manager's family.
      `agreement`, and one entry per call with `action` `archived` or `archive-refused` and the
      call's result text as `detail`. Add an `archived` entry for each side session the result says
      the app archived with it, with `detail` naming the session it went with.
-   - Log each with `py -3 C:/Users/brown/.claude/scripts/housekeeping.py audit --record-file <file>`.
+   - Log each with `py -3 ~/.claude/scripts/housekeeping.py audit --record-file <file>`.
      A non-zero exit on the plan record means archive nothing; on the results record, say so to
      the user with the error. The app refuses to
    archive a pinned session, so unpin each ticked pinned session first (`ccd_sidebar` `set_pinned`
@@ -133,7 +133,7 @@ for one manager's family.
 
 ## Step 2 — Folders
 
-1. **Script:** `py -3 C:/Users/brown/.claude/scripts/housekeeping.py folders --sizes --list-file <copy>`.
+1. **Script:** `py -3 ~/.claude/scripts/housekeeping.py folders --sizes --list-file <copy>`.
    `--list-file` is required: it is the session list, so a folder any open session works in is
    never offered. Make it fresh with Step 1.1 here, after any archiving in Step 1: an archived
    session's folders can then go, and every still-open session's folders stay protected. Each row has a `category`, whether it is `offer`ed for deletion, a
@@ -152,7 +152,7 @@ for one manager's family.
    size, grouped by category when there are many (one option per category is fine: "all 18
    lifting-logbook copies, 9.4 GB"). Never infer approval from an earlier message.
 4. **Delete** only what was ticked:
-   `py -3 C:/Users/brown/.claude/scripts/housekeeping.py delete --list-file <copy> <path> ...`.
+   `py -3 ~/.claude/scripts/housekeeping.py delete --list-file <copy> <path> ...`.
    It checks each path again and refuses anything not offered; a worktree goes through
    `git worktree remove`. Report each path's result, and any refusal with its reason. Skip on
    `--dry-run`.
