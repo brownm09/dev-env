@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,48 @@ def make_link(link: Path, target: Path) -> None:
         link.symlink_to(target, target_is_directory=True)
 
 
+def remove_tree(path: Path) -> None:
+    shutil.rmtree(path, **{hk.RMTREE_HANDLER: hk._force_remove})  # git objects are read-only
+
+
+class CopiedFixture(unittest.TestCase):
+    """Builds the class's fixture once and gives each test a fresh copy (dev-env#1761).
+
+    Every git call starts a process, about 0.1 s here and many times that on a loaded machine, so
+    rebuilding repos and worktrees in each setUp made this file take up to 28 minutes. The copy is
+    made at the path the fixture was built at, so the absolute paths in worktree links stay valid.
+    Subclasses define build(root) and use self.base; tests may change their copy freely.
+    """
+
+    @classmethod
+    def build(cls, root: Path) -> None:
+        raise NotImplementedError
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = Path(tempfile.mkdtemp())
+        case = cls._dir / "case"
+        case.mkdir()
+        try:
+            cls.build(case)
+            shutil.copytree(case, cls._dir / "template", symlinks=True)
+            remove_tree(case)
+        except BaseException:
+            remove_tree(cls._dir)
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        remove_tree(cls._dir)
+
+    def setUp(self):
+        self.base = self._dir / "case"
+        if self.base.exists():
+            remove_tree(self.base)  # an earlier test's cleanup failed: start fresh, don't fail every test after it
+        shutil.copytree(self._dir / "template", self.base, symlinks=True)
+        self.addCleanup(remove_tree, self.base)
+
+
 def merged_pr(n=7, when="2026-12-01T00:00:00Z"):
     return {"number": n, "state": "closed", "merged_at": when, "url": f"u/{n}"}
 
@@ -61,15 +104,15 @@ def open_pr(n=8):
     return {"number": n, "state": "open", "merged_at": None, "url": f"u/{n}"}
 
 
-class SessionsTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        make_repo(self.root / "r")
-        self.cwd = str(self.root / "r" / ".claude" / "worktrees" / "x")
+class SessionsTest(CopiedFixture):
+    @classmethod
+    def build(cls, root):
+        make_repo(root / "r")
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    def setUp(self):
+        super().setUp()
+        self.root = self.base
+        self.cwd = str(self.root / "r" / ".claude" / "worktrees" / "x")
 
     def assess(self, s, sessions=(), prs=(), stubs=(), handoffs=None):
         by_parent = {}
@@ -298,57 +341,61 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(self.stubs_after(j, 18, merge), ["sessions/r/2026-12-03_000000.stub.md"])
 
 
-class FoldersTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name) / "Git"
-        self.root.mkdir()
-        canon = make_repo(self.root / "r")
-        (self.root / "empty").mkdir()
-        copy = self.root / "r-copy"
+class FoldersTest(CopiedFixture):
+    @classmethod
+    def build(cls, root):
+        # Each test gets a copy at this same path, so these class attributes hold for all of them.
+        cls.root = root / "Git"
+        cls.root.mkdir()
+        canon = make_repo(cls.root / "r")
+        (cls.root / "empty").mkdir()
+        copy = cls.root / "r-copy"
         (copy / "node_modules").mkdir(parents=True)
         for name in ("a.txt", "b.txt", "c.txt"):
             (copy / name).write_text("x", encoding="utf-8")
-        home = self.root / "Home"
+        home = cls.root / "Home"
         home.mkdir()
         (home / ".obsidian").mkdir()
         (home / "note.md").write_text("x", encoding="utf-8")
-        (self.root / "npm-ci-1.log").write_text("x", encoding="utf-8")
-        (self.root / "notes.txt").write_text("x", encoding="utf-8")
-        sh(canon, "worktree", "add", "-q", "-b", "dirty-br", str(self.root / "r-wt-dirty"))
-        (self.root / "r-wt-dirty" / "a.txt").write_text("changed", encoding="utf-8")
-        sh(canon, "worktree", "add", "-q", "-b", "merged-br", str(self.root / "r-wt-merged"))
-        sh(canon, "worktree", "add", "-q", "-b", "open-br", str(self.root / "r-wt-open"))
+        (cls.root / "npm-ci-1.log").write_text("x", encoding="utf-8")
+        (cls.root / "notes.txt").write_text("x", encoding="utf-8")
+        sh(canon, "worktree", "add", "-q", "-b", "dirty-br", str(cls.root / "r-wt-dirty"))
+        (cls.root / "r-wt-dirty" / "a.txt").write_text("changed", encoding="utf-8")
+        sh(canon, "worktree", "add", "-q", "-b", "merged-br", str(cls.root / "r-wt-merged"))
+        sh(canon, "worktree", "add", "-q", "-b", "open-br", str(cls.root / "r-wt-open"))
         # Ignored files: node_modules is rebuilt by an install, a .env is not.
         (canon / ".git" / "info" / "exclude").write_text(".env\nnode_modules/\n", encoding="utf-8")
-        (self.root / "r-wt-merged" / "node_modules").mkdir()
-        (self.root / "r-wt-merged" / "node_modules" / "m.js").write_text("x", encoding="utf-8")
-        sh(canon, "worktree", "add", "-q", "-b", "env-br", str(self.root / "r-wt-env"))
-        (self.root / "r-wt-env" / ".env").write_text("SECRET=1", encoding="utf-8")
-        extra = make_repo(self.root / "r-extra")
+        (cls.root / "r-wt-merged" / "node_modules").mkdir()
+        (cls.root / "r-wt-merged" / "node_modules" / "m.js").write_text("x", encoding="utf-8")
+        sh(canon, "worktree", "add", "-q", "-b", "env-br", str(cls.root / "r-wt-env"))
+        (cls.root / "r-wt-env" / ".env").write_text("SECRET=1", encoding="utf-8")
+        extra = make_repo(cls.root / "r-extra")
         (extra / "e.txt").write_text("x", encoding="utf-8")
         sh(extra, "add", ".")
         sh(extra, "commit", "-q", "-m", "local only")
         for name in ("r-extra-clean", "r-extra-env", "r-extra-nested"):
-            clone = make_repo(self.root / name)
+            clone = make_repo(cls.root / name)
             sh(clone, "update-ref", "refs/remotes/origin/main", "HEAD")  # everything pushed
-        (self.root / "r-extra-env" / ".git" / "info" / "exclude").write_text(".env\n", encoding="utf-8")
-        (self.root / "r-extra-env" / ".env").write_text("SECRET=1", encoding="utf-8")
-        nested = self.root / "r-extra-nested"
+        (cls.root / "r-extra-env" / ".git" / "info" / "exclude").write_text(".env\n", encoding="utf-8")
+        (cls.root / "r-extra-env" / ".env").write_text("SECRET=1", encoding="utf-8")
+        nested = cls.root / "r-extra-nested"
         sh(nested, "worktree", "add", "-q", "-b", "wip", str(nested / ".claude" / "worktrees" / "wip"))
         (nested / ".git" / "info" / "exclude").write_text(".claude/\n", encoding="utf-8")
-        self.outside = Path(self.tmp.name) / "outside"
-        self.outside.mkdir()
-        (self.outside / "keep.txt").write_text("x", encoding="utf-8")
-        make_link(self.root / "outside-link", self.outside)
-        (self.root / "in-use").mkdir()
-        (self.root / "in-use" / "f").write_text("x", encoding="utf-8")
-        tool = make_repo(self.root / "tool-clone", slug="o/tool")
-        self.cfg = Path(self.tmp.name) / "switchyard"
-        self.cfg.mkdir()
-        (self.cfg / "c.json").write_text(json.dumps({"p": str(tool).replace("\\", "/")}), encoding="utf-8")
-        self.list_file = Path(self.tmp.name) / "sessions.json"
-        self.list_file.write_text("[]", encoding="utf-8")
+        cls.outside = root / "outside"
+        cls.outside.mkdir()
+        (cls.outside / "keep.txt").write_text("x", encoding="utf-8")
+        (cls.root / "in-use").mkdir()
+        (cls.root / "in-use" / "f").write_text("x", encoding="utf-8")
+        tool = make_repo(cls.root / "tool-clone", slug="o/tool")
+        cls.cfg = root / "switchyard"
+        cls.cfg.mkdir()
+        (cls.cfg / "c.json").write_text(json.dumps({"p": str(tool).replace("\\", "/")}), encoding="utf-8")
+        cls.list_file = root / "sessions.json"
+        cls.list_file.write_text("[]", encoding="utf-8")
+
+    def setUp(self):
+        super().setUp()
+        make_link(self.root / "outside-link", self.outside)  # a junction is made per copy, never copied
         # delete runs scan with its defaults: never call gh, the network or the real session logs.
         self.saved = (hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live)
         hk.SWITCHYARD_CONFIGS = (self.cfg,)
@@ -358,7 +405,6 @@ class FoldersTest(unittest.TestCase):
 
     def tearDown(self):
         hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live = self.saved
-        self.tmp.cleanup()
 
     @staticmethod
     def prs_for(slug, branch, n):
@@ -452,7 +498,7 @@ class FoldersTest(unittest.TestCase):
 
     def test_delete_removes_junction_not_its_target(self):
         # npm workspaces link packages with junctions; deleting a copy must not follow one.
-        target = Path(self.tmp.name) / "linked-package"
+        target = self.base / "linked-package"
         target.mkdir()
         (target / "keep.txt").write_text("x", encoding="utf-8")
         make_link(self.root / "r-copy" / "node_modules" / "pkg", target)
@@ -471,22 +517,23 @@ def met_all() -> dict:
     return {k: {"met": True, "why": "ok"} for k in hk.ALL_CRITERIA}
 
 
-class UnpushedTest(unittest.TestCase):
+class UnpushedTest(CopiedFixture):
     """Archiving deletes a clean worktree, so commits on no remote block it (dev-env#1735)."""
 
+    @classmethod
+    def build(cls, root):
+        clone = make_repo(root / "r")
+        sh(clone, "update-ref", "refs/remotes/origin/main", "main")
+        sh(clone, "worktree", "add", "-q", "-b", "claude/x", str(clone / ".claude" / "worktrees" / "x"), "main")
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.clone = make_repo(Path(self.tmp.name) / "r")
-        sh(self.clone, "update-ref", "refs/remotes/origin/main", "main")
+        super().setUp()
+        self.clone = self.base / "r"
         # The origin URL is a GitHub one these tests can't reach; FetchTest covers the real fetch.
         patcher = mock.patch.object(hk, "fetch_remotes", lambda cwd, common: "")
         patcher.start()
         self.addCleanup(patcher.stop)
         self.wt = self.clone / ".claude" / "worktrees" / "x"
-        sh(self.clone, "worktree", "add", "-q", "-b", "claude/x", str(self.wt), "main")
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def commit(self, name="n.txt"):
         (self.wt / name).write_text(name, encoding="utf-8")
@@ -535,7 +582,7 @@ class UnpushedTest(unittest.TestCase):
         sh(self.clone, "branch", "claude/z", "main")
         sh(self.wt, "checkout", "-q", "claude/z")
         sh(self.wt, "checkout", "-q", "claude/x")
-        other = Path(self.tmp.name) / "other"
+        other = self.base / "other"
         sh(self.clone, "worktree", "add", "-q", str(other), "claude/z")
         sh(other, "commit", "-q", "--allow-empty", "-m", "theirs")
         self.assertTrue(self.unpushed()["met"])
@@ -591,7 +638,7 @@ class UnpushedTest(unittest.TestCase):
         self.assertIn("could not read the worktree", why)
 
     def test_plain_folder_has_nothing_to_lose(self):
-        plain = Path(self.tmp.name) / "plain"
+        plain = self.base / "plain"
         plain.mkdir()
         self.assertEqual(hk.unpushed_commits(str(plain), None, lambda *a: []), [])
 
@@ -610,28 +657,30 @@ class UnpushedTest(unittest.TestCase):
         self.assertEqual(c["why"], "could not confirm: fetch failed: could not resolve host")
 
 
-class FetchTest(unittest.TestCase):
+class FetchTest(CopiedFixture):
     """Remote-tracking refs are refreshed first: a deleted remote branch is no remote copy."""
 
+    @classmethod
+    def build(cls, root):
+        remote = root / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+        clone = make_repo(root / "r")
+        sh(clone, "remote", "set-url", "origin", str(remote))
+        sh(clone, "push", "-q", "origin", "main")
+        sh(clone, "checkout", "-q", "-b", "claude/x")
+        sh(clone, "commit", "-q", "--allow-empty", "-m", "work")
+        sh(clone, "push", "-q", "origin", "claude/x")
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
+        super().setUp()
+        root = self.base
         for name, value in (("FETCH_CACHE", root / "fetch-times.json"), ("_FETCH_SPENT", [0.0])):
             patcher = mock.patch.object(hk, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         hk._FETCHED.clear()
         self.remote = root / "remote.git"
-        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.remote)], check=True)
-        self.clone = make_repo(root / "r")
-        sh(self.clone, "remote", "set-url", "origin", str(self.remote))
-        sh(self.clone, "push", "-q", "origin", "main")
-        sh(self.clone, "checkout", "-q", "-b", "claude/x")
-        sh(self.clone, "commit", "-q", "--allow-empty", "-m", "work")
-        sh(self.clone, "push", "-q", "origin", "claude/x")
-
-    def tearDown(self):
-        self.tmp.cleanup()
+        self.clone = root / "r"
 
     def test_deleted_remote_branch_blocks_after_prune(self):
         hk._FETCHED.clear()
@@ -644,7 +693,7 @@ class FetchTest(unittest.TestCase):
 
     def test_failed_fetch_is_unconfirmed(self):
         hk._FETCHED.clear()
-        sh(self.clone, "remote", "set-url", "origin", str(Path(self.tmp.name) / "missing.git"))
+        sh(self.clone, "remote", "set-url", "origin", str(self.base / "missing.git"))
         why = hk.unpushed_commits(str(self.clone), None, lambda *a: [])
         self.assertTrue(why.startswith("fetch failed: "), why)
 
@@ -660,7 +709,7 @@ class FetchTest(unittest.TestCase):
 
     def test_clone_is_fetched_once_per_run_and_not_again_while_fresh(self):
         calls, patcher = self.fetches()
-        wt = Path(self.tmp.name) / "wt"
+        wt = self.base / "wt"
         sh(self.clone, "worktree", "add", "-q", "-b", "claude/y", str(wt), "main")
         with patcher:
             hk.unpushed_commits(str(self.clone), None, lambda *a: [])
