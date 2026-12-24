@@ -950,7 +950,7 @@ Content, [ADR-138](../../../docs/adr/138-shell-content-write-guard.md);
 First pick a unique path (Bash, so `$$` still supplies the uniqueness):
 
 ```bash
-echo "C:/Users/brown/.claude/scratch/review_comment_$$.md"
+echo "$HOME/.claude/scratch/review_comment_$$.md"
 ```
 
 Then **Write** the full Step 8 review output to that path, and post it:

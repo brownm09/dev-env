@@ -15,7 +15,7 @@ users. It is a building block, not an end-user command.
 
 ## Why this exists
 
-`~/.claude/skills/` is a directory junction onto `C:/Users/brown/Git/dev-env/claude/skills/`
+`~/.claude/skills/` is a directory junction onto `~/Git/dev-env/claude/skills/`
 (dev-env's own `CLAUDE.md` → Dev-Env Architecture). Any session — regardless of which project
 it's actually working in — that writes to `~/.claude/skills/sources.md` is really writing into
 the **canonical dev-env checkout's working tree**. Nothing then commits that write, so the
@@ -48,8 +48,8 @@ tree, isolate into a dedicated worktree instead.
 1. **Fixed locations** (do not vary these across invocations — every caller must converge on the
    same worktree and branch, or entries scatter across places nobody will think to look):
    ```bash
-   DEV_ENV_REPO="C:/Users/brown/Git/dev-env"
-   QUEUE_WORKTREE="C:/Users/brown/Git/dev-env/.claude/worktrees/research-sources-queue"
+   DEV_ENV_REPO="$HOME/Git/dev-env"
+   QUEUE_WORKTREE="$HOME/Git/dev-env/.claude/worktrees/research-sources-queue"
    QUEUE_BRANCH="chore/research-sources-queue"
    ```
 

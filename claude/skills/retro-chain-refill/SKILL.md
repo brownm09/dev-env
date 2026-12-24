@@ -40,12 +40,12 @@ every shard this skill writes must carry a non-empty `seeded_by`.
 
 | owner/repo | journal project dir | local clone |
 |---|---|---|
-| brownm09/career-playbook | career-playbook | C:/Users/brown/Git/career-playbook |
-| brownm09/dev-env | dev-env | C:/Users/brown/Git/dev-env |
-| brownm09/cover-letter-runtime | cover-letter-runtime | C:/Users/brown/Git/cover-letter-runtime |
-| brownm09/win11-init-tools | win11-init-tools | C:/Users/brown/Git/win11-init-tools |
-| brownm09/gas-lifting-logbook | gas-lifting-logbook | C:/Users/brown/Git/gas-lifting-logbook |
-| merickvaughn/lifting-logbook | lifting-logbook | C:/Users/brown/Git/lifting-logbook |
+| brownm09/career-playbook | career-playbook | ~/Git/career-playbook |
+| brownm09/dev-env | dev-env | ~/Git/dev-env |
+| brownm09/cover-letter-runtime | cover-letter-runtime | ~/Git/cover-letter-runtime |
+| brownm09/win11-init-tools | win11-init-tools | ~/Git/win11-init-tools |
+| brownm09/gas-lifting-logbook | gas-lifting-logbook | ~/Git/gas-lifting-logbook |
+| merickvaughn/lifting-logbook | lifting-logbook | ~/Git/lifting-logbook |
 
 Deliberately **not** unified with `biweekly-retro`'s own, separately-stale, eight-repo issue-routing
 list in its Step 6 -- that list answers "where do this retro's action-item findings get filed,"
@@ -64,15 +64,15 @@ Run once, redirected straight into a scratch temp file (per the global no-`jq` c
 this repo's state moves:
 
 ```bash
-TMPFILE="C:/Users/brown/.claude/scratch/retro_chain_status_$$.json"
-py -3 C:/Users/brown/.claude/scripts/retro-chain-status.py \
+TMPFILE="$HOME/.claude/scratch/retro_chain_status_$$.json"
+py -3 ~/.claude/scripts/retro-chain-status.py \
     --repo brownm09/career-playbook \
     --repo brownm09/dev-env \
     --repo brownm09/cover-letter-runtime \
     --repo brownm09/win11-init-tools \
     --repo brownm09/gas-lifting-logbook \
     --repo merickvaughn/lifting-logbook \
-    --journal-repo C:/Users/brown/Git/engineering-journal \
+    --journal-repo ~/Git/engineering-journal \
     > "$TMPFILE"
 ```
 
@@ -154,7 +154,8 @@ unchecked-item list:
    composed text from sub-step 3, and
    `background` the one-to-two sentence `tldr` expanded to at least 80 characters. Pass no `cwd`:
    the app refuses a folder on a proposal card. The shard (sub-step 5) still records `tldr` and
-   `cwd`, this repo's local clone path from the table above (forward slashes, per
+   `cwd`, this repo's local clone path from the table above, written out absolute with `~` expanded
+   (`C:/Users/<you>/Git/<repo>`; forward slashes, per
    [ADR-118](../../../docs/adr/118-tile-persistence-shards.md) Amendment 4). **Read the result.** A
    refusal can come back with no error flag ("Nothing was proposed"). Unless the result says the card
    was proposed (`Proposed "..." (task_id: ...)`), write no shard, because a chain shard with an open
@@ -175,7 +176,7 @@ unchecked-item list:
 ### Step 4 -- Commit the new shard(s)
 
 Ensure today's `draft/YYYY-MM-DD` branch exists in the engineering-journal canonical checkout at
-`C:/Users/brown/Git/engineering-journal`, following the exact procedure in `claude/CLAUDE.md` →
+`~/Git/engineering-journal`, following the exact procedure in `claude/CLAUDE.md` →
 Engineering Journal → Stub file workflow (cut fresh from `origin/main` with the SHA-equality branch
 validation if this is the first touch of the journal today; fetch, checkout, and `merge --ff-only
 origin/draft/YYYY-MM-DD` if it already exists, never `git pull`, dev-env#1166) --
@@ -231,7 +232,7 @@ skipped -- but do this anyway; it is the fast path. Before ending the session:
    reference already-tracked issues, not spawnable new work). Use the live
    ranking -- do not use a name frozen at retro time, since priorities move
    between runs.
-3. Check `C:/Users/brown/Git/engineering-journal/sessions/<project>/tiles/` for
+3. Check `~/Git/engineering-journal/sessions/<project>/tiles/` for
    an existing shard for that item, and `list_sessions` for a session already
    working it. Skip it and take the next unchecked item if it is already tiled
    or in flight.

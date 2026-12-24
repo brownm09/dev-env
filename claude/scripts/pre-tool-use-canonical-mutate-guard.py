@@ -351,6 +351,18 @@ def _strip_leading_env(segment: str) -> str:
     return _LEADING_ENV.sub("", segment, count=1)
 
 
+def _expand_home(value: str) -> str:
+    """Expand a leading `~`, `$HOME` or `${HOME}` the way bash would before git runs.
+    The hook reads the raw command, so `git -C ~/Git/<repo>` (the form the instructions
+    use, dev-env#1587) would otherwise reach `git -C` unexpanded, fail to resolve, and
+    fail open."""
+    for prefix in ("${HOME}", "$HOME"):
+        if value == prefix or value.startswith(prefix + "/"):
+            value = "~" + value[len(prefix):]
+            break
+    return os.path.expanduser(value)
+
+
 def _normalize_redirect_dir(flag: str, value: str) -> str:
     """Normalize a redirect flag's value to a directory suitable for
     `git -C <dir> rev-parse --show-toplevel`.
@@ -361,6 +373,7 @@ def _normalize_redirect_dir(flag: str, value: str) -> str:
     means the git dir sits in cwd so the worktree top is cwd (`.`). Any other
     `--git-dir` shape is passed through unchanged and left to rev-parse.
     """
+    value = _expand_home(value)
     if flag == "--git-dir":
         trimmed = value.replace("\\", "/").rstrip("/")
         if trimmed.lower().endswith("/.git"):

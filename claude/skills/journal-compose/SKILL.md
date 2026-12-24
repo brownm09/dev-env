@@ -55,12 +55,12 @@ Do not proceed to Step 1 until this plan is written. No tool calls before the re
 
 Every read, write, and git operation in the steps below happens inside a dedicated, disposable
 worktree of the engineering-journal repo — **never** in the shared canonical checkout
-`C:/Users/brown/Git/engineering-journal`, which other sessions may be using concurrently at any
+`~/Git/engineering-journal`, which other sessions may be using concurrently at any
 moment ([ADR-082](https://github.com/brownm09/dev-env/blob/main/docs/adr/082-journal-compose-worktree-isolation.md)).
 Define, and use verbatim throughout every remaining step:
 
 ```bash
-EJ=C:/Users/brown/Git/engineering-journal
+EJ=~/Git/engineering-journal
 ```
 
 **These are not persisted shell variables.** `$EJ`, `$WT` (defined below), and `$SOURCE_BRANCH`
@@ -80,7 +80,7 @@ harness-substituted text, not from your own inference about what the invocation 
 its way past the today-guard below without ever running or reading it):
 
 ```bash
-py -3 C:/Users/brown/.claude/scripts/journal-compose-force-resolve.py "$ARGUMENTS"
+py -3 ~/.claude/scripts/journal-compose-force-resolve.py "$ARGUMENTS"
 ```
 
 The script prints exactly one line, `FORCE=true` or `FORCE=false` — use that value for the rest of
@@ -158,7 +158,7 @@ WT="$EJ/.claude/worktrees/compose-YYYY-MM-DD"
 
 # First, commit a leftover edit whose writing session has gone idle and push it (dev-env#1699),
 # before the fetch below, so the worktree is cut from a branch that already holds it.
-py -3 C:/Users/brown/.claude/scripts/commit-idle-journal-edits.py --repo "$EJ"
+py -3 ~/.claude/scripts/commit-idle-journal-edits.py --repo "$EJ"
 git -C "$EJ" fetch origin
 git -C "$EJ" show-ref --verify --quiet "refs/remotes/origin/$SOURCE_BRANCH" || \
   { echo "No origin/$SOURCE_BRANCH — nothing to compose (or stubs were never pushed)"; exit 1; }
@@ -188,7 +188,7 @@ fi
 # `set -o pipefail` matches journal-compose-with-retry.sh's identical fix (review finding, PR
 # #587): a bare `cmd1 | cmd2 || exit 1` only checks cmd2's exit code, so a `git status` failure
 # would otherwise feed the script empty stdin and silently pass as "clean".
-(set -o pipefail; git -C "$EJ" status --porcelain | py -3 C:/Users/brown/.claude/scripts/check-journal-compose-liveness.py "YYYY-MM-DD") || exit 1
+(set -o pipefail; git -C "$EJ" status --porcelain | py -3 ~/.claude/scripts/check-journal-compose-liveness.py "YYYY-MM-DD") || exit 1
 
 # A pre-existing compose worktree is a concurrency signal, not an error: a lock file inside
 # it younger than 10 minutes means another compose is genuinely active; otherwise it's stale
@@ -223,7 +223,7 @@ Then, as its own Bash call, delete any compose checkpoint an earlier run for thi
 10 writes it; a crashed or abandoned run can leave one behind, and this run must never read it):
 
 ```bash
-rm -f C:/Users/brown/.claude/scratch/journal-compose-checkpoint-YYYY-MM-DD.json
+rm -f ~/.claude/scratch/journal-compose-checkpoint-YYYY-MM-DD.json
 ```
 
 `.compose-creating` is untracked (like `.draft-compose.lock`) and must never be committed — it
@@ -245,12 +245,12 @@ same repo, is refused unless the session moves into it. Check, as its own Bash c
 git rev-parse --path-format=absolute --git-common-dir
 ```
 
-If it prints `C:/Users/brown/Git/engineering-journal/.git` (the session's directory is the
+If it prints your home's `Git/engineering-journal/.git`, written out absolute (`C:/Users/<you>/...`; the session's directory is the
 canonical or any worktree of it), call the **`EnterWorktree` tool with `path` set to `$WT`'s
 literal path**. That makes `$WT` this session's own worktree, for the coordinator and every
 Phase 1 subagent, so Write and Edit reach it directly; Step 11 leaves it with `ExitWorktree`
 before removing it. If `EnterWorktree` refuses, do not stop: draft each file in
-`C:/Users/brown/.claude/scratch/` with Write and copy it into `$WT` with Bash `cp` (a README edit:
+`~/.claude/scratch/` with Write and copy it into `$WT` with Bash `cp` (a README edit:
 a Python script written to scratch and run with `py -3 <file>`, never an inline `-c`), and record
 the refusal as a #1119 occurrence (Step 6.7's counter) with the tool's message. Any other output (a dev-env session, or a folder that is not a repository)
 means skip this: the app does not restrict a worktree of a different repo. Every command in this
@@ -289,7 +289,7 @@ ls "$WT"/sessions/*/YYYY-MM-DD.manifest.jsonl 2>/dev/null
 Pass every path found to the validator:
 
 ```bash
-py -3 C:/Users/brown/.claude/scripts/validate-manifest.py \
+py -3 ~/.claude/scripts/validate-manifest.py \
   "$WT"/sessions/*/YYYY-MM-DD_*.manifest.jsonl \
   "$WT"/sessions/*/YYYY-MM-DD.manifest.jsonl
 ```
@@ -492,7 +492,7 @@ You are composing the engineering journal for one project. Follow these steps ex
 
 **Date:** YYYY-MM-DD
 **Project path:** sessions/<project>/
-**Compose worktree root:** C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD
+**Compose worktree root:** <absolute path of $WT>
 **Stub files (in order):** <stub1>, <stub2>, ...
 
 SCOPE: THE ONLY OUTPUT YOU PRODUCE IS YOUR OWN JOURNAL, AT
@@ -569,7 +569,7 @@ Step 3 — Determine the slug. If unclear, synthesize from the session H2 headin
 Step 4 — Fetch real token data. Sanitize the project name first (slashes → underscores):
   PROJECT_SAFE=$(echo "<project>" | tr '/' '_')
   py -3 ~/.claude/scripts/token-report.py --date YYYY-MM-DD --format json > \
-    "C:/Users/brown/.claude/scratch/tmp_tokens_${PROJECT_SAFE}_$$.json"
+    "$HOME/.claude/scratch/tmp_tokens_${PROJECT_SAFE}_$$.json"
   then parse as shown in SKILL.md Step 4.
 
 Step 5 — Compose the 11-section document. Follow SKILL.md Step 5 exactly.
@@ -578,7 +578,7 @@ Step 5 — Compose the 11-section document. Follow SKILL.md Step 5 exactly.
 Step 6 — Write the output file to:
   <worktree-root>/sessions/<project>/YYYY-MM-DD-<slug>.md
   **Worktree-root path check.** Your output path must begin with the compose worktree root given
-  above — NOT `C:/Users/brown/Git/engineering-journal/sessions/` (the shared canonical checkout,
+  above — NOT the `sessions/` folder of the shared canonical checkout (the one under your home's `Git/engineering-journal/`,
   which this compose must never write to), and NOT any path under your own session's working
   directory. Writing anywhere else breaks the commit flow and can leak output into an unrelated
   repo's worktree.
@@ -636,7 +636,7 @@ them all and its helper dedupes.
 **Error check first: confirm the worktree and every output survived.** Once every subagent has
 reported, before any README edit or git command, run one call naming every `OUTPUT_FILE`:
 ```bash
-py -3 C:/Users/brown/.claude/scripts/check-compose-outputs.py C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD <every OUTPUT_FILE>
+py -3 ~/.claude/scripts/check-compose-outputs.py ~/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD <every OUTPUT_FILE>
 ```
 It prints `OK`, or a `MISSING: <path>` line per absent path and exits 1. On a non-zero exit, stop and
 report the missing paths: a subagent overran its scope (in the 2026-08-15 compose one ran the solo
@@ -655,7 +655,7 @@ finished expansion that added zero lines
 ([#971](https://github.com/brownm09/dev-env/issues/971)). For each subagent that returned
 `STATUS=done`, run (one call per project, before Step 9 deletes the stubs it measures against):
 ```bash
-py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py verify C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD YYYY-MM-DD <project> <OUTPUT_FILE>
+py -3 ~/.claude/scripts/journal-compose-meta.py verify ~/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD YYYY-MM-DD <project> <OUTPUT_FILE>
 ```
 It prints `VERIFY=ok|fail`, `STRUCTURE`, `LINE_COUNT`, `SOURCE_LINES`, `FIDELITY` and
 `FIDELITY_FLOOR=ok|under-80|under-50`, and exits 2 on a missing heading or a journal under 50% of
@@ -710,7 +710,7 @@ Finally, run Step 10's `check-clean` (with its remedy rules), then do one combin
 defines `WT` itself, and `$WT` does not persist between calls). When `META_JOURNAL` is set the
 second `git add` is required, and the `check-staged` that follows fails without it:
 ```bash
-WT=C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD
+WT=~/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD
 # Stage all composed files and README updates: one journal + README line per composed project
 git -C "$WT" add \
   sessions/project-a/YYYY-MM-DD-<slug-a>.md \
@@ -723,16 +723,16 @@ git -C "$WT" add \
 git -C "$WT" add sessions/meta/YYYY-MM-DD-<meta-slug>.md sessions/meta/README.md
 # Stage deleted stubs/shards and reconciled open-PR shards across all projects
 git -C "$WT" add -u sessions/
-py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD
+py -3 ~/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD
 ```
 **Do not commit unless that printed `CHECK_STAGED=ok`.** Exit 2 lists each `UNSTAGED` path (Step 10
 says how to read it): stage it, or stop. Only then commit and push, in a second Bash call. It
 re-runs the check and refuses to go on past a failure, because a commit built from an index the
 check rejected is already published by the time anyone reads the output:
 ```bash
-WT=C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD
+WT=~/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD
 SOURCE_BRANCH=<the branch Step 0.6 resolved: draft/YYYY-MM-DD, or draft/YYYY-MM-DD-recovery>   # does not persist either
-py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD || { echo "STOP: check-staged failed; nothing is committed"; exit 1; }
+py -3 ~/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD || { echo "STOP: check-staged failed; nothing is committed"; exit 1; }
 git -C "$WT" commit -m \
   "[docs] Add YYYY-MM-DD journals: <slug-a>, <slug-b>, ..."
 TIP=$(git -C "$WT" rev-parse HEAD~1)
@@ -852,10 +852,10 @@ Token data comes from two sources. Collect both; the JSONL log is authoritative.
 **Source A — Real JSONL data (authoritative):**
 
 ```bash
-TMPFILE="C:/Users/brown/.claude/scratch/tmp_tokens_YYYY-MM-DD.json"   # <-- substitute the compose date
+TMPFILE="$HOME/.claude/scratch/tmp_tokens_YYYY-MM-DD.json"   # <-- substitute the compose date
 py -3 ~/.claude/scripts/token-report.py --date YYYY-MM-DD --format json > "$TMPFILE"
 node -e "
-  const d = JSON.parse(require('fs').readFileSync('$TMPFILE','utf8'));
+  const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
   console.log('SESSION_COUNT=' + d.length);
   d.forEach((s, i) => {
     const t = s.tokens || {};
@@ -870,13 +870,13 @@ node -e "
     console.log('S' + i + '_COST=' + (s.model_unpriced ? 'unpriced' : (s.estimated_cost_usd||0).toFixed(4)));
     console.log('S' + i + '_SUB=' + (s.subagent_count||0));
   });
-"
+" "$TMPFILE"
 ```
 
 Cleanup is optional. If you do it, make it its own Bash call with the literal path (`$TMPFILE` is
 not defined in a new shell, and an `rm` chained onto other work is never auto-approved, ADR-147):
 ```bash
-rm -f "C:/Users/brown/.claude/scratch/tmp_tokens_YYYY-MM-DD.json"
+rm -f "$HOME/.claude/scratch/tmp_tokens_YYYY-MM-DD.json"
 ```
 
 Also run the markdown report for use in the Token Usage section:
@@ -1050,7 +1050,7 @@ For each JSONL session row (matched to a draft slug where possible):
 
 Name the JSONL session id in every per-session table: the raw report in 7b lists every project's
 sessions, so an id cited only there attributes nothing. The sessions that belong to this project
-are the rows whose `S<i>_CWD` is this project's folder under `C:\Users\brown\Git\` or one of its
+are the rows whose `S<i>_CWD` is this project's folder under your home's `Git\` (an absolute path, `C:\Users\<you>\Git\...`) or one of its
 worktrees; `verify` checks exactly those. Never report a stub's `input=0 output=0`
 comment as a session's usage (a scheduled run cannot see its own, so it writes that placeholder);
 quote it in backticks if you mention it. A stub with no JSONL row for the date (a session resumed
@@ -1236,11 +1236,11 @@ is better than three loose ones.
 
 Write the composed document to:
 ```
-C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD/sessions/<project>/YYYY-MM-DD-<slug>.md
+~/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD/sessions/<project>/YYYY-MM-DD-<slug>.md
 ```
 
 - **Worktree-root path check.** The output path must begin with the compose worktree root
-  created in Step 0.6 (`$WT`) — NOT `C:/Users/brown/Git/engineering-journal/sessions/` (the
+  created in Step 0.6 (`$WT`, compared as an absolute path) — NOT `~/Git/engineering-journal/sessions/` (the
   shared canonical checkout, which this compose must never write to). Writing anywhere else
   breaks the commit flow.
 
@@ -1278,7 +1278,7 @@ Then measure the file the way Phase 2 does, so the ratio you report is counted, 
 ([#971](https://github.com/brownm09/dev-env/issues/971)); `meta` is measured by Step 6.7's
 `install` instead:
 ```bash
-py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py verify "$WT" YYYY-MM-DD <project> "$WT/sessions/<project>/YYYY-MM-DD-<slug>.md"
+py -3 ~/.claude/scripts/journal-compose-meta.py verify "$WT" YYYY-MM-DD <project> "$WT/sessions/<project>/YYYY-MM-DD-<slug>.md"
 ```
 Exit 2 means a missing heading or a journal under 50%: fix or expand it and run it again. If it is
 still under 50% after one expansion that did not raise `LINE_COUNT`, continue and put
@@ -1305,7 +1305,7 @@ below gates this step instead of a report.
 **Skip the whole step** (`META_STATUS=none`) when there are no trigger records **and** no
 `sessions/meta/YYYY-MM-DD_*.stub.md` in the worktree.
 
-The helper is `C:/Users/brown/.claude/scripts/journal-compose-meta.py`; `$WT` is the compose
+The helper is `~/.claude/scripts/journal-compose-meta.py`; `$WT` is the compose
 worktree. It does every write into `$WT` itself: its `install` is the gate the composed meta
 journal must pass, and the shell-write hook blocks Bash redirects to stub and manifest paths
 ([ADR-129 Amendment 2](https://github.com/brownm09/dev-env/blob/main/docs/adr/129-journal-shell-write-guard.md)).
@@ -1319,12 +1319,12 @@ Use the Write tool only for the two scratch files below, never for anything unde
    Otherwise add nothing and drop nothing: the helper verifies, and dedupes by (project, stub,
    category, evidence line) with the latest attempt winning.
 2. **Write the records file** with the Write tool, **one JSON record per line** (JSON Lines), to the
-   deterministic path `C:/Users/brown/.claude/scratch/journal-compose-meta-YYYY-MM-DD.jsonl` (not
+   deterministic path `~/.claude/scratch/journal-compose-meta-YYYY-MM-DD.jsonl` (not
    `$$` — the next step is a separate shell). A malformed line then costs only itself: the helper
    names it and keeps the rest. Skip steps 2 and 3 when there are no records.
 3. **Derive the stubs:**
    ```bash
-   py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py stub "$WT" YYYY-MM-DD C:/Users/brown/.claude/scratch/journal-compose-meta-YYYY-MM-DD.jsonl
+   py -3 ~/.claude/scripts/journal-compose-meta.py stub "$WT" YYYY-MM-DD ~/.claude/scratch/journal-compose-meta-YYYY-MM-DD.jsonl
    ```
    It verifies each record against the stub it cites (the `evidence` phrase, at least three words,
    must appear there verbatim), then writes one **derived stub** per trigger category
@@ -1364,10 +1364,10 @@ Use the Write tool only for the two scratch files below, never for anything unde
      `meta-triggers-<project>[-<project>]`, and plain `meta-triggers` when that would be longer.
 
    **Write the result with the Write tool to the staging path**
-   `C:/Users/brown/.claude/scratch/journal-compose-meta-staged-YYYY-MM-DD.md` — not into `$WT`.
+   `~/.claude/scratch/journal-compose-meta-staged-YYYY-MM-DD.md` — not into `$WT`.
 5. **Install through the gate:**
    ```bash
-   py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py install "$WT" YYYY-MM-DD C:/Users/brown/.claude/scratch/journal-compose-meta-staged-YYYY-MM-DD.md <slug>
+   py -3 ~/.claude/scripts/journal-compose-meta.py install "$WT" YYYY-MM-DD ~/.claude/scratch/journal-compose-meta-staged-YYYY-MM-DD.md <slug>
    ```
    This replaces Step 6.5's self-check for meta. It refuses (exit 2, nothing copied) unless all
    eleven required headings are present **and**, for every derived stub, the journal has a
@@ -1409,7 +1409,7 @@ differently:
   are present; or, with no real meta stubs, `install` prints `META_JOURNAL_EXISTS=` (the draft
   branch already carries a composed meta journal for the date, which must be left alone) or
   `META_INSTALL_UNVERIFIED=` (git could not say, so nothing is replaced). Run
-  `py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py abandon "$WT" YYYY-MM-DD` (derived
+  `py -3 ~/.claude/scripts/journal-compose-meta.py abandon "$WT" YYYY-MM-DD` (derived
   files must not linger), set `META_STATUS=failed:<reason>`, and list every trigger not captured
   (the `META_TRIGGER_REJECTED` lines, or the records themselves) for the PR body, with a pointer to
   [REFERENCE.md → Late meta entry recovery](https://github.com/brownm09/dev-env/blob/main/docs/REFERENCE.md#late-meta-entry-recovery).
@@ -1432,7 +1432,7 @@ derived stubs and manifest shards; they are untracked, so nothing about them rea
 ([#1438](https://github.com/brownm09/dev-env/issues/1438)). An occurrence is a Write or Edit into
 `$WT` refused with "belongs to a different worktree"; since Step 0.6 enters `$WT`, a refusal means
 that step was skipped or failed, so say which. When the day confirms an occurrence,
-run `py -3 C:/Users/brown/.claude/scripts/journal-1119-count.py record "$WT/dev-env-1119-count.txt" YYYY-MM-DD`
+run `py -3 ~/.claude/scripts/journal-1119-count.py record "$WT/dev-env-1119-count.txt" YYYY-MM-DD`
 (first ever run: add `--base <N>`, the count the latest README prose states) and use its
 `ORDINAL=` in every README bullet and the meta journal, then `git add` the file with the commit's
 other paths. It is idempotent, and it depends only on the file's content. On a Step 10.5
@@ -1529,8 +1529,8 @@ After Step 8, refresh the marker-delimited block at the top of `engineering-jour
 # below, which runs as a separate Bash call in its own shell. Shell variables do not carry
 # across Bash calls and `$$` would resolve to a different PID there, so both blocks must spell
 # the same literal path. Substitute the compose date, as in the aggregation block below.
-MAPFILE="C:/Users/brown/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json"
-py -3 C:/Users/brown/.claude/scripts/journal-project-repo-map.py "$WT" --json "$MAPFILE"
+MAPFILE="$HOME/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json"
+py -3 ~/.claude/scripts/journal-project-repo-map.py "$WT" --json "$MAPFILE"
 ```
 
 This reads the **root** `README.md` — the canonical project→slug mapping, which Step 8 has just
@@ -1562,9 +1562,9 @@ line for every project that misses it.
 ```bash
 # The map file is the resolver block's literal MAPFILE path, spelled out because shell variables
 # don't carry across Bash calls. Substitute the compose date in all three places.
-node C:/Users/brown/.claude/scripts/journal-start-here-aggregate.js "$WT" YYYY-MM-DD \
-  "C:/Users/brown/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json" \
-  "C:/Users/brown/.claude/scratch/tmp_start_here_YYYY-MM-DD.json"
+node ~/.claude/scripts/journal-start-here-aggregate.js "$WT" YYYY-MM-DD \
+  "$HOME/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json" \
+  "$HOME/.claude/scratch/tmp_start_here_YYYY-MM-DD.json"
 ```
 
 The script reads three sources in order until it has 5 entries: `priorities` in the compose
@@ -1594,7 +1594,7 @@ literally was blocked there and had to improvise
 
 **Render the block:**
 
-Read `C:/Users/brown/.claude/scratch/tmp_start_here_YYYY-MM-DD.json` (an array of `{source, project, label, ref, why, url?}` objects, max 5).
+Read `~/.claude/scratch/tmp_start_here_YYYY-MM-DD.json` (an array of `{source, project, label, ref, why, url?}` objects, max 5).
 For each entry, render one numbered bullet per the rules below the template.
 
 ```
@@ -1642,8 +1642,8 @@ each is equally invisible if swallowed.
 Clean up (literal paths — `$MAPFILE` was set in an earlier, separate shell and is not defined
 here):
 ```bash
-rm -f "C:/Users/brown/.claude/scratch/tmp_start_here_"*.json \
-      "C:/Users/brown/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json"
+rm -f "$HOME/.claude/scratch/tmp_start_here_"*.json \
+      "$HOME/.claude/scratch/tmp_repo_map_YYYY-MM-DD.json"
 ```
 
 **Promoting an issue to the dashboard:**
@@ -1659,7 +1659,7 @@ whose `sessions/<project>/` directory does not resolve to a slug is inert — th
 queried. Check with the resolver directly before assuming a labeled issue will surface:
 
 ```bash
-py -3 C:/Users/brown/.claude/scripts/journal-project-repo-map.py C:/Users/brown/Git/engineering-journal
+py -3 ~/.claude/scripts/journal-project-repo-map.py ~/Git/engineering-journal
 ```
 
 If the project appears on a `SOURCE3_SKIP` line, give it a `### ` section in the root `README.md`
@@ -1675,7 +1675,7 @@ Every file this compose writes now exists — the journal entry (Step 6), the fo
 stubs, so a hit can still be reconciled against the sources that produced it:
 
 ```bash
-py -3 C:/Users/brown/.claude/scripts/validate-composed-output.py \
+py -3 ~/.claude/scripts/validate-composed-output.py \
   "$WT"/sessions/<project>/YYYY-MM-DD-<slug>.md \
   "$WT"/sessions/<project>/README.md \
   "$WT"/README.md
@@ -1811,7 +1811,7 @@ state and remove it if resolved:
 RECONCILED=""
 for SHARD in "$WT"/sessions/<project>/open-prs/*.json; do
   [ -f "$SHARD" ] || continue
-  URL=$(node -e "console.log((JSON.parse(require('fs').readFileSync('$SHARD','utf8')).url)||'')")
+  URL=$(node -e "console.log((JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).url)||'')" "$SHARD")
   N=$(basename "$SHARD" .json)
   REPO=$(echo "$URL" | sed -E 's#https://github.com/([^/]+/[^/]+)/pull/.*#\1#')
   if [ -z "$REPO" ]; then
@@ -1845,7 +1845,7 @@ per-project `STEP9_CLEAN`: it also catches a project Step 1 never discovered and
 [#892](https://github.com/brownm09/dev-env/issues/892)):
 
 ```bash
-py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py check-clean "$WT" YYYY-MM-DD
+py -3 ~/.claude/scripts/journal-compose-meta.py check-clean "$WT" YYYY-MM-DD
 ```
 
 Exit 2 names every leftover. **Do not stage or commit while it exits non-zero**, and do not clear
@@ -1887,7 +1887,7 @@ composed journal never `git add`-ed, passes `check-clean` and still ships real m
 uncomposed — the #892 shape — with no meta journal in the commit:
 
 ```bash
-py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD
+py -3 ~/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD
 ```
 
 Exit 2 lists each `UNSTAGED` path (`??` untracked, or a ` D` / ` M` change not in the index). Stage
@@ -1914,7 +1914,7 @@ compose flow itself — not a concurrent session — but still means **stop**; d
 you understand what produced it.
 
 ```bash
-py -3 C:/Users/brown/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD || { echo "STOP: check-staged failed; nothing is committed"; exit 1; }
+py -3 ~/.claude/scripts/journal-compose-meta.py check-staged "$WT" YYYY-MM-DD || { echo "STOP: check-staged failed; nothing is committed"; exit 1; }
 git -C "$WT" commit -m "[docs] Add YYYY-MM-DD journal: <slug>"
 TIP=$(git -C "$WT" rev-parse HEAD~1)
 git -C "$WT" push origin "$TIP:refs/tags/composed/$SOURCE_BRANCH/${TIP:0:12}" || { echo "STOP: stub-history tag push failed; nothing else is pushed"; exit 1; }
@@ -1959,7 +1959,7 @@ git -C "<the literal WT path>" rev-parse HEAD HEAD~1
 ```
 
 The first line is the **compose commit** (Step 10.5's `PREV`), the second the pre-compose draft
-tip. Then write `C:/Users/brown/.claude/scratch/journal-compose-checkpoint-YYYY-MM-DD.json` with the
+tip. Then write `~/.claude/scratch/journal-compose-checkpoint-YYYY-MM-DD.json` with the
 **Write tool** (never `echo` or a heredoc). It lives in scratch, outside both the shared canonical
 and `$WT`, so it can never be staged and survives the worktree's removal. Literal values only:
 
@@ -1967,7 +1967,7 @@ and `$WT`, so it can never be staged and survives the worktree's removal. Litera
 {
   "date": "YYYY-MM-DD",
   "source_branch": "<SOURCE_BRANCH: draft/YYYY-MM-DD or draft/YYYY-MM-DD-recovery>",
-  "wt": "C:/Users/brown/Git/engineering-journal/.claude/worktrees/compose-YYYY-MM-DD",
+  "wt": "<absolute path of $WT>",
   "compose_commit": "<first SHA above>",
   "pre_compose_draft_tip": "<second SHA above>",
   "push": "pushed | rejected-merged-draft-block",
@@ -1997,7 +1997,7 @@ different PR head.
 **Recovering after a compaction.** If this conversation no longer holds the concrete values this
 step and Step 11 use (the worktree path, `SOURCE_BRANCH`, `PREV`, the composed file names, the
 Step 9.5 and Step 6.7 carry-forwards), **Read** the checkpoint Step 10 wrote,
-`C:/Users/brown/.claude/scratch/journal-compose-checkpoint-YYYY-MM-DD.json`, and take them from
+`~/.claude/scratch/journal-compose-checkpoint-YYYY-MM-DD.json`, and take them from
 there; do not re-derive them from memory, the canonical's branch or a glob. Trust it only when its
 `date` is this compose's date and, until Step 11's cleanup removes the worktree, its `wt` still
 exists. A missing `wt` with `pr_head` set means Step 11 was under way: find the PR with
@@ -2086,7 +2086,7 @@ git -C "$WT" checkout -b compose/YYYY-MM-DD origin/main
 #    deletes the draft branch, so anything outside it is lost — a tile shard is filed under
 #    its TARGET project, which may have no stubs today (dev-env#1109). That matches the clean
 #    path, where the entire draft branch merges. Only paths the draft changed are replayed.
-bash C:/Users/brown/.claude/scripts/journal-compose-replay.sh "$WT" "$PREV" \
+bash ~/.claude/scripts/journal-compose-replay.sh "$WT" "$PREV" \
      sessions/ README.md
 REPLAY_RC=$?
 [ "$REPLAY_RC" -eq 0 ] || \
@@ -2188,7 +2188,7 @@ git -C "$WT" checkout -b compose/YYYY-MM-DD origin/main
 # narrow them to the composed projects (dev-env#1109). The per-project READMEs and the shared
 # top-level one are the paths a concurrent compose most likely touched on main, so the
 # both-sides partition matters most here.
-bash C:/Users/brown/.claude/scripts/journal-compose-replay.sh "$WT" "$PREV" \
+bash ~/.claude/scripts/journal-compose-replay.sh "$WT" "$PREV" \
      sessions/ README.md
 REPLAY_RC=$?
 [ "$REPLAY_RC" -eq 0 ] || \
@@ -2223,7 +2223,7 @@ on the Step 10.5 conflict path no commit in this PR contains the day's stubs, an
 them from that SHA. In an unattended run the PR body is the only surface any of this reaches.
 
 Write the body with the **Write tool** to
-`C:/Users/brown/.claude/scratch/journal-compose-pr-body-YYYY-MM-DD.md`, then pass that path to
+`~/.claude/scratch/journal-compose-pr-body-YYYY-MM-DD.md`, then pass that path to
 `--body-file`. Never inline it in `--body` through a shell heredoc: a heredoc piped into `gh`'s prose
 argument is blocked by the shell-content write guard
 ([ADR-138](https://github.com/brownm09/dev-env/blob/main/docs/adr/138-shell-content-write-guard.md),
@@ -2253,7 +2253,7 @@ gh pr create \
   --base main \
   --head <PR_HEAD> \
   --title "YYYY-MM-DD: <slug>" \
-  --body-file "C:/Users/brown/.claude/scratch/journal-compose-pr-body-YYYY-MM-DD.md"
+  --body-file "$HOME/.claude/scratch/journal-compose-pr-body-YYYY-MM-DD.md"
 ```
 
 **Disregard the `pr-merge-reminder` hook's stub/shard instructions for this PR.** The hook fires
@@ -2333,7 +2333,7 @@ when a compaction has dropped them (see Step 10.5). Once the leak check has run,
 checkpoint as its own Bash call, so no later compose can read it:
 
 ```bash
-rm -f C:/Users/brown/.claude/scratch/journal-compose-checkpoint-YYYY-MM-DD.json
+rm -f ~/.claude/scratch/journal-compose-checkpoint-YYYY-MM-DD.json
 ```
 
 On the merge-failure exception above (PR left open, worktree kept), keep the checkpoint too: it

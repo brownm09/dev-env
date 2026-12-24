@@ -138,7 +138,20 @@ def _first_line(segment: str) -> str:
     return segment.split("\n", 1)[0]
 
 
+def _expand_home(value: str) -> str:
+    """Expand a leading `~`, `$HOME` or `${HOME}` the way bash would before git runs.
+    The hook reads the raw command, so `git -C ~/Git/<repo>` (the form the instructions
+    use, dev-env#1587) would otherwise reach `git -C` unexpanded, fail to resolve, and
+    fail open."""
+    for prefix in ("${HOME}", "$HOME"):
+        if value == prefix or value.startswith(prefix + "/"):
+            value = "~" + value[len(prefix):]
+            break
+    return os.path.expanduser(value)
+
+
 def _normalize_redirect_dir(flag: str, value: str) -> str:
+    value = _expand_home(value)
     if flag == "--git-dir":
         trimmed = value.replace("\\", "/").rstrip("/")
         if trimmed.lower().endswith("/.git"):
