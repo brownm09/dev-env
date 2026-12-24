@@ -3205,6 +3205,15 @@ For a one-line navigational map of the older tests, see
     file that sleeps 6 s at a 5 s limit with a 10 s one, so it passes `[retried 1x]` with its time
     summed over both attempts. Keeping the base limit turns that case red.
 
+    Under memory pressure (dev-env#1720, ADR-134 Amendment 4): `MemoryGate`, driven through
+    `run_files` with four 0.2 s fake files at `--jobs 4` and a stubbed memory reader, lets one file
+    run at a time at 1.5 GB free (and prints one line saying so), all four at 12 GB, and all four
+    when memory can't be read; a file the gate held when STOP was set never starts (dropping
+    that check starts both files). `quiet_git_template` sets `GIT_TEMPLATE_DIR` so a `git init` repo
+    has `maintenance.auto=false` and an `info/exclude`, then restores the variable. Replacing the
+    gate with a no-op, or the template with one that sets nothing, turns those cases red. The
+    `--jobs` cases that run `main` stub free memory at 64 GB, so a starved host keeps them parallel.
+
     Also pins `resolve_bash` and `is_wsl_launcher` (dev-env#887, ADR-103 Amendment 1), which
     choose the bash that runs the `.sh` gates, with stub `which`/`exists` callables rather than the
     host's PATH. Covered: WSL's launcher (`System32`, any case, and the `WindowsApps` alias) is

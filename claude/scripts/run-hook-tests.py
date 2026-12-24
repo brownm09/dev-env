@@ -21,7 +21,10 @@ default the CPU count capped at 4; ``--serial`` is ``--jobs 1``. Each file's
 lines are held until it finishes and printed whole, so they never interleave,
 and the summary's counts and lists follow discovery order whatever the finish
 order. A file that can't share the machine with others would go on a documented
-serial list; none has needed one (three runs each way, dev-env#843).
+serial list; none has needed one (three runs each way, dev-env#843). While free
+memory is under ``LOW_MEMORY_GB``, files start one at a time (``MemoryGate``,
+dev-env#1720), and every repo a test creates has git's automatic maintenance off
+(``quiet_git_template``), cutting launches that a paging machine makes slow.
 
 Discovery is glob-based on purpose: a new ``test_*.py`` or a new ``*.sh`` in
 either dedicated test directory is picked up automatically, so the runner covers
@@ -72,11 +75,13 @@ import _winsubp  # noqa: F401  -- suppress console windows on Windows
 import _test_slot
 import argparse
 import concurrent.futures
+import contextlib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -118,10 +123,78 @@ TIMEOUT_RETRY_FACTOR = 2
 _TIMEOUT_MARKER = "TIMEOUT after "
 # The issue's cap (dev-env#843): a test file can itself launch dozens of processes.
 MAX_DEFAULT_JOBS = 4
+# Below this much free memory, files start one at a time (dev-env#1720). It is the test
+# slot's per-suite figure (``GB_PER_SLOT``), set from load flakes recorded with up to
+# 4.5 GB free; a paging machine makes every git launch 30 to 150 times slower.
+LOW_MEMORY_GB = _test_slot.GB_PER_SLOT
+# How often a file held by the memory gate reads free memory again.
+MEMORY_POLL_SECONDS = 5
+READ_MEMORY = _test_slot.available_memory_gb
 # Held for every line printed while files run, so two files' output never interleaves.
 PRINT_LOCK = threading.Lock()
 # Set when the run is interrupted, so a worker starts no further retry.
 STOP = threading.Event()
+
+
+class MemoryGate:
+    """Lets a test file start alongside others only while free memory is at least ``low_gb``
+    (dev-env#1720). On a paging machine every git launch is many times slower, and files
+    running side by side make it worse, so a short machine runs the suite one file at a time
+    until memory recovers. Memory is read again every ``poll_s`` while a file waits; memory
+    that can't be read never holds a file. ``notify`` gets one line the first time it holds."""
+
+    def __init__(self, low_gb=LOW_MEMORY_GB, read_memory=None, poll_s=MEMORY_POLL_SECONDS, notify=None):
+        self._low_gb, self._poll, self._notify = low_gb, poll_s, notify
+        self._read = read_memory or READ_MEMORY
+        self._cond = threading.Condition()
+        self._running = 0
+        self._told = False
+
+    @contextlib.contextmanager
+    def slot(self):
+        with self._cond:
+            while self._running:
+                free = self._read()
+                if free is None or free >= self._low_gb:
+                    break
+                if not self._told and self._notify:
+                    self._told = True
+                    self._notify(
+                        f"Free memory is {free:.1f} GB, under {self._low_gb} GB: starting one test "
+                        "file at a time until it recovers (dev-env#1720)."
+                    )
+                self._cond.wait(self._poll)
+            self._running += 1
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._running -= 1
+                self._cond.notify_all()
+
+
+@contextlib.contextmanager
+def quiet_git_template():
+    """Point ``GIT_TEMPLATE_DIR`` at a template whose config turns git's automatic maintenance
+    off, for every repo a test creates (dev-env#1720). After a commit, fetch or push git
+    otherwise launches ``git maintenance run --auto``, which does nothing for a throwaway
+    repo: 8 to 15 percent of the git launches in the git-heavy files. The template keeps an
+    ``info/exclude`` and a ``hooks/`` folder, which tests write to. Restores the variable after."""
+    before = os.environ.get("GIT_TEMPLATE_DIR")
+    with tempfile.TemporaryDirectory(prefix="run-hook-tests-git-template-") as tpl:
+        root = Path(tpl)
+        (root / "config").write_text("[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n", encoding="utf-8")
+        (root / "info").mkdir()
+        (root / "info" / "exclude").write_text("", encoding="utf-8")
+        (root / "hooks").mkdir()
+        os.environ["GIT_TEMPLATE_DIR"] = tpl
+        try:
+            yield root
+        finally:
+            if before is None:
+                os.environ.pop("GIT_TEMPLATE_DIR", None)
+            else:
+                os.environ["GIT_TEMPLATE_DIR"] = before
 
 
 def _discover(dirs, pattern, name_ok):
@@ -517,7 +590,7 @@ def main(argv=None) -> int:
 
     # Wait for a machine-wide test slot so concurrent sessions' suites don't
     # overload the host (dev-env#1452, ADR-169).
-    with _test_slot.hold_slot(f"{REPO_ROOT.name}: run-hook-tests.py"):
+    with _test_slot.hold_slot(f"{REPO_ROOT.name}: run-hook-tests.py"), quiet_git_template():
         code = _run_suite(args, bash_bin, to_run, runner_skipped)
         _test_slot.record_exit(code)
         return code
@@ -552,7 +625,7 @@ def result_block(name, status, elapsed, output, retries_used) -> str:
     return "\n".join(lines)
 
 
-def run_files(paths, run_file, jobs: int, emit):
+def run_files(paths, run_file, jobs: int, emit, gate=None):
     """Run ``run_file(path)`` for every path, ``jobs`` at a time, and return the
     results in ``paths`` order whatever order they finish in (dev-env#843).
 
@@ -560,10 +633,12 @@ def run_files(paths, run_file, jobs: int, emit):
     called once per finished file with its whole ``result_block``, under
     ``PRINT_LOCK``, so two files' lines never interleave. Threads are enough: each test is its own
     subprocess, and the threads only wait on it. ``jobs`` of 1 is the old serial
-    run, in discovery order.
+    run, in discovery order. A ``gate`` (``MemoryGate``) decides when each file may start.
     """
     def _one(path):
-        result = run_file(path)
+        with gate.slot() if gate else contextlib.nullcontext():
+            # A file held by the gate when Ctrl-C came is past map's cancelling; don't start it.
+            result = ("fail", 0.0, "not run: the run was interrupted", 0) if STOP.is_set() else run_file(path)
         with PRINT_LOCK:
             emit(result_block(path.name, *result))
         return result
@@ -615,7 +690,12 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
             "and the Failed: and Retried: lists keep discovery order.",
             flush=True,
         )
-    results = run_files(to_run, _run_file, args.jobs, lambda block: print(block, flush=True))
+    def _notify(line):
+        with PRINT_LOCK:
+            print(line, flush=True)
+
+    gate = MemoryGate(notify=_notify) if args.jobs > 1 else None
+    results = run_files(to_run, _run_file, args.jobs, lambda block: print(block, flush=True), gate)
     # Counted in discovery order, so the summary's lists don't depend on finish order.
     for p, (status, _elapsed, output, retries_used) in zip(to_run, results):
         if status == "pass":
