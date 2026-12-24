@@ -110,7 +110,7 @@ check. Record the commit each re-run used (section 3).
      the UI's words meant; a task you can't finish is a valid result; a problem with a control's
      name or role, or with layout (what sits where, overlaps, sizes), that you saw only in a text
      read of the page (`get_page_text`, or a `read_page` that returned text rather than roles and
-     names) is marked `unconfirmed`, with the read it came from;
+     names) is still reported, where you report it, as `unconfirmed (from <the read>)`;
    - for a web page with no scanner, the accessibility-tree check, with step 4's checks and the
      **Result** values (`pass`, `partial`, `fail`, `not checked`) copied in;
    - the report form: one task table per size tested (one, at a single size), with `# | Task |
@@ -166,14 +166,22 @@ check. Record the commit each re-run used (section 3).
    page, so it gets a problem row too): a model tester reports some problems that aren't there. Each
    goes in the problem table as `confirmed`, `not confirmed: <why>`, or `not a UI problem: <why>`.
    A name, role or layout problem marked `unconfirmed`, or any such problem from a text read of the
-   page, is confirmed in the running page before it is filed or fixed: read the accessibility tree
-   and computed layout with Playwright ([ARIA snapshots](https://playwright.dev/docs/aria-snapshots),
-   `getByRole`, `boundingBox`) or the Chrome DevTools Protocol
+   page, is checked in the running page before it is filed or fixed, since the code alone can't
+   say what the browser computes: read the accessibility tree and computed layout with Playwright
+   ([ARIA snapshots](https://playwright.dev/docs/aria-snapshots), `getByRole`, `boundingBox`) or the
+   Chrome DevTools Protocol
    ([`Accessibility.getFullAXTree`](https://chromedevtools.github.io/devtools-protocol/tot/Accessibility/#method-getFullAXTree),
    [`DOM.getBoxModel`](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-getBoxModel)),
-   and quote what it shows in the **Checked against the code** cell. In one test the tester read a
-   button's name as starting with its chevron; Chrome's tree named it without the chevron, which
-   was `aria-hidden` all along (lifting-logbook#2806).
+   which a Playwright script reaches through a
+   [CDP session](https://playwright.dev/docs/api/class-cdpsession). Layout alone may instead be
+   measured with the browser's page-script tool (`getBoundingClientRect()`). Write what the check
+   shows after the verdict in the **Checked against the code** cell: `confirmed: <tool> shows
+   <quote>` or `not confirmed: <tool> shows <quote>`. When no check can run (no Playwright and no
+   way to install it, say), the row is `not confirmed: no tree check could run (<why>)`, with
+   `none: not confirmed`. When the check disproves an accessibility-table `fail` or `partial`, set
+   that row's **Result** to what the check shows and add the check's quote to its **Evidence** after
+   the tester's. In one test the tester read a button's name as starting with its chevron; Chrome's
+   tree named it without the chevron, which was `aria-hidden` all along (lifting-logbook#2806).
    Fix a confirmed one in the PR and re-run that task, or file it and link the issue. A trivial one
    may instead be accepted as it is, with a one-line reason: trivial means it stopped no task, cost
    no wrong action and loses or writes nothing, and it isn't from a `fail` or `partial` accessibility
