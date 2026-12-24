@@ -792,8 +792,8 @@ def main() -> int:
             os.environ.pop("HOOK_HEARTBEAT_DIR_OVERRIDE", None)
         else:
             os.environ["HOOK_HEARTBEAT_DIR_OVERRIDE"] = real_override
-        import shutil
-        shutil.rmtree(heartbeat_tmp, ignore_errors=True)
+        from _throwaway_repo import _rmtree
+        _rmtree(heartbeat_tmp, ignore_errors=True)
 
     print()
     print(f"Tests: {len(tests) - failed} passed, 0 skipped, {failed} failed")

@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -107,7 +108,7 @@ def _tempdir():
     return path
 
 
-atexit.register(lambda: [shutil.rmtree(p, ignore_errors=True) for p in _TEMP_DIRS])
+atexit.register(lambda: [_rmtree(p, ignore_errors=True) for p in _TEMP_DIRS])
 
 
 FAKE_PR_SCRIPT = """\

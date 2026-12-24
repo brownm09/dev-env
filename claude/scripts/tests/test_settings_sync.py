@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import sys
 import tempfile
 from pathlib import Path
@@ -109,7 +109,7 @@ class Env:
         }
 
     def __exit__(self, *exc):
-        shutil.rmtree(self.root, ignore_errors=True)
+        _rmtree(self.root, ignore_errors=True)
 
     def sync(self, home: str = _settings_sync.AUTHOR_HOME, posix: bool = False):
         # Defaults to the author's own Windows home, where relocation is a no-op, so the

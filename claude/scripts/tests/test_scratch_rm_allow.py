@@ -56,7 +56,7 @@ import importlib.util
 import json
 import os
 import re
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -568,6 +568,6 @@ if __name__ == "__main__":
                 print(f"  FAIL  {t.__name__}: {e}")
                 failed += 1
     finally:
-        shutil.rmtree(_TMP, ignore_errors=True)
+        _rmtree(_TMP, ignore_errors=True)
     print(f"\nTests: {passed} passed, {skipped} skipped, {failed} failed ({time.time() - start:.1f}s)")
     sys.exit(1 if failed else 0)

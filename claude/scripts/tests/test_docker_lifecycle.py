@@ -32,7 +32,7 @@ import importlib.util
 import json
 import os
 import re
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -79,7 +79,7 @@ lifecycle.launch_desktop = _no_real_launch
 
 
 def _reset_state():
-    shutil.rmtree(lifecycle.state_dir(), ignore_errors=True)
+    _rmtree(lifecycle.state_dir(), ignore_errors=True)
 
 
 class FakeDocker:
@@ -1260,7 +1260,7 @@ def test_an_unreadable_backend_start_time_stops_nothing():
 def _fake_docker_logs():
     """Docker's current host and VM logs, plus a rotated one that isn't copied."""
     root = os.path.join(os.environ["LOCALAPPDATA"], "Docker", "log")
-    shutil.rmtree(root, ignore_errors=True)
+    _rmtree(root, ignore_errors=True)
     for sub, name, text in (("host", "com.docker.backend.exe.log", "still waiting for init control API\n"),
                             ("host", "com.docker.backend.exe.log.20261209-102700.000", "rotated\n"),
                             ("vm", "init.log", "vm init\n")):
@@ -1337,7 +1337,7 @@ def test_only_the_newest_captures_are_kept():
 def test_a_capture_that_fails_never_stops_the_force_stop():
     _reset_state()
     _backend_started(5 * 60, time.time())
-    shutil.rmtree(os.path.join(os.environ["LOCALAPPDATA"], "Docker", "log"), ignore_errors=True)
+    _rmtree(os.path.join(os.environ["LOCALAPPDATA"], "Docker", "log"), ignore_errors=True)
     _write_unhealthy_since(lifecycle.WEDGE_SECONDS + 5)
     fake = FakeDocker(backend=True, tray=True, failing=("wsl", "tasklist /FI IMAGENAME eq vmmemWSL"))
     _eq(_tick(fake), lifecycle.FORCE_STOP, "action")
@@ -1800,7 +1800,7 @@ def main():
         except Exception as exc:  # noqa: BLE001 -- report and keep going
             failed += 1
             print(f"FAIL {name}: {type(exc).__name__}: {exc}")
-    shutil.rmtree(_TMP, ignore_errors=True)
+    _rmtree(_TMP, ignore_errors=True)
     print(f"Tests: {len(tests) - failed} passed, 0 skipped, {failed} failed ({time.time() - start:.1f}s)")
     return 1 if failed else 0
 

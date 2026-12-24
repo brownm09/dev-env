@@ -31,6 +31,7 @@ import ast
 import json
 import os
 import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -71,7 +72,7 @@ def run(args, stdin_text="", interpreter=None, state_dir=None):
         )
     finally:
         if fresh:
-            shutil.rmtree(fresh, ignore_errors=True)
+            _rmtree(fresh, ignore_errors=True)
     return (
         proc.returncode,
         proc.stdout.decode("utf-8", "replace"),
@@ -87,7 +88,7 @@ class Fixture:
         return self
 
     def __exit__(self, *exc):
-        shutil.rmtree(self.root, ignore_errors=True)
+        _rmtree(self.root, ignore_errors=True)
 
     def script(self, name: str, body: str) -> Path:
         path = self.root / name
@@ -156,7 +157,7 @@ def test_missing_dispatcher_naming_a_gate_warns_like_a_gate() -> str:
         assert "fail-closed" not in _system_message(third[1]), third[1]
         assert fourth[1].strip() == "", f"with no gate named, the usual throttle applies: {fourth[1]!r}"
     finally:
-        shutil.rmtree(state, ignore_errors=True)
+        _rmtree(state, ignore_errors=True)
     return "a missing dispatcher that names a gate warns on every run, naming it; one that doesn't is throttled"
 
 
@@ -367,7 +368,7 @@ def test_missing_warning_is_throttled() -> str:
         )
         assert (state / "plain-hook.py.ts").is_file(), "the throttle state lands in the override dir"
     finally:
-        shutil.rmtree(state, ignore_errors=True)
+        _rmtree(state, ignore_errors=True)
     return "repeat silent within the window, other scripts independent, gates always announced"
 
 

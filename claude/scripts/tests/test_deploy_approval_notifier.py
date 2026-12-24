@@ -34,7 +34,7 @@ import importlib.util
 import io
 import json
 import os
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -61,7 +61,7 @@ def _eq(actual, expected, message=""):
 
 
 def _reset(repos=None):
-    shutil.rmtree(_TMP / "state", ignore_errors=True)
+    _rmtree(_TMP / "state", ignore_errors=True)
     for leftover in ("config.json.bak", "config.tmp"):
         (_TMP / leftover).unlink(missing_ok=True)
     config = _TMP / "config.json"
@@ -737,7 +737,7 @@ def main():
         except Exception as exc:  # noqa: BLE001 -- report and keep going
             failed += 1
             print(f"FAIL {name}: {type(exc).__name__}: {exc}")
-    shutil.rmtree(_TMP, ignore_errors=True)
+    _rmtree(_TMP, ignore_errors=True)
     print(f"Tests: {len(tests) - failed} passed, 0 skipped, {failed} failed ({time.time() - start:.1f}s)")
     return 1 if failed else 0
 
