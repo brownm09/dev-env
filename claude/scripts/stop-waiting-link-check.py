@@ -119,14 +119,24 @@ def _is_prompt(rec: dict) -> bool:
 SKIP_PHRASE = "skip wait-link"
 
 
+def _starts_turn(rec: dict) -> bool:
+    """A user record with text, typed or not: a cross-session message, task notification or
+    hook feedback is an ``isMeta`` record that starts a turn too (dev-env#1790)."""
+    if not isinstance(rec, dict) or rec.get("type") != "user":
+        return False
+    return any(isinstance(t, str) and t.strip() for t in _user_message_texts(rec))
+
+
 def split_turn(records_newest_first) -> tuple:
-    """``(turn, prompt text)``: the records after the last genuine user prompt, oldest first,
-    and that prompt's text. Sidechain records (subagents) are not the turn's own output."""
+    """``(turn, prompt text)``: the records after the last record that started a turn, oldest
+    first, and that record's text when the user typed it (else ""). Sidechain records
+    (subagents) are not the turn's own output."""
     turn = []
     prompt = ""
     for rec in records_newest_first:
-        if _is_prompt(rec):
-            prompt = "\n".join(t for t in _user_message_texts(rec) if isinstance(t, str))
+        if _starts_turn(rec):
+            if _is_prompt(rec):
+                prompt = "\n".join(t for t in _user_message_texts(rec) if isinstance(t, str))
             break
         if isinstance(rec, dict) and not rec.get("isSidechain"):
             turn.append(rec)
