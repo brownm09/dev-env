@@ -166,22 +166,27 @@ check. Record the commit each re-run used (section 3).
    page, so it gets a problem row too): a model tester reports some problems that aren't there. Each
    goes in the problem table as `confirmed`, `not confirmed: <why>`, or `not a UI problem: <why>`.
    A name, role or layout problem marked `unconfirmed`, or any such problem from a text read of the
-   page, is checked in the running page before it is filed or fixed, since the code alone can't
-   say what the browser computes: read the accessibility tree and computed layout with Playwright
+   page, is checked in the running page, at the screen size where the tester saw it, before it is
+   filed or fixed, since the code alone can't say what the browser computes. The built-in
+   browser's reads don't settle it, even one that shows roles, since the names it gives can come
+   from the elements' text. Read the accessibility tree and computed layout with Playwright
    ([ARIA snapshots](https://playwright.dev/docs/aria-snapshots), `getByRole`, `boundingBox`) or the
    Chrome DevTools Protocol
    ([`Accessibility.getFullAXTree`](https://chromedevtools.github.io/devtools-protocol/tot/Accessibility/#method-getFullAXTree),
    [`DOM.getBoxModel`](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-getBoxModel)),
    which a Playwright script reaches through a
-   [CDP session](https://playwright.dev/docs/api/class-cdpsession). Layout alone may instead be
-   measured with the browser's page-script tool (`getBoundingClientRect()`). Write what the check
+   [CDP session](https://playwright.dev/docs/api/class-cdpsession); where the project has no
+   Playwright, install it in a scratch folder, never in the project's dependencies. Layout alone
+   may instead be measured with the browser's page-script tool (`getBoundingClientRect()`). Write
+   what the check
    shows after the verdict in the **Checked against the code** cell: `confirmed: <tool> shows
    <quote>` or `not confirmed: <tool> shows <quote>`. When no check can run (no Playwright and no
    way to install it, say), the row is `not confirmed: no tree check could run (<why>)`, with
-   `none: not confirmed`. When the check disproves an accessibility-table `fail` or `partial`, set
-   that row's **Result** to what the check shows and add the check's quote to its **Evidence** after
-   the tester's. In one test the tester read a button's name as starting with its chevron; Chrome's
-   tree named it without the chevron, which was `aria-hidden` all along (lifting-logbook#2806).
+   `none: not confirmed`. When the check disproves an accessibility-table `fail` or `partial`,
+   re-check everything that row covers the same way (every control, for the naming row), set its
+   **Result** to what that shows, and add the check's quote to its **Evidence** after the tester's.
+   In one test the tester read a button's name as starting with its chevron; Chrome's tree named
+   it without the chevron, which was `aria-hidden` all along (lifting-logbook#2806).
    Fix a confirmed one in the PR and re-run that task, or file it and link the issue. A trivial one
    may instead be accepted as it is, with a one-line reason: trivial means it stopped no task, cost
    no wrong action and loses or writes nothing, and it isn't from a `fail` or `partial` accessibility
