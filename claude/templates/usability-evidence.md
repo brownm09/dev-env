@@ -107,7 +107,10 @@ check. Record the commit each re-run used (section 3).
      page, stay on the given URL's host and follow no link off it (the browser may carry the user's
      real sign-ins); read no repo file, design record, issue or PR; as you go, note each action,
      what the UI showed after it, and any place where you weren't sure what to do next or what
-     the UI's words meant; a task you can't finish is a valid result;
+     the UI's words meant; a task you can't finish is a valid result; a problem with a control's
+     name or role, or with layout (what sits where, overlaps, sizes), that you saw only in a text
+     read of the page (`get_page_text`, or a `read_page` that returned text rather than roles and
+     names) is marked `unconfirmed`, with the read it came from;
    - for a web page with no scanner, the accessibility-tree check, with step 4's checks and the
      **Result** values (`pass`, `partial`, `fail`, `not checked`) copied in;
    - the report form: one task table per size tested (one, at a single size), with `# | Task |
@@ -141,7 +144,9 @@ check. Record the commit each re-run used (section 3).
    outline the page; state is said in words, not colour alone; every action is a native control a
    keyboard reaches; status messages are announced. A last row says what wasn't checked (colour
    contrast, screen-reader behaviour). No tool can establish WCAG 2.2 conformance on its own; this is
-   a partial check, recorded as one.
+   a partial check, recorded as one. The built-in browser's page reads can return element text
+   rather than the accessibility tree, so a name, role or layout result from them is a lead, not a
+   finding: step 5 confirms it.
 
    **At phone size** the session adds two rows itself, after the tester has finished and at the
    same commit, measured with the browser's page-script tool or the project's scanner (then reset
@@ -160,6 +165,15 @@ check. Record the commit each re-run used (section 3).
    accessibility check that came back `fail` or `partial` (a `partial` is a failure on part of the
    page, so it gets a problem row too): a model tester reports some problems that aren't there. Each
    goes in the problem table as `confirmed`, `not confirmed: <why>`, or `not a UI problem: <why>`.
+   A name, role or layout problem marked `unconfirmed`, or any such problem from a text read of the
+   page, is confirmed in the running page before it is filed or fixed: read the accessibility tree
+   and computed layout with Playwright ([ARIA snapshots](https://playwright.dev/docs/aria-snapshots),
+   `getByRole`, `boundingBox`) or the Chrome DevTools Protocol
+   ([`Accessibility.getFullAXTree`](https://chromedevtools.github.io/devtools-protocol/tot/Accessibility/#method-getFullAXTree),
+   [`DOM.getBoxModel`](https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-getBoxModel)),
+   and quote what it shows in the **Checked against the code** cell. In one test the tester read a
+   button's name as starting with its chevron; Chrome's tree named it without the chevron, which
+   was `aria-hidden` all along (lifting-logbook#2806).
    Fix a confirmed one in the PR and re-run that task, or file it and link the issue. A trivial one
    may instead be accepted as it is, with a one-line reason: trivial means it stopped no task, cost
    no wrong action and loses or writes nothing, and it isn't from a `fail` or `partial` accessibility
