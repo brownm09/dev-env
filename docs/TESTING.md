@@ -3199,6 +3199,12 @@ For a one-line navigational map of the older tests, see
     `STOP`, and with `STOP` set `run_with_retries` makes no further attempt, so files the interrupt
     killed aren't run again while the pool winds down; removing either half turns its case red.
 
+    A retry after a timeout gets twice the limit (dev-env#1766, ADR-134 Amendment 3):
+    `attempt_timeout` doubles the base only after output starting `TIMEOUT after`, never after
+    another failure, and never compounds; and `run_file`, through the real `_run_one`, retries a
+    file that sleeps 6 s at a 5 s limit with a 10 s one, so it passes `[retried 1x]` with its time
+    summed over both attempts. Keeping the base limit turns that case red.
+
     Also pins `resolve_bash` and `is_wsl_launcher` (dev-env#887, ADR-103 Amendment 1), which
     choose the bash that runs the `.sh` gates, with stub `which`/`exists` callables rather than the
     host's PATH. Covered: WSL's launcher (`System32`, any case, and the `WindowsApps` alias) is
