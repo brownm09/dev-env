@@ -57,7 +57,11 @@ for one manager's family.
    `null` criterion:
    - **busy:** with no state reported, the session's last event shows whether it is still working.
    - **1, again:** a `gh pr create` URL the script did not list (sessions often push a branch other
-     than their worktree's). Look it up; an open one fails criterion 1. Name any PR closed without
+     than their worktree's). Look it up; an open one fails criterion 1. When 1 or 5 says "run again
+     with --pr-repo" (its listed PR isn't from its branch, so its repo is unknown), take the repo
+     from the transcript's `gh pr create` URL (a dev-env worktree may open a switchyard PR) and run
+     the script again for that session with `--session <id> --pr-repo <id>=<owner/name>`, which
+     reads criteria 1 and 5 from that repo and its journal project. Name any PR closed without
      merging in the table: its work never landed, so it stays unmet unless the transcript shows the
      work was dropped on purpose. When the script couldn't look PRs up at all
      (no repo, no branch), the transcript's `gh pr create` URLs are the whole check. For each
@@ -78,7 +82,9 @@ for one manager's family.
      card nobody started: unmet.
    - **5, again:** one of the candidate stubs is this session's: its own `Write` or `Edit` of that
      `.stub.md` after the merge, recording the merge. Someone else's stub doesn't count, nor does
-     a later edit about something else.
+     a later edit about something else. A candidate named `<date>-<slug>.md` (no `.stub.md`) is a
+     composed day, which holds the day's stubs after composing: it counts when the session's own
+     stub, written after the merge, recorded the merge and was composed into it.
    - **6:** for a session whose `6_children` lists `children`, run the script again with
      `--descendants-of <its id>` (same list file) for each child's own script checks, then give
      each child this same transcript check. The parent meets 6 only when every child is ready.
