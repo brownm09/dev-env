@@ -1545,7 +1545,9 @@ its value: the Windows user or system environment variables, the environment of 
 only (then a profile or the SSH server sets it), or the `env` block of a named settings file. For
 example, `ANTHROPIC_API_KEY in the Windows user environment variables and in the env block of
 C:\Users\me\.claude\settings.json; ANTHROPIC_MODEL in the environment of this ssh session only (...)`
-(dev-env#1759). Once it's fixed, send the same `start` command again.
+(dev-env#1759). Once it's fixed, send the same `start` command again. If the same refusal comes back,
+the SSH server may still hold the old value: ask the owner to restart it (`Restart-Service sshd`,
+elevated) or the host.
 
 **After a dropped connection, or if the script was killed** (its background command has ended with no
 output, and the state file says `running`), the run may still be working, so don't start it again:
