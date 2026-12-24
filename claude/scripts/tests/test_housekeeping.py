@@ -293,15 +293,18 @@ class SessionsTest(CopiedFixture):
         self.assertEqual(rc, 0)
         self.assertEqual([r["sessionId"] for r in json.loads(out.getvalue())], ["c1", "g1"])
 
-    def assess_cross(self, s, by_repo, stubs_by_project=None, raise_for=()):
-        """assess_session with PRs per repo; raise_for holds (repo, number) lookups that 404."""
+    def assess_cross(self, s, by_repo, stubs_by_project=None, raise_for=(), branch_prs=()):
+        """assess_session with PRs by number per repo, the folder branch's own PRs in branch_prs, and
+        (repo, number) lookups that 404 in raise_for."""
         calls = []
 
         def prs_for(slug, branch, n):
             calls.append((slug, branch, n))
             if (slug, n) in raise_for:
                 raise RuntimeError(f"gh api repos/{slug}/pulls/{n}: gh: Not Found (HTTP 404)")
-            return [p for p in by_repo.get(slug, []) if n is None or p["number"] == n]
+            if n is None:
+                return list(branch_prs)
+            return [p for p in by_repo.get(slug, []) if p["number"] == n]
 
         r = hk.assess_session(s, {}, journal="j", prs_for=prs_for,
                               journal_stubs=lambda j, p, n, t: list((stubs_by_project or {}).get((p, n), [])))
@@ -323,13 +326,24 @@ class SessionsTest(CopiedFixture):
         r, _ = self.assess_cross(s, {"o/switchyard": [merged_pr(316)]}, {("r", 316): ["sessions/r/a.stub.md"]})
         self.assertFalse(r["criteria"]["5_journaled"]["met"])
 
-    def test_pr_not_found_in_the_folder_repo_is_left_to_the_transcript(self):
-        s = self.session(prNumber=313)
-        r, _ = self.assess_cross(s, {}, raise_for={("o/r", 313)})
+    def test_listed_pr_not_from_its_branch_is_left_to_the_transcript(self):
+        # The folder's repo has a merged PR of the same number, but it isn't this session's: the
+        # listed PR is in another repo, and guessing would pass 1 and fail 5 on the wrong PR.
+        s = self.session(prNumber=316)
+        r, calls = self.assess_cross(s, {"o/r": [merged_pr(316)]}, raise_for={("o/r", 316)})
         c1 = r["criteria"]["1_prs_merged"]
         self.assertIsNone(c1["met"])
         self.assertIn("--pr-repo", c1["why"])
-        # Named explicitly and still missing: a real failure.
+        self.assertTrue(r["criteria"]["5_journaled"]["met"])  # no wrong PR to look for a stub of
+        self.assertNotIn(("o/r", None, 316), calls)
+        # No branch to list: the same, without any lookup.
+        r, _ = self.assess_cross(self.session(prNumber=316, branch=None), {"o/r": [merged_pr(316)]})
+        self.assertIn("--pr-repo", r["criteria"]["1_prs_merged"]["why"])
+        # The branch's own PR needs no flag.
+        r, _ = self.assess_cross(self.session(prNumber=7), {}, {("r", 7): ["sessions/r/a.stub.md"]},
+                                 branch_prs=[merged_pr(7)])
+        self.assertTrue(r["criteria"]["1_prs_merged"]["met"])
+        # Named explicitly and missing there: a real failure.
         r, _ = self.assess_cross(self.session(prNumber=313, prRepo="o/sy"), {}, raise_for={("o/sy", 313)})
         self.assertFalse(r["criteria"]["1_prs_merged"]["met"])
 

@@ -460,24 +460,25 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
 
     clone = canonical_clone_for(s.get("cwd") or "")
     slug = repo_slug(clone) if clone else None
-    # The branch lives in the folder's repo; the listed PR may be in another (prRepo, from
-    # --pr-repo), e.g. a dev-env worktree whose session opened a switchyard PR (dev-env#1776).
-    branch, number, pr_slug = s.get("branch"), s.get("prNumber"), s.get("prRepo") or slug
+    # The branch lives in the folder's repo. The listed prNumber carries no repo: a dev-env worktree
+    # can list a switchyard PR, and dev-env has a PR of the same number. So it is looked up only in
+    # the repo --pr-repo names (prRepo), or when it is one of the branch's own PRs (dev-env#1776).
+    branch, number, pr_slug = s.get("branch"), s.get("prNumber"), s.get("prRepo")
     prs: list[dict] = []
+    unplaced = None  # a listed PR whose repo is unknown
+    unplaced_why = f"PR #{number} is not from its branch, so its repo is unknown: run again with --pr-repo"
     if not (slug and branch) and not (pr_slug and number):
         crit["1_prs_merged"] = {"met": None, "why": "needs-transcript: " + (
-            "no GitHub repo for its folder" if not pr_slug else "no branch or PR to look up")}
+            unplaced_why if number else "no GitHub repo for its folder" if not slug else "no branch or PR to look up")}
     else:
         try:
             prs = [dict(p, repo=slug) for p in prs_for(slug, branch, None)] if slug and branch else []
             if number and pr_slug and (pr_slug, number) not in {(p["repo"], p["number"]) for p in prs}:
                 prs += [dict(p, repo=pr_slug) for p in prs_for(pr_slug, None, number)]
+            elif number and not pr_slug and number not in {p["number"] for p in prs}:
+                unplaced = number
         except RuntimeError as exc:
-            if not s.get("prRepo") and "Not Found" in str(exc) and f"/pulls/{number}" in str(exc):
-                crit["1_prs_merged"] = {"met": None, "why": f"needs-transcript: PR #{number} is not in {slug}; "
-                                        "find its repo and run again with --pr-repo"}
-            else:
-                crit["1_prs_merged"] = {"met": False, "why": f"could not read PRs: {exc}"}
+            crit["1_prs_merged"] = {"met": False, "why": f"could not read PRs: {exc}"}
     def ref(p):  # "#N" in the folder's repo, "owner/name#N" in another
         return f"#{p['number']}" if p["repo"] == slug else f"{p['repo']}#{p['number']}"
 
@@ -510,6 +511,11 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
             crit["1_prs_merged"] = {"met": True, "why": f"{len(prs)} merged"}
         else:
             crit["1_prs_merged"] = {"met": True, "why": "no PR from its branch"}
+        if unplaced and crit["1_prs_merged"]["met"] is not False:
+            c1 = crit["1_prs_merged"]
+            c1["why"] = ("needs-transcript: " + unplaced_why if c1["met"]
+                         else f"{c1['why']}; and {unplaced_why}")
+            c1["met"] = None
 
     merged = [p for p in prs if p["merged_at"]]
     if not merged:
