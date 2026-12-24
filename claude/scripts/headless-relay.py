@@ -96,7 +96,7 @@ def where(k):
                 pass
     except ImportError:
         return ["the environment"]
-    return out or ["the environment of this ssh session only (not the Windows environment variables, so a profile or the SSH server sets it)"]
+    return out or ["the ssh session's environment, not the Windows user or system environment variables (so a shell profile or the SSH server sets it)"]
 found = {k: [] for k in os.environ}
 for f in (pathlib.Path.home() / ".claude/settings.json", cwd / ".claude/settings.json", cwd / ".claude/settings.local.json"):
     if f.is_file():
@@ -107,11 +107,11 @@ for f in (pathlib.Path.home() / ".claude/settings.json", cwd / ".claude/settings
             emit(refused="could not read %%s to check billing" %% f)
 paid = sorted(k for k in found if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CONFIG_DIR")))
 if paid:
-    emit(refused="these variables can bill the run outside the subscription, so each must be removed where it is set"
-         + (" (to choose a model, pass --model instead of ANTHROPIC_MODEL)" if "ANTHROPIC_MODEL" in paid else "")
-         + ": " + "; ".join(
-             "%%s in %%s" %% (k, " and in ".join((where(k) if k in os.environ else []) + found[k]))
-             for k in paid))
+    emit(refused="these variables can bill the run outside the subscription, so each must be removed where it is set: "
+         + "; ".join("%%s in %%s" %% (k, " and in ".join((where(k) if k in os.environ else []) + found[k]))
+                     for k in paid)
+         + (". ANTHROPIC_MODEL can't bill by itself but is refused with the rest: to choose a model, "
+            "pass --model to headless-relay instead" if "ANTHROPIC_MODEL" in paid else ""))
 profiles = pathlib.Path(os.environ["APPDATA"], "Anthropic", "configs")
 if any(profiles.glob("*")):
     emit(refused="an Anthropic profile in %%s can bill the run outside the subscription" %% profiles)

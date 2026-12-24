@@ -330,7 +330,8 @@ class Refusals(RelayCase):
                 self.assertNotIn("secret-value", self.printed_refusal)
                 self.assertNotIn("--model", self.printed_refusal)
         with mock.patch.dict(os.environ, {"ANTHROPIC_MODEL": "secret-value"}):
-            self.refused(self.start, "(to choose a model, pass --model instead of ANTHROPIC_MODEL): ANTHROPIC_MODEL in ")
+            self.refused(self.start, "ANTHROPIC_MODEL can't bill by itself but is refused with the rest: "
+                                     "to choose a model, pass --model to headless-relay instead")
             self.assertNotIn("secret-value", self.printed_refusal)
         for folder, name in ((self.home, "settings.json"), (self.dir, "settings.json"),
                              (self.dir, "settings.local.json")):
@@ -344,7 +345,8 @@ class Refusals(RelayCase):
                 only_here = "ANTHROPIC_RELAY_TEST_1759"
                 f.write_text(json.dumps({"env": {only_here: "x"}}), encoding="utf-8")
                 with mock.patch.dict(os.environ, {only_here: "x", "CLAUDE_CODE_USE_RELAY_TEST_1759": "x"}):
-                    session = "the environment of this ssh session only" if os.name == "nt" else "the environment"
+                    session = ("the ssh session's environment, not the Windows user or system environment variables"
+                               if os.name == "nt" else "the environment")
                     self.refused(self.start, f"CLAUDE_CODE_USE_RELAY_TEST_1759 in {session}")
                     self.refused(self.start, f"{only_here} in {session}")
                     self.assertIn(f" and in the env block of {f}", self.printed_refusal)
