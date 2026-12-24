@@ -209,7 +209,7 @@ def describe_load(summary):
     if "cpu_mean" in summary:
         cpu = f"CPU {summary['cpu_mean']:.0f}% on average"
         if "cpu_max" in summary:
-            cpu += f", {summary['cpu_max']:.0f}% at the busiest {LOAD_SAMPLE_SECONDS:.0f} s"
+            cpu += f", {summary['cpu_max']:.0f}% over its busiest {LOAD_SAMPLE_SECONDS:.0f} s"
         parts.append(cpu)
     if "free_min_gb" in summary:
         parts.append(f"free memory {summary['free_min_gb']:.1f} GB at the lowest, {summary['free_mean_gb']:.1f} GB on average")

@@ -509,7 +509,7 @@ def test_sampler_summarizes_cpu_and_memory():
     assert summary["samples"] >= 3, summary
     line = ts.describe_load(summary)
     assert line.startswith("[test-slot] host load during this run"), line
-    assert "1.0 GB at the lowest" in line and "90% at the busiest" in line, line
+    assert "1.0 GB at the lowest" in line and "90% over its busiest" in line, line
 
 
 def test_finished_run_prints_its_load_and_records_it_with_its_exit_code():

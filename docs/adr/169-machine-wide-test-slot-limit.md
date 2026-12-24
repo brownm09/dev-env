@@ -146,7 +146,7 @@ hold a run.
 **Decision.** The user chose to record load now and gate later. While a run holds its slot,
 `_test_slot.LoadSampler` reads CPU (`GetSystemTimes` on Windows, `/proc/stat` elsewhere) and
 free memory every 15 s. When the run ends the slot prints one stderr line (CPU on average and
-at the busiest 15 s, free memory at the lowest and on average), and appends that summary, the
+over its busiest 15 s, free memory at the lowest and on average), and appends that summary, the
 run's label and its exit code (callers pass it to `record_exit`) as one JSON line to
 `history.jsonl` in the slot directory. No run is held on load. The wait itself is
 [dev-env#1785](https://github.com/brownm09/dev-env/issues/1785), to be calibrated from that
