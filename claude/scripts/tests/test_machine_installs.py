@@ -17,7 +17,7 @@ missing name containing a quote.
 import json
 import os
 import re
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -35,7 +35,7 @@ ACCESS_DENIED = -2147024891  # 0x80070005
 
 def temp_dir(test: unittest.TestCase) -> Path:
     d = Path(tempfile.mkdtemp())
-    test.addCleanup(shutil.rmtree, d, ignore_errors=True)
+    test.addCleanup(_rmtree, d, ignore_errors=True)
     return d
 
 

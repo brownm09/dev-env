@@ -10,6 +10,7 @@ one output missing, and the worktree removed, as in the 2026-08-15 compose.
 """
 import os
 import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -62,7 +63,7 @@ def main():
         code, out = run(wt)
         check(code == 1 and out.startswith("usage:"), "no output files given: usage, exit 1")
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        _rmtree(tmp, ignore_errors=True)
     print("PASS" if FAIL == 0 else f"{FAIL} FAILED")
     return 1 if FAIL else 0
 

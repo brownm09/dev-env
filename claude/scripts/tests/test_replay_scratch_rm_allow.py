@@ -32,7 +32,7 @@ import importlib.util
 import io
 import json
 import os
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import sys
 import tempfile
 from pathlib import Path
@@ -88,7 +88,7 @@ class _Env:
             os.environ.pop(OVERRIDE_ENV, None)
         else:
             os.environ[OVERRIDE_ENV] = self._saved
-        shutil.rmtree(self.root, ignore_errors=True)
+        _rmtree(self.root, ignore_errors=True)
 
 
 def _standard_corpus(env):

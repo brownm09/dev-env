@@ -249,7 +249,7 @@ def worktree():
         try:
             _reset_tree(root)
         except OSError:  # something still holds a file: the next case builds a new tree
-            shutil.rmtree(root, ignore_errors=True)
+            _force_rmtree(root)
         else:
             _IDLE_TREES.append(root)
 
@@ -591,7 +591,7 @@ def test_nested_fixtures_get_separate_trees_and_one_that_cannot_be_reset_is_neve
             os.remove = locked
     finally:
         os.remove = real_remove
-        shutil.rmtree(stuck, ignore_errors=True)
+        _force_rmtree(stuck)
     assert stuck not in _IDLE_TREES
     with worktree() as root:
         assert root != stuck
@@ -1494,7 +1494,7 @@ def test_check_clean_on_a_tree_without_sessions_is_a_precondition_error_not_a_pa
         rc, _out, err = run("check-clean", root, DATE)
         assert rc == 1 and "no sessions/ directory" in err
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _force_rmtree(root)
 
 
 # ---------------------------------------------------------------------------
@@ -1629,7 +1629,7 @@ def test_a_primary_checkout_is_refused_but_a_linked_worktree_is_not():
         rc, _out, err = run("check-clean", base, DATE)
         assert rc == 1 and "primary checkout" in err
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        _force_rmtree(base)
     with git_worktree() as wt:
         assert run("check-clean", wt, DATE)[0] == 2, "reaches the check (and finds the day's stubs)"
 

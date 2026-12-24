@@ -13,7 +13,7 @@ case writes is also read back through signoff-queue.py's own `parse_record`, so 
 import importlib.util
 import json
 import os
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -52,7 +52,7 @@ def payload(event, tool="AskUserQuestion", **extra):
 class Hook(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.addCleanup(_rmtree, self.dir, ignore_errors=True)
         self.path = os.path.join(self.dir, f"{SID}.json")
 
     def run_hook(self, data, host=HOST):

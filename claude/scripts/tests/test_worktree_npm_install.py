@@ -50,6 +50,7 @@ import importlib.util
 import json
 import os
 import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -121,7 +122,7 @@ class _Tree:
         return self
 
     def __exit__(self, *_exc):
-        shutil.rmtree(self._tmp, ignore_errors=True)
+        _rmtree(self._tmp, ignore_errors=True)
         return False
 
     def package(self, name, *, package_json=True, contents=False):

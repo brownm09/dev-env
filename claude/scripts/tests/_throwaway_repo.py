@@ -49,10 +49,23 @@ def _env() -> dict:
 _TEMPLATES: "dict[str, Path]" = {}
 
 
-def _rmtree(path: Path) -> None:
+def _rmtree(path, ignore_errors: bool = False) -> None:
+    """rmtree that also removes git's read-only object files.
+
+    Use it instead of ``shutil.rmtree(path, ignore_errors=True)``, which skips those files
+    silently and leaves the repo in %TEMP% on Windows (dev-env#1749). ``ignore_errors``
+    keeps that call's best-effort behaviour for anything still undeletable, such as a
+    file another process holds open, but names what it left on stderr so a leak shows.
+    """
     def clear_readonly(func, p, _exc):  # git writes its object files read-only
-        os.chmod(p, stat.S_IWRITE)
-        func(p)
+        try:
+            os.chmod(p, os.stat(p).st_mode | stat.S_IWRITE)
+            func(p)
+        except Exception as exc:  # a retried os.open (POSIX fd path) raises TypeError
+            if not ignore_errors:
+                raise
+            if not isinstance(exc, FileNotFoundError):
+                print(f"_rmtree: left {p}: {exc}", file=sys.stderr)
     hook = "onexc" if sys.version_info >= (3, 12) else "onerror"
     shutil.rmtree(path, **{hook: clear_readonly})
 

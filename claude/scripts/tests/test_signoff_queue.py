@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -1598,7 +1599,7 @@ def agent(sid, status="waiting", name="dev-env#1655: waiting sessions"):
 class WaitingSessions(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.addCleanup(_rmtree, self.dir, ignore_errors=True)
 
     def json_for(self, agents):
         out = io.StringIO()

@@ -39,7 +39,7 @@ import importlib.util
 import io
 import json
 import os
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import sys
 import tempfile
 from contextlib import redirect_stdout
@@ -150,7 +150,7 @@ def test_regression_1045_repository_spelling_resolves():
         }
         assert result["skipped"] == []
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_regression_1045_bold_markers_resolve():
@@ -163,7 +163,7 @@ def test_regression_1045_bold_markers_resolve():
     try:
         assert build_map(root)["resolved"] == {"dev-env": "brownm09/dev-env"}
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_regression_1045_live_shape_resolves_every_project_from_root_readme():
@@ -189,7 +189,7 @@ def test_regression_1045_live_shape_resolves_every_project_from_root_readme():
         }
         assert result["skipped"] == []
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +277,7 @@ def test_project_readme_is_only_a_fallback_never_an_override():
     try:
         assert build_map(root)["resolved"] == {"p": "brownm09/from-root"}
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_project_readme_fallback_fires_when_root_has_no_section():
@@ -293,7 +293,7 @@ def test_project_readme_fallback_fires_when_root_has_no_section():
         assert result["resolved"] == {"p": "brownm09/only-here"}
         assert result["skipped"] == []
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_accepted_repo_line_spellings():
@@ -353,7 +353,7 @@ def test_malformed_project_readme_target_is_a_named_skip_not_a_silent_drop():
         assert "not an owner/repo slug" in reason
         assert "brownm09/x/pull/16" in reason
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_malformed_root_readme_target_is_reported_in_the_skip_reason():
@@ -368,7 +368,7 @@ def test_malformed_root_readme_target_is_reported_in_the_skip_reason():
         assert "root README.md section has a **Repo:** link" in reason
         assert "brownm09/x/tree/main" in reason
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -384,7 +384,7 @@ def test_missing_project_readme_is_skipped_with_a_reason_not_a_crash():
         assert "no ### section in root README.md" in reason
         assert "sessions/p/README.md unreadable" in reason
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_project_readme_without_any_repo_line_is_skipped_with_a_reason():
@@ -396,7 +396,7 @@ def test_project_readme_without_any_repo_line_is_skipped_with_a_reason():
         reason = _skip_reason(build_map(root), "p")
         assert "has no Repo:/Repository: link line" in reason
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_unreadable_root_readme_is_reported_but_fallback_still_resolves():
@@ -416,7 +416,7 @@ def test_unreadable_root_readme_is_reported_but_fallback_still_resolves():
         lines = format_report(result)
         assert any(line.startswith("SOURCE3_ROOT_README_UNREADABLE=") for line in lines)
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_bom_prefixed_readme_still_parses():
@@ -427,7 +427,7 @@ def test_bom_prefixed_readme_still_parses():
             handle.write(b"\xef\xbb\xbf" + _root_section("P", "p", "o/r").encode("utf-8"))
         assert build_map(root)["resolved"] == {"p": "o/r"}
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -450,7 +450,7 @@ def test_query_order_dedupes_projects_sharing_one_slug():
             {"slug": "brownm09/dev-env", "project": "dev-env"}
         ]
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_query_order_is_deterministic_in_project_name_order():
@@ -465,7 +465,7 @@ def test_query_order_is_deterministic_in_project_name_order():
         order = [entry["project"] for entry in build_map(root)["query_order"]]
         assert order == ["alpha", "mid", "zeta"], "must follow sorted directory order"
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_list_projects_ignores_files_and_sorts():
@@ -476,7 +476,7 @@ def test_list_projects_ignores_files_and_sorts():
             handle.write("not a project directory\n")
         assert list_projects(sessions) == ["a", "b"]
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -501,7 +501,7 @@ def test_mapping_empty_signals_the_1045_signature_and_exits_1():
         assert code == 1
         assert "SOURCE3_MAPPING_EMPTY" in out
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_empty_sessions_tree_is_not_a_mapping_failure():
@@ -515,7 +515,7 @@ def test_empty_sessions_tree_is_not_a_mapping_failure():
         assert code == 0
         assert "SOURCE3_MAPPING_EMPTY" not in out
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_skips_alone_are_information_not_failure():
@@ -530,7 +530,7 @@ def test_skips_alone_are_information_not_failure():
         assert "SOURCE3_SKIPPED=1" in out
         assert "SOURCE3_SKIP q --" in out
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_every_skipped_project_is_named_in_the_report():
@@ -545,7 +545,7 @@ def test_every_skipped_project_is_named_in_the_report():
         for project in ("q", "r"):
             assert f"SOURCE3_SKIP {project} --" in out
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -569,7 +569,7 @@ def test_main_writes_the_json_contract():
         # root_readme_error is internal to the report; it is not part of the caller contract.
         assert "root_readme_error" not in payload
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_main_rejects_a_root_without_a_sessions_directory():
@@ -577,7 +577,7 @@ def test_main_rejects_a_root_without_a_sessions_directory():
     try:
         assert _run_main([root])[0] == 2
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_main_usage_errors_exit_2():
@@ -587,7 +587,7 @@ def test_main_usage_errors_exit_2():
         assert _run_main([root, "--json"])[0] == 2, "--json without a path"
         assert _run_main([root, "extra"])[0] == 2, "unexpected positional"
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 def test_main_reports_an_unwritable_json_path_rather_than_raising():
@@ -597,7 +597,7 @@ def test_main_reports_an_unwritable_json_path_rather_than_raising():
         bad = os.path.join(root, "no-such-dir", "map.json")
         assert _run_main([root, "--json", bad])[0] == 2
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        _rmtree(root, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------

@@ -28,7 +28,7 @@ Exit 0 = all pass.
 """
 import importlib.util
 import json
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
 import tempfile
@@ -84,7 +84,7 @@ class _Corpus:
         return self
 
     def __exit__(self, *exc):
-        shutil.rmtree(self.root, ignore_errors=True)
+        _rmtree(self.root, ignore_errors=True)
         return False
 
     def add(self, name, lines):

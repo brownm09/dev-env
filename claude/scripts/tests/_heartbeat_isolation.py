@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import atexit
 import os
-import shutil
+from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import tempfile
 
 ENV_VAR = "HOOK_HEARTBEAT_DIR_OVERRIDE"
@@ -52,5 +52,5 @@ def isolate_heartbeat() -> str:
         return existing
     path = tempfile.mkdtemp(prefix="dev_env_test_heartbeat_")
     os.environ[ENV_VAR] = path
-    atexit.register(shutil.rmtree, path, ignore_errors=True)
+    atexit.register(_rmtree, path, ignore_errors=True)
     return path
