@@ -563,7 +563,8 @@ nested under the successor.**
    then retitle this session `<Slug> workstream coordinator (handing over)` (`set_session_title`).
    Its brief, in full: "You are the `<slug>` workstream manager, taking over from
    `<this session's id>`. Load the `/workstreams` skill for the file
-   `C:/Users/brown/.claude/workstreams/<slug>.md` (read it; don't run it with an argument) and
+   `C:/Users/brown/.claude/workstreams/<slug>.md` (open it with the Read tool; don't invoke it,
+   which would run a status report) and
    follow its Step 7 successor steps, not a status report. Read the file, the brief files its
    rows name and the hand-over note `<path>` first, then wait, writing no file and starting nothing
    (a short reply
@@ -655,8 +656,9 @@ nested under the successor.**
 3. For each continuation row whose hand-over note has arrived, write its full brief from the note
    (Step 5's lines included; read the issue first). Then try every queued start whose After
    condition holds (Step 6, sub-step 4). The app refuses starts in this turn, because another
-   session's prompt began it, so expect the "Queued to start at your next message" line. The user's
-   first message to this session typed in the desktop app releases them; over Remote Control they
+   session's prompt began it, so expect the "Queued to start at your next message" line (in
+   case 1's take-over below the turn is the owner's, so these starts, and case 3's, go ahead).
+   The user's first message to this session typed in the desktop app releases them; over Remote Control they
    stay queued (Step 6, case 2). At that message, a continuation whose note hasn't arrived starts
    too, with the waiting brief of case 3 below.
 4. From now on, each sweep also checks the previous manager's descendants, leaving out this
@@ -716,14 +718,21 @@ the owner's turn, a child's report or a status refresh.
    there, and that any open answer will be asked again by the successor.
 5. **A child doesn't answer the re-home message.** At each status refresh in a later turn than
    the message was sent, the successor checks each child the manager's hand-over note names that
-   hasn't sent its own note. `working`: wait (a child still `working` after two refreshes goes
-   to the owner below; "Take its branch over" then first stops it with `stop_session`, so two
-   sessions never push to one branch). Otherwise send the re-home message once more, adding "If
-   you can't finish, push nothing more: the branch may be taken over.", and log it. Still no
-   note at the next refresh, or the child failed, stopped or was archived: put it under Waiting
-   on you and ask through `AskUserQuestion`, "Take its branch over" or "Wait for it" (asked
-   again at each later refresh until a note comes). On "Take its branch over" the successor writes
-   the brief file from the child's branch, PR and stub (`sessions/<project>/`
-   in the journal, the stream's repo), and sends its path to the waiting continuation (case 3),
-   or starts one if there is none. The child gets at most two messages in all: step 6's re-home
-   message (which is also its stub request) and this re-send.
+   hasn't sent its own note, and records the count in its Waiting on cell (`no note; refresh
+   <n>`), so a compaction doesn't lose it.
+   - At the first such refresh, whatever its state, send the re-home message once more, adding
+     "If you can't finish, push what you have now and push nothing after: the branch may be taken
+     over.", and log it.
+   - At the next refresh with still no note, or once the child failed, stopped or was archived,
+     put it under Waiting on you and ask through `AskUserQuestion`, "Take its branch over" or
+     "Wait for it" (asked again at each later refresh until a note comes).
+   - On "Take its branch over": stop the child with `stop_session` if it is still `working`, so
+     two sessions never push to one branch. Read its worktree (`get_session` gives its folder):
+     `git -C <folder> status --short` and `git -C <folder> log @{u}..`; commit anything left
+     there as a work-in-progress commit and push it, so nothing is lost. Then write the brief
+     file from the child's branch, PR and stub (`sessions/<project>/` in the journal, the
+     stream's repo), telling the continuation to write the child's journal entry too (the child
+     can't), and send its path to the waiting continuation (case 3), or start one if there is
+     none. A note that arrives after this is forwarded to the continuation as information.
+   - The child gets at most two messages in all: step 6's re-home message (which is also its
+     stub request) and this re-send.

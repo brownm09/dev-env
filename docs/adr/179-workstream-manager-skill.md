@@ -394,7 +394,7 @@ None uses a timer: each is settled at the owner's turn, a child's report or a st
 2. While the old manager still runs, the successor writes nothing and answers with a read-only report from the file, under one line saying one more owner message is needed after "Hand-over done".
 3. A late child's continuation starts at the owner's message with a brief to wait. The successor forwards the note's path when it arrives, since messages work in event turns.
 4. The old manager acts on nothing, and points the owner to the successor with their message quoted.
-5. A silent child gets one more message at a later refresh. After that, the owner chooses "Take its branch over" (a child still working is stopped first, so two sessions never push to one branch) or "Wait for it".
+5. A silent child gets one more message at a later refresh, asking it to push what it has. After that, the owner chooses "Take its branch over" or "Wait for it". Taking it over stops a child still working, so two sessions never push to one branch, and commits and pushes anything left in its worktree, so nothing is lost; the continuation writes the child's journal entry.
 
 **Alternatives rejected.**
 
