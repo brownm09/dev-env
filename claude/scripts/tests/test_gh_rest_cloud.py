@@ -32,8 +32,14 @@ sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, HERE)
 
 from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
+from _patient_timeouts import patient_timeouts  # noqa: E402
 
 isolate_heartbeat()
+
+# The findings gate ends its whole read within READ_BUDGET_SECONDS (24 s) and then fails open. On
+# a loaded machine the stub's several Python launches can outlast that, so the read came back
+# None (dev-env#1768). These tests are about where the data comes from, not about that budget.
+PATIENT_BUDGET_SECONDS = 600
 
 STUB_PY = r'''
 import json, os, sys
@@ -114,12 +120,15 @@ class CloudRest(unittest.TestCase):
         os.environ.update({"CLAUDE_CODE_REMOTE": "true", "GH_STUB_LOG": self.log})
         os.environ.pop("MERGE_GATE_TEST_JSON", None)
         self._orig_init = route_gh(self.stub)
+        # `_open_pr_for_cwd` gives git 5 s and returns None when it runs out (dev-env#1768).
+        self._restore_timeouts = patient_timeouts()
         self.repo = os.path.join(d, "repo")
         subprocess.run(["git", "init", "-q", "-b", "feat", self.repo], check=True)
         subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
 
     def tearDown(self):
         subprocess.Popen.__init__ = self._orig_init
+        self._restore_timeouts()
         os.environ.clear()
         os.environ.update(self._env)
         self.tmp.cleanup()
@@ -161,6 +170,7 @@ class CloudRest(unittest.TestCase):
 
     def test_findings_gate_fetch_and_block(self):
         gate = load("pre-merge-findings-gate")
+        gate.READ_BUDGET_SECONDS = PATIENT_BUDGET_SECONDS
         pr = gate._fetch_pr_json(["gh", "pr", "view", "7", "--repo", "o/r", "--json", "comments,body,number,url"],
                                  self.repo)
         self.assertEqual(pr["number"], 7)
@@ -175,6 +185,7 @@ class CloudRest(unittest.TestCase):
 
     def test_auto_merge_gate_fetch_has_commits(self):
         gate = load("pre-merge-findings-gate")
+        gate.READ_BUDGET_SECONDS = PATIENT_BUDGET_SECONDS
         pr = gate._fetch_pr_json(["gh", "pr", "view", "--json", "comments,body,number,commits"], self.repo)
         self.assertEqual(pr["commits"][-1]["committedDate"], "2026-01-01T00:00:00Z")
         self.assertEqual(pr["comments"][0]["createdAt"], "2026-01-02T00:00:00Z")
@@ -204,8 +215,15 @@ class CloudRest(unittest.TestCase):
 def _run_routed(stub, script, args):
     import runpy
     route_gh(stub)
+    patient_timeouts()
     sys.path.insert(0, os.path.dirname(script))
     sys.argv = [script, *args]
+    if os.path.basename(script) == "pre-merge-findings-gate.py":
+        # Its read budget is a module constant, so set it before main() rather than run the file.
+        gate = load("pre-merge-findings-gate")
+        gate.READ_BUDGET_SECONDS = PATIENT_BUDGET_SECONDS
+        gate.main()
+        return
     runpy.run_path(script, run_name="__main__")
 
 

@@ -757,7 +757,9 @@ def main() -> int:
         # Each test that needs a snapshot rebuilds it in its own process and reports the failure.
         print(f"Could not build the shared snapshots: {type(e).__name__}: {e}")
     failed = 0
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
+    # At most four at once, as the suite's other end-to-end files do: one process per CPU (16 on
+    # ANGSTROM-B), each launching git, adds to the memory pressure that made it time out (dev-env#1766).
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
         for result in pool.map(run_in_own_process, tests):
             print(result.stdout + result.stderr, end="", flush=True)
             failed += result.returncode != 0

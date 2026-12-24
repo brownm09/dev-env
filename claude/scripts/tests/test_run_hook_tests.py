@@ -485,6 +485,30 @@ class _Canned:
         return self._results.pop(0)
 
 
+def test_attempt_timeout_doubles_only_after_a_timeout():
+    # dev-env#1766: a retry after a timeout gets the longer limit; any other failure, or the
+    # first attempt, keeps the base limit.
+    assert mod.attempt_timeout(300, None) == 300
+    assert mod.attempt_timeout(300, "AssertionError: boom") == 300
+    assert mod.attempt_timeout(300, "OSError launching subprocess: x") == 300
+    assert mod.attempt_timeout(300, "TIMEOUT after 300s\npartial") == 600
+    assert mod.attempt_timeout(300, "TIMEOUT after 600s\n") == 600, "it never compounds"
+
+
+def test_run_file_retries_a_timed_out_file_with_the_longer_limit():
+    # Through the real run_file and _run_one: a child that sleeps 6 s times out at 5 s, and
+    # the retry's 10 s limit lets it finish. With the base limit kept, it would fail twice.
+    with tempfile.TemporaryDirectory() as d:
+        slow = Path(d) / "test_slow.py"
+        slow.write_text("import time\ntime.sleep(6)\n", encoding="utf-8")
+        seen = []
+        status, elapsed, _output, retries = mod.run_file(
+            slow, None, 5, 1, on_attempt=lambda i, s, e, o, final: seen.append((s, o[:12])))
+    assert (status, retries) == ("pass", 1), (status, retries, seen)
+    assert seen[0] == ("fail", "TIMEOUT afte"), seen
+    assert elapsed >= 11, f"the reported time covers both attempts: {elapsed}"
+
+
 def test_run_with_retries_pass_first_try_zero_retries_used():
     run_one = _Canned(("pass", 0.5, "ok"))
     status, elapsed, output, retries = mod.run_with_retries(run_one, 3)

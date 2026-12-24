@@ -232,3 +232,27 @@ unchanged" no longer holds for `Suite:`:
 
 **Rejected:** dropping `Tests:` and keeping `Suite:` (PR bodies and `/review` Step 2e parse
 `Tests:`), and keeping both lines with a label on each (still two identical counts to compare).
+
+## Amendment 3 (2026-12-23): a retry after a timeout gets twice the limit
+
+[dev-env#1766](https://github.com/brownm09/dev-env/issues/1766),
+[dev-env#1768](https://github.com/brownm09/dev-env/issues/1768). On ANGSTROM-B, with about 340 MB
+of 32 GB memory free, a full suite took 5665 s and five files hit the 300 s limit on all three
+attempts. Alone on the same host a few hours later they took 13 to 29 s: the starved run was
+about ten times slower across the board, and their time is process launches, not sleeps or bugs.
+Retrying at the same limit while the same load persists only repeats the timeout.
+
+1. **A retry after a timeout runs with `TIMEOUT_RETRY_FACTOR` (2) times `--timeout`**
+   (`attempt_timeout`, used by `run_file`). The first attempt and a retry after any other failure
+   keep the base limit, and the factor never compounds. A slow but working file then passes,
+   marked `[retried Nx]` as before; a file that really hangs still fails.
+2. **Cost:** a hung file now costs up to 300 + 600 + 600 = 1500 s instead of 900 s at the
+   defaults. The CI job's 30-minute limit still covers one such file on top of a normal run.
+3. **Test-side companions:** files whose code under test fails open when a short production
+   timeout (5 to 24 s for one `git` or `gh` call) runs out raise those timeouts for the test
+   (`claude/scripts/tests/_patient_timeouts.py`), and `test_reconcile_late_stubs.py` runs at most
+   four of its per-test processes at once instead of one per CPU.
+
+**Rejected:** a 600 s limit for every attempt (every attempt of a hung file waits twice as long,
+1800 s in all), and no runner change (on a host ten times slower than idle these files still
+time out, so unrelated PRs keep citing the issue).

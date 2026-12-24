@@ -104,6 +104,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from _heartbeat_isolation import isolate_heartbeat
+from _patient_timeouts import patient_argv
 
 isolate_heartbeat()  # keep this file's hook fires out of the real heartbeat ledger (dev-env#1163)
 
@@ -1333,8 +1334,11 @@ def _run_hook(payload: dict, env_overrides: dict = None) -> subprocess.Completed
     # A suite run inside a cloud session must still see the guard block (dev-env#1545).
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_REMOTE"}
     env.update(env_overrides or {})
+    # The hook gives each git call 10 s and fails open when it runs out, so on a starved machine a
+    # case that expects a block saw an allow (dev-env#1766). The real hook still runs, with patient
+    # git timeouts; the fail-open-on-timeout path has its own unit cases.
     return subprocess.run(
-        [sys.executable, str(MODULE_PATH)],
+        patient_argv(MODULE_PATH),
         input=json.dumps(payload),
         capture_output=True,
         text=True,

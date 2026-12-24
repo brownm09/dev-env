@@ -3161,9 +3161,9 @@ For a one-line navigational map of the older tests, see
     can fail and a non-empty-discovery assertion proving it cannot pass vacuously,
     and `suite_discovery_error` (dev-env#730 review — the zero-Python-test floor guard that turns a
     broken `REPO_ROOT`/glob into a loud failure instead of a silent green). The `_run_one`
-    bash-missing branch (which returns a skip *without* shelling out) is covered too. The runner's
-    `main` and the subprocess-spawning path of `_run_one` (which shell out to run the real suite) are
-    not covered — the
+    bash-missing branch (which returns a skip *without* shelling out) is covered too, and its
+    subprocess path through `run_file`'s timeout retry (below). Running the real suite is not
+    covered here — the
     runner's end-to-end acceptance test is the first green run of the `hook-tests` CI workflow
     (`.github/workflows/hook-tests.yml`, `windows-latest`, `pull_request`), which is also how the
     whole suite is now gated on every PR ([ADR-103](adr/103-shared-hookout-emitter.md);
@@ -3198,6 +3198,12 @@ For a one-line navigational map of the older tests, see
     A Ctrl-C (`_thread.interrupt_main()`, which reaches the main thread as a real one does) sets
     `STOP`, and with `STOP` set `run_with_retries` makes no further attempt, so files the interrupt
     killed aren't run again while the pool winds down; removing either half turns its case red.
+
+    A retry after a timeout gets twice the limit (dev-env#1766, ADR-134 Amendment 3):
+    `attempt_timeout` doubles the base only after output starting `TIMEOUT after`, never after
+    another failure, and never compounds; and `run_file`, through the real `_run_one`, retries a
+    file that sleeps 6 s at a 5 s limit with a 10 s one, so it passes `[retried 1x]` with its time
+    summed over both attempts. Keeping the base limit turns that case red.
 
     Also pins `resolve_bash` and `is_wsl_launcher` (dev-env#887, ADR-103 Amendment 1), which
     choose the bash that runs the `.sh` gates, with stub `which`/`exists` callables rather than the

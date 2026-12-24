@@ -50,7 +50,11 @@ on every retry and is still reported FAIL after exhausting them (dev-env#994,
 ADR-134). Retries are never applied to a self-skip -- ``run_with_retries`` only
 re-attempts a ``"fail"`` status, by construction, never ``"pass"``/``"skip"``.
 Every attempt is printed (a ``RETRY`` line per re-attempt); an eventual pass is
-marked ``[retried Nx]`` and never silently folded into a plain ``PASS``.
+marked ``[retried Nx]`` and never silently folded into a plain ``PASS``. A retry
+after a timeout gets twice the ``--timeout`` limit (``attempt_timeout``,
+dev-env#1766): on a machine short of memory every file runs about ten times
+slower, so a working file can outlast the first limit, while a hung one still
+fails.
 
 **Test slot**: before running anything, the suite waits for a machine-wide test
 slot (``_test_slot.py``, dev-env#1452, ADR-169), so several sessions on one host
@@ -109,6 +113,9 @@ _SELF_SKIP_RE = re.compile(r"(?m)^\s*SKIP:")
 
 DEFAULT_TIMEOUT_SECONDS = 300
 DEFAULT_MAX_RETRIES = 2
+# A retry after a timeout gets this many times the limit (dev-env#1766, ADR-134 Amendment 3).
+TIMEOUT_RETRY_FACTOR = 2
+_TIMEOUT_MARKER = "TIMEOUT after "
 # The issue's cap (dev-env#843): a test file can itself launch dozens of processes.
 MAX_DEFAULT_JOBS = 4
 # Held for every line printed while files run, so two files' output never interleaves.
@@ -305,7 +312,7 @@ def _run_one(path: Path, bash_bin, timeout: int):
             partial += exc.stdout if isinstance(exc.stdout, str) else exc.stdout.decode("utf-8", "replace")
         if exc.stderr:
             partial += exc.stderr if isinstance(exc.stderr, str) else exc.stderr.decode("utf-8", "replace")
-        return "fail", elapsed, f"TIMEOUT after {timeout}s\n{partial}"
+        return "fail", elapsed, f"{_TIMEOUT_MARKER}{timeout}s\n{partial}"
     except OSError as exc:
         # dev-env#994 / PR review: a severe manifestation of the exact Windows
         # resource contention run_with_retries exists to absorb is a spawn-time
@@ -320,6 +327,16 @@ def _run_one(path: Path, bash_bin, timeout: int):
         # failure -- the retry mechanism's whole point.
         elapsed = time.monotonic() - start
         return "fail", elapsed, f"OSError launching subprocess: {exc}"
+
+
+def attempt_timeout(base: int, previous_output) -> int:
+    """The limit for the next attempt: ``base``, or ``TIMEOUT_RETRY_FACTOR`` times it when the
+    previous attempt timed out. On a machine short of memory every file runs about ten times
+    slower, so a file that works can outlast ``base``; a file that hangs still fails, and pays
+    the longer limit once per retry (dev-env#1766)."""
+    if previous_output is not None and previous_output.startswith(_TIMEOUT_MARKER):
+        return base * TIMEOUT_RETRY_FACTOR
+    return base
 
 
 def run_with_retries(run_one, max_retries: int, on_attempt=None):
@@ -364,6 +381,23 @@ def run_with_retries(run_one, max_retries: int, on_attempt=None):
         if is_final:
             return status, elapsed, output, attempt
         attempt += 1
+
+
+def run_file(path: Path, bash_bin, timeout: int, max_retries: int, on_attempt=None):
+    """Run one file with retries; a retry after a timeout gets ``attempt_timeout``'s longer
+    limit. Returns ``(status, seconds over all attempts, final output, retries_used)``."""
+    times = []
+    last_output = [None]
+
+    def runner():
+        result = _run_one(path, bash_bin, attempt_timeout(timeout, last_output[0]))
+        times.append(result[1])
+        last_output[0] = result[2]
+        return result
+
+    status, _last, output, retries_used = run_with_retries(runner, max_retries, on_attempt)
+    # Report the time over all attempts, so a retried file doesn't look fast (dev-env#1617).
+    return status, sum(times), output, retries_used
 
 
 def _parse_args(argv):
@@ -571,18 +605,7 @@ def _run_suite(args, bash_bin, to_run, runner_skipped) -> int:
         return _cb
 
     def _run_file(p):
-        times = []
-
-        def runner():
-            result = _run_one(p, bash_bin, args.timeout)
-            times.append(result[1])
-            return result
-
-        status, _last, output, retries_used = run_with_retries(
-            runner, args.max_retries, on_attempt=_make_on_attempt(p.name)
-        )
-        # Report the time over all attempts, so a retried file doesn't look fast (dev-env#1617).
-        return status, sum(times), output, retries_used
+        return run_file(p, bash_bin, args.timeout, args.max_retries, _make_on_attempt(p.name))
 
     if args.jobs > 1:
         print(
