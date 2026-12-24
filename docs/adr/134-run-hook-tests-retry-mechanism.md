@@ -256,3 +256,33 @@ Retrying at the same limit while the same load persists only repeats the timeout
 **Rejected:** a 600 s limit for every attempt (every attempt of a hung file waits twice as long,
 1800 s in all), and no runner change (on a host ten times slower than idle these files still
 time out, so unrelated PRs keep citing the issue).
+
+## Amendment 4 (2026-12-24): one file at a time while memory is short; no git auto-maintenance
+
+[dev-env#1720](https://github.com/brownm09/dev-env/issues/1720). Four git-heavy files
+(`test_journal_shard_write_advisory.py`, `test_new_day_journal_check.py`,
+`test_post_pr_merge_pull.py`, `test_reclaim_worktree_disk.py`) timed out on all three attempts in a
+full suite on ANGSTROM-B, and `test_prune_merged_worktrees.py` hit its script's 60 s `git` timeout.
+They already build each fixture once and pool their real-git cases (#1611, #1644, #1686), so no
+per-case waste is left: their time is process launches (103 to 1011 `git` launches per file). A
+measurement on the issue showed CPU and process-spawn load slow them only 5 to 9 times; the
+failures came with 0.4 to 3 GB of 32 GB free, when Windows pages and every launch is 30 to 150
+times slower. On 2026-12-24 free memory swung between 0.6 and 6.5 GB within half an hour.
+
+1. **`MemoryGate`: a file starts beside others only while free memory is at least
+   `LOW_MEMORY_GB`** (the test slot's `GB_PER_SLOT`, 6 GB, set from load flakes recorded with up
+   to 4.5 GB free). Below it, files start one at a time, memory is read again every 5 s, and one
+   line says so. Memory that can't be read never holds a file. `--jobs 1` has no gate.
+2. **`quiet_git_template`: the run sets `GIT_TEMPLATE_DIR` to a template whose config sets
+   `maintenance.auto=false` and `gc.auto=0`**, with an `info/exclude` and a `hooks/` folder, so
+   every repo a test creates skips `git maintenance run --auto` after commits, fetches and pushes:
+   8 to 15 percent of the git launches in these files, all of them no-ops on a throwaway repo. An
+   environment variable reaches the git a script under test runs, and git's own
+   `--local-env-vars` scrubbing (which `_throwaway_repo` applies) doesn't remove it, unlike
+   `GIT_CONFIG_COUNT`. A file run alone keeps git's default behaviour; it only runs slower.
+3. **Bounding the rest** is the test slot's job: dev-env#1785 holds a suite while the host is
+   saturated, once dev-env#1779's load history can calibrate it.
+
+**Rejected:** cutting each file's own push and fetch work (it is the scenario under test), a
+memory floor in the test slot now (tracked as dev-env#1785, which needs calibration first), and a
+diagnostic-only timeout line (it explains a timeout but doesn't prevent one).

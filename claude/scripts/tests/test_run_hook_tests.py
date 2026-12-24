@@ -618,13 +618,16 @@ def _run_main(files: dict, *args: str):
             (Path(d) / name).write_text(_FAKE.format(kind=kind), encoding="utf-8")
         out = io.StringIO()
         saved_dirs, saved_slots = mod.TESTS_DIRS, os.environ.get("CLAUDE_TEST_SLOTS")
+        saved_memory = mod.READ_MEMORY
         mod.TESTS_DIRS = (Path(d),)
+        # Plenty of memory, so the parallel cases stay parallel on a starved machine too.
+        mod.READ_MEMORY = lambda: 64.0
         os.environ["CLAUDE_TEST_SLOTS"] = "0"
         try:
             with contextlib.redirect_stdout(out):
                 code = mod.main(list(args))
         finally:
-            mod.TESTS_DIRS = saved_dirs
+            mod.TESTS_DIRS, mod.READ_MEMORY = saved_dirs, saved_memory
             if saved_slots is None:
                 os.environ.pop("CLAUDE_TEST_SLOTS", None)
             else:
@@ -784,6 +787,60 @@ def test_stop_makes_a_failure_final():
     finally:
         mod.STOP.clear()
     assert len(calls) == 1 and result == ("fail", 0.1, "x", 0), (calls, result)
+
+
+# ---------------------------------------------------------------------------
+# Memory gate and quiet git template (dev-env#1720)
+# ---------------------------------------------------------------------------
+
+def _peak_concurrency(free_gb, files=4, jobs=4):
+    """Run ``files`` 0.2 s fake files ``jobs`` at a time through a MemoryGate that reads
+    ``free_gb``; returns (most running at once, notify lines)."""
+    lock, state, told = _thread.allocate_lock(), {"now": 0, "peak": 0}, []
+
+    def run_file(_path):
+        with lock:
+            state["now"] += 1
+            state["peak"] = max(state["peak"], state["now"])
+        time.sleep(0.2)
+        with lock:
+            state["now"] -= 1
+        return ("pass", 0.2, "", 0)
+
+    gate = mod.MemoryGate(low_gb=6, read_memory=lambda: free_gb, poll_s=0.05, notify=told.append)
+    mod.run_files([Path(f"f{i}") for i in range(files)], run_file, jobs, lambda _b: None, gate)
+    return state["peak"], told
+
+
+def test_memory_gate_runs_one_file_at_a_time_when_memory_is_short():
+    peak, told = _peak_concurrency(1.5)
+    assert peak == 1, f"{peak} files ran at once with 1.5 GB free"
+    assert len(told) == 1 and "1.5 GB, under 6 GB" in told[0], told
+
+
+def test_memory_gate_keeps_full_width_when_memory_is_plentiful():
+    peak, told = _peak_concurrency(12.0)
+    assert peak == 4, f"only {peak} files ran at once with 12 GB free"
+    assert told == [], told
+
+
+def test_memory_gate_never_holds_when_memory_cannot_be_read():
+    peak, told = _peak_concurrency(None)
+    assert peak == 4 and told == [], (peak, told)
+
+
+def test_quiet_git_template_turns_auto_maintenance_off_and_restores_the_variable():
+    import subprocess
+    before = os.environ.get("GIT_TEMPLATE_DIR")
+    with tempfile.TemporaryDirectory() as d, mod.quiet_git_template() as tpl:
+        assert os.environ["GIT_TEMPLATE_DIR"] == str(tpl)
+        repo = Path(d) / "r"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        got = subprocess.run(["git", "-C", str(repo), "config", "--local", "maintenance.auto"],
+                             capture_output=True, text=True).stdout.strip()
+        assert got == "false", f"maintenance.auto is {got!r} in a repo the test created"
+        assert (repo / ".git" / "info" / "exclude").is_file(), "tests write .git/info/exclude"
+    assert os.environ.get("GIT_TEMPLATE_DIR") == before
 
 
 def test_jobs_flag_parsing_and_default():
