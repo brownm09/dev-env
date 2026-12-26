@@ -208,8 +208,9 @@ Two more lines go above the table, after any of those, on every report
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
   Elsewhere (a cloud session), `free -b` and `df -Pk ~`. When a command fails, print what was
   read and, in place of the rest, `<memory or disk> unread (<what failed>)`; when memory is unread,
-  end with `· starts unknown`, since the hold can't be judged. Go on with the report: an unread
-  figure never blocks it.
+  end with `· starts unknown`, since the hold can't be judged:
+  `Host: memory unread (Get-CimInstance: access denied) · C: 54 GB free · hold line 90% memory
+  (interim, dev-env#1794) · starts unknown`. Go on with the report: an unread figure never blocks it.
 - **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
   has added each child that `list_sessions` or a report shows finished and the Log doesn't yet
   record as finished (writing that Log line in the same write), and
