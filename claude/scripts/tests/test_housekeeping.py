@@ -510,6 +510,7 @@ class FoldersTest(CopiedFixture):
         hk.worktree_session_is_live = lambda p, **kw: False
         # The fixture was just built, so every checkout is inside the real idle window: tests of the
         # other categories turn the window off; the idle-window tests set it back.
+        self.real_idle_window = hk.IDLE_WINDOW_SECONDS
         hk.IDLE_WINDOW_SECONDS = 0
         self.projects = self.base / "projects"  # no transcripts unless a test writes one
         hk.default_projects_root = lambda: self.projects
@@ -636,7 +637,7 @@ class FoldersTest(CopiedFixture):
 
     def test_fresh_worktree_is_not_offered_inside_the_idle_window(self):
         wt = self.fresh_worktree()
-        hk.IDLE_WINDOW_SECONDS = self.saved[4]
+        hk.IDLE_WINDOW_SECONDS = self.real_idle_window
         row = self.folders()["r-wt-fresh"]
         self.assertEqual((row["category"], row["offer"]), ("worktree", False), row)
         self.assertIn("recent activity", row["why"])
@@ -654,7 +655,7 @@ class FoldersTest(CopiedFixture):
         self.assertEqual((row["category"], row["offer"]), ("worktree", True), row)
 
     def test_fresh_clone_is_not_offered_inside_the_idle_window(self):
-        hk.IDLE_WINDOW_SECONDS = self.saved[4]
+        hk.IDLE_WINDOW_SECONDS = self.real_idle_window
         row = self.folders()["r-extra-clean"]
         self.assertEqual((row["category"], row["offer"]), ("extra-clone", False), row)
         self.assertIn("recent activity", row["why"])
@@ -700,6 +701,9 @@ class FoldersTest(CopiedFixture):
             self.write_transcript(cwd, json.dumps({"c": "git worktree add ../r-wt-fresh"}) + "\n",
                                   age=hk.TRANSCRIPT_LOOKBACK_SECONDS + 3600)
             self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "worktree")
+        with self.subTest("a trailing slash"):
+            self.write_transcript(cwd, json.dumps({"c": "git worktree add ../r-wt-fresh/ -b x"}) + "\n")
+            self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "in-use")
         with self.subTest("forward slashes, newline-separated"):
             self.write_transcript(cwd, json.dumps({"c": f"cd x\ngit worktree add {self.root.as_posix()}/r-wt-fresh"}) + "\n")
             self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "in-use")

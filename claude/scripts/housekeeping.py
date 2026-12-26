@@ -759,19 +759,22 @@ def transcript_worktree_adds(sessions: list[dict], projects_root: Path | None = 
         except OSError:
             continue
         for f in files:
+            # Line by line: a transcript can be tens of MB, and the command never spans lines.
             try:
-                text = f.read_bytes().decode("utf-8", errors="replace")
+                with f.open(encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        if "worktree" in line:
+                            found += [m.group(1) for m in WORKTREE_ADD.finditer(line)]
             except OSError:
                 continue
-            found += [m.group(1) for m in WORKTREE_ADD.finditer(text)]
     return found
 
 
 def named_by_worktree_add(name: str, adds: list[str]) -> bool:
     """True when a `git worktree add` names a folder with this name as the last part of a path, by
-    any path spelling (a clone's name inside a longer path doesn't count). A same-named folder
-    under another root also matches: the side that keeps it."""
-    pat = re.compile(rf"(?:^|[\s/\\]){re.escape(name)}(?![\w.\\/-])", re.IGNORECASE)
+    any path spelling, a trailing separator included (a clone's name inside a longer path doesn't
+    count). A same-named folder under another root also matches: the side that keeps it."""
+    pat = re.compile(rf"(?:^|[\s/\\']){re.escape(name)}(?![\w.-])(?![\\/]+[^\s'\\/])", re.IGNORECASE)
     return any(pat.search(a) for a in adds)
 
 
