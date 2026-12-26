@@ -508,10 +508,16 @@ started and archived, acting on nothing.
    `housekeeping.py sessions` call with a Bash `timeout` of 300000: it fetches every clone first. Name each unmet
    criterion for the others. The top session is never offered. A descendant that hasn't written or updated its stub
    since its last merge is asked to, without asking the user first (global `CLAUDE.md`; not on
-   `--dry-run`), and the request is logged when sent, as `/housekeeping` Step 1.4 says.
+   `--dry-run`), and the request is logged when sent, as `/housekeeping` Step 1.4 says. Fill in
+   each descendant's journal evidence (its own stub's path, its commit time and the last merge time)
+   the way `/housekeeping` Step 1.5's Journal column does; a descendant whose journal isn't
+   confirmed is not eligible ([dev-env#1750](https://github.com/brownm09/dev-env/issues/1750)).
 5. **Archive with the user's agreement:** if the user's own words in this session asked to archive
-   finished descendants, that is the agreement: quote them and archive the eligible ones. Otherwise
-   ask once, one multi-select `AskUserQuestion` listing the eligible sessions, not one question each.
+   finished descendants, that is the agreement: quote them and archive the eligible ones, and the
+   report names each one's journal evidence. Otherwise show the step 4 results as a table in
+   `/housekeeping` Step 1.5's shape, Journal column included, then ask once, one multi-select
+   `AskUserQuestion` listing the eligible sessions, not one question each, with each option's stub
+   path and times in its description, as `/housekeeping` Step 1.6 does.
    Log before and after archiving exactly as `/housekeeping` Step 1.7 does, with `source` `sweep`
    (or `handover` in Step 7), so every archive is in the audit log
    `~/.claude/workstreams/archive-audit.jsonl`.

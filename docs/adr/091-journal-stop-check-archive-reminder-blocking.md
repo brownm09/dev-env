@@ -706,3 +706,15 @@ The 26 sessions already archived are left as they are.
 **The cost.** More "needs-transcript" results, including a same-repo PR pushed from another branch, each settled by a transcript read or a re-run, on the subscription. A "needs-transcript" never archives anything, so the cost is time, not a wrong archive.
 
 **References:** [dev-env#1776](https://github.com/brownm09/dev-env/issues/1776), [PR #1795](https://github.com/brownm09/dev-env/pull/1795).
+
+## Amendment 12 (2026-12-26): every archive ask shows the journal evidence (dev-env#1750)
+
+**The problem.** Archive asks listed sessions and their unmet criteria, but not their journal state, so the user ticked sessions without seeing that criterion 5 held. On 2026-12-23 the user answered one with: "Make sure the journals are done and include in your pre-archival report as a rule when asking me to archive sessions."
+
+**The decision.** Every archive ask shows, for each session offered, its own stub's path, that stub's commit time and its last merge time: a Journal column in `/housekeeping` Step 1.5's table, repeated in each option of the Step 1.6 question, and the same in `/workstreams sweep` steps 4 and 5. A session whose journal isn't confirmed is not offered; it is asked for its stub and offered at a later ask. When the user's own words gave the agreement and no ask is made, the report of what was archived carries the same evidence. The nightly sweep routine already records each stub path in its report's Evidence column and is unchanged.
+
+**Alternatives considered.** (1) Offer such a session with a warning: the user's rule is that the journals are done before the ask, and a warning would still let a tick archive an unjournaled session. (2) Have `housekeeping.py` report the stub's commit time: it can't tell whose stub it is, so the transcript check is needed anyway, and dev-env#1746 is changing that script next.
+
+**The cost.** One `git log` per offered session and a wider table, on the subscription.
+
+**References:** [dev-env#1750](https://github.com/brownm09/dev-env/issues/1750), [PR #1801](https://github.com/brownm09/dev-env/pull/1801).
