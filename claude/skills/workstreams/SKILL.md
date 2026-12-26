@@ -213,7 +213,9 @@ Two more lines go above the table, after any of those, on every report
   (interim, dev-env#1794) · starts unknown`. Go on with the report: an unread figure never blocks it.
 - **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
   has added each child that `list_sessions` or a report shows finished and the Log doesn't yet
-  record as finished (writing that Log line in the same write), and
+  record as finished (writing that Log line in the same write), but never one whose last activity
+  is older than the Log's oldest line, since the week-long Log trim may have removed the line that
+  counted it, and
   whether a check is due: `Archive check: 3 children finished since 2026-12-12 09:00 · not due`. It
   is due at five or more finished, the owner's 2026-12-23 rule
   ([dev-env#1775](https://github.com/brownm09/dev-env/issues/1775)), and the line then ends
