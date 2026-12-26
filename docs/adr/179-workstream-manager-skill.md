@@ -409,3 +409,26 @@ None uses a timer: each is settled at the owner's turn, a child's report or a st
 
 **Consequences.** A successor can finish another session's hand-over steps; the audit log and
 Log line record that it did. A late child costs one idle session until its note arrives.
+
+## Amendment 8 (2026-12-26): a repeated title carries a part number or date
+
+[dev-env#1756](https://github.com/brownm09/dev-env/issues/1756). Successor managers and stream
+continuations reused their predecessor's title, so the sidebar showed several sessions with one
+name. The owner, 2026-12-23: "As a rule, if you're going to use the same name for successor
+sessions, provide a date or other identifier in the name so I know which one is the newest."
+
+**Decision.** A start whose title would repeat an earlier session's adds a part number and the
+local date and time (Step 6), such as `Grouping, part 3 (2026-12-23 14:40)`. The successor
+manager is titled `<Slug> workstream coordinator (<YYYY-MM-DD HH:MM>)` (Step 7), and a
+continuation started before its note arrives is `<stream>, part <n> (<YYYY-MM-DD HH:MM>)`, not
+`<stream> (continued)`. The global `CLAUDE.md` hand-off bullet states the rule for every session.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Rely on the retired manager's `(retired)` suffix | Says which is old, not which of several new ones is newest |
+| 2 | A hook that checks titles | No tool call says a title repeats an earlier one; the rule is cheap to follow |
+| 3 | A part number alone | Coordinators have no part number, and a date shows age at a glance |
+
+**Consequences.** Titles grow by about 18 characters.

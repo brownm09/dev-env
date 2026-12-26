@@ -726,8 +726,8 @@ the owner's turn, a child's report or a status refresh.
    brief file (and of the note, if there is one); then follow the brief." Title it
    `<stream>, part <n> (<YYYY-MM-DD HH:MM>)` (Step 6). Its Session cell reads
    `<name> (<id>), waiting for the note from <child id>`. When the note arrives (an event turn,
-   where messages work and starts don't), the successor writes the full brief to `<stream>-brief-<YYYY-MM-DD-HHMM>.md` in the folder holding
-   the hand-over note (step 2; never the workstreams folder itself), sends the continuation both
+   where messages work and starts don't), the successor writes the full brief to
+   `<stream>-brief-<YYYY-MM-DD-HHMM>.md` in the folder holding the hand-over note (step 2; never the workstreams folder itself), sends the continuation both
    paths with `SendMessage`, and drops the "waiting" from the cell. No second owner message is
    needed.
 4. **The owner writes to the old manager after the hand-over** (its file's header names another
