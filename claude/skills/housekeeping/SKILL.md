@@ -157,7 +157,11 @@ for one manager's family.
    session's folders can then go, and every still-open session's folders stay protected. Each row has a `category`, whether it is `offer`ed for deletion, a
    reason and, for offered rows, `bytes`. It takes a few minutes: run it in the background.
    - Never offered: `canonical` (a repo's main clone), `tool-clone` (named in a Switchyard config),
-     `link` (a junction or symlink: deleting it could reach its target), `in-use`, a `worktree` or
+     `link` (a junction or symlink: deleting it could reach its target), `in-use` (an open session's
+     folder is in it, a transcript was written for it in the last hour, or an open session's
+     transcript has a `git worktree add` naming it), a `worktree` or `extra-clone` with recent
+     activity (its HEAD reflog or any file changed in the last 24 hours, whoever made it: a session
+     working on another repo makes its worktree outside its own folder), a `worktree` or
      `extra-clone` with anything to lose (uncommitted or unpushed work, stashes, worktrees of its
      own, or ignored files no build recreates, such as a `.env`; the reason names them),
      `broken-worktree` and `unknown` (check those by hand).

@@ -37,7 +37,10 @@ without losing work: an empty folder, a stray .log file, a copy of a repo with n
 worktree whose commits are pushed or merged, or a GitHub clone with nothing uncommitted, unpushed
 (after a fetch), stashed, in worktrees of its own, or in ignored files a build doesn't recreate.
 A canonical clone, a clone named in a Switchyard config, a junction or symlink, a folder it can't
-read, and anything an open session is using are never offered.
+read, and anything an open session is using are never offered. In use means an open session's
+folder is in it, a transcript was written for it in the last hour, or an open session's recent
+transcript has a `git worktree add` naming it. A worktree or clone whose HEAD reflog or any file
+changed inside the 24-hour idle window is not offered either (dev-env#1746).
 
 `delete` classifies each path again and refuses any that is not offered. A registered worktree is
 removed with `git worktree remove`; everything else with shutil.rmtree.
@@ -73,11 +76,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _winsubp  # noqa: F401,E402  (UTF-8 decoding and no console flash for git/gh)
 from _journal_canon import resolve_journal_path  # noqa: E402
-from _worktree_liveness import worktree_session_is_live  # noqa: E402
+from _worktree_liveness import default_projects_root, transcript_dirs_for, worktree_session_is_live  # noqa: E402
 
 BUSY_STATES = {"working", "needs_input"}
 TRANSCRIPT_CRITERIA = ("2_deployed", "3_followups_filed", "4_cards_started")
 LIVE_WINDOW_SECONDS = 3600
+# A checkout touched this recently is never offered, whoever made it: a session that ran
+# `git worktree add` outside its own folder has no transcript keyed to that folder (dev-env#1746).
+# A day covers a session waiting on CI, a test slot or its user; a dead checkout waits one more sweep.
+IDLE_WINDOW_SECONDS = 24 * 3600
+# Open sessions' transcripts written this recently are read for `git worktree add <folder>`. It
+# bounds the read on a canonical cwd's transcript folder, which holds every session ever run there.
+TRANSCRIPT_LOOKBACK_SECONDS = 7 * 24 * 3600
 SWITCHYARD_CONFIGS = (
     Path.home() / ".switchyard",
 )
@@ -700,6 +710,71 @@ def newest_mtime(path: Path) -> float | None:
     return newest
 
 
+def recent_activity(path: Path, git_dir: Path) -> str | None:
+    """Why this checkout counts as in use by its last activity, or None when it is idle.
+
+    Its HEAD reflog changes on every commit, checkout, reset or `worktree add`; a file changes on
+    any edit. The folder walk runs only when the reflog is old, and only for a row about to be
+    offered. A future time (clock skew) counts as recent: the side that keeps the folder.
+    """
+    now = time.time()
+    try:
+        reflog = (git_dir / "logs" / "HEAD").stat().st_mtime
+    except OSError:
+        reflog = None
+    if reflog is not None and now - reflog < IDLE_WINDOW_SECONDS:
+        what, when = "its HEAD reflog", reflog
+    else:
+        when = newest_mtime(path)
+        if when is None or now - when >= IDLE_WINDOW_SECONDS:
+            return None
+        what = "a file in it"
+    hours = IDLE_WINDOW_SECONDS // 3600
+    return (f"recent activity: {what} changed {datetime.fromtimestamp(when):%Y-%m-%d %H:%M}, inside the "
+            f"{hours}-hour idle window; a session may be working in it")
+
+
+# `git worktree add` and its arguments, up to the end of the shell command: a JSON string's quote,
+# an escaped newline (not the `\\n` of an escaped Windows path such as `Git\\new-wt`), or a command
+# separator. A backtick or `<` placeholder marks prose quoting the command (a rule, a brief), not a
+# command that ran: calibrated on 318 open sessions' transcripts (dev-env#1746).
+WORKTREE_ADD = re.compile(r'worktree\s+add\s+(?![<`])([^"`\r\n]*?)(?=["`\r\n]|(?<!\\)\\n|&&|\|\||;|$)')
+
+
+def transcript_worktree_adds(sessions: list[dict], projects_root: Path | None = None) -> list[str]:
+    """The arguments of every `git worktree add` in an open session's recent transcripts.
+
+    A session working on another repo makes its worktree outside its own folder, so only its
+    transcript ties the two together (dev-env#1746). Each session's transcript folders come from its
+    cwd; subagent transcripts are included. Unreadable files are skipped: the idle window still
+    holds back anything recently made.
+    """
+    root = Path(projects_root) if projects_root else default_projects_root()
+    cutoff = time.time() - TRANSCRIPT_LOOKBACK_SECONDS
+    dirs = {norm(d): d for s in sessions if s.get("cwd") for d in transcript_dirs_for(s["cwd"], root)}
+    found: list[str] = []
+    for d in dirs.values():
+        try:
+            files = [p for p in d.rglob("*.jsonl") if p.stat().st_mtime >= cutoff]
+        except OSError:
+            continue
+        for f in files:
+            try:
+                text = f.read_bytes().decode("utf-8", errors="replace")
+            except OSError:
+                continue
+            found += [m.group(1) for m in WORKTREE_ADD.finditer(text)]
+    return found
+
+
+def named_by_worktree_add(name: str, adds: list[str]) -> bool:
+    """True when a `git worktree add` names a folder with this name as the last part of a path, by
+    any path spelling (a clone's name inside a longer path doesn't count). A same-named folder
+    under another root also matches: the side that keeps it."""
+    pat = re.compile(rf"(?:^|[\s/\\]){re.escape(name)}(?![\w.\\/-])", re.IGNORECASE)
+    return any(pat.search(a) for a in adds)
+
+
 def folder_size(path: Path) -> int | None:
     if os.name != "nt":
         return None
@@ -727,7 +802,7 @@ def merged_or_pushed(path: Path, slug: str | None, branch: str | None, prs_for) 
 
 
 def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str], live_cwds: list[str],
-             prs_for=None, live_check=None, describe: bool = True) -> dict:
+             prs_for=None, live_check=None, describe: bool = True, worktree_adds: list[str] = ()) -> dict:
     """One row for one entry of the root folder. Apart from `git fetch` on an extra clone, it only
     reads. `describe` adds a stale copy's newest-file date, which walks the whole folder."""
     row: dict = {"path": str(entry), "name": entry.name, "offer": False}
@@ -751,6 +826,9 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
     live_check = live_check or (lambda p: worktree_session_is_live(p, window_seconds=LIVE_WINDOW_SECONDS))
     if users or live_check(entry):
         row.update(category="in-use", why="an open session works in it, or one wrote to it in the last hour")
+        return row
+    if named_by_worktree_add(entry.name, worktree_adds):
+        row.update(category="in-use", why="an open session's transcript has a `git worktree add` naming it")
         return row
     names = top_names(entry)
     if names is None:
@@ -776,8 +854,9 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
             problems.append("unpushed commits")
         if stash.returncode != 0 or stash.stdout.strip():
             problems.append("stashes")
-        row["offer"] = not problems
-        row["why"] = "; ".join(problems) if problems else "clean, everything pushed"
+        recent = None if problems else recent_activity(entry, dot_git)
+        row["offer"] = not problems and not recent
+        row["why"] = "; ".join(problems) if problems else recent or "clean, everything pushed"
         return row
     if dot_git.is_file():
         gitdir = Path(dot_git.read_text(encoding="utf-8", errors="replace").replace("gitdir:", "").strip())
@@ -794,7 +873,8 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
             row["why"] = "; ".join(problems)
             return row
         ok, why = merged_or_pushed(entry, slug, branch, prs_for or fetch_prs)
-        row.update(offer=ok, why=why)
+        recent = recent_activity(entry, gitdir) if ok else None
+        row.update(offer=ok and not recent, why=recent or why)
         return row
     best = max(canonicals.items(), key=lambda kv: len((names - {"node_modules"}) & kv[1]), default=None)
     if best:
@@ -812,7 +892,7 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
 
 
 def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_check=None,
-         describe: bool = True) -> list[dict]:
+         describe: bool = True, worktree_adds: list[str] = ()) -> list[dict]:
     entries = sorted(root.iterdir(), key=lambda p: p.name.lower())
     canonicals = {}
     for e in entries:
@@ -823,7 +903,8 @@ def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_ch
                 canonicals[e.name] = set(tracked) | {".git"}
     protected = protected_paths()
     rows = [classify(e, canonicals=canonicals, protected=protected, live_cwds=live_cwds,
-                     prs_for=prs_for, live_check=live_check, describe=describe) for e in entries]
+                     prs_for=prs_for, live_check=live_check, describe=describe, worktree_adds=worktree_adds)
+            for e in entries]
     if sizes:
         for row in rows:
             if not row["offer"]:
@@ -839,7 +920,8 @@ def live_session_cwds(list_file: str) -> list[str]:
 
 
 def cmd_folders(args) -> int:
-    rows = scan(Path(args.root), live_session_cwds(args.list_file), sizes=args.sizes)
+    rows = scan(Path(args.root), live_session_cwds(args.list_file), sizes=args.sizes,
+                worktree_adds=transcript_worktree_adds(load_list(args.list_file)))
     json.dump(rows, sys.stdout, indent=1)
     print()
     return 0
@@ -875,7 +957,8 @@ def cmd_delete(args) -> int:
     # One fresh scan for the whole call: classifying an entry needs the whole root (which entries
     # are main clones), and a scan per path costs a minute each on a large ~/Git.
     current = {norm(r["path"]): r for r in scan(root, live_session_cwds(args.list_file), sizes=False,
-                                                    describe=False)}
+                                                    describe=False,
+                                                    worktree_adds=transcript_worktree_adds(load_list(args.list_file)))}
     results, failed = [], False
     for raw in args.paths:
         p = Path(raw)
