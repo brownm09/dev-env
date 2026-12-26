@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import housekeeping as hk  # noqa: E402
+from _worktree_liveness import encode_project_slug  # noqa: E402
 
 
 def sh(cwd, *args):
@@ -501,14 +502,22 @@ class FoldersTest(CopiedFixture):
         super().setUp()
         make_link(self.root / "outside-link", self.outside)  # a junction is made per copy, never copied
         # delete runs scan with its defaults: never call gh, the network or the real session logs.
-        self.saved = (hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live)
+        self.saved = (hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live,
+                      hk.IDLE_WINDOW_SECONDS, hk.default_projects_root)
         hk.SWITCHYARD_CONFIGS = (self.cfg,)
         hk.fetch_prs = self.prs_for
         hk.fetch_origin = lambda p: True
         hk.worktree_session_is_live = lambda p, **kw: False
+        # The fixture was just built, so every checkout is inside the real idle window: tests of the
+        # other categories turn the window off; the idle-window tests set it back.
+        self.real_idle_window = hk.IDLE_WINDOW_SECONDS
+        hk.IDLE_WINDOW_SECONDS = 0
+        self.projects = self.base / "projects"  # no transcripts unless a test writes one
+        hk.default_projects_root = lambda: self.projects
 
     def tearDown(self):
-        hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live = self.saved
+        (hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live,
+         hk.IDLE_WINDOW_SECONDS, hk.default_projects_root) = self.saved
 
     @staticmethod
     def prs_for(slug, branch, n):
@@ -610,6 +619,94 @@ class FoldersTest(CopiedFixture):
         self.assertEqual(rc, 0)
         self.assertFalse((self.root / "r-copy").exists())
         self.assertTrue((target / "keep.txt").exists())
+
+    def folders(self, sessions=()):
+        self.list_file.write_text(json.dumps(list(sessions)), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(hk.main(["folders", "--root", str(self.root), "--list-file", str(self.list_file)]), 0)
+        return {r["name"]: r for r in json.loads(out.getvalue())}
+
+    def fresh_worktree(self, name="r-wt-fresh"):
+        """What a session working on another repo does: a worktree on a new branch at origin/main,
+        outside its own folder, with no commits yet (dev-env#1746)."""
+        canon = self.root / "r"
+        sh(canon, "update-ref", "refs/remotes/origin/main", "main")
+        sh(canon, "worktree", "add", "-q", "-b", "fix/new", str(self.root / name), "origin/main")
+        return self.root / name
+
+    def test_fresh_worktree_is_not_offered_inside_the_idle_window(self):
+        wt = self.fresh_worktree()
+        hk.IDLE_WINDOW_SECONDS = self.real_idle_window
+        row = self.folders()["r-wt-fresh"]
+        self.assertEqual((row["category"], row["offer"]), ("worktree", False), row)
+        self.assertIn("recent activity", row["why"])
+        rc, results = self.delete(wt)
+        self.assertEqual(rc, 1)
+        self.assertTrue((wt / "a.txt").exists(), results)
+        # The same worktree with no activity for two days is offered: the window decided it.
+        old = time.time() - 2 * 24 * 3600
+        gitdir = self.root / "r" / ".git" / "worktrees" / "r-wt-fresh"
+        for d, _, files in os.walk(wt):
+            for f in files:
+                os.utime(os.path.join(d, f), (old, old))
+        os.utime(gitdir / "logs" / "HEAD", (old, old))
+        row = self.folders()["r-wt-fresh"]
+        self.assertEqual((row["category"], row["offer"]), ("worktree", True), row)
+
+    def test_fresh_clone_is_not_offered_inside_the_idle_window(self):
+        hk.IDLE_WINDOW_SECONDS = self.real_idle_window
+        row = self.folders()["r-extra-clean"]
+        self.assertEqual((row["category"], row["offer"]), ("extra-clone", False), row)
+        self.assertIn("recent activity", row["why"])
+
+    def write_transcript(self, cwd: str, text: str, age: float = 0) -> None:
+        d = self.projects / encode_project_slug(cwd)
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / "11111111-2222-3333-4444-555555555555.jsonl"
+        f.write_text(text, encoding="utf-8")
+        if age:
+            os.utime(f, (time.time() - age, time.time() - age))
+
+    def test_worktree_named_by_an_open_session_transcript_is_in_use(self):
+        wt = self.fresh_worktree()
+        cwd = str(self.base / "elsewhere" / ".claude" / "worktrees" / "child")
+        # As a Bash tool call lands in a transcript: a JSON string, Windows path escaped.
+        command = f"git -C {self.root / 'r'} worktree add {wt} -b fix/new origin/main"
+        self.write_transcript(cwd, json.dumps({"input": {"command": command}}) + "\n")
+        session = {"sessionId": "local_child", "cwd": cwd, "state": "working"}
+        row = self.folders([session])["r-wt-fresh"]
+        self.assertEqual((row["category"], row["offer"]), ("in-use", False), row)
+        self.assertIn("git worktree add", row["why"])
+        # The same transcript does not protect a folder once its session is closed (not listed).
+        self.assertEqual(self.folders([])["r-wt-fresh"]["category"], "worktree")
+
+    def test_worktree_add_matching_is_by_whole_name_and_recent_transcripts_only(self):
+        self.fresh_worktree()
+        cwd = str(self.base / "elsewhere")
+        session = {"sessionId": "local_s", "cwd": cwd, "state": "idle"}
+        cases = {
+            "a longer name": json.dumps({"c": "git worktree add ../r-wt-fresh-2 -b x"}),
+            "a rule's text": json.dumps({"c": "use `git worktree add <path> -b <branch>` for repo B"}),
+            "another command": json.dumps({"c": "git worktree add ../other -b x && ls r-wt-fresh"}),
+            # Both seen in real transcripts during calibration (dev-env#1746):
+            "prose after a quoted command": json.dumps({"c": "run `git worktree add` worktree r-wt-fresh here"}),
+            "the name mid-path": json.dumps({"c": "git worktree add C:/Git/r-wt-fresh/.claude/worktrees/x -b y"}),
+        }
+        for label, text in cases.items():
+            with self.subTest(label):
+                self.write_transcript(cwd, text + "\n")
+                self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "worktree")
+        with self.subTest("a transcript older than the lookback"):
+            self.write_transcript(cwd, json.dumps({"c": "git worktree add ../r-wt-fresh"}) + "\n",
+                                  age=hk.TRANSCRIPT_LOOKBACK_SECONDS + 3600)
+            self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "worktree")
+        with self.subTest("a trailing slash"):
+            self.write_transcript(cwd, json.dumps({"c": "git worktree add ../r-wt-fresh/ -b x"}) + "\n")
+            self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "in-use")
+        with self.subTest("forward slashes, newline-separated"):
+            self.write_transcript(cwd, json.dumps({"c": f"cd x\ngit worktree add {self.root.as_posix()}/r-wt-fresh"}) + "\n")
+            self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "in-use")
 
     def test_delete_refuses_path_outside_root(self):
         rc, _ = self.delete(self.root / "r-copy", root=self.root / "empty")

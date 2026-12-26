@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-08
 **Status:** Accepted
-**Amended:** 2026-07-09, 2026-08-15, 2026-08-16, 2026-10-30, 2026-11-05, 2026-12-08, 2026-12-11, 2026-12-13, 2026-12-22, 2026-12-24 (eleven amendments — see Amendment sections below)
+**Amended:** 2026-07-09, 2026-08-15, 2026-08-16, 2026-10-30, 2026-11-05, 2026-12-08, 2026-12-11, 2026-12-13, 2026-12-22, 2026-12-24, 2026-12-26 (thirteen amendments — see Amendment sections below)
 **Tags:** hooks, stop, journal, archive, session-archiving, exit-code, stderr, claude-facing, adr-021, adr-088, false-positive, manifest, open-prs, session-scoping, sentinel, adr-064, cross-session, in-flight-work, todowrite, background-agent, latency, network, remote-tracking-refs, archive-criteria
 
 ---
@@ -718,3 +718,15 @@ The 26 sessions already archived are left as they are.
 **The cost.** One `git log` per offered session and a wider table, on the subscription.
 
 **References:** [dev-env#1750](https://github.com/brownm09/dev-env/issues/1750), [PR #1801](https://github.com/brownm09/dev-env/pull/1801).
+
+## Amendment 13 (2026-12-26): a folder in use includes one a session made outside its own (dev-env#1746)
+
+**The problem.** Amendment 10's `folders` mode never offers a folder an open session works in, judged by each session's own folder and its transcript folder. On 2026-12-23 it offered `switchyard-wt-295`, which a running session had made minutes earlier with `git worktree add` outside its own folder, as the global CLAUDE.md tells it to for another repo. A new branch at `origin/main` looked pushed, so the folder looked safe.
+
+**The decision.** Two more holds, both of which can only keep a folder. (1) A worktree or extra clone whose HEAD reflog or any non-rebuildable file changed in the last 24 hours is not offered, whoever made it, and its reason names the activity. (2) A folder named as the last part of a path in a `git worktree add` in an open session's transcript (written in the last 7 days) is `in-use`. The matcher ignores the command quoted in prose; it was calibrated on 318 open sessions' transcripts (the issue's design record has the numbers).
+
+**Alternatives considered.** (1) Map each session to its own transcript file: `list_sessions` gives only the session's folder, not a transcript id. (2) The transcript check alone: it misses a worktree made by a script, a closed session or another tool, which the idle window still holds.
+
+**The cost.** A dead worktree is offered one day later, and a `folders` run reads recent transcripts (about 17 seconds for 318 sessions here). No tokens.
+
+**References:** [dev-env#1746](https://github.com/brownm09/dev-env/issues/1746).
