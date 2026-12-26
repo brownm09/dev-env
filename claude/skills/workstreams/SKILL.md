@@ -341,7 +341,10 @@ request, or a standing request in the file), call `start_session` with `initiati
 repo: see the paragraph after the sub-steps). The owner's standing permission (2026-12-23, dev-env#1739) means **every continuation and every
 queued row starts the moment it is ready**, in whatever turn that is, until the owner pauses it
 (*Pause and resume* below) or drains the manager (*Drain* below: while the file has a `Draining:`
-line, nothing here or in the sweep starts, and no card is proposed, without the owner's override). A session can't always tell whether the app will allow a start, so
+line, nothing here or in the sweep starts, and no card is proposed, without the owner's override).
+**A start whose title would repeat an earlier session's** (a stream's next part, a continuation
+from a hand-over note, a restarted item) adds a part number and the local date and time, such as
+`Grouping, part 3 (2026-12-23 14:40)`, so the owner can tell which is newest (dev-env#1756). A session can't always tell whether the app will allow a start, so
 always try the call; the refusal is the signal. The app refuses in these cases:
 
 | # | Case | Refusal reason to record | What releases it |
@@ -569,8 +572,10 @@ nested under the successor.**
    successor that takes over, case 1, both need it).
 3. **Start the successor:** `start_session` with `initiation: "user_asked"`, `context: "fresh"`,
    `model: "claude-opus-5-5"` (confirm it with `get_session` after the start, and switch it with
-   `set_session_model` if not), in the file's `Folder`, titled `<Slug> workstream coordinator`;
-   then retitle this session `<Slug> workstream coordinator (handing over)` (`set_session_title`).
+   `set_session_model` if not), in the file's `Folder`, titled
+   `<Slug> workstream coordinator (<YYYY-MM-DD HH:MM>)` with the local date and time of the start,
+   so the newest of several coordinators is clear (dev-env#1756); then retitle this session
+   `<Slug> workstream coordinator (handing over)` (`set_session_title`).
    Its brief, in full: "You are the `<slug>` workstream manager, taking over from
    `<this session's id>`. Load the `/workstreams` skill for the file
    `~/.claude/workstreams/<slug>.md` (open it with the Read tool; don't invoke it,
@@ -719,9 +724,9 @@ the owner's turn, a child's report or a status refresh.
    `~/.claude/workstreams/<slug>.md`) from `<child id>`, whose hand-over note hasn't
    arrived. Write nothing and start nothing until `<successor id>` sends you the path of your
    brief file (and of the note, if there is one); then follow the brief." Title it
-   `<stream> (continued)`. Its Session cell reads `<name> (<id>), waiting for the note from
-   <child id>`. When the note arrives (an event turn, where messages work and starts don't), the
-   successor writes the full brief to `<stream>-brief-<YYYY-MM-DD-HHMM>.md` in the folder holding
+   `<stream>, part <n> (<YYYY-MM-DD HH:MM>)` (Step 6). Its Session cell reads
+   `<name> (<id>), waiting for the note from <child id>`. When the note arrives (an event turn,
+   where messages work and starts don't), the successor writes the full brief to `<stream>-brief-<YYYY-MM-DD-HHMM>.md` in the folder holding
    the hand-over note (step 2; never the workstreams folder itself), sends the continuation both
    paths with `SendMessage`, and drops the "waiting" from the cell. No second owner message is
    needed.
