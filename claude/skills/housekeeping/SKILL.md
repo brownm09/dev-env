@@ -108,15 +108,18 @@ for one manager's family.
    [dev-env#1750](https://github.com/brownm09/dev-env/issues/1750)): the stub path that step 3's
    *5, again* confirmed is the session's own, its commit time from `git -C
    ~/Git/engineering-journal log --all -1 --diff-filter=AM --format=%cI -- <stub path>`, and the
-   last PR's merge time. For a composed day, name the day file and the stub composed into it. A
-   session with nothing merged says "nothing merged". Anything else says "not confirmed" and why.
+   last PR's merge time. Compare the two with their offsets: GitHub gives the merge time in UTC
+   (`Z`), `git` the commit time in local time. For a composed day, name the day file and the stub
+   composed into it. A session with nothing merged says "nothing merged", which counts as
+   confirmed. Anything else says "not confirmed" and why.
 6. **Ask once:** a multi-select `AskUserQuestion` listing the ready sessions (four options per
    question at most, so split into consecutive questions in the same call). Offer only sessions
    whose Journal cell is confirmed, and put each option's stub path and times in its description,
    since the dialog may hide the table. If the user's own words in this session already asked to
    archive ready sessions, quote them and skip the ask; the step 7 report then still names each
    archived session's journal evidence.
-7. **Log, then archive** only the ticked sessions with `archive_session`, and say which. Every
+7. **Log, then archive** only the ticked sessions (or, when step 6 quoted the user's words, the
+   ready ones) with `archive_session`, and say which, each with its Journal cell. Every
    archive is traceable in the audit log `~/.claude/workstreams/archive-audit.jsonl`
    ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). **This is the one definition
    of the audit record**; `/workstreams` and the nightly `workstreams-archive-sweep` routine use it
