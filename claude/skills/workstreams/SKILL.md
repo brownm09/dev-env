@@ -111,9 +111,10 @@ at its next write, and the check skips that time. **Archive check** is when the 
 checked its family for sessions to archive (the sweep's step 4, or `/housekeeping` on the family),
 then `· finished since: <N>`, the number of child sessions that have finished since then. A child
 counts once, in the same write as the Log line that records it finished (its report says done, or
-its PR merges and it has nothing left): that Log line is the record that it was counted, so a
-finish already in the Log is never added again. Set the time and reset the count to 0 when that
-check runs. A file without the line gets one at its next write, with the time `none` (shown as
+its PR merges and it has nothing left), a line that names the child by its full session id: that
+Log line is the record that it was counted, so a finish already in the Log is never added again.
+Set the time and reset the count to 0 when that check runs. A file without the line gets one at
+its next write (a status refresh included), with the time `none` (shown as
 "since no recorded check") and the count from the Log's latest "Finished children" figure, else 0
 ([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802); the
 count is the one [dev-env#1775](https://github.com/brownm09/dev-env/issues/1775)'s rule reads).
@@ -205,14 +206,15 @@ Two more lines go above the table, after any of those, on every report
   each figure with one command. On Windows, memory:
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
-  Elsewhere (a cloud session), `free -b` and `df -Pk ~`. When a command fails, print
-  `Host: resources unread (<what failed>) · starts unknown` and go on with the report: an unread
+  Elsewhere (a cloud session), `free -b` and `df -Pk ~`. When a command fails, print what was
+  read and, in place of the rest, `<memory or disk> unread (<what failed>)`; when memory is unread,
+  end with `· starts unknown`, since the hold can't be judged. Go on with the report: an unread
   figure never blocks it.
 - **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
   has added each child that `list_sessions` or a report shows finished and the Log doesn't yet
   record as finished (writing that Log line in the same write), and
   whether a check is due: `Archive check: 3 children finished since 2026-12-12 09:00 · not due`. It
-  is due at five finished, the owner's 2026-12-23 rule
+  is due at five or more finished, the owner's 2026-12-23 rule
   ([dev-env#1775](https://github.com/brownm09/dev-env/issues/1775)), and the line then ends
   `· due`, and the check becomes an entry in *Waiting on you*: "Archive check due: <N> children
   finished since <time>" (asked below; on "Run it", run the sweep's steps 4 and 5). The status
