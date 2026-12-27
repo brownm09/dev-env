@@ -426,10 +426,12 @@ When it refuses:
    the one case where work does wait on the owner: the app, not the session, holds it. **In case 2,
    also ping every channel** (dev-env#1808): run `py -3 ~/.claude/scripts/desk-ping.py start --key
    workstreams-<manager session id> --reason "<n> starts wait on a message typed in the desktop app"
-   --all-channels` and send one `PushNotification`; a second refusal reruns `start` with the same
-   key. Run `desk-ping.py stop --key workstreams-<manager session id>` at the first turn where no
-   Queue item waits on case 2 any more (the owner's desktop message at sub-step 4, or their clicks
-   on every such card), and before a hand-over (Step 7, step 1), so the ping never outlives the wait.
+   --all-channels` (the id as `list_sessions` gives it, `local_` prefix included; `<n>` counts every
+   item now waiting on case 2) and send one `PushNotification`. A later refusal reruns `start` with
+   the same key and an updated count, with no second push. Run `desk-ping.py stop --key
+   workstreams-<manager session id>` at the first turn where no Queue item waits on case 2 any more
+   (the owner's desktop message at sub-step 4, or their clicks on every such card), and before a
+   hand-over (Step 7, step 1), so the ping never outlives the wait.
 4. **At every turn the app allows** (the owner's typed turns, whatever they ask, even "?", and the
    side-session-event turns that continue them), read the owner's message first, if there is one,
    for a pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After
