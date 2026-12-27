@@ -432,3 +432,38 @@ continuation started before its note arrives is `<stream>, part <n> (<YYYY-MM-DD
 | 3 | A part number alone | Coordinators have no part number, and a date shows age at a glance |
 
 **Consequences.** Titles grow by about 18 characters.
+
+## Amendment 9 (2026-12-27): a standing approval to start, and a card for each refused start
+
+[dev-env#1757](https://github.com/brownm09/dev-env/issues/1757). Refused starts waited in the
+Queue for the owner's next typed message, and the owner kept typing "start the queued ones" to
+release them. The owner, 2026-12-23: "Can you store my approval for starting queued sessions? I
+don't mind starting the session with a message, but I shouldn't have to continue prompting you to
+start queued work." Asked how to handle a refused start, they chose "Cards too".
+
+**Decision.** This reverses alternative 7 of the original decision.
+
+1. The owner's approval to start queued work is recorded once, as a standing request, and the
+   start check runs at every turn the app allows: the owner's typed turns of any content and the
+   side-session-event turns that continue them.
+2. Every refused start also gets a card (`own_initiative`, the item's full brief). In cases 1 to 3
+   the item stays queued with `card <task_id>` in its Queued cell; case 4 keeps Amendment 4's rule
+   (the card replaces the Queue row). Before the manager starts a carded item itself, it calls
+   `dismiss_task`; if the card was started or isn't withdrawn, the item is skipped, and a start
+   refused after the dismissal gets a new card. A pause or a drop dismisses the card too. Only
+   the proposing session can dismiss a card, so a manager handing over (Step 7, step 1)
+   dismisses every Queue card first.
+3. The global *Don't ask* line says a refused start gets a card and starts at the next allowed
+   turn without the owner asking again.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep alternative 7's reasoning: no card, since it is a second copy | The second copy is now made safe by `dismiss_task` before every self-start, and the owner chose cards |
+| 2 | Make cards opt-in per manager | One owner, who chose them; an option nobody else would set is configurability nobody asked for |
+| 3 | A new `Card` column in the Queue | A format change for every reader of the file, older files included; the Queued cell already holds the refusal's details |
+
+**Consequences.** Each refused item costs one card and, at its start, one `dismiss_task` call.
+Cards proposed over Remote Control aren't shown there; they appear when the owner is back at the
+desktop app.

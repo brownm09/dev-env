@@ -71,7 +71,7 @@ Standing requests (the user's words, dated):
 
 | # | Stream row | Title | Brief | After | Queued |
 |---|---|---|---|---|---|
-| 1 | 3 | Body measurements, part 2 | lifting-logbook#1866: build the measurement chart … (full brief, or the path of a file holding it) | PR lifting-logbook#1865 merged | 2026-12-12 15:31, event turn, start refused |
+| 1 | 3 | Body measurements, part 2 | lifting-logbook#1866: build the measurement chart … (full brief, or the path of a file holding it) | PR lifting-logbook#1865 merged | 2026-12-12 15:31, event turn, start refused; card task_00000001 |
 
 ## Not started
 
@@ -385,7 +385,10 @@ asking. When the manager writes a brief itself, it reads the issue first (`gh is
 request, or a standing request in the file), call `start_session` with `initiation: "user_asked"`,
 `model: "claude-opus-5-5"` and the brief Step 5 describes, in the file's `Folder` (work in another
 repo: see the paragraph after the sub-steps). The owner's standing permission (2026-12-23, dev-env#1739) means **every continuation and every
-queued row starts the moment it is ready**, in whatever turn that is, until the owner pauses it
+queued row starts the moment it is ready**, in whatever turn that is. **That approval is recorded
+once**, as a standing request in the file (Step 1), and holds until the owner withdraws it: start
+every ready item at every turn the app allows, never waiting for another "start the queued ones"
+(dev-env#1757). Nothing starts while the owner has paused it
 (*Pause and resume* below) or drains the manager (*Drain* below: while the file has a `Draining:`
 line, nothing here or in the sweep starts, and no card is proposed, without the owner's override).
 **A start whose title would repeat an earlier session's** (a stream's next part, a continuation
@@ -395,9 +398,9 @@ always try the call; the refusal is the signal. The app refuses in these cases:
 
 | # | Case | Refusal reason to record | What releases it |
 |---|---|---|---|
-| 1 | A turn another session's message (a child's report included) or an automated event began, unless it is a side-session event continuing the user's own turn and the work is in this project | `event turn` | the owner's next typed message |
-| 2 | The owner is on Remote Control and this manager was started by another session or forked from one (every successor is: Step 7). The app says: "The user is working over Remote Control, and this session was started by another session or forked from one, so it can't start sessions that way." | `Remote Control, session-started manager` | the owner's next message typed **in the desktop app** |
-| 3 | The app's limit of 5 sessions working at once | `5 working` | the owner's next typed message, once fewer than 5 are working |
+| 1 | A turn another session's message (a child's report included) or an automated event began, unless it is a side-session event continuing the user's own turn and the work is in this project | `event turn` | the owner's next typed message, or a click on its card (sub-step 2) |
+| 2 | The owner is on Remote Control and this manager was started by another session or forked from one (every successor is: Step 7). The app says: "The user is working over Remote Control, and this session was started by another session or forked from one, so it can't start sessions that way." | `Remote Control, session-started manager` | the owner's next message typed **in the desktop app**, or a click on its card there (sub-step 2) |
+| 3 | The app's limit of 5 sessions working at once | `5 working` | the owner's next typed message, once fewer than 5 are working, or a click on its card (sub-step 2) |
 | 4 | The app's limit of 10 starts per owner message | `10 per message` | a card, made at once (sub-step 2) |
 
 When it refuses:
@@ -406,27 +409,35 @@ When it refuses:
    the reason in the Queued cell (`2026-12-23 15:31, Remote Control, session-started manager`),
    and write the file. Don't retry a refused item in the same turn, since the app refuses it the
    same way; still try each other ready item.
-2. **Case 4 only:** propose each start over the limit as a card (`start_session`,
-   `initiation: "own_initiative"`, the item's full brief) and remove its Queue row, logging the
-   card's `task_id`, so the work can't start twice; a card the app refuses stays queued with that
-   reason, for the next message. A card can't carry a folder: it opens in this
+2. **Propose a card for each refused item** (`start_session`, `initiation: "own_initiative"`, the
+   item's full brief), so the owner can release it with one click (dev-env#1757). **Cases 1 to
+   3:** the item stays queued; append `card <task_id>` to its Queued cell and write the file. An
+   item whose cell already names a card gets no second one. Only the session that proposed a card
+   can dismiss it, so before a hand-over (Step 7, step 1) the manager dismisses every Queue card
+   and drops its note, and a successor finds none to dismiss. **Case 4:** remove its Queue row
+   instead, logging the card's `task_id`. Either way, a card the app refuses leaves the item
+   queued with that reason, for the next message. A card can't carry a folder: it opens in this
    manager's project, so a card for work in another repo has a brief that first runs
    `git worktree add <path> -b <branch> origin/<default branch>` against that repo's clone (named
    by its path) and works only there.
-3. Say in one line, with no question: "Queued to start at your next message: <titles>." In case 2
-   say instead "Type any message here from the desktop app to start: <titles>." (Remote Control
-   can't release them). Offer no card in cases 1 to 3: it would be a second copy, and over Remote
-   Control the app doesn't show cards. This is the one case where work does wait on the owner: the
-   app, not the session, holds it.
-4. At the start of the owner's next typed turn, whatever it asks (even "?"), read it first for a
-   pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After
+3. Say in one line, with no question: "Queued to start at your next message, or click its card:
+   <titles>." In case 2 say instead "Type any message here from the desktop app, or click its card
+   there, to start: <titles>." (Remote Control can't release them, and doesn't show cards). This is
+   the one case where work does wait on the owner: the app, not the session, holds it.
+4. **At every turn the app allows** (the owner's typed turns, whatever they ask, even "?", and the
+   side-session-event turns that continue them), read the owner's message first, if there is one,
+   for a pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After
    condition (`list_sessions`, or the PR's state) and start every ready item whose stream is not
-   `held`, together with the Next of every stream whose session has stopped (the sweep's step 2):
-   one `start_session` each with its brief as the prompt, in one message where they are
-   independent. Remove them from the Queue, write the file, then answer what the owner wrote. A
-   start refused again stays queued with its new reason (sub-step 1).
+   `held`, together with the Next of every stream whose session has stopped (the sweep's step 2).
+   **Before starting an item with a card, call `dismiss_task` on it:** if the result says the card
+   was started or is being started, or is "Not withdrawn", the owner's click has it, so log that,
+   remove the row and don't start it; otherwise drop its `card` note and start it. Then one
+   `start_session` each with its brief as the prompt, in one message where they are independent.
+   Remove them from the Queue, write the file, then answer what the owner wrote. A start refused
+   again stays queued with its new reason and gets a new card (sub-steps 1 and 2), since the old
+   one was dismissed.
 5. A pause, drop or change in the owner's message: a pause runs *Pause and resume* below; an item
-   the message drops or changes is removed or rewritten.
+   the message drops or changes is removed or rewritten, after `dismiss_task` on its card.
 
 A start in another folder can also be refused over Remote Control: start it in this session's own
 folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, or queue
@@ -440,7 +451,9 @@ later runs unless paused too); a resume names rows, or `all` (every `held` strea
 
 - **Pause:** in the file, set each named stream's State to `held` and put `paused by you <date>;
   was: ` before its Waiting on cell, keeping the old text (a stream already held keeps its row as
-  it is). Its Queue items stay in the Queue, where the start check skips a held stream's items.
+  it is). Its Queue items stay in the Queue, where the start check skips a held stream's items;
+  call `dismiss_task` on each one's card and drop its `card` note, so a click can't start held
+  work (a card already started is that item's running session now: log it).
   Add a Log line quoting the owner's words, dated, with the message's event uuid as for a
   standing request. Write the file first (Step 2). Then send one `SendMessage` to each running
   child of those streams, meaning its session in `list_sessions` is `working` or it carries on:
@@ -519,8 +532,8 @@ or "Draining: ready to hand over" once sub-step 5 can run.
 
 The global *Don't ask* rule sends every session here, not only managers. A session with no
 workstream file keeps its queue in the "Queued to start at your next message" line (repeat it in
-each later reply until the user's next turn) and starts those items at the user's next turn the
-same way.
+each later reply until the user's next turn), proposes each item's card as sub-step 2 does, and
+starts those items at the user's next turn the same way, dismissing each card first.
 
 **The sweep** (`/workstreams sweep`, or when the user asks to "start what's ready", "route me to
 approvals" or "archive what's done"). With `--dry-run`, do steps 1 to 4 and list what would be
@@ -611,7 +624,8 @@ nested under the successor.**
    full briefs, standing requests quoted and dated. The hand-over note (step 2) copies each open
    question to the user verbatim, with its options and where it was asked. A follow-up that lives only in the Log or in a message gets an issue (global
    *Check for an existing issue* first) and a Not started row; nothing is handed over only in a
-   message.
+   message. Call `dismiss_task` on every card a Queue row names and drop its `card` note (Step 6,
+   sub-step 2); a card already started is that item's running session: log it and remove the row.
 2. **Write the hand-over note** in the group's shared notes folder (the one the app named in this
    session's first message, if any; else
    `~/.claude/workstreams/handovers/`, never the workstreams folder itself, which the
