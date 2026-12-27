@@ -121,9 +121,11 @@ another, and a file it refuses is fixed before the next start. **The manager's o
 across managers, is in the machine-wide registry `~/.claude/workstreams/managers.json`, with the
 same rule (only 0 shared). A manager registers at `init`, and an older one at its next write:
 `py -3 ~/.claude/scripts/workstream-priority.py register <slug> <priority>`, which refuses a
-non-zero value another manager holds. The owner's order sets it; without one, the manager takes
-the lowest free number above the registry's highest, and a manager whose streams are mostly
-mobile work takes 1 if it is free. A hand-over keeps the slug, so the successor keeps the entry. **Config** is the short sha of the dev-env commit this manager loaded its skill
+non-zero value another manager holds (an entry whose file is gone holds nothing). The owner's order
+sets it; without one, the manager takes the lowest free number above the registry's highest, and a
+manager whose streams are mostly mobile work takes 1 if it is free. A hand-over keeps the slug, so
+the successor keeps the entry; a manager whose role ends with no successor runs `unregister <slug>`
+before it is archived. **Config** is the short sha of the dev-env commit this manager loaded its skill
 and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
 (`git -C ~/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
 `· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
@@ -246,8 +248,8 @@ Three more lines go above the table, after any of those, on every report
   report never runs `housekeeping.py` itself: the full check runs only when it is due and the user
   agrees, or when they ask for it (`sweep`, `/housekeeping`).
 - **Priority:** this manager's global priority from `py -3 ~/.claude/scripts/workstream-priority.py
-  managers` and the managers ahead of it, then the start order of the Queue when starts are held:
-  `Priority: this manager 2 (ahead: lifting-logbook-lg 1) · Queue order: 0 row 8, 1 row 3`. An
+  managers` and the managers ahead of it, then, only while starts are held, the start order of the
+  Queue: `Priority: this manager 2 (ahead: lifting-logbook-lg 1) · Queue order: 0 row 8, 1 row 3`. An
   unregistered manager says `Priority: not registered (registering at this write)` and registers
   (Step 1); a file `check` refuses says what it refused, and the manager fixes it in this write.
 
@@ -348,7 +350,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
 Archive check: 5 children finished since 2026-12-12 09:00 · due
-Priority: this manager 1 (none ahead) · Queue order: 1 row 1
+Priority: this manager 1 (none ahead)
 
 | # | Priority | Stream | State | Open PR | Waiting on | Next |
 |---|---|---|---|---|---|---|
@@ -490,19 +492,23 @@ or when more items are ready than the app will take. Then:
   order <file>` prints: priority 0 first, first in, first out by Queued time; then by priority,
   lowest first, and arrival. A stopped stream's Next starts at its stream's priority, after the
   Queue rows of that priority.
-- **The memory hold applies to priority 1 and below only.** Above the hold line, priority 0 items
-  start anyway (the owner's decision); every other ready item goes to, or stays in, the Queue with
-  `memory hold` in its Queued cell, and no card, since a click would start it past the hold. They
-  start at the first allowed turn whose Host line is back under the line.
+  `order` prints a `warning:` line for a priority it can't read, which ranks that row last: fix
+  the cell in this write.
+- **The memory hold applies only to priority 1 or more (every non-zero priority).** Above the hold
+  line, priority 0 items start anyway (the owner's decision); every other ready item goes to, or
+  stays in, the Queue with `memory hold` in its Queued cell, and no card, since a click would start
+  it past the hold. They start at the first allowed turn whose Host line is back under the line.
 - **Yield across managers.** Before starting an item of priority 1 or more while resources are
-  short, run `order <file> --all`, which merges every registered manager's Queue by 0 first, then
-  manager priority, then the item's. If a row of another manager that waits for resources (its
-  Queued cell holds `memory hold`, `5 working` or `yields to`) comes before this item, don't start
-  it: queue it with `yields to <slug>` and send that manager one `SendMessage`: "Resources are short
-  and your queue row <n> ranks ahead of mine (`workstream-priority.py order --all`): start it at
-  your next allowed turn." Priority 0 never yields, except to an earlier 0 that waits for the same
-  slot; other managers' rows not waiting for resources aren't counted. A yielded row is checked
-  again at every allowed turn, like any Queue row.
+  short, save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
+  --all --list-file <it>`, which merges the Queues of every registered manager that is open, by 0
+  first, then manager priority (an unregistered manager last), then the item's. If a row of another
+  manager that waits for a resource (its Queued cell holds `memory hold` or `5 working`) comes
+  before this item, don't start it: queue it with `yields to <slug>, told <time>` and send that
+  manager one `SendMessage`, once per row: "Resources are short and your queue row <n> ranks ahead
+  of mine (`workstream-priority.py order --all`): start it at your next allowed turn." **An item
+  yields for one of this manager's allowed turns at most:** at the next one it starts whatever the
+  other row's state, since that row may wait on an owner message to its own manager. Priority 0
+  never yields, except to an earlier 0 waiting for the same slot.
 
 **Pause and resume** (`/workstreams pause …` and `resume …`, or the owner's own words: "pause the
 grouping work", "hold everything", "carry on"). **Only `resume`, or the owner's own words,
@@ -564,7 +570,9 @@ finish its current item, wait until no `/workstreams` change is in flight, then 
    owner's open decisions (a sign-off) stay under Waiting on you and are still asked: a drain
    stops new work, not the owner's answers.
 4. **Check for in-flight `/workstreams` changes** at every status refresh, every child report and
-   the owner's every turn, never on a timer. A change is in flight while an open dev-env PR
+   the owner's every turn, never on a timer. (A running manager reloads such a change in place,
+   but the drain still waits, so the successor starts from the final text rather than a reload of
+   it.) A change is in flight while an open dev-env PR
    touches `claude/skills/workstreams/`:
    `gh pr list --repo brownm09/dev-env --state open --limit 100 --json number,title,updatedAt,files`,
    keeping the PRs with a file path under that folder; or while a row of a dev-env workstream file
@@ -666,21 +674,26 @@ nested under the successor.**
 
 **Propagating a change to every manager.** A change to workstream managers is priority 0 and
 reaches every unarchived manager without waiting for the owner (the owner, 2026-12-27,
-[dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). It reaches them two ways:
+[dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). **A manager change** is a commit
+touching any of `claude/skills/workstreams`, `claude/skills/housekeeping`,
+`claude/scripts/housekeeping.py`, `claude/scripts/workstream-priority.py` or
+`docs/adr/179-workstream-manager-skill.md`, or one touching `claude/CLAUDE.md` whose diff changes the
+rules on coordinating sessions, tiles and hand-overs, archiving, or the journal. It reaches every
+manager two ways:
 
-- **At the merge.** The session that merges a dev-env PR touching `claude/skills/workstreams/` or
-  `claude/scripts/workstream-priority.py` (dev-env's `CLAUDE.md` says so) saves `list_sessions`
-  (`include_archived` false) to a scratch file, runs `py -3 ~/.claude/scripts/workstream-priority.py
-  managers --list-file <file>`, and sends each manager it lists, with `SendMessage`: "dev-env
-  <short sha> changed the workstreams skill (<PR URL>). Reload it now (Step 7, *Propagating a
-  change*)." A `skip` line is reported, not messaged.
+- **At the merge.** The session that merges a dev-env PR holding a manager change (dev-env's
+  `CLAUDE.md` says so) saves `list_sessions` (`include_archived` true) to a scratch file, runs
+  `py -3 ~/.claude/scripts/workstream-priority.py managers --list-file <file>`, and sends each
+  manager it lists, including one marked "not in the list", with `SendMessage`: "dev-env <short
+  sha> holds a manager change (<PR URL>). Reload now (Step 7, *Propagating a change*)." A `skip`
+  line (archived, or no file) is reported, not messaged.
 - **At the config check**, the backstop for a merge nobody announced. At the first status refresh
   (Step 4) or sweep of each day (when today is later than the `Config` line's `checked` date), run
   `GIT_TERMINAL_PROMPT=0 timeout 60 git -C ~/Git/dev-env -c credential.interactive=never fetch -q origin main`,
   then
-  `git -C ~/Git/dev-env log --oneline <Config sha>..origin/main -- claude/skills/workstreams claude/skills/housekeeping claude/scripts/housekeeping.py claude/CLAUDE.md docs/adr/179-workstream-manager-skill.md`,
-  and write today's date as `checked`. A commit to the skill, the housekeeping files or ADR-179
-  is a change to reload. A commit that touches only `claude/CLAUDE.md` is one only when its diff
+  `git -C ~/Git/dev-env log --oneline <Config sha>..origin/main -- claude/skills/workstreams claude/skills/housekeeping claude/scripts/housekeeping.py claude/scripts/workstream-priority.py claude/CLAUDE.md docs/adr/179-workstream-manager-skill.md`,
+  and write today's date as `checked`. A commit to any path but `claude/CLAUDE.md` is a change to
+  reload. A commit that touches only `claude/CLAUDE.md` is one only when its diff
   (`git -C ~/Git/dev-env show <sha> -- claude/CLAUDE.md`) changes the rules on
   coordinating sessions, tiles and hand-overs, archiving, or the journal; note any other in the
   Log and don't reload for it. A missing `Config` line, or a fetch that fails or times out, finds
@@ -693,7 +706,11 @@ arrives, with no question and no hand-over: fetch as above, then read each chang
 `~/.claude` links to may not have fast-forwarded yet), and follow the new text from then on. Write
 the `Config` line with `origin/main`'s short sha and `· checked <today> (reloaded)`, and a Log
 line naming the commits. A rule the new text adds that needs the file (a column, a registry entry)
-is applied in the same write. The owner can still ask for a hand-over.
+is applied in the same write. Scripts still run from the canonical checkout until
+`git -C ~/Git/dev-env rev-parse HEAD` equals `origin/main` (`dev-env-sync.py` fast-forwards it at
+the owner's next prompt): a command the new text names that fails against the older script is
+noted above the next table and run again once the two match. The owner can still ask for a
+hand-over.
 
 **The old manager's steps**, in order. Each writes the file before going on (Step 2).
 
@@ -782,7 +799,7 @@ is applied in the same write. The owner can still ask for a hand-over.
    over knows who was messaged. Log a `handed-off` line for each such child,
    and this session's own line (step 4), with `housekeeping.py audit`: one record, `run`
    `handover-<YYYY-MM-DD-HHMM>-<slug>`, `source` `handover`, `agreement` the owner's hand-over request
-   (or their agreement to a config-check hand-over) quoted and dated, holding these lines and the `kept` lines of step 5 (with no child left holding work, the record
+   (or the drain request) quoted and dated, holding these lines and the `kept` lines of step 5 (with no child left holding work, the record
    still holds this session's own line) (its stub requests were logged when
    sent, and any archive in step 5 has its own records, as Step 1.7 says). Each `handed-off` line has `successor` the successor's id
    and `items` each PR's full URL, branch (`branch: <name>`) and queued item (`queue: <title>`)

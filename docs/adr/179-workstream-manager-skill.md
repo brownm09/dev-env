@@ -490,12 +490,14 @@ and below. Asked how mobile work is identified, they chose a stream label.
    in arrival order, then by manager priority, then by item priority.
 3. Priority matters only when resources are short: memory above the hold line, the app's
    5-working or 10-per-message limits. Above the hold line only priority 0 starts. Before starting
-   a priority 1+ item then, a manager yields to an earlier-ranked row of another manager that is
-   waiting for resources, and messages that manager.
+   a priority 1+ item then, a manager yields to an earlier-ranked row of another open manager that
+   is waiting for a resource, and messages that manager once. It yields for one of its own allowed
+   turns at most, since the other row may wait on an owner message to its own manager.
 4. `claude/scripts/workstream-priority.py` checks a file (refusing a duplicate non-zero
    priority), orders a Queue or every manager's, registers a manager and lists the managers to
    notify.
-5. A merged change to the skill is sent to every open registered manager by the merging session
+5. A merged manager change (one path list in Step 7: the skill, housekeeping, the priority script,
+   this ADR, and coordinating rules in `claude/CLAUDE.md`) is sent to every open registered manager by the merging session
    (dev-env's `CLAUDE.md`), and the manager reloads it in place, from `origin/main`, with no
    question and no hand-over. The daily config check stays as the backstop, now reloading instead
    of asking for a hand-over. This reverses Amendment 2's config-check trigger: a hand-over now

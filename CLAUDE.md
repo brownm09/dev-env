@@ -269,8 +269,8 @@ leave global tooling untracked.
 dev-env changes go through a separate worktree (`EnterWorktree` or `git worktree add`).
 `dev-env-sync` warns on every prompt while this is broken.
 
-**After merging a change to `claude/skills/workstreams/` or `workstream-priority.py`,** send the
-reload message to every open manager, as `/workstreams` Step 7, *Propagating a change*, says.
+**After merging a manager change** (the paths `/workstreams` Step 7, *Propagating a change*,
+lists), send the reload message to every open manager, as that section says.
 
 **Routines:** merging a change to `claude/routines/<name>/SKILL.md` does **not** update the live
 task (`~/.claude/routines/` is a read-only mirror). After merging, call `update_scheduled_task` (or
