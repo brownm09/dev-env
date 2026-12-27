@@ -8,6 +8,8 @@ schedule: "30 5 * * *"
 # this file's body, without these comment lines.
 ---
 
+**Load the push tool first ([dev-env#1809](https://github.com/brownm09/dev-env/issues/1809)):** in a scheduled run PushNotification is a deferred tool, so before this run's first push, load it with ToolSearch (query `select:PushNotification`). If it doesn't load, that push has failed: follow the next paragraph with an empty first line.
+
 **When a push can't be delivered ([dev-env#1308](https://github.com/brownm09/dev-env/issues/1308)):** a scheduled run usually has no Remote Control connection, so this applies to every push notification in this run. Right after each push, use the Write tool to create a new file named `~/.claude/scratch/routine-finding-pc-health-daily-check-<HHMMSS>.txt`. Put the tool's result text on its first line, leaving that line empty if the tool failed or wasn't available, and the push text after it. Then run:
 
 ```bash
@@ -39,7 +41,7 @@ Steps:
    - a device in an error state that machine-notes.md does not list as known
    - more than 5 claude.exe hangs, or repeated crashes or hangs of the same app
 4. Append one line to Documents\LOGS\PcHealth\daily.log (create it if missing) in this form: "YYYY-MM-DD HH:mm  OK" or "YYYY-MM-DD HH:mm  ISSUES: <short list>", plus " (recorder restarted)" if you restarted it.
-5. If there are issues, also append a dated section to Documents\LOGS\PcHealth\alerts.md describing each one, with evidence (event times and codes, CSV rows), what it most likely means, and what the user should do. Then send ONE PushNotification under 200 characters that leads with the most serious issue and points to Documents\LOGS\PcHealth\alerts.md. If the notification tool is unavailable or the send fails, add "Notification not sent: <reason>" to that alerts.md section. If there are no issues, do not send a notification.
+5. If there are issues, also append a dated section to Documents\LOGS\PcHealth\alerts.md describing each one, with evidence (event times and codes, CSV rows), what it most likely means, and what the user should do. Then send ONE PushNotification under 200 characters that leads with the most serious issue and points to Documents\LOGS\PcHealth\alerts.md. A scheduled run's push usually doesn't reach the phone, so if the tool didn't load, the send failed, or the routine-findings.py command above printed "push not delivered", also reach the user through desk-ping ([dev-env#1809](https://github.com/brownm09/dev-env/issues/1809)): run `py -3 ~/.claude/scripts/desk-ping.py start --key pc-health-daily-<YYYY-MM-DD> --reason "<the push text>"`, with the reason in plain words and no quotes, $ or backticks. It shows a desktop toast and pushes to the phone, and repeats until stopped or for at most 4 hours. Then add "Sent by desk-ping; stop it with py -3 ~/.claude/scripts/desk-ping.py stop --key pc-health-daily-<YYYY-MM-DD>" to that alerts.md section. If desk-ping fails too, add "Notification not sent: <reason>" to that alerts.md section instead. If there are no issues, do not send a notification.
 6. Finally, if step 1 ran, record the window: powershell -NoProfile -ExecutionPolicy Bypass -File "<checkout>\pc_health_data.ps1" -Mode Daily -MarkDone -Until "<the Window end value from step 1>". If it prints ERROR, add that to the daily.log line.
 
 Writing rules: plain language, no invented abbreviations, and give every table a leading # column numbered from 1. Do not change any system settings, uninstall anything, or run anything elevated; if a fix needs that, describe it for the user instead.

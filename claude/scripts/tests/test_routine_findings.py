@@ -265,6 +265,29 @@ class RoutineCoverageTests(unittest.TestCase):
             others = [m.start() for m in re.finditer("push notification", text, re.I) if not start <= m.start() <= end]
             self.assertTrue(all(o > end for o in others), path.parent.name)
 
+    def test_every_routine_that_pushes_loads_the_tool_first(self):
+        # dev-env#1809: PushNotification is deferred in a scheduled run, so it must be loaded first.
+        routines = sorted((REPO / "claude" / "routines").glob("*/SKILL.md"))
+        pushing = [p for p in routines if "push notification" in p.read_text(encoding="utf-8").lower()]
+        self.assertGreater(len(pushing), 0, "found no routine that pushes, so this test checked nothing")
+        for path in pushing:
+            text = path.read_text(encoding="utf-8")
+            load = text.find("select:PushNotification")
+            self.assertGreaterEqual(load, 0, path.parent.name)
+            # Every push comes after the marker block (the test above), so loading ahead of it is first.
+            self.assertLess(load, text.find(self.MARKER), path.parent.name)
+
+    def test_alert_routines_fall_back_to_desk_ping(self):
+        # A scheduled run's push usually isn't delivered (ADR-160), so an alert also goes through
+        # desk-ping when routine-findings.py reports the push wasn't delivered.
+        printed = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("push not delivered", printed)
+        for name in ("pc-health-daily-check", "pc-health-weekly-analysis"):
+            text = (REPO / "claude" / "routines" / name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn('printed "push not delivered"', text, name)
+            self.assertIn("desk-ping.py start --key", text, name)
+            self.assertIn("desk-ping.py stop --key", text, name)
+
     def test_the_shared_abort_path_calls_the_script(self):
         skill = REPO / "claude" / "skills" / "sync-routine-worktree" / "SKILL.md"
         self.assertIn("routine-findings.py save", skill.read_text(encoding="utf-8"))
