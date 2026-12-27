@@ -376,8 +376,9 @@ def leak_report(entries) -> str:
     """The lines a passing file's output gets when it left ``entries`` in its TEMP folder."""
     names = ", ".join(entries)
     return (f"\n{_LEAK_MARKER}: the file passed but left {len(entries)} entr"
-            f"{'y' if len(entries) == 1 else 'ies'} in its own TEMP folder: {names}. "
-            "Remove every folder and file a test makes (dev-env#1781).\n")
+            f"{'y' if len(entries) == 1 else 'ies'} in the TEMP folder the runner gave it: {names}. "
+            "Make each test remove every folder and file it creates, including those its "
+            "child processes create (dev-env#1781).\n")
 
 
 def check_temp_leaks(status: str, output: str, temp_dir) -> "tuple[str, str]":
@@ -406,7 +407,8 @@ def _run_one(path: Path, bash_bin, timeout: int):
         _remove_tree(temp_dir)
     if os.path.exists(temp_dir):
         output += (f"\nCould not remove {temp_dir}: a process this file started may still hold "
-                   "it, so it stays in the machine's temp folder (dev-env#1781).\n")
+                   "it. This doesn't change the file's result; make the test stop what it "
+                   "starts, and delete the folder once that process ends (dev-env#1781).\n")
     return status, elapsed, output
 
 
@@ -678,7 +680,9 @@ def result_block(name, status, elapsed, output, retries_used) -> str:
         lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
         first = next((ln for ln in lines if ln.startswith("SKIP:")), lines[0] if lines else "SKIP")
         return f"SKIP  {name:<42}  (not runnable here: {first})"
-    lines = [f"FAIL  {name:<42}  {timing}", "      " + "-" * 66]
+    # A leak fails a file whose own output ends in OK, so the FAIL line says why (dev-env#1781).
+    leak = "  [left files or folders in TEMP]" if f"{_LEAK_MARKER}:" in (output or "") else ""
+    lines = [f"FAIL  {name:<42}  {timing}{leak}", "      " + "-" * 66]
     lines += [f"      | {line}" for line in (output or "").rstrip().splitlines()]
     lines.append("      " + "-" * 66)
     return "\n".join(lines)

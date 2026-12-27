@@ -512,6 +512,9 @@ def test_a_passing_file_that_leaks_fails_and_names_what_it_left():
     assert "LEAKED TEMP ENTRIES" in output and "3 entries" in output, output
     assert "left.txt" in output and output.count("tmp") >= 2, output
     assert not os.path.exists(seen), "the leaked entries are removed with the folder"
+    first = mod.result_block("test_probe.py", status, 1.0, output, 0).splitlines()[0]
+    assert first.startswith("FAIL") and first.endswith("[left files or folders in TEMP]"), first
+    assert not mod.result_block("t.py", "fail", 1.0, "boom", 0).splitlines()[0].endswith("TEMP]")
 
 
 def test_a_failing_file_is_not_charged_with_a_leak():

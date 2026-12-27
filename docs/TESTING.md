@@ -3240,7 +3240,8 @@ For a one-line navigational map of the older tests, see
     Each file runs with `TEMP`, `TMP` and `TMPDIR` set to a folder of its own (dev-env#1781).
     Through the real `_run_one`, a fake test sees a `run-hook-tests-temp-*` folder under the
     runner's own temp folder, which is gone afterwards; a passing fake that leaves two `tmp*`
-    folders and a file fails with a `LEAKED TEMP ENTRIES` line naming all three; and a failing
+    folders and a file fails with a `LEAKED TEMP ENTRIES` line naming all three, and its `FAIL`
+    line ends `[left files or folders in TEMP]` (another failure's doesn't); and a failing
     fake's leftovers are not charged as a leak. `check_temp_leaks` turns a pass or a skip with
     leftovers into a fail, `_remove_tree` removes a read-only file, and a folder the runner can't
 remove is named in the file's output (`Could not remove ...`). Dropping the `env` that
