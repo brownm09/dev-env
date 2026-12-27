@@ -1,6 +1,6 @@
 ---
 name: workstreams-archive-sweep
-description: Every day at 4 am, check each workstream manager's descendants against the six archive criteria, ask the ones missing a post-merge stub to write it, archive the ones confirmed ready when the manager's workstream file holds the owner's standing request to archive (traced to a message the owner typed), log every decision to the archive audit log, and report to the manager. Never asks, never starts a session, never edits the workstream file.
+description: Every day at 4 am, check each workstream manager's descendants against the six archive criteria, ask the ones missing a post-merge stub to write it, archive the ones confirmed ready when the manager's workstream file holds the owner's standing request to archive (traced to a message the owner typed) and delete what those sessions left on disk that is safe to delete, log every decision to the archive audit log, and report to the manager. Never asks, never starts a session, never edits the workstream file.
 schedule: "15 4 * * *"
 # 04:15 LOCAL time: the owner chose 4 am (dev-env#1735); a quarter past keeps clear of
 # prune-stale-worktrees at 04:00. Every machine: workstream files and sessions are
@@ -30,9 +30,11 @@ has traced it to a message the owner typed.
 
 **What this run may do, and nothing more:** read sessions and their events, run
 `housekeeping.py`, send a message to a session (`send_message`), archive a session
-(`archive_session`), write the files named below, and delete its own report files older than 90
-days. It never starts, stops, detaches, unpins or deletes a session, never edits a workstream or
-briefs file (the manager is their only writer), and never deletes any other file or folder.
+(`archive_session`), write the files named below, delete its own report files older than 90
+days, and delete what a session it archived left on disk through `housekeeping.py delete
+--assets-of` (Step 5.4). It never starts, stops, detaches, unpins or deletes a session, never
+edits a workstream or briefs file (the manager is their only writer), and never deletes any
+other file or folder, nor anything that command marks `keep`.
 
 The scripts are at `~/.claude/scripts/`; scratch files go in
 `~/.claude/scratch/`, named `archive-sweep-<YYYY-MM-DD>-...`.
@@ -142,6 +144,12 @@ and `agreement` the traced line (or empty).
 3. If any archive call was made, write the results record to `archive-sweep-<date>-<slug>-done.json`,
    with the same `run`, `source`, `actor` and `agreement`, and log it. A non-zero exit here goes in the manager message
    and the final output.
+4. **Clear what the archived sessions left on disk**, exactly as `/housekeeping` Step 1.8 says
+   ([dev-env#1793](https://github.com/brownm09/dev-env/issues/1793); the standing agreement to
+   archive covers it): a fresh `list_sessions` with `include_archived: true` and `limit: 2000`,
+   copied to `archive-sweep-<date>-all.json`, then `housekeeping.py delete --list-file <that
+   file> --assets-of <id> ...` for each session archived in step 2, with a Bash `timeout` of
+   600000. Never delete anything the command keeps, by any other means.
 
 ## Step 6 — Report to the manager
 
@@ -149,9 +157,10 @@ and `agreement` the traced line (or empty).
    a heading with the date and the agreement quoted (or "no standing archive request", with why),
    then one numbered table `# | Session | Action | Unmet or unconfirmed criteria | Evidence`,
    archived rows first, linking each session as `[title](#<sessionId>)`, then "Stubs requested:
-   …". Delete this folder's own report files dated more than 90 days ago.
+   …", then a numbered `# | Session | Asset | Size | Result` table of Step 5.4's deleted and kept
+   assets with the total deleted. Delete this folder's own report files dated more than 90 days ago.
 2. `send_message` to the Manager: "Nightly archive sweep <date>: archived <n>, kept <m>, stubs
-   requested <k>. Report: <path>. Audit log: ~/.claude/workstreams/archive-audit.jsonl.
+   requested <k>, disk freed <MB> MB (<a> assets kept). Report: <path>. Audit log: ~/.claude/workstreams/archive-audit.jsonl.
    Add a Log line and show 'Archived overnight' and 'Kept' in your next status report." When a
    standing archive request couldn't be traced, add: "The archive request in the file can't be
    traced to a message the owner typed; ask the owner to repeat it in your session and record it

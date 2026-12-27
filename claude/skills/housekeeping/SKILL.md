@@ -1,6 +1,6 @@
 ---
 name: housekeeping
-description: Find which Claude Code sessions are ready to archive under the six archive criteria (pinned sessions first, or all with --all), and which folders under ~/Git can be deleted without losing work. Prints a numbered table for each, then asks one multi-select before archiving or deleting anything. Invoke as /housekeeping [sessions [--all] | folders] [--dry-run].
+description: Find which Claude Code sessions are ready to archive under the six archive criteria (pinned sessions first, or all with --all), and which folders under ~/Git can be deleted without losing work. Prints a numbered table for each, then asks one multi-select before archiving or deleting anything; archiving also deletes what each archived session left on disk that is safe to delete. Invoke as /housekeeping [sessions [--all] | folders] [--dry-run].
 argument-hint: "[sessions [--all] | folders] [--dry-run]"
 allowed-tools: Bash Read Write Grep AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__send_message mcp__ccd_session_mgmt__archive_session mcp__ccd_sidebar__set_pinned
 ---
@@ -148,6 +148,36 @@ for one manager's family.
    archive a pinned session, so unpin each ticked pinned session first (`ccd_sidebar` `set_pinned`
    with `pinned: false`); the user's tick covers that. Report any side sessions the app archived
    with it and any worktree it kept. Skip on `--dry-run`.
+8. **Clear what each archived session left on disk**
+   ([dev-env#1793](https://github.com/brownm09/dev-env/issues/1793)). The agreement to archive
+   covers this; no second ask. `/workstreams` (sweep and hand-over) and the nightly
+   `workstreams-archive-sweep` routine run this same step after their archives.
+   - **List:** `list_sessions` with `limit: 2000` and `include_archived: true`, copied to scratch
+     as in step 1 (it is large; the archived sessions' folders and branches come from it, and
+     every session still open is protected). Then, from this session's own folder (the script
+     also protects its cwd, since `list_sessions` leaves the caller out):
+     `py -3 ~/.claude/scripts/housekeeping.py assets --sizes --list-file <copy> --session <id> ...`
+     for each session step 7 archived (and each side session archived with it), with a Bash
+     `timeout` of 300000.
+   - **What it checks:** each session's worktree, worktrees tied to it (same folder, same branch,
+     or named by a `git worktree add` in its own transcript, such as `~/Git/switchyard-wt-<N>` or
+     a `signoff-assets` worktree, with their `node_modules`), the local branches of both, and its
+     scratch files `<worktree>_*`. Each row is `delete`, `keep` with its reason, or `gone`. Kept:
+     anything an open session works in or names in a `git worktree add`; a folder with a
+     transcript entry written after the session's last activity; anything a hand-over note,
+     workstream or briefs file, or handed-off audit line names; a link; a worktree with
+     uncommitted work or commits only its HEAD or reflog holds that are on no remote, in no merged
+     PR and not on `origin/main` by diff; the default branch; a branch another worktree has
+     checked out; a branch with commits on no remote whose changes aren't on `origin/main` by
+     diff. A session still open is refused.
+   - **Delete:** `py -3 ~/.claude/scripts/housekeeping.py delete --list-file <copy> --assets-of <id> ...`,
+     which checks again and deletes only `delete` rows: worktrees with `git worktree remove`
+     (never `--force`), then branches with `git branch -D`, then scratch files. These run inside
+     the script, not as Bash commands: they move no checkout's HEAD, which is what the canonical
+     guard prevents (ADR-091 Amendment 14). Never delete a `keep` row another way.
+   - **Report** one numbered table per run, `# | Session | Asset | Size | Result`: each deleted
+     asset with its size in MB and the total, and each kept one with its reason, so the owner can
+     act on it by hand. Skip on `--dry-run` (list only).
 
 ## Step 2 — Folders
 

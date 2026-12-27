@@ -11,6 +11,8 @@ Usage:
         [--pr-repo ID=OWNER/NAME ...] [--log ~/.claude/workstreams/archive-audit.jsonl]
   py -3 housekeeping.py folders --list-file <list_sessions.json> [--root C:/Users/brown/Git] [--sizes]
   py -3 housekeeping.py delete --list-file <list_sessions.json> [--root <dir>] PATH [PATH ...]
+  py -3 housekeeping.py assets --list-file <list with archived> --session ID [--session ID ...] [--sizes]
+  py -3 housekeeping.py delete --list-file <list with archived> --assets-of ID [--assets-of ID ...]
   py -3 housekeeping.py audit --record-file <run.json> [--log ~/.claude/workstreams/archive-audit.jsonl]
   py -3 housekeeping.py audit-history --session ID [--session ID ...] [--log ...]
 
@@ -45,6 +47,17 @@ changed inside the 24-hour idle window is not offered either (dev-env#1746).
 `delete` classifies each path again and refuses any that is not offered. A registered worktree is
 removed with `git worktree remove`; everything else with shutil.rmtree.
 
+`assets` lists what each archived session left on disk (dev-env#1793), from a list_sessions result
+made with include_archived true: its worktree, any worktree tied to it by folder, branch or a
+`git worktree add` in its own transcript, the local branches of both, and scratch files named
+`<its worktree>_*`. Each gets `delete`, `keep` (with why) or `gone`. Kept: anything an open
+session works in or names in a `git worktree add`, a folder a transcript was written for after
+the session's last activity, anything a hand-over note, workstream or briefs file or handed-off
+audit line names, a link, a worktree with uncommitted work or commits on no remote and in no merged
+PR, the default branch, a branch another worktree has checked out, and a branch with commits on no
+remote whose changes aren't on origin/<default> by diff. A session still open is refused.
+`delete --assets-of` assesses again and deletes what is marked delete.
+
 `audit` appends one JSON line per session to the archive audit log (dev-env#1735), from a run's
 record; the record format is defined once, in the /housekeeping skill's Step 1.7. It writes a
 record's lines in one call under a lock file, and renames the log with a timestamp once it passes
@@ -76,7 +89,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _winsubp  # noqa: F401,E402  (UTF-8 decoding and no console flash for git/gh)
 from _journal_canon import resolve_journal_path  # noqa: E402
-from _worktree_liveness import default_projects_root, transcript_dirs_for, worktree_session_is_live  # noqa: E402
+from _worktree_liveness import (  # noqa: E402
+    default_projects_root, newest_jsonl_mtime, transcript_dirs_for, worktree_session_is_live)
+from _worktree_topology import DETACHED, parse_worktree_porcelain  # noqa: E402
 
 BUSY_STATES = {"working", "needs_input"}
 TRANSCRIPT_CRITERIA = ("2_deployed", "3_followups_filed", "4_cards_started")
@@ -917,14 +932,20 @@ def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_ch
     return rows
 
 
+def open_sessions(sessions: list[dict]) -> list[dict]:
+    """The sessions not archived: a list made with include_archived also holds archived ones."""
+    return [s for s in sessions if not s.get("isArchived")]
+
+
 def live_session_cwds(list_file: str) -> list[str]:
-    """Every open session's folder, idle ones included: deleting it would break that session."""
-    return [s["cwd"] for s in load_list(list_file) if s.get("cwd")]
+    """Every open session's folder, idle ones included: deleting it would break that session.
+    list_sessions leaves out the session calling it, whose folder is this process's cwd."""
+    return [s["cwd"] for s in open_sessions(load_list(list_file)) if s.get("cwd")] + [os.getcwd()]
 
 
 def cmd_folders(args) -> int:
     rows = scan(Path(args.root), live_session_cwds(args.list_file), sizes=args.sizes,
-                worktree_adds=transcript_worktree_adds(load_list(args.list_file)))
+                worktree_adds=transcript_worktree_adds(open_sessions(load_list(args.list_file))))
     json.dump(rows, sys.stdout, indent=1)
     print()
     return 0
@@ -956,12 +977,19 @@ RMTREE_HANDLER = "onexc" if sys.version_info >= (3, 12) else "onerror"
 
 
 def cmd_delete(args) -> int:
+    if args.assets_of:
+        if args.paths:
+            raise ValueError("give either paths or --assets-of, not both")
+        return delete_assets(args)
+    if not args.paths:
+        raise ValueError("give the paths to delete, or --assets-of")
     root = Path(args.root)
     # One fresh scan for the whole call: classifying an entry needs the whole root (which entries
     # are main clones), and a scan per path costs a minute each on a large ~/Git.
     current = {norm(r["path"]): r for r in scan(root, live_session_cwds(args.list_file), sizes=False,
                                                     describe=False,
-                                                    worktree_adds=transcript_worktree_adds(load_list(args.list_file)))}
+                                                    worktree_adds=transcript_worktree_adds(
+                                                        open_sessions(load_list(args.list_file))))}
     results, failed = [], False
     for raw in args.paths:
         p = Path(raw)
@@ -994,6 +1022,358 @@ def cmd_delete(args) -> int:
     json.dump(results, sys.stdout, indent=1)
     print()
     return 1 if failed else 0
+
+
+# ------------------------------------------------------------------ assets
+
+WORKSTREAMS_DIR = Path.home() / ".claude" / "workstreams"
+SCRATCH_DIR = Path.home() / ".claude" / "scratch"
+# A transcript written this long after an archived session's last activity is another session's.
+OWN_WRITE_SLACK_SECONDS = 120
+
+
+def notes_roots() -> list[Path]:
+    """Every shared notes folder the desktop app keeps, where hand-over notes are written."""
+    base = os.environ.get("LOCALAPPDATA")
+    return sorted((Path(base) / "Claude-Data").glob("*/side-session-notes")) if base else []
+
+
+def handover_texts() -> list[tuple[str, str]]:
+    """(file, text) of every hand-over note, workstream file, briefs file and hand-over record."""
+    files = sorted(WORKSTREAMS_DIR.glob("*.md")) + sorted((WORKSTREAMS_DIR / "handovers").rglob("*.md"))
+    for root in notes_roots():
+        files += sorted(root.rglob("*.md"))
+    out = []
+    for f in files:
+        try:
+            out.append((str(f), f.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            continue
+    return out
+
+
+def named_by(token: str, texts: list[tuple[str, str]], handed_off: list[str]) -> str | None:
+    """Where a note, Queue row, brief or handed-off audit line names this folder or branch."""
+    pat = re.compile(rf"(?<![\w.-]){re.escape(token)}(?![\w-])", re.IGNORECASE)
+    if any(pat.search(i) for i in handed_off):
+        return "a handed-off line in the archive audit log names it"
+    hit = next((f for f, text in texts if pat.search(text)), None)
+    return f"{hit} names it" if hit else None
+
+
+def default_branch(clone: Path) -> str:
+    ref = git(clone, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD").stdout.strip()
+    return ref.removeprefix("refs/remotes/origin/") or "main"
+
+
+def patch_id(clone: Path, diff: str) -> str | None:
+    r = run(["git", "-C", str(clone), "patch-id", "--stable"], input_text=diff)
+    return r.stdout.split()[0] if r.returncode == 0 and r.stdout.strip() else None
+
+
+def content_on_main(clone: Path, ref: str, main: str) -> bool:
+    """True when the ref's changes since it left origin/<main> are on main by diff, not ancestry,
+    as a squash merge leaves them: every file it changed is the same on main as at the ref, or
+    one commit on main since then has the same patch (the squash commit, when main later changed
+    the same files)."""
+    base = git(clone, "merge-base", ref, f"origin/{main}")
+    if base.returncode != 0:
+        return False
+    base = base.stdout.strip()
+    changed = git(clone, "diff", "--name-only", base, ref)
+    if changed.returncode != 0:
+        return False
+    files = [f for f in changed.stdout.split("\n") if f]
+    if not files:
+        return True
+    if run(["git", "-C", str(clone), "diff", "--quiet", ref, f"origin/{main}", "--", *files]).returncode == 0:
+        return True
+    diff = git(clone, "diff", base, ref)
+    mine = patch_id(clone, diff.stdout) if diff.returncode == 0 else None
+    log = git(clone, "log", "-p", "--format=commit %H", f"{base}..origin/{main}")
+    if not mine or log.returncode != 0:
+        return False
+    ids = run(["git", "-C", str(clone), "patch-id", "--stable"], input_text=log.stdout)
+    return ids.returncode == 0 and any(line.split()[0] == mine for line in ids.stdout.splitlines() if line.strip())
+
+
+def head_in_merged_pr(path: Path, slug: str | None) -> bool:
+    """True when GitHub lists a merged PR holding the worktree's HEAD commit. A squash-merged
+    branch deleted after the merge leaves no branch to look the PR up by."""
+    sha = git(path, "rev-parse", "HEAD").stdout.strip()
+    if not slug or not sha:
+        return False
+    try:
+        return any(p.get("merged_at") for p in gh_json(f"repos/{slug}/commits/{sha}/pulls"))
+    except (RuntimeError, ValueError):
+        return False
+
+
+def detached_beyond_head(path: Path) -> bool:
+    """True when the worktree's reflog holds a commit no branch, remote or its HEAD reaches."""
+    log = git(path, "reflog", "show", "--format=%H", "HEAD")
+    if log.returncode != 0:
+        return True
+    stdin = "\n".join(dict.fromkeys(log.stdout.split())) + "\n--not\nHEAD\n--branches\n--remotes\n"
+    left = run(["git", "-C", str(path), "rev-list", "--stdin"], input_text=stdin)
+    return left.returncode != 0 or bool(left.stdout.strip())
+
+
+def canonical_clones(root: Path) -> list[Path]:
+    out = []
+    for e in sorted(root.iterdir(), key=lambda p: p.name.lower()) if root.is_dir() else []:
+        if (e / ".git").is_dir() and not is_link(e):
+            slug = repo_slug(e)
+            if slug and slug.split("/")[1].lower() == e.name.lower():
+                out.append(e)
+    return out
+
+
+TRANSCRIPT_TIMESTAMP = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
+TRANSCRIPT_TAIL_BYTES = 256 * 1024
+
+
+def own_write_only(path: str, last_activity: str | None) -> str | None:
+    """Why the folder counts as in use from its transcripts, or None. A transcript entry up to the
+    archived session's own last activity is its own; a later one within the hour is someone
+    else's. Entry times, not file times: archiving stops the session's process, which appends a
+    closing summary line with no timestamp after its last activity."""
+    try:
+        own = iso_epoch(last_activity) + OWN_WRITE_SLACK_SECONDS if last_activity else 0
+    except ValueError:
+        own = 0
+    since = max(own, time.time() - LIVE_WINDOW_SECONDS)
+    for d in transcript_dirs_for(path, default_projects_root()):
+        m = newest_jsonl_mtime(d)
+        if m is None or m <= since:
+            continue
+        for f in Path(d).rglob("*.jsonl"):
+            try:
+                if f.stat().st_mtime <= since:
+                    continue
+                with f.open("rb") as fh:
+                    fh.seek(max(0, f.stat().st_size - TRANSCRIPT_TAIL_BYTES))
+                    tail = fh.read().decode("utf-8", errors="replace")
+            except OSError:
+                return "a transcript was written for it in the last hour and could not be read"
+            for t in TRANSCRIPT_TIMESTAMP.findall(tail):
+                try:
+                    if iso_epoch(t) > since:
+                        return "a transcript entry was written for it after this session's last activity"
+                except ValueError:
+                    continue
+    return None
+
+
+def assess_assets(s: dict, *, root: Path, live_cwds: list[str], others_adds: list[str],
+                  texts: list[tuple[str, str]], handed_off: list[str], prs_for, sizes: bool) -> list[dict]:
+    """Every disk asset an archived session left, each with an action: delete, keep (with why)
+    or gone. Assets: its worktree, worktrees tied to it by folder, branch or its own transcript's
+    `git worktree add`, the local branches of both, and scratch files named for its worktree."""
+    cwd = s.get("cwd") or ""
+    own_clone = canonical_clone_for(cwd) if cwd else None
+    clones = {norm(c): c for c in canonical_clones(root)}
+    if own_clone and own_clone.is_dir():
+        clones.setdefault(norm(own_clone), own_clone)
+    # Its own transcripts only when its folder is a worktree: a main clone's transcript folder
+    # holds every session ever run there.
+    in_worktree = bool(own_clone) and norm(own_clone) != norm(cwd)
+    own_adds = transcript_worktree_adds([s]) if in_worktree else []
+
+    def in_use(path: str) -> str | None:
+        if any(is_under(c, path) for c in live_cwds):
+            return "an open session works in it"
+        if named_by_worktree_add(Path(path).name, others_adds):
+            return "an open session's transcript has a `git worktree add` naming it"
+        return own_write_only(path, s.get("lastActivityAt"))
+
+    # Candidate worktrees: (path, branch, clone)
+    tied: dict[str, tuple[str, str, Path]] = {}
+    checked_out: dict[str, list[tuple[str, Path]]] = {}
+    for clone in clones.values():
+        r = git(clone, "worktree", "list", "--porcelain")
+        if r.returncode != 0:
+            continue
+        for w in parse_worktree_porcelain(r.stdout):
+            branch = w["branch"] if w["branch"] not in ("", DETACHED) else ""
+            if branch:
+                checked_out.setdefault(f"{norm(clone)}:{branch}", []).append((w["path"], clone))
+            if norm(w["path"]) == norm(clone):
+                continue
+            if (norm(w["path"]) == norm(cwd) or (branch and branch == s.get("branch"))
+                    or named_by_worktree_add(Path(w["path"]).name, own_adds)):
+                tied[norm(w["path"])] = (w["path"], branch, clone)
+    if in_worktree and norm(cwd) not in tied and own_clone:
+        tied[norm(cwd)] = (cwd, "", own_clone)  # its own worktree, already removed or unregistered
+
+    rows: list[dict] = []
+    deleting: set[str] = set()
+    for key, (path, branch, clone) in tied.items():
+        p = Path(path)
+        row = {"kind": "worktree", "path": path, "repo": repo_slug(clone), "branch": branch or None,
+               "main_clone": str(clone)}
+        rows.append(row)
+        if not p.exists():
+            row.update(action="gone", why="already removed")
+            continue
+        why = ("a junction or symlink" if is_link(p) else None) or in_use(path)
+        why = why or named_by(p.name, texts, handed_off) or (named_by(branch, texts, handed_off) if branch else None)
+        if not why:
+            problems = work_left(p)
+            lost = [] if problems else unpushed_commits(path, repo_slug(clone), prs_for)
+            if isinstance(lost, list):
+                # A branch's commits stay in the clone's shared refs/heads when the worktree goes;
+                # its own row decides the branch. Removing the worktree loses only what its HEAD
+                # and reflog alone hold: HEAD's commits are safe when a branch holds them or their
+                # content is on origin/<default> by diff (a squash merge).
+                lost = [item for item in lost if item.startswith(("HEAD:", "detached HEAD:"))]
+                on_branch = git(p, "rev-list", "--count", "HEAD", "--not", "--remotes", "--branches")
+                if lost and ((on_branch.returncode == 0 and on_branch.stdout.strip() == "0")
+                             or head_in_merged_pr(p, repo_slug(clone))
+                             or content_on_main(p, "HEAD", default_branch(clone))):
+                    lost = [item for item in lost if not item.startswith("HEAD:")]
+                    # Commits a detached HEAD made are counted as detached ones too: those HEAD
+                    # holds are now accounted for, so count only the rest.
+                    lost = [item for item in lost if not item.startswith("detached HEAD:")
+                            or detached_beyond_head(p)]
+            why = ("; ".join(problems) if problems else "could not confirm: " + lost if isinstance(lost, str)
+                   else "; ".join(lost) if lost else None)
+        if why:
+            row.update(action="keep", why=why)
+            continue
+        row.update(action="delete", why="clean, and every commit is on a remote or in a merged PR")
+        if sizes:
+            row["bytes"] = folder_size(p)
+        deleting.add(key)
+
+    branches = {(norm(c), b): (c, b) for _, b, c in tied.values() if b}
+    if s.get("branch") and own_clone and own_clone.is_dir():
+        branches.setdefault((norm(own_clone), s["branch"]), (own_clone, s["branch"]))
+    for (ckey, name), (clone, _) in sorted(branches.items()):
+        row = {"kind": "branch", "branch": name, "repo": repo_slug(clone), "main_clone": str(clone)}
+        rows.append(row)
+        ref = f"refs/heads/{name}"
+        tip = git(clone, "rev-parse", "--verify", "-q", ref)
+        if tip.returncode != 0:
+            row.update(action="gone", why="no such local branch")
+            continue
+        main = default_branch(clone)
+        users = [p for p, _ in checked_out.get(f"{ckey}:{name}", []) if norm(p) not in deleting]
+        why = ("the default branch" if name == main else
+               f"checked out at {users[0]}" if users else named_by(name, texts, handed_off))
+        if not why:
+            failed = fetch_remotes(str(clone), str(clone / ".git"))
+            why = f"could not fetch: {failed}" if failed else None
+        if why:
+            row.update(action="keep", why=why)
+            continue
+        count = git(clone, "rev-list", "--count", ref, "--not", "--remotes")
+        sha = tip.stdout.strip()
+        slug = repo_slug(clone)
+        if count.returncode == 0 and count.stdout.strip() == "0":
+            row.update(action="delete", why="every commit is on a remote")
+            continue
+        try:
+            merged = [p for p in (prs_for(slug, name, None) if slug else []) if p.get("merged_at")]
+        except RuntimeError as exc:
+            row.update(action="keep", why=f"could not look up its PRs: {exc}")
+            continue
+        pr = next((p for p in merged if p.get("head_sha") and (
+            p["head_sha"] == sha or git(clone, "merge-base", "--is-ancestor", sha, p["head_sha"]).returncode == 0)),
+            None)
+        if pr:
+            row.update(action="delete", why=f"its tip is in merged PR #{pr['number']}")
+        elif content_on_main(clone, ref, main):
+            row.update(action="delete", why=f"its changes are on origin/{main} (by diff)")
+        else:
+            row.update(action="keep", why=f"{count.stdout.strip() or 'some'} commit(s) on no remote, "
+                                          f"and its changes are not on origin/{main}")
+
+    if in_worktree:
+        name = Path(cwd).name
+        own = next((r for r in rows if r["kind"] == "worktree" and norm(r["path"]) == norm(cwd)), None)
+        held = in_use(cwd) or (own["why"] if own and own["action"] == "keep" else None)
+        for f in sorted(SCRATCH_DIR.glob(f"{glob_escape(name)}_*")) if SCRATCH_DIR.is_dir() else []:
+            if f.is_file() and not is_link(f):
+                rows.append({"kind": "scratch", "path": str(f), "bytes": f.stat().st_size,
+                             "action": "keep" if held else "delete",
+                             "why": f"its worktree is kept: {held}" if held else "named for its worktree"})
+    return rows
+
+
+def glob_escape(name: str) -> str:
+    return re.sub(r"([\[\]*?])", r"[\1]", name)
+
+
+def assess_archived(args) -> list[dict]:
+    """Rows for each --session/--assets-of id; refuses a session that is still open."""
+    sessions = load_list(args.list_file)
+    by_id = {s["sessionId"]: s for s in sessions}
+    ids = args.session if args.cmd == "assets" else args.assets_of
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        raise ValueError(f"not in the list file: {', '.join(missing)} (list with include_archived true)")
+    live = open_sessions(sessions)
+    live_cwds = [s["cwd"] for s in live if s.get("cwd")] + [os.getcwd()]
+    others_adds = transcript_worktree_adds(live + [{"cwd": os.getcwd()}])
+    texts = handover_texts()
+    handed_off = [i for lines in load_handoffs(AUDIT_LOG).values() for line in lines for i in line["items"]]
+    cached = functools.lru_cache(maxsize=None)(lambda slug, branch: fetch_prs(slug, branch, None))
+    out = []
+    for sid in ids:
+        s = by_id[sid]
+        if not s.get("isArchived"):
+            out.append({"sessionId": sid, "title": s.get("title"), "refused": "still open: archive it first",
+                        "assets": []})
+            continue
+        rows = assess_assets(s, root=Path(args.root), live_cwds=live_cwds, others_adds=others_adds, texts=texts,
+                             handed_off=handed_off, prs_for=lambda slug, branch, _n: cached(slug, branch),
+                             sizes=args.cmd == "delete" or args.sizes)
+        out.append({"sessionId": sid, "title": s.get("title"), "cwd": s.get("cwd"), "assets": rows})
+    return out
+
+
+def cmd_assets(args) -> int:
+    out = assess_archived(args)
+    total = sum(r.get("bytes") or 0 for o in out for r in o["assets"] if r["action"] == "delete")
+    json.dump({"sessions": out, "delete_bytes": total}, sys.stdout, indent=1)
+    print()
+    return 0
+
+
+def delete_assets(args) -> int:
+    """Assess each archived session's assets again and delete those marked delete: worktrees
+    first (so their branches are no longer checked out), then branches, then scratch files.
+    `git worktree remove` without --force refuses a worktree with untracked or modified files,
+    and `git branch -D` refuses a branch any worktree has checked out; neither moves any
+    checkout's HEAD (ADR-091 Amendment 14)."""
+    results, failed = [], False
+    out = assess_archived(args)
+    rows = [r for o in out for r in o["assets"] if r["action"] == "delete"]
+    order = {"worktree": 0, "branch": 1, "scratch": 2}
+    for r in sorted(rows, key=lambda r: order[r["kind"]]):
+        target = r.get("path") or r["branch"]
+        if r["kind"] == "worktree":
+            done = run(["git", "-C", r["main_clone"], "worktree", "remove", r["path"]], timeout=None)
+            ok, why = done.returncode == 0 and not Path(r["path"]).exists(), first_line(done.stderr)
+        elif r["kind"] == "branch":
+            done = git(r["main_clone"], "branch", "-D", r["branch"])
+            ok, why = done.returncode == 0, first_line(done.stderr)
+        else:
+            try:
+                Path(r["path"]).unlink()
+                ok, why = True, ""
+            except OSError as exc:
+                ok, why = False, str(exc)[:300]
+        results.append({"kind": r["kind"], "target": target, "deleted": ok, "bytes": r.get("bytes"),
+                        **({} if ok else {"why": why})})
+        failed |= not ok
+    kept = [{"kind": r["kind"], "target": r.get("path") or r["branch"], "why": r["why"]}
+            for o in out for r in o["assets"] if r["action"] == "keep"]
+    refused = [{"sessionId": o["sessionId"], "why": o["refused"]} for o in out if o.get("refused")]
+    json.dump({"deleted": results, "kept": kept, "refused": refused}, sys.stdout, indent=1)
+    print()
+    return 1 if failed or refused else 0
 
 
 # ------------------------------------------------------------------- audit
@@ -1178,7 +1558,16 @@ def main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("delete")
     d.add_argument("--root", default=str(Path.home() / "Git"))
     d.add_argument("--list-file", required=True)
-    d.add_argument("paths", nargs="+")
+    d.add_argument("--assets-of", action="append", metavar="ID",
+                   help="delete what `assets` marks delete for this archived session (repeatable)")
+    d.add_argument("paths", nargs="*")
+    # assets and delete --assets-of need a list made with include_archived true: the archived
+    # sessions' folders and branches come from it, and its open sessions are protected.
+    e = sub.add_parser("assets")
+    e.add_argument("--root", default=str(Path.home() / "Git"))
+    e.add_argument("--list-file", required=True)
+    e.add_argument("--session", required=True, action="append", help="an archived session id (repeatable)")
+    e.add_argument("--sizes", action="store_true")
     a = sub.add_parser("audit")
     a.add_argument("--record-file", required=True)
     a.add_argument("--log", default=str(AUDIT_LOG))
@@ -1187,7 +1576,7 @@ def main(argv: list[str] | None = None) -> int:
     h.add_argument("--log", default=str(AUDIT_LOG))
     args = ap.parse_args(argv)
     try:
-        return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete,
+        return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete, "assets": cmd_assets,
                 "audit": cmd_audit, "audit-history": cmd_audit_history}[args.cmd](args)
     except (OSError, ValueError) as exc:
         print(f"housekeeping: {exc}", file=sys.stderr)

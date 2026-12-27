@@ -730,3 +730,17 @@ The 26 sessions already archived are left as they are.
 **The cost.** A dead worktree is offered one day later, and a `folders` run reads recent transcripts (about 17 seconds for 318 sessions here). No tokens.
 
 **References:** [dev-env#1746](https://github.com/brownm09/dev-env/issues/1746).
+
+## Amendment 14 (2026-12-26): archiving also deletes what the session left that is safe to delete (dev-env#1793)
+
+**The problem.** Archiving left a session's disk assets behind: on 2026-12-26 four archived sessions' worktrees were still on disk, their branches still in the clones, with C: 96% full. `folders` mode (Amendments 10 and 13) finds some leftovers, but only when someone runs it, without tying them to a session, and only for entries of `~/Git`, not worktrees under a clone's `.claude/worktrees/`.
+
+**The decision.** Every archive run (`/housekeeping` Step 1.8, a `/workstreams` sweep or hand-over, the nightly routine) runs `housekeeping.py delete --assets-of` for each session it archived, under the same agreement, and reports each asset with its size. The script ties a worktree to the session by folder, branch or a `git worktree add` in its own transcript, adds the local branches of both and its `<worktree>_*` scratch files, and deletes only what no open session, transcript entry after its last activity, hand-over note, workstream or briefs file, or handed-off audit line names, and what holds nothing on no remote that isn't on `origin/main` by diff or in a merged PR. Unlike `folders`, it has no 24-hour idle window: the owner is known, and the session is archived.
+
+**The canonical-checkout guard.** Removing a worktree and deleting a branch are git commands on a canonical clone, which `pre-tool-use-canonical-mutate-guard.py` exists to protect (ADR-071). The guard's harm is one session moving another's HEAD. `git worktree remove` without `--force` (refusing modified or untracked files) and `git branch -D` (refusing a branch any worktree has checked out) move no checkout's HEAD, so they are not that harm. They run inside the script, as `folders`' `delete` already ran `git worktree remove`, after the script's own checks. No override token and no new guard exemption: a session that runs either by hand still goes through the guard as before.
+
+**Alternatives considered.** (1) Extend `folders` to `.claude/worktrees/`: without the session tie it needs the idle window, so a finished session's worktree would wait a day, and it can't name a session's other-repo worktrees. (2) An `ALLOW_CANONICAL_MUTATE=1` Bash command per removal: a blanket override for what is a narrow, checked operation, and the guard would no longer flag a hand-typed mistake. (3) A second confirmation before deleting: the owner said the agreement to archive covers it.
+
+**The cost.** One `assets` run reads the transcripts of every open session (about 20 seconds here) and fetches each clone once. A worktree whose reflog holds reset-away commits on no remote stays until the owner deletes it by hand. No tokens.
+
+**References:** [dev-env#1793](https://github.com/brownm09/dev-env/issues/1793).
