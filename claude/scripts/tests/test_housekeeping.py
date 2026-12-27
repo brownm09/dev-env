@@ -1142,7 +1142,7 @@ class AuditLogTest(unittest.TestCase):
 class AssetsTest(CopiedFixture):
     """`assets` and `delete --assets-of`: what an archived session left, and what is safe (dev-env#1793)."""
 
-    NAMES = ("done", "live", "handover", "squash", "unpushed", "dirty", "later", "closing")
+    NAMES = ("done", "live", "handover", "squash", "unpushed", "dirty", "later", "closing", "accent", "reset")
 
     @classmethod
     def build(cls, root):
@@ -1169,6 +1169,19 @@ class AssetsTest(CopiedFixture):
         for where, message in ((cls.wt["squash"], "the change"), (canon, "the change (#7)")):
             (where / "a.txt").write_text("squashed", encoding="utf-8")
             sh(where, "commit", "-q", "-am", message)
+        # The same squash merge, of a file with a non-ASCII name.
+        for where, message in ((cls.wt["accent"], "accent"), (canon, "accent (#8)")):
+            (where / "\N{LATIN SMALL LETTER E WITH ACUTE}.txt").write_text("accent", encoding="utf-8")
+            sh(where, "add", ".")
+            sh(where, "commit", "-q", "-m", message)
+        # A commit reset away: only the branch's and the worktree's reflogs hold it.
+        (cls.wt["reset"] / "r.txt").write_text("wip", encoding="utf-8")
+        sh(cls.wt["reset"], "add", ".")
+        sh(cls.wt["reset"], "commit", "-q", "-m", "wip")
+        sh(cls.wt["reset"], "reset", "-q", "--hard", "HEAD~1")
+        # Another repo with a worktree on a branch of the same name as one of r's.
+        r2 = make_repo(cls.root / "r2", slug="o/r2")
+        sh(r2, "worktree", "add", "-q", "-b", "done-br", str(r2 / ".claude" / "worktrees" / "w-r2"))
         # Work on no remote and not on main.
         (cls.wt["unpushed"] / "u.txt").write_text("mine", encoding="utf-8")
         sh(cls.wt["unpushed"], "add", ".")
@@ -1187,15 +1200,20 @@ class AssetsTest(CopiedFixture):
         cls.workstreams = root / "workstreams"
         cls.workstreams.mkdir()
         cls.list_file = root / "sessions.json"
+        cls.archived_file = root / "sessions-all.json"
 
     def setUp(self):
         super().setUp()
-        old = "2026-12-01T00:00:00Z"
+        # Each session was last active now, after everything the fixture did in its folders.
+        last = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1))
         sessions = [{"sessionId": f"local_{n}", "title": n, "cwd": str(self.wt[n]), "branch": f"{n}-br",
-                     "isArchived": True, "lastActivityAt": old} for n in self.NAMES]
-        sessions.append({"sessionId": "local_open", "title": "open", "cwd": str(self.wt["live"]),
-                         "branch": "live-br", "isArchived": False})
-        self.list_file.write_text(json.dumps(sessions), encoding="utf-8")
+                     "isArchived": True, "lastActivityAt": last} for n in self.NAMES]
+        sessions.append({"sessionId": "local_main", "title": "main", "cwd": str(self.root / "r"),
+                         "branch": "done-br", "isArchived": True, "lastActivityAt": last})
+        opened = [{"sessionId": "local_open", "title": "open", "cwd": str(self.wt["live"]),
+                   "branch": "live-br", "isArchived": False}]
+        self.list_file.write_text(json.dumps(opened), encoding="utf-8")
+        self.archived_file.write_text(json.dumps(sessions + opened), encoding="utf-8")
         self.projects = self.base / "projects"
         names = ("default_projects_root", "fetch_prs", "fetch_remotes", "gh_json", "notes_roots",
                  "WORKSTREAMS_DIR", "SCRATCH_DIR", "AUDIT_LOG")
@@ -1203,7 +1221,7 @@ class AssetsTest(CopiedFixture):
         self.addCleanup(lambda: [setattr(hk, n, v) for n, v in self.saved.items()])
         hk.default_projects_root = lambda: self.projects
         hk.fetch_prs = lambda slug, branch, n: []
-        hk.fetch_remotes = lambda cwd, common: ""
+        hk.fetch_remotes = lambda cwd, common, fresh=False: ""
         hk.gh_json = lambda path: []
         hk.notes_roots = lambda: [self.notes]
         hk.WORKSTREAMS_DIR = self.workstreams
@@ -1225,7 +1243,8 @@ class AssetsTest(CopiedFixture):
         return rc, json.loads(out.getvalue())
 
     def assets(self, *names):
-        args = ["assets", "--root", str(self.root), "--list-file", str(self.list_file)]
+        args = ["assets", "--root", str(self.root), "--list-file", str(self.list_file),
+                               "--archived-file", str(self.archived_file)]
         for n in names:
             args += ["--session", f"local_{n}"]
         rc, out = self.run_cmd(*args)
@@ -1239,6 +1258,7 @@ class AssetsTest(CopiedFixture):
         self.assertEqual(rows[("branch", "done-br")]["action"], "delete", rows)
         self.assertEqual(rows[("scratch", "w-done_pr_body.md")]["action"], "delete", rows)
         rc, out = self.run_cmd("delete", "--root", str(self.root), "--list-file", str(self.list_file),
+                               "--archived-file", str(self.archived_file),
                                "--assets-of", "local_done")
         self.assertEqual(rc, 0, out)
         self.assertEqual({d["kind"] for d in out["deleted"] if d["deleted"]}, {"worktree", "branch", "scratch"})
@@ -1282,6 +1302,7 @@ class AssetsTest(CopiedFixture):
         self.assertEqual(rows[("branch", "unpushed-br")]["action"], "keep", rows)
         self.assertIn("not on origin/main", rows[("branch", "unpushed-br")]["why"])
         rc, out = self.run_cmd("delete", "--root", str(self.root), "--list-file", str(self.list_file),
+                               "--archived-file", str(self.archived_file),
                                "--assets-of", "local_unpushed")
         self.assertEqual(rc, 0, out)
         tip = subprocess.run(["git", "-C", str(self.root / "r"), "rev-parse", "--verify", "unpushed-br"],
@@ -1294,7 +1315,8 @@ class AssetsTest(CopiedFixture):
         self.assertIn("uncommitted", rows[("worktree", "w-dirty")]["why"])
 
     def test_transcript_entry_after_its_last_activity_keeps_it(self):
-        self.transcript("later", {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        later = time.time() + 600
+        self.transcript("later", {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(later))}, mtime=later)
         rows = self.assets("later")["later"]
         self.assertEqual(rows[("worktree", "w-later")]["action"], "keep", rows)
         self.assertIn("after this session's last activity", rows[("worktree", "w-later")]["why"])
@@ -1307,17 +1329,80 @@ class AssetsTest(CopiedFixture):
 
     def test_open_session_is_refused(self):
         rc, out = self.run_cmd("assets", "--root", str(self.root), "--list-file", str(self.list_file),
+                               "--archived-file", str(self.archived_file),
                                "--session", "local_open")
         self.assertEqual(out["sessions"][0]["refused"], "still open: archive it first")
         rc, out = self.run_cmd("delete", "--root", str(self.root), "--list-file", str(self.list_file),
+                               "--archived-file", str(self.archived_file),
                                "--assets-of", "local_open")
         self.assertEqual(rc, 1)
         self.assertTrue(self.wt["live"].exists())
 
     def test_open_session_cwd_ignores_archived_sessions(self):
         # A list made with include_archived holds archived folders: they are not protected.
-        self.assertNotIn(str(self.wt["done"]), hk.live_session_cwds(str(self.list_file)))
-        self.assertIn(str(self.wt["live"]), hk.live_session_cwds(str(self.list_file)))
+        self.assertNotIn(str(self.wt["done"]), hk.live_session_cwds(str(self.archived_file)))
+        self.assertIn(str(self.wt["live"]), hk.live_session_cwds(str(self.archived_file)))
+
+    def test_branch_ties_only_a_worktree_in_its_own_clone(self):
+        # r2 has a worktree on a branch of the same name as done's: a different repo's work.
+        rows = self.assets("done")["done"]
+        self.assertNotIn(("worktree", "w-r2"), rows)
+        # A session in a main clone ties nothing by branch: its branch may be anyone's.
+        rows = self.assets("main")["main"]
+        self.assertFalse([k for k in rows if k[0] == "worktree"], rows)
+
+    def test_squash_merged_non_ascii_file_is_on_main_by_diff(self):
+        rows = self.assets("accent")["accent"]
+        self.assertEqual(rows[("branch", "accent-br")]["action"], "delete", rows)
+        self.assertIn("by diff", rows[("branch", "accent-br")]["why"])
+
+    def test_commits_reset_away_keep_the_branch_and_worktree(self):
+        rows = self.assets("reset")["reset"]
+        self.assertEqual(rows[("worktree", "w-reset")]["action"], "keep", rows)
+        self.assertIn("HEAD reflog holds commits", rows[("worktree", "w-reset")]["why"])
+        self.assertEqual(rows[("branch", "reset-br")]["action"], "keep", rows)
+        # With the worktree gone, the branch's own reflog still keeps it.
+        why = hk.branch_reflog_lost(self.root / "r", "reset-br", "main")
+        self.assertIn("reset or amended away", why or "")
+        self.assertIsNone(hk.branch_reflog_lost(self.root / "r", "done-br", "main"))
+
+    def test_reflog_entry_after_its_last_activity_keeps_it_unless_it_moves_nothing(self):
+        # Reflog entries carry the committer date, so the test can place them after the session.
+        env = dict(os.environ, GIT_COMMITTER_DATE=f"{int(time.time()) + 1000} +0000")
+        wt = self.wt["closing"]
+        head = subprocess.run(["git", "-C", str(wt), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        # A tool rewriting HEAD to where it already is, with no message: not work.
+        subprocess.run(["git", "-C", str(wt), "update-ref", "HEAD", head], env=env, check=True)
+        rows = self.assets("closing")["closing"]
+        self.assertEqual(rows[("worktree", "w-closing")]["action"], "delete", rows)
+        # A commit made after the session's last activity: someone else's work.
+        subprocess.run(["git", "-c", "core.hooksPath=", "-C", str(wt), "commit", "-q", "--allow-empty", "-m", "later"],
+                       env=env, check=True)
+        rows = self.assets("closing")["closing"]
+        self.assertEqual(rows[("worktree", "w-closing")]["action"], "keep", rows)
+        self.assertIn("HEAD reflog has an entry after", rows[("worktree", "w-closing")]["why"])
+
+    def test_scratch_file_a_note_names_is_kept(self):
+        (self.scratch / "w-closing_plan.md").write_text("x", encoding="utf-8")
+        (self.notes / "mgr" / "row3.md").write_text("Read w-closing_plan.md first.", encoding="utf-8")
+        rows = self.assets("closing")["closing"]
+        self.assertEqual(rows[("scratch", "w-closing_plan.md")]["action"], "keep", rows)
+        self.assertIn("row3.md", rows[("scratch", "w-closing_plan.md")]["why"])
+
+    def test_worktree_changed_after_assessment_is_not_removed(self):
+        real = hk.assess_assets
+
+        def assess_then_dirty(s, **kw):
+            out = real(s, **kw)
+            (self.wt["done"] / "late.txt").write_text("new work", encoding="utf-8")
+            return out
+        hk.assess_assets = assess_then_dirty
+        self.addCleanup(setattr, hk, "assess_assets", real)
+        rc, out = self.run_cmd("delete", "--root", str(self.root), "--list-file", str(self.list_file),
+                               "--archived-file", str(self.archived_file), "--assets-of", "local_done")
+        self.assertTrue(self.wt["done"].exists())
+        self.assertTrue(any("changed since it was assessed" in k["why"] for k in out["kept"]), out)
 
 
 if __name__ == "__main__":

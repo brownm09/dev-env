@@ -144,12 +144,21 @@ and `agreement` the traced line (or empty).
 3. If any archive call was made, write the results record to `archive-sweep-<date>-<slug>-done.json`,
    with the same `run`, `source`, `actor` and `agreement`, and log it. A non-zero exit here goes in the manager message
    and the final output.
-4. **Clear what the archived sessions left on disk**, exactly as `/housekeeping` Step 1.8 says
+4. **Clear what the archived sessions left on disk**, as `/housekeeping` Step 1.8 says
    ([dev-env#1793](https://github.com/brownm09/dev-env/issues/1793); the standing agreement to
-   archive covers it): a fresh `list_sessions` with `include_archived: true` and `limit: 2000`,
-   copied to `archive-sweep-<date>-all.json`, then `housekeeping.py delete --list-file <that
-   file> --assets-of <id> ...` for each session archived in step 2, with a Bash `timeout` of
-   600000. Never delete anything the command keeps, by any other means.
+   archive covers it). After step 2's archives, take two fresh `list_sessions` results with
+   `limit: 2000`: one as is, copied to `archive-sweep-<date>-open.json`, and one with
+   `include_archived: true`, copied to `archive-sweep-<date>-all.json`. Then run
+   `housekeeping.py delete --list-file <open file> --archived-file <all file> --assets-of <id> ...`
+   once, for every session archived in step 2 and every side session archived with one, with a
+   Bash `timeout` of 600000. Never delete anything the command keeps, by any other means.
+   - **Exit 0:** report its `deleted` and `kept` lists. **Exit 1:** something failed or was
+     refused; report each failure's `why` (it names any step left by hand) and each refusal.
+     **Exit 2:** the script rejected its input; if the message names an unknown option, the
+     installed script is older than this routine: report "housekeeping.py out of date, disk not
+     cleared" and go on. **Timeout:** report the results it wrote to stderr, and "disk clearing cut
+     short", then go on.
+   - A null `bytes` is an unknown size: count it as unknown in the total, not as zero.
 
 ## Step 6 — Report to the manager
 

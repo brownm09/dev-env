@@ -570,7 +570,7 @@ started and archived, acting on nothing.
    Log before and after archiving exactly as `/housekeeping` Step 1.7 does, with `source` `sweep`
    (or `handover` in Step 7), so every archive is in the audit log
    `~/.claude/workstreams/archive-audit.jsonl`. Then clear what each archived session left on
-   disk, exactly as `/housekeeping` Step 1.8 says (the agreement to archive covers it), and list
+   disk, as `/housekeeping` Step 1.8 says (the agreement to archive covers it), and list
    each deleted asset with its size and each kept one with its reason
    ([dev-env#1793](https://github.com/brownm09/dev-env/issues/1793)). Without `--dry-run`, once step 4 has run, set the
    file's `Archive check:` line to now with `finished since: 0` (Step 1).
@@ -662,8 +662,7 @@ nested under the successor.**
    (`run` `handover-repair-<YYYY-MM-DD>-<slug>`).
 5. **Classify the children:** run the sweep's steps 4 and 5 (Step 6) over this session's
    descendants. Archive the ready ones with the user's agreement (the sweep's step 5: asking to hand
-   over is not agreement to archive), clearing their disk assets as that step says (`/housekeeping`
-   Step 1.8: a branch or worktree a hand-over note or `handed-off` line names is kept), and ask the ready-but-unjournaled ones to write their stub,
+   over is not agreement to archive), and ask the ready-but-unjournaled ones to write their stub,
    logged when sent, like the sweep's (a child with work gets its stub request inside step 6's
    message, not separately). Each child that isn't ready falls in one of two groups:
    - **It still has work** (a PR open, a pushed or unpushed branch with no PR, a queued item it
@@ -703,6 +702,9 @@ nested under the successor.**
    arrived (*When the hand-over doesn't finish cleanly*, case 3). Children answer the successor,
    not this session, so don't wait for them: a child that doesn't answer stays listed in the note
    under step 2, and the successor follows it up (case 5).
+   Only once this step's record is logged and its note written, clear what the children archived
+   in step 5 left on disk, as `/housekeeping` Step 1.8 says: it keeps any branch or worktree a
+   hand-over note or `handed-off` line names, so it must run after they exist.
 7. **Journal.** Update this session's stub with the hand-over: the successor's id, the reason
    (the user's words, or the config change), what was archived, and what was re-homed and what
    stays. Commit and push it as the global workflow says. Then message the successor: "Hand-over

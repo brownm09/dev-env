@@ -152,32 +152,40 @@ for one manager's family.
    ([dev-env#1793](https://github.com/brownm09/dev-env/issues/1793)). The agreement to archive
    covers this; no second ask. `/workstreams` (sweep and hand-over) and the nightly
    `workstreams-archive-sweep` routine run this same step after their archives.
-   - **List:** `list_sessions` with `limit: 2000` and `include_archived: true`, copied to scratch
-     as in step 1 (it is large; the archived sessions' folders and branches come from it, and
-     every session still open is protected). Then, from this session's own folder (the script
-     also protects its cwd, since `list_sessions` leaves the caller out):
-     `py -3 ~/.claude/scripts/housekeeping.py assets --sizes --list-file <copy> --session <id> ...`
-     for each session step 7 archived (and each side session archived with it), with a Bash
-     `timeout` of 300000.
-   - **What it checks:** each session's worktree, worktrees tied to it (same folder, same branch,
-     or named by a `git worktree add` in its own transcript, such as `~/Git/switchyard-wt-<N>` or
-     a `signoff-assets` worktree, with their `node_modules`), the local branches of both, and its
-     scratch files `<worktree>_*`. Each row is `delete`, `keep` with its reason, or `gone`. Kept:
-     anything an open session works in or names in a `git worktree add`; a folder with a
-     transcript entry written after the session's last activity; anything a hand-over note,
-     workstream or briefs file, or handed-off audit line names; a link; a worktree with
-     uncommitted work or commits only its HEAD or reflog holds that are on no remote, in no merged
-     PR and not on `origin/main` by diff; the default branch; a branch another worktree has
-     checked out; a branch with commits on no remote whose changes aren't on `origin/main` by
-     diff. A session still open is refused.
-   - **Delete:** `py -3 ~/.claude/scripts/housekeeping.py delete --list-file <copy> --assets-of <id> ...`,
-     which checks again and deletes only `delete` rows: worktrees with `git worktree remove`
-     (never `--force`), then branches with `git branch -D`, then scratch files. These run inside
-     the script, not as Bash commands: they move no checkout's HEAD, which is what the canonical
-     guard prevents (ADR-091 Amendment 14). Never delete a `keep` row another way.
-   - **Report** one numbered table per run, `# | Session | Asset | Size | Result`: each deleted
-     asset with its size in MB and the total, and each kept one with its reason, so the owner can
-     act on it by hand. Skip on `--dry-run` (list only).
+   - **List, after the archives:** two fresh `list_sessions` results with `limit: 2000`, each
+     copied to scratch as in step 1: one as is (the open sessions, which the script protects;
+     step 1's copy is stale, since it still shows these sessions open) and one with
+     `include_archived: true` (only to look the archived sessions up; it may be cut short by its
+     limit, which is why it never decides what is open). Run the script from this session's own
+     folder: it also protects its cwd, since `list_sessions` leaves the caller out.
+   - **What it checks:** each session's worktree, worktrees tied to it (its folder, a worktree in
+     its own clone on its branch, or an absolute path in a `git worktree add` in its own
+     transcript, such as `~/Git/switchyard-wt-<N>` or a `signoff-assets` worktree, with their
+     `node_modules`), the local branches of both, and its scratch files `<worktree>_*`. Each row
+     is `delete`, `keep` with its reason, or `gone`. Kept: anything an open session works in or
+     names in a `git worktree add`; the session's own folder when a transcript entry or a HEAD
+     reflog entry that moves HEAD is newer than its last activity, and any other tied worktree
+     touched inside the 24-hour idle window; anything a hand-over note, workstream or briefs file,
+     or handed-off audit line names; a link; a worktree with uncommitted work, or commits only its
+     HEAD or reflog hold that are on no remote, in no merged PR and not on `origin/main` by diff;
+     the default branch; a branch another worktree has checked out; a branch whose reflog holds
+     commits reset or amended away that nothing else has; a branch with commits on no remote whose
+     changes aren't on `origin/main` by diff. A session still open is refused.
+   - **Delete:** `py -3 ~/.claude/scripts/housekeeping.py delete --list-file <open copy>
+     --archived-file <archived copy> --assets-of <id> ...` for each session step 7 archived (and
+     each side session archived with it), with a Bash `timeout` of 600000. It assesses again,
+     checks and measures each worktree once more just before removing it, and deletes only
+     `delete` rows: worktrees with `git worktree remove` (never `--force`), then branches with
+     `git branch -D`, then scratch files. These run inside the script, not as Bash commands: they
+     move no checkout's HEAD, which is what the canonical guard prevents (ADR-091 Amendment 14).
+     Never delete a `keep` row another way. Each result is also written to stderr as it happens:
+     if the command times out, read those lines, then `git worktree list` in each clone, and report
+     what was and wasn't removed. A failed removal names the step to finish by hand; pass it on.
+   - **Report** one numbered table per run from the delete command's output,
+     `# | Session | Asset | Size | Result`: each deleted asset with its size in MB and the total
+     (`delete_bytes`), and each kept one with its reason, so the owner can act on it by hand. On
+     `--dry-run`, run `housekeeping.py assets --sizes` with the same two lists and `--session <id>
+     ...` instead, and report what it would delete.
 
 ## Step 2 — Folders
 
