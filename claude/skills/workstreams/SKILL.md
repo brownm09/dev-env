@@ -423,7 +423,12 @@ When it refuses:
 3. Say in one line, with no question: "Queued to start at your next message, or click its card:
    <titles>." In case 2 say instead "Type any message here from the desktop app, or click its card
    there, to start: <titles>." (Remote Control can't release them, and doesn't show cards). This is
-   the one case where work does wait on the owner: the app, not the session, holds it.
+   the one case where work does wait on the owner: the app, not the session, holds it. **In case 2,
+   also ping every channel** (dev-env#1808): run `py -3 ~/.claude/scripts/desk-ping.py start --key
+   workstreams-<manager session id> --reason "<n> starts wait on a message typed in the desktop app"
+   --all-channels` and send one `PushNotification`; a second refusal reruns `start` with the same
+   key. At the owner's next message typed in the desktop app (sub-step 4), run `desk-ping.py stop
+   --key workstreams-<manager session id>` before starting anything.
 4. **At every turn the app allows** (the owner's typed turns, whatever they ask, even "?", and the
    side-session-event turns that continue them), read the owner's message first, if there is one,
    for a pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After

@@ -93,6 +93,48 @@ class Cadence(Base):
         self.assertEqual(len(self.pushes), before)
 
 
+class EveryChannel(Base):
+    """A wait on a message typed in the desktop app pings toast and phone together (dev-env#1808)."""
+    WAIT = [{"id": "x:w", "reason": "r", "url": "", "session": "", "all": True}]
+
+    def run_all(self, start, minutes, idle):
+        for m in range(minutes + 1):
+            self.tick(start + 60 * m, idle, waits=self.WAIT)
+
+    def test_at_desk_still_pings_the_phone_with_each_toast(self):
+        start = at(9)
+        self.run_all(start, 45, AT_DESK)
+        self.assertEqual([round((t - start) / 60) for t in self.pushes], [0, 5, 10, 15, 20, 25, 30, 45])
+        self.assertEqual(self.toasts, self.pushes)
+
+    def test_unknown_idle_still_pings_the_phone(self):
+        self.tick(at(9), None, waits=self.WAIT)
+        self.assertEqual((len(self.toasts), len(self.pushes)), (1, 1))
+
+    def test_quiet_hours_still_hold(self):
+        self.run_all(at(22), 60, AT_DESK)
+        self.run_all(at(3), 60, AWAY)
+        self.assertEqual((self.toasts, self.pushes), ([], []))
+
+    def test_start_flag_is_recorded_and_read_back(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = dp.start("k", "Type a message in the desktop app", "", True, now=at(9), idle=AT_DESK,
+                            cfg=CFG, toaster=lambda w: self.toasts.append(1) or True,
+                            pusher=lambda c, w: self.pushes.append(1) or True, clearer=self.cleared.append)
+        self.assertEqual(code, 0)
+        self.assertIn("toast and phone push sent", out.getvalue())
+        self.assertEqual([w["all"] for w in dp.declared_waits()], [True])
+        self.assertEqual((len(self.toasts), len(self.pushes)), (1, 1))
+
+    def test_a_wait_without_the_flag_stays_desk_aware(self):
+        dp.start("k", "UAC prompt", "", now=at(9), idle=AT_DESK, cfg=CFG,
+                 toaster=lambda w: True, pusher=lambda c, w: self.pushes.append(1) or True,
+                 clearer=self.cleared.append)
+        self.assertEqual([w["all"] for w in dp.declared_waits()], [False])
+        self.assertEqual(self.pushes, [])
+
+
 class QuietAndCap(Base):
     def test_nothing_from_22_to_06(self):
         self.run_minutes(at(22), 60, AWAY)
