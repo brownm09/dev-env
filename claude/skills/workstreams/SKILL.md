@@ -54,6 +54,7 @@ finished one keeps its number with state `done`.
 
 Manager: local_00000000-0000-0000-0000-000000000001 · Previous manager: none · Folder: ~/Git/lifting-logbook · Updated: 2026-12-12 15:40
 Config: dev-env 598e694 · checked 2026-12-23
+Archive check: 2026-12-12 09:00 · finished since: 5
 Repos: lifting-logbook = merickvaughn/lifting-logbook
 Standing requests (the user's words, dated):
 - 2026-12-11 (owner message 00000000-0000-0000-0000-0000000000aa): "Start anything that's ready to be started and route me to any approvals."
@@ -106,7 +107,18 @@ for `gh` calls. **Config** is the short sha of the dev-env commit this manager l
 and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
 (`git -C ~/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
 `· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
-at its next write, and the check skips that time. **Draining**, a header line present only while
+at its next write, and the check skips that time. **Archive check** is when the manager last
+checked its family for sessions to archive (the sweep's step 4, or `/housekeeping` on the family),
+then `· finished since: <N>`, the number of child sessions that have finished since then. A child
+counts once, in the same write as the Log line that records it finished (its report says done, or
+its PR merges and it has nothing left), a line that names the child by its full session id: that
+Log line is the record that it was counted, so a finish already in the Log is never added again.
+Set the time and reset the count to 0 when that check runs. A file without the line gets one at
+its next write (a status refresh included), with the time `none` (shown as
+"since no recorded check") and the count from the Log's latest "Finished children" figure, else 0
+([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802); the
+count is the one [dev-env#1775](https://github.com/brownm09/dev-env/issues/1775)'s rule reads).
+**Draining**, a header line present only while
 the manager drains (Step 6, *Drain*), sits under `Config`: `Draining: <date> (owner message <event
 uuid>): "<their words>"`. **Previous manager** lists every session that
 held the role before this one, comma-separated and newest last, each marked `(archived)` once it
@@ -181,6 +193,36 @@ by the id in the file. A "Queued to start at your next message" line goes above 
 "Hand-over due: <commit lines>" above the table, and hand over only once the user agrees. While
 the file has a `Draining:` line, the refresh also runs the drain check (Step 6, *Drain*) and puts
 its line above the table.
+
+Two more lines go above the table, after any of those, on every report
+([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802)):
+
+- **Host:** memory in use (percent, and GB free of the total), free disk on the drive holding
+  `~` (where `~/.claude` and the repos live), the hold line in force, and whether starts are held:
+  `Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim,
+  dev-env#1794) · starts not held`. The hold line is the threshold
+  [dev-env#1794](https://github.com/brownm09/dev-env/issues/1794) settles, once it has; until then
+  the interim 90% memory. Above it, the line ends `· starts held`. Read
+  each figure with one command. On Windows, memory:
+  `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
+  disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
+  Elsewhere (a cloud session), `free -b` and `df -Pk ~`. When a command fails, print what was
+  read and, in place of the rest, `<memory or disk> unread (<what failed>)`; when memory is unread,
+  end with `· starts unknown`, since the hold can't be judged:
+  `Host: memory unread (Get-CimInstance: access denied) · C: 54 GB free · hold line 90% memory
+  (interim, dev-env#1794) · starts unknown`. Go on with the report: an unread figure never blocks it.
+- **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
+  has added each child that `list_sessions` or a report shows finished and the Log doesn't yet
+  record as finished (writing that Log line in the same write), but never one whose last activity
+  is older than the Log's oldest line, since the week-long Log trim may have removed the line that
+  counted it, and
+  whether a check is due: `Archive check: 3 children finished since 2026-12-12 09:00 · not due`. It
+  is due at five or more finished, the owner's 2026-12-23 rule
+  ([dev-env#1775](https://github.com/brownm09/dev-env/issues/1775)), and the line then ends
+  `· due`, and the check becomes an entry in *Waiting on you*: "Archive check due: <N> children
+  finished since <time>" (asked below; on "Run it", run the sweep's steps 4 and 5). The status
+  report never runs `housekeeping.py` itself: the full check runs only when it is due and the user
+  agrees, or when they ask for it (`sweep`, `/housekeeping`).
 
 1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
    row numbers: `# | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
@@ -277,6 +319,9 @@ its line above the table.
 The Log is not part of the report. Rendered example from the Step 1 file:
 
 ```markdown
+Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
+Archive check: 5 children finished since 2026-12-12 09:00 · due
+
 | # | Stream | State | Open PR | Waiting on | Next |
 |---|---|---|---|---|---|
 | 2 | [Grouping](#local_00000000-0000-0000-0000-000000000003) | waiting on you | https://github.com/merickvaughn/lifting-logbook/pull/1847 | your sign-off | lifting-logbook#1745 |
@@ -287,6 +332,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
    <the readout's title, What this PR does and Design decisions, as posted>
 2. Approve the production deploy blocking the queue:
    https://github.com/merickvaughn/lifting-logbook/actions/runs/1 (two runs wait behind it; asked below).
+3. Archive check due: 5 children finished since 2026-12-12 09:00 (asked below; on "Run it" I check the family and ask before archiving any).
 
 **Not started**
 1. Body measurements, part 2: queued; starts at your next message once lifting-logbook#1865 has merged.
@@ -523,7 +569,8 @@ started and archived, acting on nothing.
    path and times in its description, as `/housekeeping` Step 1.6 does.
    Log before and after archiving exactly as `/housekeeping` Step 1.7 does, with `source` `sweep`
    (or `handover` in Step 7), so every archive is in the audit log
-   `~/.claude/workstreams/archive-audit.jsonl`.
+   `~/.claude/workstreams/archive-audit.jsonl`. Without `--dry-run`, once step 4 has run, set the
+   file's `Archive check:` line to now with `finished since: 0` (Step 1).
 6. **Report** in the Step 4 shape, followed by "Started: …" and "Archived: …" lines.
 
 ## Step 7 — Handing the manager role to a successor
