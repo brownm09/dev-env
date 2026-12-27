@@ -13,6 +13,7 @@ through its MERGE_GATE_TEST_JSON seam. The page cases run the real server on 127
 `py -3 claude/scripts/tests/test_signoff_queue.py --demo` serves the page over three fixture PRs
 (nothing is written to GitHub), for looking at the interface by hand.
 """
+import atexit
 import copy
 import http.client
 import importlib.util
@@ -61,6 +62,7 @@ sq.run_switchyard = _no_switchyard
 # Waiting sessions (dev-env#1655): never this machine's records or its `claude`. Tests that don't
 # pass their own see an empty records folder; the WaitingSessions tests below use fixture records.
 EMPTY_RECORDS = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, EMPTY_RECORDS, True)  # dev-env#1781
 sq.WAITING_DIR = EMPTY_RECORDS
 REAL_RUN_AGENTS = sq.run_agents
 
@@ -882,6 +884,11 @@ class CommandLine(unittest.TestCase):
         child = ("import sys; sys.path.insert(0, sys.argv[1]); import test_signoff_queue as t; "
                  "t.sq.main(['--no-browser'], gh=t.world())")
         env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
+        # The child imports this module, which makes EMPTY_RECORDS, and is killed before its
+        # atexit runs: give it a temp folder this test removes (dev-env#1781).
+        child_temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, child_temp, True)
+        env.update(TEMP=child_temp, TMP=child_temp, TMPDIR=child_temp)
         proc = subprocess.Popen([sys.executable, "-c", child, HERE], stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, env=env)
         self.addCleanup(proc.wait)

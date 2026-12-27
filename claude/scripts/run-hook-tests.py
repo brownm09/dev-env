@@ -59,6 +59,11 @@ dev-env#1766): on a machine short of memory every file runs about ten times
 slower, so a working file can outlast the first limit, while a hung one still
 fails.
 
+**TEMP per file** (dev-env#1781): each file runs with ``TEMP``, ``TMP`` and ``TMPDIR``
+pointing at a fresh folder of its own, removed afterwards, so nothing a test leaves reaches
+the machine's temp folder. A file that passes but leaves anything in that folder fails with a
+``LEAKED TEMP ENTRIES`` line naming what it left; a failed file's leftovers are not counted.
+
 **Test slot**: before running anything, the suite waits for a machine-wide test
 slot (``_test_slot.py``, dev-env#1452, ADR-169), so several sessions on one host
 don't run full suites at once. ``--list`` never waits; ``CLAUDE_TEST_SLOTS=0``
@@ -79,6 +84,7 @@ import contextlib
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -350,11 +356,65 @@ def _command_for(path: Path, bash_bin):
     return None
 
 
+_TEMP_VARS = ("TMPDIR", "TEMP", "TMP")
+_LEAK_MARKER = "LEAKED TEMP ENTRIES"
+
+
+def _remove_tree(path) -> None:
+    """Best-effort rmtree that also clears git's read-only object files (dev-env#1749)."""
+    def clear_readonly(func, p, _exc):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except OSError:
+            pass
+    hook = "onexc" if sys.version_info >= (3, 12) else "onerror"
+    shutil.rmtree(path, **{hook: clear_readonly})
+
+
+def leak_report(entries) -> str:
+    """The lines a passing file's output gets when it left ``entries`` in its TEMP folder."""
+    names = ", ".join(entries)
+    return (f"\n{_LEAK_MARKER}: the file passed but left {len(entries)} entr"
+            f"{'y' if len(entries) == 1 else 'ies'} in the TEMP folder the runner gave it: {names}. "
+            "Make each test remove every folder and file it creates, including those its "
+            "child processes create (dev-env#1781).\n")
+
+
+def check_temp_leaks(status: str, output: str, temp_dir) -> "tuple[str, str]":
+    """A file that did not fail must leave its TEMP folder empty (dev-env#1781). A failed
+    file's leftovers are not counted: a test that stops early may skip its cleanup."""
+    if status == "fail":
+        return status, output
+    leaked = sorted(os.listdir(temp_dir))
+    if not leaked:
+        return status, output
+    return "fail", output + leak_report(leaked)
+
+
 def _run_one(path: Path, bash_bin, timeout: int):
-    """Run one test file. Returns ``(status, seconds, output)``."""
+    """Run one test file with TEMP, TMP and TMPDIR pointing at a folder of its own, which is
+    removed afterwards; leftovers in it fail a passing file. Returns ``(status, seconds,
+    output)``."""
     cmd = _command_for(path, bash_bin)
     if cmd is None:
         return "skip", 0.0, "SKIP: no usable bash interpreter (see the WARNING above)"
+    temp_dir = tempfile.mkdtemp(prefix="run-hook-tests-temp-")
+    try:
+        status, elapsed, output = _run_in(cmd, timeout, temp_dir)
+        status, output = check_temp_leaks(status, output, temp_dir)
+    finally:
+        _remove_tree(temp_dir)
+    if os.path.exists(temp_dir):
+        output += (f"\nCould not remove {temp_dir}: a process this file started may still hold "
+                   "it. This doesn't change the file's result; make the test stop what it "
+                   "starts, and delete the folder once that process ends (dev-env#1781).\n")
+    return status, elapsed, output
+
+
+def _run_in(cmd, timeout: int, temp_dir):
+    env = dict(os.environ)
+    env.update({name: temp_dir for name in _TEMP_VARS})
     start = time.monotonic()
     try:
         # Deliberate encoding tradeoff: capture as utf-8/replace so a chatty test
@@ -369,6 +429,7 @@ def _run_one(path: Path, bash_bin, timeout: int):
         proc = subprocess.run(
             cmd,
             cwd=str(REPO_ROOT),
+            env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -619,7 +680,9 @@ def result_block(name, status, elapsed, output, retries_used) -> str:
         lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
         first = next((ln for ln in lines if ln.startswith("SKIP:")), lines[0] if lines else "SKIP")
         return f"SKIP  {name:<42}  (not runnable here: {first})"
-    lines = [f"FAIL  {name:<42}  {timing}", "      " + "-" * 66]
+    # A leak fails a file whose own output ends in OK, so the FAIL line says why (dev-env#1781).
+    leak = "  [left files or folders in TEMP]" if f"{_LEAK_MARKER}:" in (output or "") else ""
+    lines = [f"FAIL  {name:<42}  {timing}{leak}", "      " + "-" * 66]
     lines += [f"      | {line}" for line in (output or "").rstrip().splitlines()]
     lines.append("      " + "-" * 66)
     return "\n".join(lines)

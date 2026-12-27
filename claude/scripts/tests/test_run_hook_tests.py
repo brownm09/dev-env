@@ -468,6 +468,98 @@ def test_run_one_converts_oserror_to_fail():
 
 
 # ---------------------------------------------------------------------------
+# Per-file TEMP folder and leak check (dev-env#1781)
+# ---------------------------------------------------------------------------
+
+# A fake test that reports where its temp folder is, then makes `leak` entries in it and
+# exits `code`. It writes the path to a file beside itself, since the folder itself is gone
+# by the time _run_one returns.
+_TEMP_PROBE = """\
+import os, sys, tempfile
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "seen.txt"), "w") as f:
+    f.write(tempfile.gettempdir())
+for i in range({leak}):
+    tempfile.mkdtemp()
+if {extra_file}:
+    open(os.path.join(tempfile.gettempdir(), "left.txt"), "w").close()
+sys.exit({code})
+"""
+
+
+def _probe(d, leak=0, code=0, extra_file=False):
+    p = Path(d) / "test_probe.py"
+    p.write_text(_TEMP_PROBE.format(leak=leak, code=code, extra_file=extra_file), encoding="utf-8")
+    return p
+
+
+def test_run_one_gives_each_file_its_own_temp_folder_and_removes_it():
+    with tempfile.TemporaryDirectory() as d:
+        status, _s, output = mod._run_one(_probe(d), None, 60)
+        seen = (Path(d) / "seen.txt").read_text()
+    assert status == "pass", output
+    outer = tempfile.gettempdir()
+    assert os.path.normcase(os.path.dirname(seen)) == os.path.normcase(outer), (seen, outer)
+    assert os.path.basename(seen).startswith("run-hook-tests-temp-"), seen
+    assert not os.path.exists(seen), "the runner removes the file's TEMP folder afterwards"
+
+
+def test_a_passing_file_that_leaks_fails_and_names_what_it_left():
+    with tempfile.TemporaryDirectory() as d:
+        status, _s, output = mod._run_one(_probe(d, leak=2, extra_file=True), None, 60)
+        seen = (Path(d) / "seen.txt").read_text()
+    assert status == "fail", output
+    assert "LEAKED TEMP ENTRIES" in output and "3 entries" in output, output
+    assert "left.txt" in output and output.count("tmp") >= 2, output
+    assert not os.path.exists(seen), "the leaked entries are removed with the folder"
+    first = mod.result_block("test_probe.py", status, 1.0, output, 0).splitlines()[0]
+    assert first.startswith("FAIL") and first.endswith("[left files or folders in TEMP]"), first
+    assert not mod.result_block("t.py", "fail", 1.0, "boom", 0).splitlines()[0].endswith("TEMP]")
+
+
+def test_a_failing_file_is_not_charged_with_a_leak():
+    with tempfile.TemporaryDirectory() as d:
+        status, _s, output = mod._run_one(_probe(d, leak=1, code=1), None, 60)
+    assert status == "fail" and "LEAKED" not in output, output
+
+
+def test_a_temp_folder_the_runner_cannot_remove_is_reported():
+    # A failed file can leave a process holding its folder; the runner must say it stayed.
+    removed, seen = mod._remove_tree, None
+    mod._remove_tree = lambda _path: None
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            status, _s, output = mod._run_one(_probe(d, code=1), None, 60)
+            seen = (Path(d) / "seen.txt").read_text()
+    finally:
+        mod._remove_tree = removed
+        if seen and os.path.exists(seen):
+            removed(seen)
+    assert status == "fail", output
+    assert f"Could not remove {seen}" in output, output
+
+
+def test_check_temp_leaks_keeps_skip_and_pass_when_the_folder_is_empty():
+    with tempfile.TemporaryDirectory() as d:
+        assert mod.check_temp_leaks("pass", "out", d) == ("pass", "out")
+        assert mod.check_temp_leaks("skip", "SKIP: x", d) == ("skip", "SKIP: x")
+        os.mkdir(os.path.join(d, "tile_respawn_x"))
+        status, output = mod.check_temp_leaks("skip", "SKIP: x", d)
+        assert status == "fail" and "1 entry" in output and "tile_respawn_x" in output, output
+        assert mod.check_temp_leaks("fail", "boom", d) == ("fail", "boom")
+
+
+def test_remove_tree_clears_read_only_files():
+    d = tempfile.mkdtemp()
+    f = Path(d) / "sub" / "obj"
+    f.parent.mkdir()
+    f.write_text("x", encoding="utf-8")
+    os.chmod(f, 0o444)  # git writes its object files read-only
+    mod._remove_tree(d)
+    assert not os.path.exists(d), d
+
+
+# ---------------------------------------------------------------------------
 # run_with_retries (dev-env#994, ADR-134)
 # ---------------------------------------------------------------------------
 

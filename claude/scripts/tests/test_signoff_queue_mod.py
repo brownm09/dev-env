@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,7 +30,10 @@ CLAUDE = shutil.which("claude")
 def claude(*args):
     # Three calls of at most 90 seconds stay inside run-hook-tests.py's 300 seconds per file, so a
     # hung engine fails here, by name, rather than as the runner's TIMEOUT.
-    r = subprocess.run([CLAUDE, "plugin", *args], capture_output=True, timeout=90)
+    # The CLI makes a `claude` folder in TEMP and leaves it: give it one this call removes (dev-env#1781).
+    with tempfile.TemporaryDirectory() as temp:
+        env = dict(os.environ, TEMP=temp, TMP=temp, TMPDIR=temp)
+        r = subprocess.run([CLAUDE, "plugin", *args], capture_output=True, timeout=90, env=env)
     out = (r.stdout + r.stderr).decode("utf-8", "replace")
     return r.returncode, out
 
