@@ -14,6 +14,7 @@ written.
 import importlib.util
 import io
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -26,6 +27,8 @@ _spec.loader.exec_module(mod)
 
 REPO = "brownm09/dev-env"
 OTHER_HOME = "C:/Users/jane"
+# Every folder a test makes goes under this one, which main() removes (dev-env#1781).
+_ROOT = tempfile.mkdtemp(prefix="tile_respawn_")
 
 
 def _never(_path):
@@ -169,7 +172,7 @@ def test_verdicts() -> str:
 
 
 def _journal(entry, issue=1112, project="dev-env"):
-    tmp = Path(tempfile.mkdtemp(prefix="tile_respawn_"))
+    tmp = Path(tempfile.mkdtemp(prefix="tile_respawn_", dir=_ROOT))
     shard = tmp / "sessions" / project / "tiles" / f"{issue}.json"
     shard.parent.mkdir(parents=True)
     shard.write_text(json.dumps(entry), encoding="utf-8")
@@ -238,7 +241,7 @@ def test_main_blocking_verdicts_exit_1() -> str:
 
 
 def test_main_bad_shards_exit_2() -> str:
-    empty = Path(tempfile.mkdtemp(prefix="tile_respawn_"))
+    empty = Path(tempfile.mkdtemp(prefix="tile_respawn_", dir=_ROOT))
     code, out, err = _run(empty)
     assert code == 2 and not out and "no tile shard" in err, (code, err)
     for bad, words in ((_entry(url="https://evil.example/a/b/issues/1112"), "fails validation"),
@@ -270,16 +273,19 @@ def main() -> int:
         ("main: bad shards exit 2", test_main_bad_shards_exit_2),
     ]
     failed = 0
-    for name, fn in tests:
-        try:
-            detail = fn()
-            print(f"PASS: {name}\n      {detail}")
-        except AssertionError as e:
-            failed += 1
-            print(f"FAIL: {name}\n      {e}")
-        except Exception as e:  # noqa: BLE001
-            failed += 1
-            print(f"ERROR: {name}: {type(e).__name__}: {e}")
+    try:
+        for name, fn in tests:
+            try:
+                detail = fn()
+                print(f"PASS: {name}\n      {detail}")
+            except AssertionError as e:
+                failed += 1
+                print(f"FAIL: {name}\n      {e}")
+            except Exception as e:  # noqa: BLE001
+                failed += 1
+                print(f"ERROR: {name}: {type(e).__name__}: {e}")
+    finally:
+        shutil.rmtree(_ROOT)
     print(f"\nTests: {len(tests) - failed} passed, 0 skipped, {failed} failed")
     return 1 if failed else 0
 

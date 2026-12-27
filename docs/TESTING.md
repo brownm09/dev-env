@@ -3237,6 +3237,14 @@ For a one-line navigational map of the older tests, see
     apart, `on the runner's skip list` and `not runnable here: SKIP: ...`, with the `SKIP:` line
     chosen as the reason even when the test printed something first.
 
+    Each file runs with `TEMP`, `TMP` and `TMPDIR` set to a folder of its own (dev-env#1781).
+    Through the real `_run_one`, a fake test sees a `run-hook-tests-temp-*` folder under the
+    runner's own temp folder, which is gone afterwards; a passing fake that leaves two `tmp*`
+    folders and a file fails with a `LEAKED TEMP ENTRIES` line naming all three; and a failing
+    fake's leftovers are not charged as a leak. `check_temp_leaks` turns a pass or a skip with
+    leftovers into a fail, and `_remove_tree` removes a read-only file. Dropping the `env` that
+    points the child at the folder, or listing nothing, turns three of those cases red.
+
     ```bash
     py -3 claude/scripts/tests/test_run_hook_tests.py
     ```

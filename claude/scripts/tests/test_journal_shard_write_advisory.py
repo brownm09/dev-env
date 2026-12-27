@@ -1004,14 +1004,25 @@ def test_slow_fetch_is_left_running_and_cached_refs_used():
         origin = _FIXTURE["fx"]["origin"]
         subprocess.run(["git", "-C", journal, "config", "remote.origin.uploadpack",
                         "sleep 60; git-upload-pack"], check=True, capture_output=True)
+        fetches, start_fetch = [], mod._start_fetch
         try:
-            with _patched(mod, FETCH_WAIT_S=2.0, TOTAL_BUDGET_S=60.0):
+            with _patched(mod, FETCH_WAIT_S=2.0, TOTAL_BUDGET_S=60.0,
+                          _start_fetch=lambda repo: fetches.append(start_fetch(repo)) or fetches[-1]):
                 start = time.monotonic()
                 existing = mod.find_existing_tile_shards(_tile_path(journal, 7))
                 elapsed = time.monotonic() - start
         finally:
             subprocess.run(["git", "-C", journal, "config", "--unset",
                             "remote.origin.uploadpack"], capture_output=True)
+            # The hook leaves the hung fetch running; stop it and its `sleep`, which would
+            # otherwise hold the fixture folder in TEMP for a minute (dev-env#1781).
+            for fetch in filter(None, fetches):
+                if fetch.poll() is None and os.name == "nt":
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(fetch.pid)], capture_output=True)
+                elif fetch.poll() is None:
+                    fetch.kill()
+                fetch.wait(timeout=30)
+        assert fetches and fetches[0] is not None, "the lookup started no fetch"
         assert existing and existing[0][0] == [f"origin/{_DRAFT}"], existing
         # Waited about FETCH_WAIT_S, not the 60 s the hung fetch takes.
         assert elapsed < 45, f"lookup took {elapsed:.1f}s; the fetch wait is not bounded"

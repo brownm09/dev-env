@@ -32,6 +32,7 @@ import importlib.util
 import json
 import os
 import re
+import signal
 from _throwaway_repo import _rmtree  # clears read-only git files (dev-env#1749)
 import subprocess
 import sys
@@ -1183,11 +1184,20 @@ def test_a_backend_newer_than_a_stamp_from_the_future_gets_its_own_limit():
 def test_a_timed_out_command_does_not_wait_for_its_children():
     # `docker desktop stop` runs a plugin that can outlive it with the output open: the
     # 90-second stop took 142 and 177 seconds on 2026-12-14.
-    child = "import time; time.sleep(12)"
+    pid_file = os.path.join(_TMP, "timed_out_child.pid")
+    child = f"import os, time; open({pid_file!r}, 'w').write(str(os.getpid())); time.sleep(12)"
     parent = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}]).wait()"
     began = time.monotonic()
     _eq(lifecycle.run([sys.executable, "-c", parent], timeout=2), (lifecycle.RUN_FAILED, ""), "result")
     assert time.monotonic() - began < 9, f"took {time.monotonic() - began:.1f}s"
+    # The child still holds run()'s output file open, which keeps it in TEMP: stop it (dev-env#1781).
+    pid, deadline = "", time.monotonic() + 10
+    while not pid and time.monotonic() < deadline:
+        if os.path.exists(pid_file):
+            with open(pid_file, encoding="utf-8") as f:
+                pid = f.read()
+        time.sleep(0.1)
+    os.kill(int(pid), signal.SIGTERM)
     _eq(lifecycle.run([sys.executable, "-c", "print('a'); print('b')"])[1], "a\nb\n", "output still read")
 
 

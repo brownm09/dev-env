@@ -3,7 +3,7 @@
 **Date:** 2026-08-16
 **Status:** Accepted
 **Closes:** [dev-env#994](https://github.com/brownm09/dev-env/issues/994)
-**Tags:** testing, ci, run-hook-tests, flaky-tests, retry, workflow, windows-runner, adr-029, adr-026, adr-103, dev-env-994
+**Tags:** testing, ci, run-hook-tests, flaky-tests, retry, workflow, windows-runner, adr-029, adr-026, adr-103, dev-env-994, dev-env-1781, temp-leaks
 **Related:** [ADR-103](103-shared-hookout-emitter.md), [ADR-029](029-test-integrity-policy.md), [ADR-026](026-suppression-policy.md), [ADR-030](030-baseline-test-failure-policy.md)
 
 ---
@@ -286,3 +286,29 @@ times slower. On 2026-12-24 free memory swung between 0.6 and 6.5 GB within half
 **Rejected:** cutting each file's own push and fetch work (it is the scenario under test), a
 memory floor in the test slot now (tracked as dev-env#1785, which needs calibration first), and a
 diagnostic-only timeout line (it explains a timeout but doesn't prevent one).
+
+## Amendment 5 (2026-12-27): each file gets its own TEMP folder; a passing file that leaves anything in it fails
+
+**Issue:** [dev-env#1781](https://github.com/brownm09/dev-env/issues/1781). After dev-env#1749
+removed the git repos tests leaked into `%TEMP%`, a full suite still left about ten folders there
+on every run, on every machine, and nothing reported them.
+
+1. **`_run_one` sets `TEMP`, `TMP` and `TMPDIR` to a fresh `run-hook-tests-temp-*` folder for
+   each attempt** and removes it afterwards (clearing git's read-only files). Python's `tempfile`,
+   Git Bash's `/tmp`, `mktemp` and the `claude` CLI all follow these variables, and a test's own
+   children inherit them, so a leak lands in that folder rather than the machine's temp folder.
+2. **`check_temp_leaks`: a file that passed or skipped but left anything in that folder fails**,
+   with a `LEAKED TEMP ENTRIES` line naming what it left. It goes through the existing retries, so
+   a leak that depends on timing shows as `[retried Nx]` rather than passing silently. A failed
+   file's leftovers are not counted: a test that stops early may skip its cleanup.
+
+**Calibration** (dev-env#1781, ANGSTROM-B, before the test fixes, outer `TEMP` empty): the check
+failed all five files that leak (`test_tile_respawn.py`, 6 entries, checked from `origin/main`'s
+copy through `_run_one`; `test_docker_lifecycle.py` 1; `test_journal_shard_write_advisory.py` 1;
+`test_signoff_queue.py` 2; `test_signoff_queue_mod.py` 1) and none of the other 160 files. The
+property it measures needs no threshold: zero entries is the only clean result.
+
+**Rejected:** a separate test that runs the known leakers (it misses the next file that leaks),
+reporting leaks without failing (nothing reported them before, and an advisory line in a passing
+run is as easy to miss), and isolating TEMP for the whole run rather than per file (a leak could
+not be traced to its file).
