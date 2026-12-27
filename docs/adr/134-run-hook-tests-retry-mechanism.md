@@ -297,6 +297,8 @@ on every run, on every machine, and nothing reported them.
    each attempt** and removes it afterwards (clearing git's read-only files). Python's `tempfile`,
    Git Bash's `/tmp`, `mktemp` and the `claude` CLI all follow these variables, and a test's own
    children inherit them, so a leak lands in that folder rather than the machine's temp folder.
+   A folder still held by a process the file left running can't be removed; the file's output
+   then names it (`Could not remove ...`), so that leak is reported too.
 2. **`check_temp_leaks`: a file that passed or skipped but left anything in that folder fails**,
    with a `LEAKED TEMP ENTRIES` line naming what it left. It goes through the existing retries, so
    a leak that depends on timing shows as `[retried Nx]` rather than passing silently. A failed

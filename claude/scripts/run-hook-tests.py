@@ -402,9 +402,12 @@ def _run_one(path: Path, bash_bin, timeout: int):
     try:
         status, elapsed, output = _run_in(cmd, timeout, temp_dir)
         status, output = check_temp_leaks(status, output, temp_dir)
-        return status, elapsed, output
     finally:
         _remove_tree(temp_dir)
+    if os.path.exists(temp_dir):
+        output += (f"\nCould not remove {temp_dir}: a process this file started may still hold "
+                   "it, so it stays in the machine's temp folder (dev-env#1781).\n")
+    return status, elapsed, output
 
 
 def _run_in(cmd, timeout: int, temp_dir):

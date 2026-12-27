@@ -3242,7 +3242,8 @@ For a one-line navigational map of the older tests, see
     runner's own temp folder, which is gone afterwards; a passing fake that leaves two `tmp*`
     folders and a file fails with a `LEAKED TEMP ENTRIES` line naming all three; and a failing
     fake's leftovers are not charged as a leak. `check_temp_leaks` turns a pass or a skip with
-    leftovers into a fail, and `_remove_tree` removes a read-only file. Dropping the `env` that
+    leftovers into a fail, `_remove_tree` removes a read-only file, and a folder the runner can't
+remove is named in the file's output (`Could not remove ...`). Dropping the `env` that
     points the child at the folder, or listing nothing, turns three of those cases red.
 
     ```bash

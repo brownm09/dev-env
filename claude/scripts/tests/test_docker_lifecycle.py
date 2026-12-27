@@ -1197,6 +1197,7 @@ def test_a_timed_out_command_does_not_wait_for_its_children():
             with open(pid_file, encoding="utf-8") as f:
                 pid = f.read()
         time.sleep(0.1)
+    assert pid, "the timed-out command's child never wrote its PID, so it can't be stopped"
     os.kill(int(pid), signal.SIGTERM)
     _eq(lifecycle.run([sys.executable, "-c", "print('a'); print('b')"])[1], "a\nb\n", "output still read")
 

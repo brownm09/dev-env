@@ -520,6 +520,21 @@ def test_a_failing_file_is_not_charged_with_a_leak():
     assert status == "fail" and "LEAKED" not in output, output
 
 
+def test_a_temp_folder_the_runner_cannot_remove_is_reported():
+    # A failed file can leave a process holding its folder; the runner must say it stayed.
+    removed = mod._remove_tree
+    mod._remove_tree = lambda _path: None
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            status, _s, output = mod._run_one(_probe(d, code=1), None, 60)
+            seen = (Path(d) / "seen.txt").read_text()
+    finally:
+        mod._remove_tree = removed
+        removed(seen)
+    assert status == "fail", output
+    assert f"Could not remove {seen}" in output, output
+
+
 def test_check_temp_leaks_keeps_skip_and_pass_when_the_folder_is_empty():
     with tempfile.TemporaryDirectory() as d:
         assert mod.check_temp_leaks("pass", "out", d) == ("pass", "out")
