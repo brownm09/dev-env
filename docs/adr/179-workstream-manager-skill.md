@@ -467,3 +467,51 @@ start queued work." Asked how to handle a refused start, they chose "Cards too".
 **Consequences.** Each refused item costs one card and, at its start, one `dismiss_task` call.
 Cards proposed over Remote Control aren't shown there; they appear when the owner is back at the
 desktop app.
+
+## Amendment 10 (2026-12-27): priority, and a skill change reaches every manager at once
+
+[dev-env#1811](https://github.com/brownm09/dev-env/issues/1811). The owner, 2026-12-27: "Can I set
+relative and global priority of workstreams (for when resource constraints come into play)? ... I
+would like to reserve a priority 0 for anything I want or need done immediately. Of the current
+work, any changes to workstream managers should be priority 0 and automatically propagated to all
+unarchived workstream managers. I would like mobile work to be the next highest priority. The only
+priority that can be shared is 0." Later the same day: priority 0 starts even above the memory
+hold line ([dev-env#1794](https://github.com/brownm09/dev-env/issues/1794)), which holds priority 1
+and below. Asked how mobile work is identified, they chose a stream label.
+
+**Decision.**
+
+1. Every stream has a Priority cell; a Queue row inherits its stream's or sets its own. Lower
+   starts first. 0 is shared and first in, first out by Queued time; every other value is unique
+   among streams that are not done. Changes to workstream managers are 0; a stream labelled
+   `mobile` (`1 mobile`) takes the lowest numbers after 0.
+2. Each manager has a global priority in a machine-wide registry,
+   `~/.claude/workstreams/managers.json`, with the same rule. Across managers, 0 items go first
+   in arrival order, then by manager priority, then by item priority.
+3. Priority matters only when resources are short: memory above the hold line, the app's
+   5-working or 10-per-message limits. Above the hold line only priority 0 starts. Before starting
+   a priority 1+ item then, a manager yields to an earlier-ranked row of another manager that is
+   waiting for resources, and messages that manager.
+4. `claude/scripts/workstream-priority.py` checks a file (refusing a duplicate non-zero
+   priority), orders a Queue or every manager's, registers a manager and lists the managers to
+   notify.
+5. A merged change to the skill is sent to every open registered manager by the merging session
+   (dev-env's `CLAUDE.md`), and the manager reloads it in place, from `origin/main`, with no
+   question and no hand-over. The daily config check stays as the backstop, now reloading instead
+   of asking for a hand-over. This reverses Amendment 2's config-check trigger: a hand-over now
+   runs only when the owner asks or a drain ends.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Mobile work as a list of repos | lifting-logbook holds both web and mobile streams, so a repo can't tell them apart; the owner chose the stream label |
+| 2 | Mobile work as a GitHub issue label | Needs the label in every repo and a `gh` read at each start; the manager already knows what each stream is |
+| 3 | One global ranking of every stream across managers, no manager priority | The owner asked for both global and relative priority; one list would make every manager renumber when another adds a stream |
+| 4 | Keep the config check's hand-over and make it automatic | A successor's starts wait for an owner message typed in the desktop app (case 2), so an automatic hand-over stalls queued work; rereading the changed files gets the new rules without that |
+| 5 | A hook on `gh pr merge` that prints the reload instruction | A new wired hook and its tests for something one rule line in dev-env's `CLAUDE.md` covers; the config check backs it up |
+
+**Consequences.** Each manager keeps a Priority column and a registry entry, written at its next
+write after this lands. A reload adds the new skill text to a manager's context rather than
+starting it fresh, so a manager long past several reloads may still prefer a hand-over, which the
+owner can ask for.

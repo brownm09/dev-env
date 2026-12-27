@@ -1,6 +1,6 @@
 ---
 name: workstreams
-description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Pauses and resumes streams on the user's word, and drains a manager (finish what's running, start nothing, then hand over) on the user's word. Hands the manager role to a successor session when the user asks, or agrees once a relevant dev-env change merges, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover].
+description: Run a long-lived manager session that drives several workstreams through child sessions. Keeps one workstream file on disk (each stream's issues, session, state and queue) that survives compaction and answers "is #N in any workstream?", reports status in one fixed shape (a numbered table, then Waiting on you, then Not started), queues starts the app refuses in event turns and runs them at the user's next turn without asking, and sweeps the session family (start what's ready, route what waits on the user, offer to archive what's finished). Pauses and resumes streams on the user's word, and drains a manager (finish what's running, start nothing, then hand over) on the user's word. Orders starts by priority when resources are short (0 shared and first in, first out, every other value unique, across streams and managers), and reloads a merged change to the skill at once. Hands the manager role to a successor session when the user asks, re-homing unfinished children under it as continuations. Invoke as /workstreams [init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover].
 argument-hint: "[init <slug> | status | find <#N> | sweep [--dry-run] | pause [<row>... | all] | resume [<row>... | all] | drain | handover]"
 allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion ToolSearch SendMessage mcp__ccd_session_mgmt__send_message mcp__ccd_session__start_session mcp__ccd_session__dismiss_task mcp__ccd_session_mgmt__list_sessions mcp__ccd_session_mgmt__get_session mcp__ccd_session_mgmt__list_events mcp__ccd_session_mgmt__archive_session mcp__ccd_session_mgmt__detach_session mcp__ccd_sidebar__set_pinned mcp__ccd_session_mgmt__set_session_title mcp__ccd_session_mgmt__stop_session mcp__ccd_session_mgmt__set_session_model mcp__scheduled-tasks__list_scheduled_tasks mcp__scheduled-tasks__update_scheduled_task mcp__terminal__run_in_terminal mcp__terminal__read_terminal SendUserFile
 ---
@@ -61,17 +61,17 @@ Standing requests (the user's words, dated):
 
 ## Streams
 
-| # | Stream | State | Session | Open PR | Waiting on | Next | Issues |
-|---|---|---|---|---|---|---|---|
-| 1 | Dark mode, web | done | dark-mode-web (local_00000000-0000-0000-0000-000000000002) | none | nothing | none | lifting-logbook#1801 lifting-logbook#1803 |
-| 2 | Grouping | waiting on you | grouping (local_00000000-0000-0000-0000-000000000003) | lifting-logbook#1847 | your sign-off: https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 | lifting-logbook#1745 | lifting-logbook#1744 lifting-logbook#1745 lifting-logbook#1746 lifting-logbook#1736 lifting-logbook#1847 |
-| 3 | Body measurements | running | body-meas (local_00000000-0000-0000-0000-000000000004) | none | nothing | lifting-logbook#1866 | lifting-logbook#1853 lifting-logbook#1864 lifting-logbook#1865 lifting-logbook#1866 lifting-logbook#1867 |
+| # | Priority | Stream | State | Session | Open PR | Waiting on | Next | Issues |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 3 | Dark mode, web | done | dark-mode-web (local_00000000-0000-0000-0000-000000000002) | none | nothing | none | lifting-logbook#1801 lifting-logbook#1803 |
+| 2 | 2 | Grouping | waiting on you | grouping (local_00000000-0000-0000-0000-000000000003) | lifting-logbook#1847 | your sign-off: https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 | lifting-logbook#1745 | lifting-logbook#1744 lifting-logbook#1745 lifting-logbook#1746 lifting-logbook#1736 lifting-logbook#1847 |
+| 3 | 1 mobile | Body measurements | running | body-meas (local_00000000-0000-0000-0000-000000000004) | none | nothing | lifting-logbook#1866 | lifting-logbook#1853 lifting-logbook#1864 lifting-logbook#1865 lifting-logbook#1866 lifting-logbook#1867 |
 
 ## Queue
 
-| # | Stream row | Title | Brief | After | Queued |
-|---|---|---|---|---|---|
-| 1 | 3 | Body measurements, part 2 | lifting-logbook#1866: build the measurement chart … (full brief, or the path of a file holding it) | PR lifting-logbook#1865 merged | 2026-12-12 15:31, event turn, start refused; card task_00000001 |
+| # | Priority | Stream row | Title | Brief | After | Queued |
+|---|---|---|---|---|---|---|
+| 1 |  | 3 | Body measurements, part 2 | lifting-logbook#1866: build the measurement chart … (full brief, or the path of a file holding it) | PR lifting-logbook#1865 merged | 2026-12-12 15:31, event turn, start refused; card task_00000001 |
 
 ## Not started
 
@@ -103,7 +103,27 @@ state`, or as a session and its state, checked with `list_sessions`, or, for a c
 The Queue and Not started rows hold the whole brief, or a path to a file holding it, because after
 a compaction nothing else will: the full `start_session` prompt, Step 5's lines included, so a
 queued start runs without another read. **Repos** maps each short repo name to its `owner/name`,
-for `gh` calls. **Config** is the short sha of the dev-env commit this manager loaded its skill
+for `gh` calls. **Priority** (the owner, 2026-12-27,
+[dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)) decides who starts first when
+resources are short (Step 6, *Priority when resources are short*). Lower starts first. **0 is
+reserved** for what the owner wants done at once: it is the only value that can be shared, and
+items at 0 start first in, first out, by the time in their Queued cell. **Every other value is
+unique** among the streams that are not `done` (a done stream frees its number). Two rules set it:
+a stream or item that changes workstream managers (this skill, its scripts, ADR-179, or the rules
+on coordinating sessions) is **0**; **mobile work** comes next, so a stream whose work is the
+Android or iOS app is labelled `mobile` in its Priority cell (`1 mobile`, `2 mobile`) and takes the
+lowest numbers after 0, ahead of every other stream. The manager sets the rest from the owner's
+order, else the file's row order, and asks only when the owner names a priority that is taken (a
+listable choice: which stream moves). A Queue row's Priority is blank, meaning its stream's, or
+its own value, unique like a stream's. Run `py -3 ~/.claude/scripts/workstream-priority.py check
+<file>` after changing any priority; it names every duplicate and a mobile stream ranked behind
+another, and a file it refuses is fixed before the next start. **The manager's own priority**,
+across managers, is in the machine-wide registry `~/.claude/workstreams/managers.json`, with the
+same rule (only 0 shared). A manager registers at `init`, and an older one at its next write:
+`py -3 ~/.claude/scripts/workstream-priority.py register <slug> <priority>`, which refuses a
+non-zero value another manager holds. The owner's order sets it; without one, the manager takes
+the lowest free number above the registry's highest, and a manager whose streams are mostly
+mobile work takes 1 if it is free. A hand-over keeps the slug, so the successor keeps the entry. **Config** is the short sha of the dev-env commit this manager loaded its skill
 and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
 (`git -C ~/Git/dev-env rev-parse --short HEAD`), written when it starts, followed by
 `· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
@@ -189,20 +209,22 @@ running and show so. When the nightly archive sweep has messaged a summary since
 report, add its Log line and print "Archived overnight: …" and "Kept: …" (with each reason, from
 its report file) after the lists below. After a hand-over, the children still nested under the
 previous manager aren't in this session's linked list: read each row's session with `get_session`
-by the id in the file. A "Queued to start at your next message" line goes above the table. The refresh also runs Step 7's config check; if it finds a change, put
-"Hand-over due: <commit lines>" above the table, and hand over only once the user agrees. While
+by the id in the file. A "Queued to start at your next message" line goes above the table. The refresh also runs Step 7's config check; if it finds a change, it
+reloads the changed files at once (Step 7, *Propagating a change to every manager*) and puts
+"Reloaded: <commit lines>" above the table. While
 the file has a `Draining:` line, the refresh also runs the drain check (Step 6, *Drain*) and puts
 its line above the table.
 
-Two more lines go above the table, after any of those, on every report
-([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802)):
+Three more lines go above the table, after any of those, on every report
+([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802), the third dev-env#1811):
 
 - **Host:** memory in use (percent, and GB free of the total), free disk on the drive holding
   `~` (where `~/.claude` and the repos live), the hold line in force, and whether starts are held:
   `Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim,
   dev-env#1794) · starts not held`. The hold line is the threshold
   [dev-env#1794](https://github.com/brownm09/dev-env/issues/1794) settles, once it has; until then
-  the interim 90% memory. Above it, the line ends `· starts held`. Read
+  the interim 90% memory. Above it, the line ends `· starts held except priority 0` (Step 6,
+  *Priority when resources are short*). Read
   each figure with one command. On Windows, memory:
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
@@ -223,9 +245,14 @@ Two more lines go above the table, after any of those, on every report
   finished since <time>" (asked below; on "Run it", run the sweep's steps 4 and 5). The status
   report never runs `housekeeping.py` itself: the full check runs only when it is due and the user
   agrees, or when they ask for it (`sweep`, `/housekeeping`).
+- **Priority:** this manager's global priority from `py -3 ~/.claude/scripts/workstream-priority.py
+  managers` and the managers ahead of it, then the start order of the Queue when starts are held:
+  `Priority: this manager 2 (ahead: lifting-logbook-lg 1) · Queue order: 0 row 8, 1 row 3`. An
+  unregistered manager says `Priority: not registered (registering at this write)` and registers
+  (Step 1); a file `check` refuses says what it refused, and the manager fixes it in this write.
 
 1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
-   row numbers: `# | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
+   row numbers: `# | Priority | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
    session as `[Stream](#<session id>)` (the full id, which starts with `local_`) and each PR by its full URL. A wait on CI goes in the
    table only.
 2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a
@@ -321,11 +348,12 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
 Archive check: 5 children finished since 2026-12-12 09:00 · due
+Priority: this manager 1 (none ahead) · Queue order: 1 row 1
 
-| # | Stream | State | Open PR | Waiting on | Next |
-|---|---|---|---|---|---|
-| 2 | [Grouping](#local_00000000-0000-0000-0000-000000000003) | waiting on you | https://github.com/merickvaughn/lifting-logbook/pull/1847 | your sign-off | lifting-logbook#1745 |
-| 3 | [Body measurements](#local_00000000-0000-0000-0000-000000000004) | running | none | nothing | lifting-logbook#1866 |
+| # | Priority | Stream | State | Open PR | Waiting on | Next |
+|---|---|---|---|---|---|---|
+| 2 | 2 | [Grouping](#local_00000000-0000-0000-0000-000000000003) | waiting on you | https://github.com/merickvaughn/lifting-logbook/pull/1847 | your sign-off | lifting-logbook#1745 |
+| 3 | 1 mobile | [Body measurements](#local_00000000-0000-0000-0000-000000000004) | running | none | nothing | lifting-logbook#1866 |
 
 **Waiting on you**
 1. [Grouping](#local_00000000-0000-0000-0000-000000000003): sign off lifting-logbook#1847, readout https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 (asked below).
@@ -440,7 +468,9 @@ When it refuses:
    **Before starting an item with a card, call `dismiss_task` on it:** if the result says the card
    was started or is being started, or is "Not withdrawn", the owner's click has it, so log that,
    remove the row and don't start it; otherwise drop its `card` note and start it. Then one
-   `start_session` each with its brief as the prompt, in one message where they are independent.
+   `start_session` each with its brief as the prompt, in one message where they are independent,
+   in priority order (`workstream-priority.py order <file>`; *Priority when resources are short*
+   below says which wait).
    Remove them from the Queue, write the file, then answer what the owner wrote. A start refused
    again stays queued with its new reason and gets a new card (sub-steps 1 and 2), since the old
    one was dismissed.
@@ -450,6 +480,29 @@ When it refuses:
 A start in another folder can also be refused over Remote Control: start it in this session's own
 folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, or queue
 it as above. Work nobody asked for is still a card (`own_initiative`), not a queued start.
+
+**Priority when resources are short** (the owner, 2026-12-27,
+[dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
+above the hold line (Step 4's Host line), when the app refuses for `5 working` or `10 per message`,
+or when more items are ready than the app will take. Then:
+
+- **Start order.** Ready items start in the order `py -3 ~/.claude/scripts/workstream-priority.py
+  order <file>` prints: priority 0 first, first in, first out by Queued time; then by priority,
+  lowest first, and arrival. A stopped stream's Next starts at its stream's priority, after the
+  Queue rows of that priority.
+- **The memory hold applies to priority 1 and below only.** Above the hold line, priority 0 items
+  start anyway (the owner's decision); every other ready item goes to, or stays in, the Queue with
+  `memory hold` in its Queued cell, and no card, since a click would start it past the hold. They
+  start at the first allowed turn whose Host line is back under the line.
+- **Yield across managers.** Before starting an item of priority 1 or more while resources are
+  short, run `order <file> --all`, which merges every registered manager's Queue by 0 first, then
+  manager priority, then the item's. If a row of another manager that waits for resources (its
+  Queued cell holds `memory hold`, `5 working` or `yields to`) comes before this item, don't start
+  it: queue it with `yields to <slug>` and send that manager one `SendMessage`: "Resources are short
+  and your queue row <n> ranks ahead of mine (`workstream-priority.py order --all`): start it at
+  your next allowed turn." Priority 0 never yields, except to an earlier 0 that waits for the same
+  slot; other managers' rows not waiting for resources aren't counted. A yielded row is checked
+  again at every allowed turn, like any Queue row.
 
 **Pause and resume** (`/workstreams pause …` and `resume …`, or the owner's own words: "pause the
 grouping work", "hold everything", "carry on"). **Only `resume`, or the owner's own words,
@@ -606,24 +659,41 @@ stayed nested under it ([dev-env#1735](https://github.com/brownm09/dev-env/issue
 Amendment 2). This step does the same every time, and **every unfinished child's work ends up
 nested under the successor.**
 
-**When.** Only these three triggers; never on a context threshold of its own:
+**When.** Only these two triggers; never on a context threshold of its own:
 
 - the user asks for a successor (or for `/workstreams handover`);
-- a drain is done (Step 6, *Drain*, sub-step 5): its request is the user's agreement;
-- **the config check finds a relevant change.** At the first status refresh (Step 4) or sweep of
-  each day (when today is later than the `Config` line's `checked` date), run
+- a drain is done (Step 6, *Drain*, sub-step 5): its request is the user's agreement.
+
+**Propagating a change to every manager.** A change to workstream managers is priority 0 and
+reaches every unarchived manager without waiting for the owner (the owner, 2026-12-27,
+[dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). It reaches them two ways:
+
+- **At the merge.** The session that merges a dev-env PR touching `claude/skills/workstreams/` or
+  `claude/scripts/workstream-priority.py` (dev-env's `CLAUDE.md` says so) saves `list_sessions`
+  (`include_archived` false) to a scratch file, runs `py -3 ~/.claude/scripts/workstream-priority.py
+  managers --list-file <file>`, and sends each manager it lists, with `SendMessage`: "dev-env
+  <short sha> changed the workstreams skill (<PR URL>). Reload it now (Step 7, *Propagating a
+  change*)." A `skip` line is reported, not messaged.
+- **At the config check**, the backstop for a merge nobody announced. At the first status refresh
+  (Step 4) or sweep of each day (when today is later than the `Config` line's `checked` date), run
   `GIT_TERMINAL_PROMPT=0 timeout 60 git -C ~/Git/dev-env -c credential.interactive=never fetch -q origin main`,
   then
   `git -C ~/Git/dev-env log --oneline <Config sha>..origin/main -- claude/skills/workstreams claude/skills/housekeeping claude/scripts/housekeeping.py claude/CLAUDE.md docs/adr/179-workstream-manager-skill.md`,
   and write today's date as `checked`. A commit to the skill, the housekeeping files or ADR-179
-  is a trigger. A commit that touches only `claude/CLAUDE.md` is one only when its diff
+  is a change to reload. A commit that touches only `claude/CLAUDE.md` is one only when its diff
   (`git -C ~/Git/dev-env show <sha> -- claude/CLAUDE.md`) changes the rules on
   coordinating sessions, tiles and hand-overs, archiving, or the journal; note any other in the
-  Log and don't hand over for it. On a trigger, put "Hand-over due: <commit lines>" at the top
-  of the status report and hand over once the user agrees, so the successor's start runs in a
-  turn the user began.
-  A missing `Config` line, or a fetch that fails or times out, is never a trigger: skip the
-  `git log`, leave `checked` as it is, say so above the table, and check again at the next refresh.
+  Log and don't reload for it. A missing `Config` line, or a fetch that fails or times out, finds
+  nothing: skip the `git log`, leave `checked` as it is, say so above the table, and check again
+  at the next refresh.
+
+**Reloading** (on the merge message, or a change the config check finds), in whatever turn it
+arrives, with no question and no hand-over: fetch as above, then read each changed file as
+`origin/main` holds it (`git -C ~/Git/dev-env show origin/main:<path>`; the canonical checkout
+`~/.claude` links to may not have fast-forwarded yet), and follow the new text from then on. Write
+the `Config` line with `origin/main`'s short sha and `· checked <today> (reloaded)`, and a Log
+line naming the commits. A rule the new text adds that needs the file (a column, a registry entry)
+is applied in the same write. The owner can still ask for a hand-over.
 
 **The old manager's steps**, in order. Each writes the file before going on (Step 2).
 
