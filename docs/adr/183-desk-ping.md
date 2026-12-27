@@ -39,6 +39,16 @@ What existed reached only one surface each. [ADR-164](164-notify-while-an-instal
 - A sign-off dialog can get both `signoff-notify.py`'s toast and, after 15 minutes, this one. They carry different tags, so at most two are on screen.
 - Phone delivery needs a one-time ntfy setup per machine (`--ntfy-setup`); until then only the desktop is pinged. [dev-env#1698](https://github.com/brownm09/dev-env/issues/1698), the immediate sign-off push, stays separate.
 
+## Amendment 1 (2026-12-27): every channel while waiting on a desktop-typed message
+
+**Closes:** [dev-env#1808](https://github.com/brownm09/dev-env/issues/1808)
+
+Decision 2 picks one surface by desk input. A wait on a message the owner must type in the desktop app (a workstreams manager's start refused over Remote Control, `/workstreams` Step 6 case 2) is different: the phone can't answer it, and the owner asked on 2026-12-27 to be pinged "using all channels" for it. They chose, on the issue, toast and phone together each time, whether or not the desk is idle, with the 22:00 to 06:00 quiet window kept.
+
+`desk-ping.py start --all-channels` records `"all": true` in the wait's file; the tick treats such a wait as if the desk were idle, so it sends the toast with each phone push at the phone cadence (every 5 minutes for the first 30, then 15). The cap, quiet hours and `stop` are unchanged, and a wait without the flag behaves as before.
+
+**Alternatives considered.** (1) The existing behaviour plus one `PushNotification`: rejected by the owner, since an at-desk owner who is away from the screen gets no phone ping. (2) Ignoring the quiet window too: offered and not chosen. (3) Toasts every 2 minutes plus phone pushes at their own cadence: rejected as noisier than the owner asked; one toast with each push keeps the two in step.
+
 ## References
 
 - Microsoft Learn, [GetLastInputInfo function (winuser.h)](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)

@@ -11,15 +11,18 @@ wait, pings:
   - the desktop, with a toast every 2 minutes, while there is input (at the desk but missed it, the
     ADR-164 pattern).
 
-Nothing is pinged from 22:00 to 06:00 local time. A wait stops pinging after 4 hours of pinging
-time (the quiet hours don't count), and stops at once when it is resolved.
+A wait started with `--all-channels` (one waiting on a message the user must type in the desktop
+app, dev-env#1808) gets the toast and the phone push together at the phone cadence, whatever the
+desk input. Nothing is pinged from 22:00 to 06:00 local time. A wait stops pinging after 4 hours of
+pinging time (the quiet hours don't count), and stops at once when it is resolved.
 
 A wait is either
   - declared: a session or script runs `start` when it hits a desk-only step and `stop` when done;
   - a stale question: a session's question dialog (as `waiting-session-record.py` records it) open
     for 15 minutes or more, whose session `claude agents --json` still lists as `waiting`.
 
-  desk-ping.py start --key K --reason TEXT [--url URL]   declare a wait and ping at once
+  desk-ping.py start --key K --reason TEXT [--url URL] [--all-channels]
+                                                          declare a wait and ping at once
   desk-ping.py stop --key K                               resolve it and clear its toast; exits 1,
                                                           listing the open keys, if K isn't open
 
@@ -208,7 +211,7 @@ def declared_waits() -> "list[dict]":
         data = _read_json(path, None)
         if isinstance(data, dict) and isinstance(data.get("reason"), str):
             out.append({"id": "x:" + path.stem, "reason": data["reason"], "url": data.get("url") or "",
-                        "session": data.get("session") or ""})
+                        "session": data.get("session") or "", "all": data.get("all") is True})
     return out
 
 
@@ -275,8 +278,9 @@ def due(last, now: float, every: float) -> bool:
     return last is None or now - last >= every - SLACK
 
 
-def plan(st: dict, now: float, idle) -> "tuple[bool, bool]":
-    """(toast, phone) for one wait this tick, updating its state `st` in place."""
+def plan(st: dict, now: float, idle, every_channel: bool = False) -> "tuple[bool, bool]":
+    """(toast, phone) for one wait this tick, updating its state `st` in place. `every_channel`
+    pings as if the user were away, so the toast and the phone go together whatever the idle state."""
     step = min(max(now - st.get("last_tick", now), 0), MAX_STEP)
     st["last_tick"] = now
     if quiet(now):
@@ -285,7 +289,7 @@ def plan(st: dict, now: float, idle) -> "tuple[bool, bool]":
     if st["awake"] > CAP:
         st.setdefault("capped_at", now)
         return False, False
-    away = idle is not None and idle >= DESK_ACTIVE
+    away = every_channel or (idle is not None and idle >= DESK_ACTIVE)
     if away:
         every = PHONE_EARLY if st["awake"] <= EARLY_FOR else PHONE_LATE
         if due(st.get("last_phone"), now, every):
@@ -406,7 +410,7 @@ def tick(now=None, idle=None, waits=None, toaster=toast, pusher=push, clearer=cl
         sends = []
         for wait in waits:
             st = state.setdefault(wait["id"], {})
-            show, phone = plan(st, now, idle)
+            show, phone = plan(st, now, idle, wait.get("all") is True)
             if wait["id"].startswith("x:") and now - st.get("capped_at", now) >= CLEANUP_AFTER:
                 if remove_wait(wait["id"][2:]):  # else keep its state, so it stays capped, and retry
                     del state[wait["id"]]
@@ -428,7 +432,7 @@ def tick(now=None, idle=None, waits=None, toaster=toast, pusher=push, clearer=cl
     return pinged
 
 
-def start(key: str, reason: str, url: str, **surfaces) -> int:
+def start(key: str, reason: str, url: str, every_channel: bool = False, **surfaces) -> int:
     """`surfaces` (toaster, pusher, cfg, now, idle) pass through to `tick`, for tests."""
     if not _KEY.match(key):
         print("[desk-ping] --key takes letters, digits, '.', '-' and '_' (at most 80)")
@@ -436,7 +440,7 @@ def start(key: str, reason: str, url: str, **surfaces) -> int:
     path = waits_dir() / f"{key}.json"
     existed = path.exists()
     _write_json(path, {"reason": reason, "url": url, "session": os.environ.get(_notify.SESSION_ENV, ""),
-                       "startedAt": time.time()})
+                       "startedAt": time.time(), "all": every_channel})
     wait_id = "x:" + key
     try:  # A new step under an open key starts over, so an earlier wait's cap doesn't silence it.
         pinged = tick(waits=[w for w in declared_waits() if w["id"] == wait_id], prune=False,
@@ -555,6 +559,8 @@ def main(argv=None) -> int:
     p.add_argument("--key")
     p.add_argument("--reason")
     p.add_argument("--url", default="")
+    p.add_argument("--all-channels", action="store_true",
+                   help="with start: toast and phone push together, whatever the desk input")
     group = p.add_mutually_exclusive_group()
     for flag in ("--tick", "--status", "--ntfy-setup", "--test"):
         group.add_argument(flag, action="store_true")
@@ -575,7 +581,7 @@ def main(argv=None) -> int:
             missing = " and ".join(f for f, v in (("--key", a.key), ("--reason", a.reason)) if not v)
             p.error(f"start is missing {missing}; for example: "
                     "start --key myrepo-uac --reason \"UAC prompt for the installer on ANGSTROM-B\"")
-        return start(a.key, a.reason, a.url)
+        return start(a.key, a.reason, a.url, a.all_channels)
     if a.test:
         return test()
     if a.tick:

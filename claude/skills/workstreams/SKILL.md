@@ -423,7 +423,15 @@ When it refuses:
 3. Say in one line, with no question: "Queued to start at your next message, or click its card:
    <titles>." In case 2 say instead "Type any message here from the desktop app, or click its card
    there, to start: <titles>." (Remote Control can't release them, and doesn't show cards). This is
-   the one case where work does wait on the owner: the app, not the session, holds it.
+   the one case where work does wait on the owner: the app, not the session, holds it. **In case 2,
+   also ping every channel** (dev-env#1808): run `py -3 ~/.claude/scripts/desk-ping.py start --key
+   workstreams-<manager session id> --reason "<n> starts wait on a message typed in the desktop app"
+   --all-channels` (the id as `list_sessions` gives it, `local_` prefix included; `<n>` counts every
+   item now waiting on case 2) and send one `PushNotification`. A later refusal reruns `start` with
+   the same key and an updated count, with no second push. Run `desk-ping.py stop --key
+   workstreams-<manager session id>` at the first turn where no Queue item waits on case 2 any more
+   (the owner's desktop message at sub-step 4, or their clicks on every such card), and before a
+   hand-over (Step 7, step 1), so the ping never outlives the wait.
 4. **At every turn the app allows** (the owner's typed turns, whatever they ask, even "?", and the
    side-session-event turns that continue them), read the owner's message first, if there is one,
    for a pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After
@@ -626,6 +634,8 @@ nested under the successor.**
    *Check for an existing issue* first) and a Not started row; nothing is handed over only in a
    message. Call `dismiss_task` on every card a Queue row names and drop its `card` note (Step 6,
    sub-step 2); a card already started is that item's running session: log it and remove the row.
+   Stop this manager's desk ping (`desk-ping.py stop --key workstreams-<manager session id>`, Step 6
+   sub-step 3); a successor that is refused the same way starts its own.
 2. **Write the hand-over note** in the group's shared notes folder (the one the app named in this
    session's first message, if any; else
    `~/.claude/workstreams/handovers/`, never the workstreams folder itself, which the
