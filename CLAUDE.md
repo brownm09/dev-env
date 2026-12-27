@@ -266,13 +266,14 @@ settings, `CLAUDE.md`) to `brownm09/dev-env` via branch and PR before the sessio
 leave global tooling untracked.
 
 **Rule:** The canonical dev-env worktree (`~/Git/dev-env`) must stay on `main` at all times. All
-dev-env changes go through a separate worktree (`EnterWorktree` or `git worktree add`), because
-`~/.claude/` links into the canonical's working tree, so a feature branch there hides newly
-merged hooks and scripts. `dev-env-sync` warns on every prompt while this is broken.
+dev-env changes go through a separate worktree (`EnterWorktree` or `git worktree add`).
+`dev-env-sync` warns on every prompt while this is broken.
+
+**After merging a manager change** (the paths `/workstreams` Step 7, *Propagating a change*,
+lists), send the reload message to every open manager, as that section says.
 
 **Routines:** merging a change to `claude/routines/<name>/SKILL.md` does **not** update the live
-task. The `scheduled-tasks` MCP tool owns a separate, real directory, `~/.claude/scheduled-tasks/`;
-`~/.claude/routines/` is only a read-only mirror. After merging, call `update_scheduled_task` (or
+task (`~/.claude/routines/` is a read-only mirror). After merging, call `update_scheduled_task` (or
 `create_scheduled_task`) so the live prompt matches, and prefer a live prompt that reads its own
 canonical `SKILL.md` at run time and falls back to an embedded copy, as `weekly-memory-audit` does
 ([ADR-003 amendment](docs/adr/003-config-in-version-control.md),
