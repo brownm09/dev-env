@@ -569,9 +569,13 @@ started and archived, acting on nothing.
    path and times in its description, as `/housekeeping` Step 1.6 does.
    Log before and after archiving exactly as `/housekeeping` Step 1.7 does, with `source` `sweep`
    (or `handover` in Step 7), so every archive is in the audit log
-   `~/.claude/workstreams/archive-audit.jsonl`. Without `--dry-run`, once step 4 has run, set the
+   `~/.claude/workstreams/archive-audit.jsonl`. Then clear what each archived session left on
+   disk, as `/housekeeping` Step 1.8 says (the agreement to archive covers it), and list
+   each deleted asset with its size and each kept one with its reason
+   ([dev-env#1793](https://github.com/brownm09/dev-env/issues/1793)). Without `--dry-run`, once step 4 has run, set the
    file's `Archive check:` line to now with `finished since: 0` (Step 1).
-6. **Report** in the Step 4 shape, followed by "Started: …" and "Archived: …" lines.
+6. **Report** in the Step 4 shape, followed by "Started: …", "Archived: …" and "Disk: deleted …
+   (<total> MB), kept …" lines.
 
 ## Step 7 — Handing the manager role to a successor
 
@@ -698,6 +702,9 @@ nested under the successor.**
    arrived (*When the hand-over doesn't finish cleanly*, case 3). Children answer the successor,
    not this session, so don't wait for them: a child that doesn't answer stays listed in the note
    under step 2, and the successor follows it up (case 5).
+   Only once this step's record is logged and its note written, clear what the children archived
+   in step 5 left on disk, as `/housekeeping` Step 1.8 says: it keeps any branch or worktree a
+   hand-over note or `handed-off` line names, so it must run after they exist.
 7. **Journal.** Update this session's stub with the hand-over: the successor's id, the reason
    (the user's words, or the config change), what was archived, and what was re-homed and what
    stays. Commit and push it as the global workflow says. Then message the successor: "Hand-over
