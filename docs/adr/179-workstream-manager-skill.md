@@ -449,8 +449,10 @@ start queued work." Asked how to handle a refused start, they chose "Cards too".
 2. Every refused start also gets a card (`own_initiative`, the item's full brief). In cases 1 to 3
    the item stays queued with `card <task_id>` in its Queued cell; case 4 keeps Amendment 4's rule
    (the card replaces the Queue row). Before the manager starts a carded item itself, it calls
-   `dismiss_task`; if the card was started or isn't withdrawn, the item is skipped. A pause or a
-   drop dismisses the card too.
+   `dismiss_task`; if the card was started or isn't withdrawn, the item is skipped, and a start
+   refused after the dismissal gets a new card. A pause or a drop dismisses the card too. Only
+   the proposing session can dismiss a card, so a manager handing over (Step 7, step 1)
+   dismisses every Queue card first.
 3. The global *Don't ask* line says a refused start gets a card and starts at the next allowed
    turn without the owner asking again.
 

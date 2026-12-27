@@ -388,7 +388,7 @@ repo: see the paragraph after the sub-steps). The owner's standing permission (2
 queued row starts the moment it is ready**, in whatever turn that is. **That approval is recorded
 once**, as a standing request in the file (Step 1), and holds until the owner withdraws it: start
 every ready item at every turn the app allows, never waiting for another "start the queued ones"
-(dev-env#1757). It holds until the owner pauses it
+(dev-env#1757). Nothing starts while the owner has paused it
 (*Pause and resume* below) or drains the manager (*Drain* below: while the file has a `Draining:`
 line, nothing here or in the sweep starts, and no card is proposed, without the owner's override).
 **A start whose title would repeat an earlier session's** (a stream's next part, a continuation
@@ -412,7 +412,9 @@ When it refuses:
 2. **Propose a card for each refused item** (`start_session`, `initiation: "own_initiative"`, the
    item's full brief), so the owner can release it with one click (dev-env#1757). **Cases 1 to
    3:** the item stays queued; append `card <task_id>` to its Queued cell and write the file. An
-   item whose cell already names a card gets no second one. **Case 4:** remove its Queue row
+   item whose cell already names a card gets no second one. Only the session that proposed a card
+   can dismiss it, so before a hand-over (Step 7, step 1) the manager dismisses every Queue card
+   and drops its note, and a successor finds none to dismiss. **Case 4:** remove its Queue row
    instead, logging the card's `task_id`. Either way, a card the app refuses leaves the item
    queued with that reason, for the next message. A card can't carry a folder: it opens in this
    manager's project, so a card for work in another repo has a brief that first runs
@@ -429,10 +431,11 @@ When it refuses:
    `held`, together with the Next of every stream whose session has stopped (the sweep's step 2).
    **Before starting an item with a card, call `dismiss_task` on it:** if the result says the card
    was started or is being started, or is "Not withdrawn", the owner's click has it, so log that,
-   remove the row and don't start it; otherwise start it. Then one `start_session` each with its
-   brief as the prompt, in one message where they are independent. Remove them from the Queue,
-   write the file, then answer what the owner wrote. A start refused again stays queued with its
-   new reason (sub-step 1), its card kept.
+   remove the row and don't start it; otherwise drop its `card` note and start it. Then one
+   `start_session` each with its brief as the prompt, in one message where they are independent.
+   Remove them from the Queue, write the file, then answer what the owner wrote. A start refused
+   again stays queued with its new reason and gets a new card (sub-steps 1 and 2), since the old
+   one was dismissed.
 5. A pause, drop or change in the owner's message: a pause runs *Pause and resume* below; an item
    the message drops or changes is removed or rewritten, after `dismiss_task` on its card.
 
@@ -621,7 +624,8 @@ nested under the successor.**
    full briefs, standing requests quoted and dated. The hand-over note (step 2) copies each open
    question to the user verbatim, with its options and where it was asked. A follow-up that lives only in the Log or in a message gets an issue (global
    *Check for an existing issue* first) and a Not started row; nothing is handed over only in a
-   message.
+   message. Call `dismiss_task` on every card a Queue row names and drop its `card` note (Step 6,
+   sub-step 2); a card already started is that item's running session: log it and remove the row.
 2. **Write the hand-over note** in the group's shared notes folder (the one the app named in this
    session's first message, if any; else
    `~/.claude/workstreams/handovers/`, never the workstreams folder itself, which the
