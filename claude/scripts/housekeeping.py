@@ -33,7 +33,9 @@ An open PR the session handed to a named successor leaves criterion 1 null, not 
 audit log has a handed-off line naming it and a stub line naming it was added after that; the skill
 then confirms the successor holds it. `unpushed` is a blocker, not a criterion: archiving deletes
 a clean worktree, so it fails while the session's worktree has a commit that no remote and no
-merged PR holds, on its HEAD or any branch it acted on. It fetches each clone first (within a
+merged PR holds, on its HEAD or any branch it acted on. A merged PR is found by branch name, or
+by commit for a branch pushed under another name. In a worktree the app reused, commits from
+before the reuse are an earlier user's: listed as inherited, not blocking (dev-env#1827). It fetches each clone first (within a
 shared time budget) and fails, "could not confirm", when it cannot fetch or read the branches.
 
 `folders` prints one row per entry of --root. `offer` is true only for an entry that can be deleted
@@ -211,6 +213,12 @@ def fetch_prs(slug: str, branch: str | None, pr_number: int | None) -> list[dict
     ]
 
 
+def fetch_commit_prs(slug: str, sha: str) -> list[dict]:
+    """The PRs GitHub ties to one commit, whatever their head branch is called. REST only."""
+    return [{"number": p["number"], "merged_at": p.get("merged_at"), "head_sha": (p.get("head") or {}).get("sha")}
+            for p in gh_json(f"repos/{slug}/commits/{sha}/pulls")]
+
+
 def iso_epoch(value: str) -> float:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
 
@@ -314,9 +322,48 @@ def load_handoffs(log: str | Path) -> dict[str, list[dict]]:
     return out
 
 
-def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
+# The app hands a reused worktree to a new session with this checkout (dev-env#1827).
+REUSE_CHECKOUT = re.compile(r"checkout: moving from \S+ to [0-9a-f]{40}\^\{commit\}")
+
+
+def reused_at(cwd: str, last_activity: str | None) -> float | None:
+    """When the app handed this worktree to the session being checked: the newest reuse checkout
+    in its HEAD reflog up to the session's last activity. None when there is none, or no last
+    activity to tell this session's reuse from a later one's."""
+    try:
+        limit = iso_epoch(last_activity) + OWN_WRITE_SLACK_SECONDS if last_activity else None
+    except ValueError:
+        limit = None
+    if limit is None:
+        return None
+    log = git(cwd, "log", "-g", "--date=unix", "--format=%gd%x09%gs", "HEAD")
+    for line in log.stdout.splitlines() if log.returncode == 0 else []:  # newest first
+        sel, _, subject = line.partition("\t")
+        m = re.search(r"@\{(\d+)\}", sel)
+        if m and int(m.group(1)) <= limit and REUSE_CHECKOUT.fullmatch(subject.strip()):
+            return float(m.group(1))
+    return None
+
+
+def commit_times(cwd: str, shas: list[str]) -> dict[str, int] | None:
+    """Each commit's committer time, or None when git can't read them."""
+    r = run(["git", "-C", cwd, "log", "--stdin", "--no-walk=unsorted", "--format=%H %ct"],
+            input_text="\n".join(shas) + "\n")
+    if r.returncode != 0:
+        return None
+    return {h: int(t) for h, _, t in (line.partition(" ") for line in r.stdout.splitlines()) if t.isdigit()}
+
+
+def unpushed_commits(cwd: str, slug: str | None, prs_for, commit_prs=None, last_activity: str | None = None,
+                     inherited: list[str] | None = None) -> list[str] | str:
     """What archiving this session's worktree would lose: [] when nothing, a reason string when it
     could not be confirmed (a git or PR lookup failure, or a failed fetch).
+
+    A branch tip whose PR has another head branch name is found by commit with `commit_prs`
+    (dev-env#1827). In a worktree the app reused, commits made before it was handed to this
+    session (committer time before the reuse checkout, `reused_at`) are an earlier user's: they go
+    in `inherited`, not the result, and the folder's asset check keeps them. Without a reuse
+    checkout or a last activity, nothing counts as inherited.
 
     Checks HEAD and, in a worktree, every branch the worktree acted on while it was checked out
     (its own HEAD reflog: a commit, reset, merge or rebase, not a checkout passing through), since
@@ -364,6 +411,26 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
                     names.add(on)
             if m != "end":
                 on, stretch = m.group(2), []
+    started = reused_at(cwd, last_activity) if norm(git_dir) != norm(common) else None
+
+    def earlier_users(shas: list[str]) -> set[str] | str:
+        """The commits among shas made before the reuse checkout."""
+        if started is None or not shas:
+            return set()
+        times = commit_times(cwd, shas)
+        if times is None:
+            return "could not read the commit times"
+        return {c for c in shas if c in times and times[c] < started}
+
+    def in_merged_pr_by_commit(sha: str) -> bool | str:
+        if not (slug and commit_prs):
+            return False
+        try:
+            heads = [p["head_sha"] for p in commit_prs(slug, sha) if p.get("merged_at") and p.get("head_sha")]
+        except RuntimeError as exc:
+            return f"could not look up {sha[:7]}'s PRs: {exc}"
+        return any(h == sha or git(cwd, "merge-base", "--is-ancestor", sha, h).returncode == 0 for h in heads)
+
     lost = []
     for ref in ["HEAD"] + sorted(f"refs/heads/{n}" for n in names):
         if ref == "HEAD" and current:
@@ -385,6 +452,23 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
             sha = tip.stdout.strip()
             if any(h == sha or git(cwd, "merge-base", "--is-ancestor", sha, h).returncode == 0 for h in merged):
                 continue
+        if started is not None:
+            mine = git(cwd, "rev-list", ref, "--not", "--remotes")
+            if mine.returncode != 0:
+                return f"could not list {ref}'s commits: " + first_line(mine.stderr)
+            shas = mine.stdout.split()
+            old = earlier_users(shas)
+            if isinstance(old, str):
+                return old
+            if shas and len(old) == len(shas):
+                if inherited is not None:
+                    inherited.append(f"{branch}: {len(shas)} commit(s) from before this session took over the worktree")
+                continue
+        found = in_merged_pr_by_commit(tip.stdout.strip())
+        if isinstance(found, str):
+            return found
+        if found:
+            continue
         lost.append(f"{branch}: {count.stdout.strip()} commit(s) on no remote")
     if detached:
         # --stdin: a long-lived worktree's reflog can hold more ids than a Windows command line.
@@ -393,6 +477,12 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
         if left.returncode != 0:
             return "could not list the detached commits: " + first_line(left.stderr)
         orphans = left.stdout.split()
+        old = earlier_users(orphans)
+        if isinstance(old, str):
+            return old
+        if old and inherited is not None:
+            inherited.append(f"detached HEAD: {len(old)} commit(s) from before this session took over the worktree")
+        orphans = [c for c in orphans if c not in old]
         if orphans and slug:
             # Commits carried onto a branch that was then squash-merged and deleted are in that PR.
             heads = []
@@ -403,6 +493,17 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for) -> list[str] | str:
                     return f"could not look up {b}'s PRs: {exc}"
             orphans = [c for c in orphans
                        if not any(git(cwd, "merge-base", "--is-ancestor", c, h).returncode == 0 for h in heads)]
+        if orphans and slug and commit_prs:
+            # Or pushed under a branch name this worktree never used: look the newest ones up by commit.
+            tips = git(cwd, "merge-base", "--independent", *orphans)
+            if tips.returncode != 0:
+                return "could not list the detached commits' tips: " + first_line(tips.stderr)
+            for t in tips.stdout.split():
+                found = in_merged_pr_by_commit(t)
+                if isinstance(found, str):
+                    return found
+                if found:
+                    orphans = [c for c in orphans if git(cwd, "merge-base", "--is-ancestor", c, t).returncode != 0]
         if orphans:
             lost.append(f"detached HEAD: {len(orphans)} commit(s) on no branch or remote")
     return lost
@@ -479,7 +580,8 @@ def fetch_remotes(cwd: str, common_dir: str, fresh: bool = False) -> str:
 
 
 def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, prs_for, journal_stubs,
-                   handoffs: dict | None = None, _seen: set | None = None, _memo: dict | None = None) -> dict:
+                   handoffs: dict | None = None, commit_prs=None, _seen: set | None = None,
+                   _memo: dict | None = None) -> dict:
     """Mechanical archive check for one session. prs_for/journal_stubs are injectable for tests.
 
     `met` is True only for a check that ran and passed; anything the script could not check is
@@ -579,16 +681,21 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
     if not cwd or not Path(cwd).is_dir():
         crit["unpushed"] = {"met": True, "why": "no folder to lose"}
     else:
-        lost = unpushed_commits(cwd, slug, prs_for)
+        inherited: list[str] = []
+        lost = unpushed_commits(cwd, slug, prs_for, commit_prs, s.get("lastActivityAt"), inherited)
         crit["unpushed"] = ({"met": False, "why": "could not confirm: " + lost} if isinstance(lost, str)
                             else {"met": False, "why": "push or delete on purpose: " + "; ".join(lost)} if lost
                             else {"met": True, "why": "every commit is on a remote or in a merged PR"})
+        if inherited and not isinstance(lost, str):
+            # An earlier user's commits: the folder's asset check keeps the worktree that holds them.
+            crit["unpushed"]["why"] += "; not this session's, left to the folder's assets: " + "; ".join(inherited)
+            crit["unpushed"]["inherited"] = inherited
 
     children = [c for c in by_parent.get(s["sessionId"], []) if c["sessionId"] not in seen]
     not_ready, to_check = [], []
     for c in children:
         sub = assess_session(c, by_parent, journal=journal, prs_for=prs_for, journal_stubs=journal_stubs,
-                             handoffs=handoffs, _seen=seen, _memo=memo)
+                             handoffs=handoffs, commit_prs=commit_prs, _seen=seen, _memo=memo)
         (not_ready if sub["verdict"] == "not-ready" else to_check).append(c["sessionId"])
     if not_ready:
         crit["6_children"] = {"met": False, "why": "not ready: " + "; ".join(not_ready), "children": not_ready}
@@ -661,8 +768,9 @@ def cmd_sessions(args) -> int:
         if pr_number and pr_number not in {p["number"] for p in listed}:
             listed = sorted(listed + by_number(slug, pr_number), key=lambda p: p["number"])
         return listed
+    commit_prs = functools.lru_cache(maxsize=None)(fetch_commit_prs)
     out = [assess_session(s, by_parent, journal=journal, prs_for=prs_for, journal_stubs=journal_stubs_after,
-                          handoffs=handoffs, _memo=memo) for s in targets]
+                          handoffs=handoffs, commit_prs=commit_prs, _memo=memo) for s in targets]
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0
