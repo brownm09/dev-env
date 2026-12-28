@@ -520,32 +520,38 @@ app will take. Then:
 - **Priority orders starts; it never overrides a resource limit** (the owner, 2026-12-27,
   [dev-env#1823](https://github.com/brownm09/dev-env/issues/1823): "Priority queue adjustment: as a
   rule, P0 should not exceed memory or other computing resource constraints."). The memory hold
-  line, the machine-wide test slot (a child's test runs wait for it) and the app's working-session
-  limit hold every item alike, priority 0 included, as would any other limit the owner sets (disk
-  has none yet). Above the hold line, or while memory is unread, every ready item goes to, or
-  stays in, the Queue with `memory hold` after the time in its Queued cell, replacing any
-  earlier reason and keeping the first Queued time (`2026-12-28 09:00, memory hold`), and no
-  card, since a click would start it past the hold: a row that already has one gets
-  `dismiss_task` on it first (sub-step 4's rule for a card already started applies). They
-  start, in the order above, at the first allowed turn whose Host line reads memory at or under
-  the line, reading memory again before each start and stopping once it is above or unread.
-- **Yield across managers.** Before starting any item while resources are short, priority 0
-  included, and memory is at or under the hold line (above it nothing starts, so there is nothing
-  to yield), save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
-  --all --list-file <it>`, which merges the Queues of every registered manager that is open, by 0
-  first, then manager priority (an unregistered manager last), then the item's. If a row of another
+  line, the machine-wide test slot (a child's test runs wait for it inside that child; the
+  manager doesn't check it before a start) and the app's working-session limit hold every item
+  alike, priority 0 included, as would any other limit the owner sets (disk has none yet). Above
+  the hold line, or while memory is unread, every ready item goes to, or stays in, the Queue with
+  `memory hold` after the time in its Queued cell, replacing any earlier reason and any `card`
+  note and keeping the first Queued time (`2026-12-28 09:00, memory hold`), and no card, since a
+  click would start it past the hold: a row that already has one gets `dismiss_task` on it first
+  (sub-step 4's rule for a card already started applies). They start, in the order above, at the
+  first allowed turn whose Host line reads memory at or under the line, reading memory again
+  before each start and stopping once it is above or unread; the items not started keep, or get,
+  `memory hold`.
+- **Yield across managers.** Once per turn, before the first start while resources are short
+  and memory is at or under the hold line (above it nothing starts, so there is nothing to yield),
+  save `list_sessions` (`include_archived` true) to a scratch file and run `order <file> --all
+  --list-file <it>`, then check each item about to start, priority 0 included. It merges the
+  Queues of every registered manager that is open, by 0 first, then manager priority (an
+  unregistered manager last), then the item's. If a row of another
   manager that waits for a resource (its Queued cell holds `memory hold` or `5 working`) comes
-  before this item, don't start it: queue it with `yields to <slug>, told <time>` in place of its
-  reason, keeping its Queued time (`2026-12-28 09:00, yields to dev-env-high, told 2026-12-28
-  10:05`; `<slug>` is that manager's workstream file name without `.md`, as `order --all` prints
-  it), and send that manager one `SendMessage` (its `Manager:` session id), once for that row and
-  never again on a later turn: "Resources are short and your queue row <n> ranks ahead of mine
-  (`workstream-priority.py order --all`): start it at your next allowed turn.", where `<n>` is
-  that row's `#` in its own Queue. The `yields to` note goes when the item starts. **An item
-  yields for one of this manager's allowed turns at most:** at the next one it starts whatever the
-  other row's state, unless a resource limit holds it, since that row may wait on an owner message
-  to its own manager. `order` ranks every priority 0 row first, oldest Queued time first, across
-  all managers, so a priority 0 item can only find an earlier 0 ahead of it, and yields only to
+  before this item, don't start it: queue it (adding a row if it has none) with `yields to <slug>,
+  told <time>` in place of its reason and any `card` note, after `dismiss_task` on its card as for
+  `memory hold`, keeping its Queued time (`2026-12-28 09:00, yields to dev-env-high, told
+  2026-12-28 10:05`; `<slug>` is that manager's workstream file name without `.md`). Send that
+  manager one `SendMessage` (its `Manager:` session id), once for that pair of rows and never
+  again on a later turn: "Resources are short and your queue row <n> ranks ahead of mine
+  (`workstream-priority.py order --all`): start it at your next allowed turn." `order --all`
+  prints both: `<slug> queue row <n>`. A `yields to` row is not a resource wait, and neither is
+  `10 per message`, which limits only this manager's own message, so other managers never yield
+  to either. The `yields to` note goes when the item starts. **An item yields for one of this
+  manager's allowed turns at most:** at the next one it starts without the yield check, whatever
+  the other row's state, unless a resource limit holds it, since that row may wait on an owner
+  message to its own manager. `order` ranks every priority 0 row first, oldest Queued time
+  first, across all managers, so a priority 0 item can only find an earlier 0 ahead of it, and yields only to
   that: an earlier 0 of another manager whose Queued cell holds `memory hold` or `5 working`. A
   priority 0 item never yields to a row of priority 1 or more.
 
