@@ -54,7 +54,6 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -64,6 +63,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from _heartbeat_isolation import isolate_heartbeat
+from _rmtree_readonly import rmtree_readonly
 
 isolate_heartbeat()  # keep this file's hook fires out of the real heartbeat ledger (dev-env#1163)
 
@@ -713,14 +713,6 @@ _MOD_LOCK = threading.Lock()
 _WORKERS = 4
 
 
-def _rmtree(path: Path) -> None:
-    def clear_readonly(func, p, _exc):  # git writes its object files read-only
-        os.chmod(p, stat.S_IWRITE)
-        func(p)
-    hook = "onexc" if sys.version_info >= (3, 12) else "onerror"
-    shutil.rmtree(path, **{hook: clear_readonly})
-
-
 def _from_template(builder, dest: Path) -> None:
     """Copy into `dest` the repos `builder` makes, built once per process (dev-env#1644).
 
@@ -731,7 +723,7 @@ def _from_template(builder, dest: Path) -> None:
     with _TEMPLATES_LOCK:
         if builder not in _TEMPLATES:
             root = Path(tempfile.mkdtemp(prefix="ndjc-template-")).resolve()
-            atexit.register(_rmtree, root)
+            atexit.register(rmtree_readonly, root)
             builder(root)
             for config in root.glob("**/config"):
                 if root.name in config.read_text(encoding="utf-8"):

@@ -37,7 +37,7 @@ test, because a test may cover a script without naming it.
 
 Tests for internal `_foo.py` libraries that live in `claude/scripts/` and get imported by
 multiple hooks, rather than being wired as a hook themselves. `_hook_wiring.py`,
-`_heartbeat_isolation.py`, `_throwaway_repo.py`, `_patient_timeouts.py` and `_cases.sh` are the exceptions: they live in *this* directory because they're
+`_heartbeat_isolation.py`, `_throwaway_repo.py`, `_patient_timeouts.py`, `_rmtree_readonly.py` and `_cases.sh` are the exceptions: they live in *this* directory because they're
 test-support infrastructure, not production code.
 
 | Test file | Covers | Purpose |
@@ -71,6 +71,7 @@ test-support infrastructure, not production code.
 | — | `_throwaway_repo.py` | Not itself a test. `ThrowawayRepo` builds a temp repo with a local bare origin and a merged worktree, so `test_prune_merged_worktrees.py` and `test_reclaim_worktree_disk.py` can run the real scripts with no network and no risk to a real repo. |
 | — | `_heartbeat_isolation.py` | Not itself a test. `isolate_heartbeat()` points `HOOK_HEARTBEAT_DIR_OVERRIDE` at a temp dir for the calling test process, so a test that runs a real hook never writes the production heartbeat ledger (dev-env#1163). |
 | — | `_patient_timeouts.py` | Not itself a test. `patient_timeouts()` raises any `subprocess.run` timeout below 180 s to 180 s, and `patient_argv(script)` runs a script as `__main__` with that applied, so a hook's 5 to 24 s `git`/`gh` timeout can't make it fail open on a loaded machine in a test that isn't about timeouts (dev-env#1766, dev-env#1768). Tested by `test_patient_timeouts.py`. |
+| — | `_rmtree_readonly.py` | Not itself a test. `rmtree_readonly(path, ignore_errors=False)` is the one test-cleanup rmtree: it clears the read-only bit git puts on its object files and retries, and with `ignore_errors` names on stderr what it still couldn't remove, so a cleanup can't leave a repo in %TEMP% (dev-env#1749, dev-env#1783). `_throwaway_repo._rmtree` is the same function under its old name. Tested by `test_rmtree_readonly.py`. |
 | — | `_cases.sh` | Not itself a test. `run_cases` runs a bash self-test's independent cases a few at a time, prints them in order and adds up their counts; a case that dies counts as a failure (dev-env#1685). Tested by `test-cases-helper.sh`. |
 
 ## Structural / fleet-wide gates

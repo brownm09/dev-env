@@ -156,12 +156,13 @@ SPECS = [
         label="claude/scripts/tests",
         directory="claude/scripts/tests",
         readme="claude/scripts/tests/README.md",
-        # _hook_wiring.py, _heartbeat_isolation.py, _throwaway_repo.py, _cases.sh and _patient_timeouts.py are
+        # _hook_wiring.py, _heartbeat_isolation.py, _throwaway_repo.py, _cases.sh, _patient_timeouts.py
+        # and _rmtree_readonly.py are
         # test-support infrastructure, not tests, so they are indexed in the SECOND column (with
         # a "--" first cell) rather than as test files. Check 3 still requires each to appear
         # somewhere in the README.
         exemptions={"_hook_wiring.py", "_heartbeat_isolation.py", "_throwaway_repo.py", "_cases.sh",
-                    "_patient_timeouts.py"},
+                    "_patient_timeouts.py", "_rmtree_readonly.py"},
         frozen_rows=FROZEN_TEST_ROWS,
         own_entry=has_own_entry,
         entry_hint=(

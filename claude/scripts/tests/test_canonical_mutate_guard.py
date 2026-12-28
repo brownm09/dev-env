@@ -95,7 +95,6 @@ import os
 import re
 import shlex
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -105,6 +104,7 @@ from pathlib import Path
 
 from _heartbeat_isolation import isolate_heartbeat
 from _patient_timeouts import patient_argv
+from _rmtree_readonly import rmtree_readonly
 
 isolate_heartbeat()  # keep this file's hook fires out of the real heartbeat ledger (dev-env#1163)
 
@@ -1367,14 +1367,6 @@ _TEMPLATES: "dict[str, Path]" = {}
 _TEMPLATES_LOCK = threading.Lock()
 
 
-def _rmtree(path: Path) -> None:
-    def clear_readonly(func, p, _exc):  # git writes its object files read-only
-        os.chmod(p, stat.S_IWRITE)
-        func(p)
-    hook = "onexc" if sys.version_info >= (3, 12) else "onerror"
-    shutil.rmtree(path, **{hook: clear_readonly})
-
-
 def _template(kind: str) -> Path:
     """One built fixture repo per kind per process, removed at exit (dev-env#1616).
 
@@ -1385,7 +1377,7 @@ def _template(kind: str) -> Path:
     with _TEMPLATES_LOCK:
         if kind not in _TEMPLATES:
             root = Path(tempfile.mkdtemp(prefix=f"cmg-template-{kind}-")).resolve()
-            atexit.register(_rmtree, root)
+            atexit.register(rmtree_readonly, root)
             _build_throwaway_repo(root)
             if kind == "committed":
                 subprocess.run(

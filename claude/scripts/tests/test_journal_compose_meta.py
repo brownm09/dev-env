@@ -73,6 +73,8 @@ mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mod)
 
 import _journal_schema  # noqa: E402
+# Best-effort here: a tree something still holds is left, and named on stderr (dev-env#1783).
+from _rmtree_readonly import rmtree_readonly  # noqa: E402
 
 # verify reads token-report.py's log; no test may depend on this machine's real one (dev-env#1574).
 os.environ[mod.TOKEN_LOG_ENV] = os.path.join(tempfile.gettempdir(), "journal-compose-meta-tests-no-token-log.jsonl")
@@ -132,21 +134,6 @@ CP_EVIDENCE = "`bash.exe` from WSL shadows Git Bash"
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
-
-def _force_rmtree(path):
-    """``rmtree`` that also removes git's read-only object files (``ignore_errors`` leaves them behind)."""
-    def make_writable_and_retry(func, target, _error):
-        try:
-            os.chmod(target, stat.S_IWRITE)
-            func(target)
-        except OSError:
-            pass
-
-    try:
-        shutil.rmtree(path, onexc=make_writable_and_retry)
-    except TypeError:  # Python < 3.12 has onerror, not onexc
-        shutil.rmtree(path, onerror=make_writable_and_retry)
-
 
 def _write(root, relpath, text):
     path = os.path.join(root, *relpath.split("/"))
@@ -230,7 +217,7 @@ _IDLE_TREES = []
 @atexit.register
 def _remove_idle_trees():
     while _IDLE_TREES:
-        _force_rmtree(_IDLE_TREES.pop())
+        rmtree_readonly(_IDLE_TREES.pop(), ignore_errors=True)
 
 
 @contextmanager
@@ -249,7 +236,7 @@ def worktree():
         try:
             _reset_tree(root)
         except OSError:  # something still holds a file: the next case builds a new tree
-            _force_rmtree(root)
+            rmtree_readonly(root, ignore_errors=True)
         else:
             _IDLE_TREES.append(root)
 
@@ -517,7 +504,7 @@ def git_worktree():
     loaded machine (dev-env#1681)."""
     if not _GIT_WORKTREE_TEMPLATE:
         template = os.path.realpath(tempfile.mkdtemp(prefix="jcm-git-template-"))
-        atexit.register(_force_rmtree, template)
+        atexit.register(rmtree_readonly, template, ignore_errors=True)
         _build_git_worktree(template)
         _GIT_WORKTREE_TEMPLATE.extend((template, _files_naming(template)))
     base = os.path.realpath(tempfile.mkdtemp(prefix="jcm-git-"))
@@ -525,7 +512,7 @@ def git_worktree():
         _copy_repo_tree(*_GIT_WORKTREE_TEMPLATE, base)
         yield os.path.join(base, f"compose-{DATE}")
     finally:
-        _force_rmtree(base)
+        rmtree_readonly(base, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -591,7 +578,7 @@ def test_nested_fixtures_get_separate_trees_and_one_that_cannot_be_reset_is_neve
             os.remove = locked
     finally:
         os.remove = real_remove
-        _force_rmtree(stuck)
+        rmtree_readonly(stuck, ignore_errors=True)
     assert stuck not in _IDLE_TREES
     with worktree() as root:
         assert root != stuck
@@ -1494,7 +1481,7 @@ def test_check_clean_on_a_tree_without_sessions_is_a_precondition_error_not_a_pa
         rc, _out, err = run("check-clean", root, DATE)
         assert rc == 1 and "no sessions/ directory" in err
     finally:
-        _force_rmtree(root)
+        rmtree_readonly(root, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1629,7 +1616,7 @@ def test_a_primary_checkout_is_refused_but_a_linked_worktree_is_not():
         rc, _out, err = run("check-clean", base, DATE)
         assert rc == 1 and "primary checkout" in err
     finally:
-        _force_rmtree(base)
+        rmtree_readonly(base, ignore_errors=True)
     with git_worktree() as wt:
         assert run("check-clean", wt, DATE)[0] == 2, "reaches the check (and finds the day's stubs)"
 
@@ -1914,7 +1901,7 @@ def compose_day(projects):
             os.remove(os.path.join(wt, "sessions", project, f"{DATE}_090000.stub.md"))
         yield {"base": base, "origin": origin, "wt": wt, "branch": branch, "tip": tip}
     finally:
-        _force_rmtree(base)
+        rmtree_readonly(base, ignore_errors=True)
 
 
 def _fill(block, day, projects):
