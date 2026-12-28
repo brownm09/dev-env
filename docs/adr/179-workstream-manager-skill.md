@@ -573,3 +573,31 @@ assets. The nightly `workstreams-archive-sweep` routine stays as the backstop. A
 **Consequences.** A busy manager pays the check's cost (`housekeeping.py` fetches every clone, up to
 five minutes) about once per five merges, and the owner gets one archive question at that cadence
 instead of none until they ask.
+
+## Amendment 13 (2026-12-27): priority never overrides a resource limit
+
+[dev-env#1823](https://github.com/brownm09/dev-env/issues/1823). Amendment 10 (dev-env#1811) let
+priority 0 start above the memory hold line, and Amendment 11 carried that to mobile work. On
+2026-12-27 the owner reversed it, first through the two-emulator memory rules relayed by the
+lifting-logbook-lg manager (rule 3: "Priority 0 no longer passes this hold"), then directly to the
+dev-env-high manager: "Priority queue adjustment: as a rule, P0 should not exceed memory or other
+computing resource constraints."
+
+**Decision.** This supersedes the hold half of Amendment 10's decision 3 ("Above the hold line only
+priority 0 starts") and Amendment 11's "like every 0 item it starts even above the memory hold
+line". Priority only orders starts. No item, priority 0 included, starts past a resource limit:
+memory above the hold line, low disk, the machine-wide test slot, or the app's working-session
+limit. Above the hold line every ready item is queued with `memory hold`, and Step 4's Host line
+ends `· starts held` with no exception. Ordering, the cross-manager yield and 0's first-in,
+first-out rule are unchanged.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep the exception for changes to workstream managers only | The owner's rule is "as a rule", with no carve-out |
+| 2 | A second, higher hold line for priority 0 | Nobody asked for it, and dev-env#1794 is still settling the one line |
+
+**Consequences.** Work the owner wants at once waits while memory is high, as every other item
+does, and starts first once the Host line drops under the hold line. Two emulators plus several
+sessions can no longer push the host past the line through priority 0 starts.

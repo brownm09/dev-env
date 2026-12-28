@@ -228,7 +228,7 @@ Three more lines go above the table, after any of those, on every report
   `Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim,
   dev-env#1794) · starts not held`. The hold line is the threshold
   [dev-env#1794](https://github.com/brownm09/dev-env/issues/1794) settles, once it has; until then
-  the interim 90% memory. Above it, the line ends `· starts held except priority 0` (Step 6,
+  the interim 90% memory. Above it, the line ends `· starts held` (Step 6,
   *Priority when resources are short*). Read
   each figure with one command. On Windows, memory:
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
@@ -503,10 +503,13 @@ or when more items are ready than the app will take. Then:
   Queue rows of that priority.
   `order` prints a `warning:` line for a priority it can't read, which ranks that row last: fix
   the cell in this write.
-- **The memory hold applies only to priority 1 or more (every non-zero priority).** Above the hold
-  line, priority 0 items start anyway (the owner's decision); every other ready item goes to, or
-  stays in, the Queue with `memory hold` in its Queued cell, and no card, since a click would start
-  it past the hold. They start at the first allowed turn whose Host line is back under the line.
+- **Priority orders starts; it never overrides a resource limit** (the owner, 2026-12-27,
+  [dev-env#1823](https://github.com/brownm09/dev-env/issues/1823): "Priority queue adjustment: as a
+  rule, P0 should not exceed memory or other computing resource constraints."). Memory, disk, the
+  test slot and the app's working-session limit hold every item alike, priority 0 included. Above
+  the hold line every ready item goes to, or stays in, the Queue with `memory hold` in its Queued
+  cell, and no card, since a click would start it past the hold. They start, in the order above,
+  at the first allowed turn whose Host line is back under the line.
 - **Yield across managers.** Before starting an item of priority 1 or more while resources are
   short, save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
   --all --list-file <it>`, which merges the Queues of every registered manager that is open, by 0
