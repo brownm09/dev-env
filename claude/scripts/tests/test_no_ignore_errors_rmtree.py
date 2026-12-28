@@ -6,18 +6,18 @@ Run: py -3 claude/scripts/tests/test_no_ignore_errors_rmtree.py
 
 Git writes its object files read-only. On Windows shutil.rmtree can't unlink them, and
 ignore_errors=True hides that, so every throwaway repo a test made stayed in %TEMP%: about 950
-folders from one test file on one machine (dev-env#1716). Use _throwaway_repo._rmtree(path,
-ignore_errors=True) instead, which clears the read-only bit first.
+folders from one test file on one machine (dev-env#1716). Use _rmtree_readonly.rmtree_readonly(path,
+ignore_errors=True) instead, which clears the read-only bit first (dev-env#1783).
 
 The check parses each file and flags a call to a function named exactly ``rmtree`` (shutil.rmtree,
 or rmtree imported from shutil) whose ignore_errors is True, by keyword or as the second positional
 argument. It also flags a call that is handed ``rmtree`` itself with ``ignore_errors=True``, as in
 ``addCleanup(shutil.rmtree, d, ignore_errors=True)`` or ``atexit.register(...)``. Calls to a
-helper with another name, such as _rmtree, pass. On origin/main before this check: 45 direct calls
+helper with another name, such as rmtree_readonly, pass. On origin/main before this check: 45 direct calls
 in 14 test files, plus 4 handed-over ones.
 
 Not covered: ``ignore_errors`` passed as a variable or through ``**kwargs``, and an ``onerror=`` or
-``onexc=`` handler that swallows everything (``_rmtree`` itself uses ``onexc``, so a handler can't
+``onexc=`` handler that swallows everything (``rmtree_readonly`` itself uses ``onexc``, so a handler can't
 be judged from the call). claude/hooks/tests holds no Python file today; it is scanned so one
 added there is covered.
 """
@@ -62,6 +62,8 @@ KNOWN_BAD = [
     "import shutil\natexit.register(shutil.rmtree, p, ignore_errors=True)\n",
 ]
 KNOWN_GOOD = [
+    "from _rmtree_readonly import rmtree_readonly\nrmtree_readonly(p, ignore_errors=True)\n",
+    "from _rmtree_readonly import rmtree_readonly\natexit.register(rmtree_readonly, p, ignore_errors=True)\n",
     "from _throwaway_repo import _rmtree\n_rmtree(p, ignore_errors=True)\n",
     "import shutil\nshutil.rmtree(p)\n",
     "import shutil\nshutil.rmtree(p, ignore_errors=False)\n",
@@ -99,7 +101,7 @@ def test_no_test_file_ignores_rmtree_errors():
             found.extend(f"{rel}:{line}" for line in lines)
     assert not found, (
         "rmtree(..., ignore_errors=True) leaves git's read-only files in %TEMP% on Windows; "
-        "use _throwaway_repo._rmtree(path, ignore_errors=True):\n  " + "\n  ".join(found)
+        "use _rmtree_readonly.rmtree_readonly(path, ignore_errors=True):\n  " + "\n  ".join(found)
     )
 
 

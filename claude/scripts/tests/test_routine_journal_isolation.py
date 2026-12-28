@@ -21,12 +21,13 @@ import os
 import re
 import shlex
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+
+from _rmtree_readonly import rmtree_readonly
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROUTINES = os.path.normpath(os.path.join(HERE, "..", "..", "routines"))
@@ -312,17 +313,6 @@ def _write(root, relative, content):
         fh.write(content)
 
 
-def _force_rmtree(path):
-    def retry(func, target, _exc):
-        os.chmod(target, stat.S_IWRITE)
-        func(target)
-
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=retry)
-    else:
-        shutil.rmtree(path, onerror=retry)
-
-
 def _posix(path):
     return path.replace("\\", "/")
 
@@ -450,12 +440,12 @@ class EndToEnd(unittest.TestCase):
         # Built once and copied per test: each git launch can fail outright on a machine near its
         # memory commit limit (dev-env#1384), and this fixture alone is about 23 of them.
         cls.template = os.path.realpath(tempfile.mkdtemp(prefix="routine-iso-template-"))
-        cls.addClassCleanup(_force_rmtree, cls.template)
+        cls.addClassCleanup(rmtree_readonly, cls.template)
         cls.main_tip = _build_fixture(cls.template)
 
     def setUp(self):
         self.base = os.path.realpath(tempfile.mkdtemp(prefix="routine-iso-"))
-        self.addCleanup(_force_rmtree, self.base)
+        self.addCleanup(rmtree_readonly, self.base)
         for name, path in _fixture_paths(self.base).items():
             setattr(self, name, path)
         shutil.copytree(self.template, self.base, dirs_exist_ok=True)

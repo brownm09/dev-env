@@ -21,13 +21,15 @@ import contextlib
 import io
 import os
 import shutil
-import stat
 import subprocess
 import tempfile
 import unittest.mock
 import sys
 import time
 from pathlib import Path
+
+# The old private name, kept so this module's importers need no change (dev-env#1783).
+from _rmtree_readonly import rmtree_readonly as _rmtree
 
 
 def _env() -> dict:
@@ -47,27 +49,6 @@ def _env() -> dict:
 
 
 _TEMPLATES: "dict[str, Path]" = {}
-
-
-def _rmtree(path, ignore_errors: bool = False) -> None:
-    """rmtree that also removes git's read-only object files.
-
-    Use it instead of ``shutil.rmtree(path, ignore_errors=True)``, which skips those files
-    silently and leaves the repo in %TEMP% on Windows (dev-env#1749). ``ignore_errors``
-    keeps that call's best-effort behaviour for anything still undeletable, such as a
-    file another process holds open, but names what it left on stderr so a leak shows.
-    """
-    def clear_readonly(func, p, _exc):  # git writes its object files read-only
-        try:
-            os.chmod(p, os.stat(p).st_mode | stat.S_IWRITE)
-            func(p)
-        except Exception as exc:  # a retried os.open (POSIX fd path) raises TypeError
-            if not ignore_errors:
-                raise
-            if not isinstance(exc, FileNotFoundError):
-                print(f"_rmtree: left {p}: {exc}", file=sys.stderr)
-    hook = "onexc" if sys.version_info >= (3, 12) else "onerror"
-    shutil.rmtree(path, **{hook: clear_readonly})
 
 
 def _template(default_branch: str) -> Path:

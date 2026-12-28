@@ -17,13 +17,14 @@ import io
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
 from unittest import mock
+
+from _rmtree_readonly import rmtree_readonly
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -421,11 +422,6 @@ def test_github_class_against_canned_gh_output():
     return "filters, ancestry statuses, job-only results, read retries and write no-retry"
 
 
-def _rm_readonly(func, path, _):
-    os.chmod(path, stat.S_IWRITE)
-    func(path)
-
-
 def _run_case(t):
     """Run one test and return (passed, its report line) instead of printing it."""
     try:
@@ -458,7 +454,7 @@ def main():
             print(line)
     finally:
         for d in _TEMP_DIRS:
-            shutil.rmtree(d, onerror=_rm_readonly)
+            rmtree_readonly(d)
     print(f"{len(tests) - failed} passed, {failed} failed")
     return 1 if failed else 0
 
