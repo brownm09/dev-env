@@ -517,3 +517,29 @@ and below. Asked how mobile work is identified, they chose a stream label.
 write after this lands. A reload adds the new skill text to a manager's context rather than
 starting it fresh, so a manager long past several reloads may still prefer a hand-over, which the
 owner can ask for.
+
+## Amendment 11 (2026-12-27): mobile work is priority 0
+
+[dev-env#1818](https://github.com/brownm09/dev-env/issues/1818). Hours after Amendment 10, the owner
+told the lifting-logbook-lg manager "Mobile work is P0", and that manager began labelling its mobile
+streams `0 mobile`. Asked by the dev-env-high manager whether this holds for every manager, the
+owner answered on 2026-12-27: "Yes, mobile is 0".
+
+**Decision.** This replaces the mobile half of Amendment 10's decision 1. Mobile work, a stream
+labelled `mobile`, is priority 0 (`0 mobile`) for every manager: it shares 0 with changes to
+workstream managers, first in, first out by Queued time, and like every 0 item it starts even above
+the memory hold line. `workstream-priority.py check` no longer ranks mobile streams against the
+rest; it refuses a `mobile` label on any priority other than 0, so a file still holding `1 mobile`
+is fixed at its next write. A manager's registry priority no longer favours mostly-mobile managers:
+their mobile items are 0 already.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep mobile at the lowest numbers after 0 | The owner's rule is mobile at 0, and lifting-logbook-lg already runs that way |
+| 2 | Accept a non-zero `mobile` label silently | A file still at `1 mobile` would start its mobile work behind every 0 item, against the owner's rule, with nothing to say so |
+
+**Consequences.** Mobile work now competes with manager changes for first place in arrival order,
+and starts while memory is above the hold line, so a manager with many mobile streams can start
+more sessions under memory pressure than before.
