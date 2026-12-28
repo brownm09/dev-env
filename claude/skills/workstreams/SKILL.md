@@ -505,11 +505,13 @@ or when more items are ready than the app will take. Then:
   the cell in this write.
 - **Priority orders starts; it never overrides a resource limit** (the owner, 2026-12-27,
   [dev-env#1823](https://github.com/brownm09/dev-env/issues/1823): "Priority queue adjustment: as a
-  rule, P0 should not exceed memory or other computing resource constraints."). Memory, disk, the
-  test slot and the app's working-session limit hold every item alike, priority 0 included. Above
-  the hold line every ready item goes to, or stays in, the Queue with `memory hold` in its Queued
-  cell, and no card, since a click would start it past the hold. They start, in the order above,
-  at the first allowed turn whose Host line is back under the line.
+  rule, P0 should not exceed memory or other computing resource constraints."). The memory hold
+  line, the machine-wide test slot (a child's test runs wait for it) and the app's working-session
+  limit hold every item alike, priority 0 included, as would any other limit the owner sets (disk
+  has none yet). Above the hold line every ready item goes to, or stays in, the Queue with
+  `memory hold` added after the time in its Queued cell, and no card, since a click would start it
+  past the hold. They start, in the order above, at the first allowed turn whose Host line is back
+  at or under the line, reading memory again before each start and stopping once it is above.
 - **Yield across managers.** Before starting an item of priority 1 or more while resources are
   short, save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
   --all --list-file <it>`, which merges the Queues of every registered manager that is open, by 0
@@ -519,8 +521,8 @@ or when more items are ready than the app will take. Then:
   manager one `SendMessage`, once per row: "Resources are short and your queue row <n> ranks ahead
   of mine (`workstream-priority.py order --all`): start it at your next allowed turn." **An item
   yields for one of this manager's allowed turns at most:** at the next one it starts whatever the
-  other row's state, since that row may wait on an owner message to its own manager. Priority 0
-  never yields, except to an earlier 0 waiting for the same slot.
+  other row's state, unless a resource limit holds it, since that row may wait on an owner message
+  to its own manager. Priority 0 never yields, except to an earlier 0 waiting for the same slot.
 
 **Pause and resume** (`/workstreams pause …` and `resume …`, or the owner's own words: "pause the
 grouping work", "hold everything", "carry on"). **Only `resume`, or the owner's own words,

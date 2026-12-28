@@ -586,10 +586,11 @@ computing resource constraints."
 **Decision.** This supersedes the hold half of Amendment 10's decision 3 ("Above the hold line only
 priority 0 starts") and Amendment 11's "like every 0 item it starts even above the memory hold
 line". Priority only orders starts. No item, priority 0 included, starts past a resource limit:
-memory above the hold line, low disk, the machine-wide test slot, or the app's working-session
-limit. Above the hold line every ready item is queued with `memory hold`, and Step 4's Host line
-ends `· starts held` with no exception. Ordering, the cross-manager yield and 0's first-in,
-first-out rule are unchanged.
+memory above the hold line, the machine-wide test slot, the app's working-session limit, or any
+other limit the owner sets (disk has no threshold yet). Above the hold line every ready item is
+queued with `memory hold`, a run of starts re-reads memory before each one, and Step 4's Host line
+ends `· starts held` with no exception. An item that has yielded once still waits on a resource
+limit. Ordering, the cross-manager yield and 0's first-in, first-out rule are unchanged.
 
 **Alternatives rejected.**
 
