@@ -523,12 +523,12 @@ app will take. Then:
   line, the machine-wide test slot (a child's test runs wait for it) and the app's working-session
   limit hold every item alike, priority 0 included, as would any other limit the owner sets (disk
   has none yet). Above the hold line, or while memory is unread, every ready item goes to, or
-  stays in, the Queue with `memory hold` after the time in its Queued cell, replacing any earlier reason and keeping the
-  first Queued time (`2026-12-28 09:00, memory hold`), and no card, since a click would start it
-  past the hold: a row that already has one gets `dismiss_task` on it first (sub-step 4's rule for
-  a card already started applies). They start, in the order above, at the first allowed turn
-  whose Host line reads memory at or under the line, reading memory again before each start and
-  stopping once it is above or unread.
+  stays in, the Queue with `memory hold` after the time in its Queued cell, replacing any
+  earlier reason and keeping the first Queued time (`2026-12-28 09:00, memory hold`), and no
+  card, since a click would start it past the hold: a row that already has one gets
+  `dismiss_task` on it first (sub-step 4's rule for a card already started applies). They
+  start, in the order above, at the first allowed turn whose Host line reads memory at or under
+  the line, reading memory again before each start and stopping once it is above or unread.
 - **Yield across managers.** Before starting any item while resources are short, priority 0
   included, and memory is at or under the hold line (above it nothing starts, so there is nothing
   to yield), save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
