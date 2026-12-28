@@ -226,10 +226,15 @@ Three more lines go above the table, after any of those, on every report
 - **Host:** memory in use (percent, and GB free of the total), free disk on the drive holding
   `~` (where `~/.claude` and the repos live), the hold line in force, and whether starts are held:
   `Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim,
-  dev-env#1794) · starts not held`. The hold line is the threshold
-  [dev-env#1794](https://github.com/brownm09/dev-env/issues/1794) settles, once it has; until then
-  the interim 90% memory. Above it, the line ends `· starts held` (Step 6,
-  *Priority when resources are short*). Read
+  dev-env#1794) · starts not held`. **The hold line in force is 90% memory**, an interim figure
+  until [dev-env#1794](https://github.com/brownm09/dev-env/issues/1794) settles the threshold; the
+  change that settles it replaces this number and the examples here, so use the number written
+  here and never look the issue up. The line ends one of three ways, and only the memory reading
+  decides which: `· starts held` when memory is above the hold line (Step 6, *Priority when
+  resources are short*), `· starts not held` when it is at or under it, and `· starts unknown`
+  when memory is unread (below). An app refusal (`5 working`, `10 per message`) or a wait for the
+  test slot never changes the ending: those are not host readings, and they show in the Queue's
+  Queued cells instead. Read
   each figure with one command. On Windows, memory:
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
@@ -445,17 +450,22 @@ always try the call; the refusal is the signal. The app refuses in these cases:
 When it refuses:
 
 1. Put the item in the Queue with its full brief, or update its row if it is already there, with
-   the reason in the Queued cell (`2026-12-23 15:31, Remote Control, session-started manager`),
-   and write the file. Don't retry a refused item in the same turn, since the app refuses it the
-   same way; still try each other ready item.
+   the reason in the Queued cell after the time, spelled exactly as the table's "Refusal reason to
+   record" column gives it (`2026-12-23 15:31, Remote Control, session-started manager`;
+   `2026-12-23 15:31, 5 working`; `2026-12-23 15:31, 10 per message`), and write the file.
+   `workstream-priority.py` reads `5 working` (and `memory hold`) in that cell as a wait for a
+   resource, so don't reword it. Don't retry a refused item in the same turn, since the app
+   refuses it the same way; still try each other ready item.
 2. **Propose a card for each refused item** (`start_session`, `initiation: "own_initiative"`, the
    item's full brief), so the owner can release it with one click (dev-env#1757). **Cases 1 to
    3:** the item stays queued; append `card <task_id>` to its Queued cell and write the file. An
    item whose cell already names a card gets no second one. Only the session that proposed a card
    can dismiss it, so before a hand-over (Step 7, step 1) the manager dismisses every Queue card
    and drops its note, and a successor finds none to dismiss. **Case 4:** remove its Queue row
-   instead, logging the card's `task_id`. Either way, a card the app refuses leaves the item
-   queued with that reason, for the next message. A card can't carry a folder: it opens in this
+   instead, logging the card's `task_id`, so a `10 per message` mark stays in a Queued cell only
+   when that card was refused too. Either way, a card the app refuses leaves the item
+   queued with that reason, for the next message. A `memory hold` row is not an app refusal and
+   gets no card (*Priority when resources are short* below). A card can't carry a folder: it opens in this
    manager's project, so a card for work in another repo has a brief that first runs
    `git worktree add <path> -b <branch> origin/<default branch>` against that repo's clone (named
    by its path) and works only there.
@@ -512,8 +522,8 @@ or when more items are ready than the app will take. Then:
   `memory hold` added after the time in its Queued cell, and no card, since a click would start it
   past the hold. They start, in the order above, at the first allowed turn whose Host line is back
   at or under the line, reading memory again before each start and stopping once it is above.
-- **Yield across managers.** Before starting an item of priority 1 or more while resources are
-  short, save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
+- **Yield across managers.** Before starting any item while resources are short, priority 0
+  included, save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
   --all --list-file <it>`, which merges the Queues of every registered manager that is open, by 0
   first, then manager priority (an unregistered manager last), then the item's. If a row of another
   manager that waits for a resource (its Queued cell holds `memory hold` or `5 working`) comes
@@ -522,7 +532,10 @@ or when more items are ready than the app will take. Then:
   of mine (`workstream-priority.py order --all`): start it at your next allowed turn." **An item
   yields for one of this manager's allowed turns at most:** at the next one it starts whatever the
   other row's state, unless a resource limit holds it, since that row may wait on an owner message
-  to its own manager. Priority 0 never yields, except to an earlier 0 waiting for the same slot.
+  to its own manager. `order` ranks every priority 0 row first, oldest Queued time first, across
+  all managers, so a priority 0 item can only find an earlier 0 ahead of it, and yields only to
+  that: an earlier 0 of another manager whose Queued cell holds `memory hold` or `5 working`. A
+  priority 0 item never yields to a row of priority 1 or more.
 
 **Pause and resume** (`/workstreams pause …` and `resume …`, or the owner's own words: "pause the
 grouping work", "hold everything", "carry on"). **Only `resume`, or the owner's own words,
