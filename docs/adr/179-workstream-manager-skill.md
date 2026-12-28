@@ -543,3 +543,33 @@ their mobile items are 0 already.
 **Consequences.** Mobile work now competes with manager changes for first place in arrival order,
 and starts while memory is above the hold line, so a manager with many mobile streams can start
 more sessions under memory pressure than before.
+
+## Amendment 12 (2026-12-27): the archive check runs itself after every slot-count of merges
+
+[dev-env#1775](https://github.com/brownm09/dev-env/issues/1775). On 2026-12-23 the owner, finding
+more than 20 finished children in one manager's family, asked for housekeeping "every five sessions
+that complete instead of waiting for the overnight job"; dev-env#1802 then added the
+`Archive check:` header line, counting finished children, and offered the check once five had
+finished. On 2026-12-26 the owner changed the trigger, in the lifting-logbook-lg manager: cleanup
+"after every N merges from this manager, where N is the number of slots (parallel work that can be
+completed at a time)".
+
+**Decision.** The header line counts PRs the manager's family has merged since the last check
+(`· merged since: <N>`), each counted once, in the write of the Log line that records the merge. The
+check is due once the count reaches the slot count, the app's limit of sessions working at once
+(5). When due, the manager runs the sweep's steps 4 and 5 itself in that turn, without being asked;
+step 5 still asks the owner before archiving anything, and clears each archived session's disk
+assets. The nightly `workstreams-archive-sweep` routine stays as the backstop. A file in the older
+`finished since` form is rewritten at its next write, counting the Log's merge lines since its check.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep counting finished children, five to a check | The owner replaced it with the merge count on 2026-12-26 |
+| 2 | Keep offering the check as a question when due | The owner asked for the check to run without waiting to be asked; only archiving needs their answer |
+| 3 | A per-manager slot setting in the workstream file | No manager runs below the app's limit, and nobody asked for the setting |
+
+**Consequences.** A busy manager pays the check's cost (`housekeeping.py` fetches every clone, up to
+five minutes) about once per five merges, and the owner gets one archive question at that cadence
+instead of none until they ask.
