@@ -507,8 +507,9 @@ it as above. Work nobody asked for is still a card (`own_initiative`), not a que
 
 **Priority when resources are short** (the owner, 2026-12-27,
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
-above the hold line (Step 4's Host line), when the app refuses for `5 working` or `10 per message`,
-or when more items are ready than the app will take. Then:
+above the hold line or unread (Step 4's Host line ends `· starts held` or `· starts unknown`),
+when the app refuses for `5 working` or `10 per message`, or when more items are ready than the
+app will take. Then:
 
 - **Start order.** Ready items start in the order `py -3 ~/.claude/scripts/workstream-priority.py
   order <file>` prints: priority 0 first, first in, first out by Queued time; then by priority,
@@ -521,13 +522,13 @@ or when more items are ready than the app will take. Then:
   rule, P0 should not exceed memory or other computing resource constraints."). The memory hold
   line, the machine-wide test slot (a child's test runs wait for it) and the app's working-session
   limit hold every item alike, priority 0 included, as would any other limit the owner sets (disk
-  has none yet). Above the hold line every ready item goes to, or stays in, the Queue with
-  `memory hold` after the time in its Queued cell, replacing any earlier reason and keeping the
+  has none yet). Above the hold line, or while memory is unread, every ready item goes to, or
+  stays in, the Queue with `memory hold` after the time in its Queued cell, replacing any earlier reason and keeping the
   first Queued time (`2026-12-28 09:00, memory hold`), and no card, since a click would start it
   past the hold: a row that already has one gets `dismiss_task` on it first (sub-step 4's rule for
   a card already started applies). They start, in the order above, at the first allowed turn
-  whose Host line is back at or under the line, reading memory again before each start and
-  stopping once it is above.
+  whose Host line reads memory at or under the line, reading memory again before each start and
+  stopping once it is above or unread.
 - **Yield across managers.** Before starting any item while resources are short, priority 0
   included, and memory is at or under the hold line (above it nothing starts, so there is nothing
   to yield), save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
