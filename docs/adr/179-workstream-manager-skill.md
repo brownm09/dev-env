@@ -617,7 +617,11 @@ only find an earlier 0 ahead of it, and it yields to one only when that row wait
 is dropped. The same change states three things the skill had left to examples: a refusal is
 recorded in the Queued cell exactly as the refusal table spells it, the hold line in force is
 written as a number (90% memory, interim, replaced by the change that settles dev-env#1794), and
-the Host line's three endings are set by the memory reading alone, never by an app refusal.
+the Host line's three endings are set by the memory reading alone, never by an app refusal. An
+unread memory figure (`· starts unknown`) holds starts as `· starts held` does, since a limit that
+can't be read can't be shown to be clear (fail-safe default). The yield check runs only while
+memory is at or under the line: above it nothing starts, so a yield message would ask the other
+manager to start past the hold.
 
 **Alternatives rejected.**
 

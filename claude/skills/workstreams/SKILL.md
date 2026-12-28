@@ -230,11 +230,13 @@ Three more lines go above the table, after any of those, on every report
   until [dev-env#1794](https://github.com/brownm09/dev-env/issues/1794) settles the threshold; the
   change that settles it replaces this number and the examples here, so use the number written
   here and never look the issue up. The line ends one of three ways, and only the memory reading
-  decides which: `· starts held` when memory is above the hold line (Step 6, *Priority when
-  resources are short*), `· starts not held` when it is at or under it, and `· starts unknown`
-  when memory is unread (below). An app refusal (`5 working`, `10 per message`) or a wait for the
-  test slot never changes the ending: those are not host readings, and they show in the Queue's
-  Queued cells instead. Read
+  decides which, judged on the one-decimal figure printed (90.0% is at the line, 90.1% above it):
+  `· starts held` when memory is above the hold line (Step 6, *Priority when resources are
+  short*), `· starts not held` when it is at or under it, and `· starts unknown` when memory is
+  unread (below), which holds starts as `· starts held` does until a later read succeeds. An app
+  refusal (`5 working`, `10 per message`) never changes the ending: it is not a host reading, and
+  it shows in the refused row's Queued cell instead. A child's wait for the test slot happens
+  inside that child and shows nowhere here. Read
   each figure with one command. On Windows, memory:
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
@@ -458,14 +460,15 @@ When it refuses:
    refuses it the same way; still try each other ready item.
 2. **Propose a card for each refused item** (`start_session`, `initiation: "own_initiative"`, the
    item's full brief), so the owner can release it with one click (dev-env#1757). **Cases 1 to
-   3:** the item stays queued; append `card <task_id>` to its Queued cell and write the file. An
+   3:** the item stays queued; append `card <task_id>` to its Queued cell
+   (`2026-12-28 10:05, 5 working, card task_ab12cd34`) and write the file. An
    item whose cell already names a card gets no second one. Only the session that proposed a card
    can dismiss it, so before a hand-over (Step 7, step 1) the manager dismisses every Queue card
    and drops its note, and a successor finds none to dismiss. **Case 4:** remove its Queue row
-   instead, logging the card's `task_id`, so a `10 per message` mark stays in a Queued cell only
-   when that card was refused too. Either way, a card the app refuses leaves the item
-   queued with that reason, for the next message. A `memory hold` row is not an app refusal and
-   gets no card (*Priority when resources are short* below). A card can't carry a folder: it opens in this
+   instead, with a Log line naming the card's `task_id`. If the app refuses the card itself (any
+   case), keep the row with its refusal reason and no `card` note
+   (`2026-12-28 10:05, 10 per message`), for the next message. A `memory hold` row is not an app
+   refusal and gets no card (*Priority when resources are short* below). A card can't carry a folder: it opens in this
    manager's project, so a card for work in another repo has a brief that first runs
    `git worktree add <path> -b <branch> origin/<default branch>` against that repo's clone (named
    by its path) and works only there.
@@ -519,17 +522,25 @@ or when more items are ready than the app will take. Then:
   line, the machine-wide test slot (a child's test runs wait for it) and the app's working-session
   limit hold every item alike, priority 0 included, as would any other limit the owner sets (disk
   has none yet). Above the hold line every ready item goes to, or stays in, the Queue with
-  `memory hold` added after the time in its Queued cell, and no card, since a click would start it
-  past the hold. They start, in the order above, at the first allowed turn whose Host line is back
-  at or under the line, reading memory again before each start and stopping once it is above.
+  `memory hold` after the time in its Queued cell, replacing any earlier reason and keeping the
+  first Queued time (`2026-12-28 09:00, memory hold`), and no card, since a click would start it
+  past the hold: a row that already has one gets `dismiss_task` on it first (sub-step 4's rule for
+  a card already started applies). They start, in the order above, at the first allowed turn
+  whose Host line is back at or under the line, reading memory again before each start and
+  stopping once it is above.
 - **Yield across managers.** Before starting any item while resources are short, priority 0
-  included, save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
+  included, and memory is at or under the hold line (above it nothing starts, so there is nothing
+  to yield), save `list_sessions` (`include_archived` true) to a scratch file and run `order <file>
   --all --list-file <it>`, which merges the Queues of every registered manager that is open, by 0
   first, then manager priority (an unregistered manager last), then the item's. If a row of another
   manager that waits for a resource (its Queued cell holds `memory hold` or `5 working`) comes
-  before this item, don't start it: queue it with `yields to <slug>, told <time>` and send that
-  manager one `SendMessage`, once per row: "Resources are short and your queue row <n> ranks ahead
-  of mine (`workstream-priority.py order --all`): start it at your next allowed turn." **An item
+  before this item, don't start it: queue it with `yields to <slug>, told <time>` in place of its
+  reason, keeping its Queued time (`2026-12-28 09:00, yields to dev-env-high, told 2026-12-28
+  10:05`; `<slug>` is that manager's workstream file name without `.md`, as `order --all` prints
+  it), and send that manager one `SendMessage` (its `Manager:` session id), once for that row and
+  never again on a later turn: "Resources are short and your queue row <n> ranks ahead of mine
+  (`workstream-priority.py order --all`): start it at your next allowed turn.", where `<n>` is
+  that row's `#` in its own Queue. The `yields to` note goes when the item starts. **An item
   yields for one of this manager's allowed turns at most:** at the next one it starts whatever the
   other row's state, unless a resource limit holds it, since that row may wait on an owner message
   to its own manager. `order` ranks every priority 0 row first, oldest Queued time first, across
