@@ -22,8 +22,10 @@ import _throwaway_repo  # noqa: E402
 from _rmtree_readonly import rmtree_readonly  # noqa: E402
 
 
-def _tree_with_readonly_file():
+def _tree_with_readonly_file(test):
+    """A tree like a git object store, removed best-effort after the test even if it fails."""
     root = tempfile.mkdtemp(prefix="rmtree-readonly-test-")
+    test.addCleanup(rmtree_readonly, root, ignore_errors=True)
     os.makedirs(os.path.join(root, "objects", "ab"))
     obj = os.path.join(root, "objects", "ab", "cdef")
     with open(obj, "w", encoding="utf-8") as fh:
@@ -48,29 +50,23 @@ def _held(name):
 
 class RmtreeReadonlyTests(unittest.TestCase):
     def test_removes_a_tree_holding_a_readonly_file(self):
-        root = _tree_with_readonly_file()
+        root = _tree_with_readonly_file(self)
         rmtree_readonly(root)
         self.assertFalse(os.path.exists(root))
 
     def test_an_undeletable_file_raises_by_default(self):
-        root = _tree_with_readonly_file()
-        try:
-            with _held("cdef"), self.assertRaises(PermissionError):
-                rmtree_readonly(root)
-        finally:
+        root = _tree_with_readonly_file(self)
+        with _held("cdef"), self.assertRaises(PermissionError):
             rmtree_readonly(root)
 
     def test_ignore_errors_leaves_an_undeletable_file_and_names_it(self):
-        root = _tree_with_readonly_file()
+        root = _tree_with_readonly_file(self)
         err = io.StringIO()
-        try:
-            with _held("cdef"), contextlib.redirect_stderr(err):
-                rmtree_readonly(root, ignore_errors=True)
-            self.assertTrue(os.path.exists(os.path.join(root, "objects", "ab", "cdef")))
-            self.assertIn("rmtree_readonly: left", err.getvalue())
-            self.assertIn("cdef", err.getvalue())
-        finally:
-            rmtree_readonly(root)
+        with _held("cdef"), contextlib.redirect_stderr(err):
+            rmtree_readonly(root, ignore_errors=True)
+        self.assertTrue(os.path.exists(os.path.join(root, "objects", "ab", "cdef")))
+        self.assertIn("rmtree_readonly: left", err.getvalue())
+        self.assertIn("cdef", err.getvalue())
 
     def test_throwaway_repo_rmtree_is_this_function(self):
         self.assertIs(_throwaway_repo._rmtree, rmtree_readonly)
