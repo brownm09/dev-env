@@ -692,12 +692,14 @@ def assess_session(s: dict, by_parent: dict[str, list[dict]], *, journal: str, p
                             else {"met": False, "why": "push or delete on purpose: " + "; ".join(lost)} if lost
                             else {"met": True, "why": "every commit is on a remote or in a merged PR"})
         if inherited and not isinstance(lost, str):
-            # An earlier user's commits: the folder's asset check keeps the worktree that holds them.
+            # An earlier user's commits: a branch outlives its worktree, and the asset check keeps a
+            # worktree whose commits are on no branch.
             if not lost:
                 crit["unpushed"]["why"] = "every commit this session made is on a remote or in a merged PR"
             crit["unpushed"]["why"] += (". Not blocking: an earlier session's commits in this reused worktree, "
-                                        "which archiving keeps on disk (the folder's asset check keeps the "
-                                        "worktree): " + "; ".join(inherited))
+                                        "which archiving keeps on disk (a branch outlives its worktree, and the "
+                                        "asset check keeps a worktree whose commits are on no branch): "
+                                        + "; ".join(inherited))
             crit["unpushed"]["inherited"] = inherited
 
     children = [c for c in by_parent.get(s["sessionId"], []) if c["sessionId"] not in seen]
