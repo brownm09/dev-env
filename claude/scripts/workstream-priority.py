@@ -45,6 +45,7 @@ REGISTRY = "managers.json"
 # Step 6, *Priority when resources are short*; a test checks the skill names each one).
 RESOURCE_WAITS = ("memory hold", "5 working")
 NEVER = "9999-99-99 99:99"
+MOBILE_NOT_ZERO = "labelled mobile at {p}: mobile work is 0, so write `0 mobile` (dev-env#1818)"
 UNREGISTERED = 10 ** 9  # ranks after every registered manager
 
 
@@ -86,7 +87,7 @@ def read_table(text: str, heading: str) -> list[dict]:
 
 
 def parse_priority(cell: str | None) -> tuple[int | None, bool]:
-    """(priority, mobile) from a Priority cell such as `0`, `3` or `1 mobile`; (None, False) if blank."""
+    """(priority, mobile) from a Priority cell such as `0`, `3` or `0 mobile`; (None, False) if blank."""
     words = (cell or "").split()
     if not words:
         return None, False
@@ -110,8 +111,7 @@ def check(text: str) -> list[str]:
     streams = read_table(text, "Streams")
     if streams and "Priority" not in streams[0]:
         return ["Streams has no Priority column: add one at the next write (Step 1)"]
-    problems, holders, ranked, done = [], {}, [], set()
-    stream_p, stream_mobile = {}, {}
+    problems, holders, done, stream_p = [], {}, set(), {}
     for s in streams:
         if s.get("State") == "done":
             done.add(s.get("#"))
@@ -124,30 +124,27 @@ def check(text: str) -> list[str]:
         if p is None:
             problems.append(f"stream row {s.get('#')}: no priority")
             continue
-        stream_p[s.get("#")], stream_mobile[s.get("#")] = p, mobile
+        stream_p[s.get("#")] = p
         holders.setdefault(p, []).append(f"stream row {s.get('#')}")
-        ranked.append((p, mobile, f"stream row {s.get('#')}"))
+        if p and mobile:
+            problems.append(f"stream row {s.get('#')}: {MOBILE_NOT_ZERO.format(p=p)}")
     for q in read_table(text, "Queue"):
         name, row = f"queue row {q.get('#')}", q.get("Stream row")
         try:
-            p, _ = parse_priority(q.get("Priority"))
+            p, mobile = parse_priority(q.get("Priority"))
         except ValueError as e:
             problems.append(f"{name}: {e}")
             continue
+        if p and mobile:
+            problems.append(f"{name}: {MOBILE_NOT_ZERO.format(p=p)}")
         if p is None or p == stream_p.get(row):  # blank, or its stream's value written out: inherited
             if p is None and row in done:
                 problems.append(f"{name}: its stream row {row} is done, so it has no priority: give it its own")
             continue
         holders.setdefault(p, []).append(name)
-        ranked.append((p, stream_mobile.get(row, False), name))
     for p, who in sorted(holders.items()):
         if p and len(who) > 1:
             problems.append(f"priority {p} is held by {', '.join(who)}: only 0 can be shared")
-    mobile = [(p, n) for p, m, n in ranked if p and m]
-    other = [(p, n) for p, m, n in ranked if p and not m]
-    if mobile and other and min(other)[0] < max(mobile)[0]:
-        problems.append(f"{min(other)[1]} at {min(other)[0]} is ahead of mobile {max(mobile)[1]} at "
-                        f"{max(mobile)[0]}: mobile work comes first after 0")
     return problems
 
 

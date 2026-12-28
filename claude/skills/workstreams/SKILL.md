@@ -65,7 +65,7 @@ Standing requests (the user's words, dated):
 |---|---|---|---|---|---|---|---|---|
 | 1 | 3 | Dark mode, web | done | dark-mode-web (local_00000000-0000-0000-0000-000000000002) | none | nothing | none | lifting-logbook#1801 lifting-logbook#1803 |
 | 2 | 2 | Grouping | waiting on you | grouping (local_00000000-0000-0000-0000-000000000003) | lifting-logbook#1847 | your sign-off: https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 | lifting-logbook#1745 | lifting-logbook#1744 lifting-logbook#1745 lifting-logbook#1746 lifting-logbook#1736 lifting-logbook#1847 |
-| 3 | 1 mobile | Body measurements | running | body-meas (local_00000000-0000-0000-0000-000000000004) | none | nothing | lifting-logbook#1866 | lifting-logbook#1853 lifting-logbook#1864 lifting-logbook#1865 lifting-logbook#1866 lifting-logbook#1867 |
+| 3 | 0 mobile | Body measurements | running | body-meas (local_00000000-0000-0000-0000-000000000004) | none | nothing | lifting-logbook#1866 | lifting-logbook#1853 lifting-logbook#1864 lifting-logbook#1865 lifting-logbook#1866 lifting-logbook#1867 |
 
 ## Queue
 
@@ -108,22 +108,23 @@ for `gh` calls. **Priority** (the owner, 2026-12-27,
 resources are short (Step 6, *Priority when resources are short*). Lower starts first. **0 is
 reserved** for what the owner wants done at once: it is the only value that can be shared, and
 items at 0 start first in, first out, by the time in their Queued cell. **Every other value is
-unique** among the streams that are not `done` (a done stream frees its number). Two rules set it:
-a stream or item that changes workstream managers (this skill, its scripts, ADR-179, or the rules
-on coordinating sessions) is **0**; **mobile work** comes next, so a stream whose work is the
-Android or iOS app is labelled `mobile` in its Priority cell (`1 mobile`, `2 mobile`) and takes the
-lowest numbers after 0, ahead of every other stream. The manager sets the rest from the owner's
+unique** among the streams that are not `done` (a done stream frees its number). Two rules set
+0, and both share it first in, first out: a stream or item that changes workstream managers (this
+skill, its scripts, ADR-179, or the rules on coordinating sessions), and **mobile work**, a stream
+whose work is the Android or iOS app, labelled `0 mobile` in its Priority cell (the owner,
+2026-12-27, [dev-env#1818](https://github.com/brownm09/dev-env/issues/1818)). The manager sets the rest from the owner's
 order, else the file's row order, and asks only when the owner names a priority that is taken (a
 listable choice: which stream moves). A Queue row's Priority is blank, meaning its stream's, or
 its own value, unique like a stream's. Run `py -3 ~/.claude/scripts/workstream-priority.py check
-<file>` after changing any priority; it names every duplicate and a mobile stream ranked behind
-another, and a file it refuses is fixed before the next start. **The manager's own priority**,
+<file>` after changing any priority; it names every duplicate and a `mobile` label on a priority
+other than 0, and a file it refuses is fixed before the next start. **The manager's own priority**,
 across managers, is in the machine-wide registry `~/.claude/workstreams/managers.json`, with the
 same rule (only 0 shared). A manager registers at `init`, and an older one at its next write:
 `py -3 ~/.claude/scripts/workstream-priority.py register <slug> <priority>`, which refuses a
 non-zero value another manager holds (an entry whose file is gone holds nothing). The owner's order
-sets it; without one, the manager takes the lowest free number above the registry's highest, and a
-manager whose streams are mostly mobile work takes 1 if it is free. A hand-over keeps the slug, so
+sets it; without one, the manager takes the lowest free number above the registry's highest. A
+manager whose streams are mostly mobile work needs no lower number for them: its mobile items are
+already 0, which starts ahead of every manager's priority. A hand-over keeps the slug, so
 the successor keeps the entry; a manager whose role ends with no successor runs `unregister <slug>`
 before it is archived. **Config** is the short sha of the dev-env commit this manager loaded its skill
 and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
@@ -357,7 +358,7 @@ Priority: this manager 1 (none ahead)
 | # | Priority | Stream | State | Open PR | Waiting on | Next |
 |---|---|---|---|---|---|---|
 | 2 | 2 | [Grouping](#local_00000000-0000-0000-0000-000000000003) | waiting on you | https://github.com/merickvaughn/lifting-logbook/pull/1847 | your sign-off | lifting-logbook#1745 |
-| 3 | 1 mobile | [Body measurements](#local_00000000-0000-0000-0000-000000000004) | running | none | nothing | lifting-logbook#1866 |
+| 3 | 0 mobile | [Body measurements](#local_00000000-0000-0000-0000-000000000004) | running | none | nothing | lifting-logbook#1866 |
 
 **Waiting on you**
 1. [Grouping](#local_00000000-0000-0000-0000-000000000003): sign off lifting-logbook#1847, readout https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 (asked below).

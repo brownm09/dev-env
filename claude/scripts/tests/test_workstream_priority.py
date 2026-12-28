@@ -5,7 +5,8 @@ Required when changing claude/scripts/workstream-priority.py or the Priority for
 Run: py -3 claude/scripts/tests/test_workstream_priority.py
 
 Builds workstream files and a registry in a temp folder. Pins: only 0 can be shared (a duplicate
-non-zero stream, Queue or manager priority is refused); mobile work comes first after 0; the start
+non-zero stream, Queue or manager priority is refused); mobile work is 0 (`0 mobile` shares 0,
+a mobile label on any other value is refused, dev-env#1818); the start
 order is 0 first in first out across managers, then manager, priority and arrival (the 0, 0, 1, 3
 case), with an unregistered manager last; a stale, corrupt or concurrently written registry; and
 the managers a skill change is sent to are the registered ones not archived.
@@ -47,7 +48,7 @@ def items(text: str, slug: str = "x", mp: int = 1) -> list[dict]:
 
 class Check(unittest.TestCase):
     def test_sound_file(self):
-        text = wfile("local_a", [(1, "0", "running"), (2, "0", "running"), (3, "1 mobile", "running"), (4, "2", "queued")])
+        text = wfile("local_a", [(1, "0", "running"), (2, "0", "running"), (3, "0 mobile", "running"), (4, "2", "queued")])
         self.assertEqual(wp.check(text), [])
 
     def test_duplicate_non_zero_stream_refused(self):
@@ -69,17 +70,18 @@ class Check(unittest.TestCase):
         text = wfile("local_a", [(1, "2", "done"), (2, "2", "running")], [(1, 1, "t", "2026-12-27", "")])
         self.assertIn("queue row 1: its stream row 1 is done", wp.check(text)[0])
 
-    def test_mobile_must_come_first_after_zero(self):
-        text = wfile("local_a", [(1, "1", "running"), (2, "2 mobile", "running")])
-        self.assertEqual(len(wp.check(text)), 1)
-        self.assertIn("mobile", wp.check(text)[0])
-
-    def test_queue_row_ahead_of_mobile_refused(self):
-        text = wfile("local_a", [(1, "1 mobile", "running"), (2, "3 mobile", "running"), (3, "4", "running")],
-                     [(1, 3, "t", "2026-12-27", "2")])
-        self.assertIn("queue row 1 at 2 is ahead of mobile stream row 2 at 3", "\n".join(wp.check(text)))
-        text = wfile("local_a", [(1, "1 mobile", "running"), (2, "2 mobile", "running")])
+    def test_mobile_shares_zero_with_manager_changes(self):
+        # dev-env#1818: two `0 mobile` streams and a `0` manager-change stream share 0.
+        text = wfile("local_a", [(1, "0 mobile", "running"), (2, "0", "running"), (3, "0 mobile", "queued"),
+                                 (4, "1", "running")], [(1, 1, "t", "2026-12-27 10:00", "0 mobile")])
         self.assertEqual(wp.check(text), [])
+
+    def test_mobile_at_non_zero_refused(self):
+        text = wfile("local_a", [(1, "1", "running"), (2, "2 mobile", "running")],
+                     [(1, 1, "t", "2026-12-27", "3 mobile")])
+        self.assertEqual(wp.check(text), [
+            "stream row 2: labelled mobile at 2: mobile work is 0, so write `0 mobile` (dev-env#1818)",
+            "queue row 1: labelled mobile at 3: mobile work is 0, so write `0 mobile` (dev-env#1818)"])
 
     def test_bad_and_missing_values(self):
         text = wfile("local_a", [(1, "high", "running"), (2, "", "running")])
@@ -92,7 +94,7 @@ class Check(unittest.TestCase):
 
 class Order(unittest.TestCase):
     def test_zero_zero_one_three(self):
-        text = wfile("local_a", [(1, "3", "running"), (2, "0", "running"), (3, "1 mobile", "running"), (4, "0", "running")],
+        text = wfile("local_a", [(1, "3", "running"), (2, "0", "running"), (3, "1", "running"), (4, "0", "running")],
                      [(1, 1, "three", "2026-12-27 09:00", ""), (2, 2, "zero later", "2026-12-27 11:00", ""),
                       (3, 3, "one", "2026-12-27 08:00", ""), (4, 4, "zero first", "2026-12-27 10:00", "")])
         order = [i["title"] for i in sorted(items(text), key=wp.start_key)]
@@ -101,7 +103,7 @@ class Order(unittest.TestCase):
     def test_zero_is_fifo_across_managers_then_manager_priority(self):
         hi = items(wfile("local_a", [(1, "0", "running"), (2, "5", "running")],
                          [(1, 1, "hi zero", "2026-12-27 12:00", ""), (2, 2, "hi five", "2026-12-27 08:00", "")]), "hi", 1)
-        lo = items(wfile("local_b", [(1, "0", "running"), (2, "1 mobile", "running")],
+        lo = items(wfile("local_b", [(1, "0", "running"), (2, "1", "running")],
                          [(1, 1, "lo zero", "2026-12-27 11:00", ""), (2, 2, "lo one", "2026-12-27 07:00", "")]), "lo", 2)
         order = [i["title"] for i in sorted(hi + lo, key=wp.start_key)]
         self.assertEqual(order, ["lo zero", "hi zero", "hi five", "lo one"])
