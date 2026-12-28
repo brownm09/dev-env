@@ -239,8 +239,9 @@ Three more lines go above the table, after any of those, on every report
   `Host: memory unread (Get-CimInstance: access denied) · C: 54 GB free · hold line 90% memory
   (interim, dev-env#1794) · starts unknown`. Go on with the report: an unread figure never blocks it.
 - **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
-  has added each family PR that `list_sessions` (`prNumber`) or a report shows merged and the Log
-  doesn't yet record as merged (writing that Log line in the same write), but never one merged
+  has added each family PR that a report, or `gh pr view <N> --json state` for a family session's
+  `prNumber` in `list_sessions`, shows `MERGED` and the Log doesn't yet record as merged (writing
+  that Log line in the same write), but never one merged
   before the Log's oldest line, since the week-long Log trim may have removed the line that
   counted it, and
   whether a check is due: `Archive check: 3 PRs merged since 2026-12-12 09:00 · not due`. It
