@@ -87,7 +87,7 @@ def read_table(text: str, heading: str) -> list[dict]:
 
 
 def parse_priority(cell: str | None) -> tuple[int | None, bool]:
-    """(priority, mobile) from a Priority cell such as `0`, `3` or `1 mobile`; (None, False) if blank."""
+    """(priority, mobile) from a Priority cell such as `0`, `3` or `0 mobile`; (None, False) if blank."""
     words = (cell or "").split()
     if not words:
         return None, False
