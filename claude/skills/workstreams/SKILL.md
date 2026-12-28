@@ -54,7 +54,7 @@ finished one keeps its number with state `done`.
 
 Manager: local_00000000-0000-0000-0000-000000000001 · Previous manager: none · Folder: ~/Git/lifting-logbook · Updated: 2026-12-12 15:40
 Config: dev-env 598e694 · checked 2026-12-23
-Archive check: 2026-12-12 09:00 · finished since: 5
+Archive check: 2026-12-12 09:00 · merged since: 5
 Repos: lifting-logbook = merickvaughn/lifting-logbook
 Standing requests (the user's words, dated):
 - 2026-12-11 (owner message 00000000-0000-0000-0000-0000000000aa): "Start anything that's ready to be started and route me to any approvals."
@@ -132,14 +132,14 @@ and rules from: the canonical checkout's `HEAD`, which `~/.claude` links to
 `· checked <YYYY-MM-DD>` for Step 7's daily config check. A file with no `Config` line gets one
 at its next write, and the check skips that time. **Archive check** is when the manager last
 checked its family for sessions to archive (the sweep's step 4, or `/housekeeping` on the family),
-then `· finished since: <N>`, the number of child sessions that have finished since then. A child
-counts once, in the same write as the Log line that records it finished (its report says done, or
-its PR merges and it has nothing left), a line that names the child by its full session id: that
-Log line is the record that it was counted, so a finish already in the Log is never added again.
-Set the time and reset the count to 0 when that check runs. A file without the line gets one at
-its next write (a status refresh included), with the time `none` (shown as
-"since no recorded check") and the count from the Log's latest "Finished children" figure, else 0
-([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802); the
+then `· merged since: <N>`, the number of PRs this manager's family (it and its descendants) has
+merged since then. A merge counts once, in the same write as the Log line that records it, a line
+that names the PR as `<repo>#<N>` and says it merged: that Log line is the record that it was
+counted, so a merge already in the Log is never added again. Set the time and reset the count to 0
+when that check runs. A file without the line, or with the older `· finished since: <N>` form, gets
+the current one at its next write (a status refresh included): the time it already had, else `none`
+(shown as "since no recorded check"), and the count of the Log's merge lines newer than that time
+(every one, for `none`) ([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802); the
 count is the one [dev-env#1775](https://github.com/brownm09/dev-env/issues/1775)'s rule reads).
 **Draining**, a header line present only while
 the manager drains (Step 6, *Drain*), sits under `Config`: `Draining: <date> (owner message <event
@@ -239,17 +239,22 @@ Three more lines go above the table, after any of those, on every report
   `Host: memory unread (Get-CimInstance: access denied) · C: 54 GB free · hold line 90% memory
   (interim, dev-env#1794) · starts unknown`. Go on with the report: an unread figure never blocks it.
 - **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
-  has added each child that `list_sessions` or a report shows finished and the Log doesn't yet
-  record as finished (writing that Log line in the same write), but never one whose last activity
-  is older than the Log's oldest line, since the week-long Log trim may have removed the line that
+  has added each family PR that `list_sessions` (`prNumber`) or a report shows merged and the Log
+  doesn't yet record as merged (writing that Log line in the same write), but never one merged
+  before the Log's oldest line, since the week-long Log trim may have removed the line that
   counted it, and
-  whether a check is due: `Archive check: 3 children finished since 2026-12-12 09:00 · not due`. It
-  is due at five or more finished, the owner's 2026-12-23 rule
-  ([dev-env#1775](https://github.com/brownm09/dev-env/issues/1775)), and the line then ends
-  `· due`, and the check becomes an entry in *Waiting on you*: "Archive check due: <N> children
-  finished since <time>" (asked below; on "Run it", run the sweep's steps 4 and 5). The status
-  report never runs `housekeeping.py` itself: the full check runs only when it is due and the user
-  agrees, or when they ask for it (`sweep`, `/housekeeping`).
+  whether a check is due: `Archive check: 3 PRs merged since 2026-12-12 09:00 · not due`. It
+  is due once the count reaches the manager's slot count, the number of child sessions that can
+  work at once (the app's limit of 5, Step 6's refused-start table row 3): the owner's 2026-12-26
+  rule, which replaced their 2026-12-23 "every five finished children"
+  ([dev-env#1775](https://github.com/brownm09/dev-env/issues/1775)). The line then ends `· due`,
+  and **the manager runs the check without being asked**, in the same turn, once the report is
+  printed: the sweep's steps 4 and 5 (Step 6), whose step 5 asks before archiving anything and
+  then clears what each archived session left on disk. *Waiting on you* lists it as "Archive
+  check: <N> PRs merged since <time>, running now (asked below)". The status report itself never
+  runs `housekeeping.py`: outside a due check, the full check runs only when the user asks for it
+  (`sweep`, `/housekeeping`). The nightly `workstreams-archive-sweep` routine (Step 1) stays as
+  the backstop for a manager that misses a due check.
 - **Priority:** this manager's global priority from `py -3 ~/.claude/scripts/workstream-priority.py
   managers` and the managers ahead of it, then, only while starts are held, the start order of the
   Queue: `Priority: this manager 2 (ahead: lifting-logbook-lg 1) · Queue order: 0 row 8, 1 row 3`. An
@@ -352,7 +357,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
-Archive check: 5 children finished since 2026-12-12 09:00 · due
+Archive check: 5 PRs merged since 2026-12-12 09:00 · due
 Priority: this manager 1 (none ahead)
 
 | # | Priority | Stream | State | Open PR | Waiting on | Next |
@@ -365,7 +370,7 @@ Priority: this manager 1 (none ahead)
    <the readout's title, What this PR does and Design decisions, as posted>
 2. Approve the production deploy blocking the queue:
    https://github.com/merickvaughn/lifting-logbook/actions/runs/1 (two runs wait behind it; asked below).
-3. Archive check due: 5 children finished since 2026-12-12 09:00 (asked below; on "Run it" I check the family and ask before archiving any).
+3. Archive check: 5 PRs merged since 2026-12-12 09:00, running now (asked below: which finished sessions to archive).
 
 **Not started**
 1. Body measurements, part 2: queued; starts at your next message once lifting-logbook#1865 has merged.
@@ -658,7 +663,7 @@ started and archived, acting on nothing.
    disk, as `/housekeeping` Step 1.8 says (the agreement to archive covers it), and list
    each deleted asset with its size and each kept one with its reason
    ([dev-env#1793](https://github.com/brownm09/dev-env/issues/1793)). Without `--dry-run`, once step 4 has run, set the
-   file's `Archive check:` line to now with `finished since: 0` (Step 1).
+   file's `Archive check:` line to now with `merged since: 0` (Step 1).
 6. **Report** in the Step 4 shape, followed by "Started: …", "Archived: …" and "Disk: deleted …
    (<total> MB), kept …" lines.
 
