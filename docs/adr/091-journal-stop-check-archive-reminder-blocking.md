@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-08
 **Status:** Accepted
-**Amended:** 2026-07-09, 2026-08-15, 2026-08-16, 2026-10-30, 2026-11-05, 2026-12-08, 2026-12-11, 2026-12-13, 2026-12-22, 2026-12-24, 2026-12-26 (thirteen amendments — see Amendment sections below)
+**Amended:** 2026-07-09, 2026-08-15, 2026-08-16, 2026-10-30, 2026-11-05, 2026-12-08, 2026-12-11, 2026-12-13, 2026-12-22, 2026-12-24, 2026-12-26, 2026-12-28 (fifteen amendments — see Amendment sections below)
 **Tags:** hooks, stop, journal, archive, session-archiving, exit-code, stderr, claude-facing, adr-021, adr-088, false-positive, manifest, open-prs, session-scoping, sentinel, adr-064, cross-session, in-flight-work, todowrite, background-agent, latency, network, remote-tracking-refs, archive-criteria
 
 ---
@@ -744,3 +744,15 @@ The 26 sessions already archived are left as they are.
 **The cost.** One `assets` run reads the transcripts of every open session (about 20 seconds here) and fetches each clone once. A worktree whose reflog holds reset-away commits on no remote stays until the owner deletes it by hand. No tokens.
 
 **References:** [dev-env#1793](https://github.com/brownm09/dev-env/issues/1793).
+
+## Amendment 15 (2026-12-28): commits a session never made don't block it (dev-env#1827)
+
+**The problem.** The `unpushed` blocker (Amendment 10) kept 6 of 13 sessions in the archive check of 2026-12-28 over commits they never made. In 4 cases, the app had reused a worktree that still held an earlier session's work-in-progress commits on a detached HEAD. In 3 cases, a local branch's tip was the head of a merged PR whose head branch had another name (`rebase-1706` and PR #1706), and the script looked PRs up only by branch name.
+
+**The decision.** (1) A tip still unmatched after the branch-name lookup, and the newest detached commits, are looked up by commit (`repos/{owner}/{repo}/commits/{sha}/pulls`, REST, cached per run). (2) When the app hands a used worktree to a new session, its HEAD reflog records `checkout: moving from <old> to <sha>^{commit}`. Unpushed commits with a committer time before the newest such entry, up to the session's last activity, are an earlier user's. They are listed in `unpushed.inherited` and don't block; the folder's asset check (Amendment 14) keeps the worktree that holds them. A branch counts only when all of its unpushed commits are inherited. With no reuse entry, no last activity, unreadable commit times or a failed lookup, nothing is inherited and the commits block as before.
+
+**Alternatives considered.** (1) Session start from its transcript's first entry: a reused folder's transcript directory holds the earlier users' transcripts too, and `/clear` starts a new file mid-session, which would make a session's own earlier commits look inherited. (2) `createdAt` from `get_session`: the `list_sessions` file the script reads has no creation time, and the skill would need one more call per session. (3) Authorship: every session commits as the same user.
+
+**The cost.** One `git log` per reused worktree and one REST call per unmatched tip. The blocker now depends on how the app records a hand-over. If that changes, sessions are blocked again, and no work is lost. A session that typed `git checkout <full sha>^{commit}` itself would have its earlier commits treated as inherited, but the asset check still keeps them on disk.
+
+**References:** [dev-env#1827](https://github.com/brownm09/dev-env/issues/1827).

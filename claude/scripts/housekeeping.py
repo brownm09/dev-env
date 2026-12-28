@@ -35,8 +35,9 @@ then confirms the successor holds it. `unpushed` is a blocker, not a criterion: 
 a clean worktree, so it fails while the session's worktree has a commit that no remote and no
 merged PR holds, on its HEAD or any branch it acted on. A merged PR is found by branch name, or
 by commit for a branch pushed under another name. In a worktree the app reused, commits from
-before the reuse are an earlier user's: listed as inherited, not blocking (dev-env#1827). It fetches each clone first (within a
-shared time budget) and fails, "could not confirm", when it cannot fetch or read the branches.
+before the reuse are an earlier user's: listed as inherited, not blocking (dev-env#1827). It
+fetches each clone first (within a shared time budget) and fails, "could not confirm", when it
+cannot fetch or read the branches.
 
 `folders` prints one row per entry of --root. `offer` is true only for an entry that can be deleted
 without losing work: an empty folder, a stray .log file, a copy of a repo with no .git, a clean
@@ -495,10 +496,14 @@ def unpushed_commits(cwd: str, slug: str | None, prs_for, commit_prs=None, last_
                        if not any(git(cwd, "merge-base", "--is-ancestor", c, h).returncode == 0 for h in heads)]
         if orphans and slug and commit_prs:
             # Or pushed under a branch name this worktree never used: look the newest ones up by commit.
-            tips = git(cwd, "merge-base", "--independent", *orphans)
-            if tips.returncode != 0:
-                return "could not list the detached commits' tips: " + first_line(tips.stderr)
-            for t in tips.stdout.split():
+            # A tip is an orphan no other orphan names as a parent: every commit between a tip and an
+            # older orphan is an orphan too. --stdin, as above, for a reflog longer than a command line.
+            parents = run(["git", "-C", cwd, "log", "--stdin", "--no-walk=unsorted", "--format=%P"],
+                          input_text="\n".join(orphans) + "\n")
+            if parents.returncode != 0:
+                return "could not list the detached commits' parents: " + first_line(parents.stderr)
+            named = set(parents.stdout.split())
+            for t in [c for c in orphans if c not in named]:
                 found = in_merged_pr_by_commit(t)
                 if isinstance(found, str):
                     return found
