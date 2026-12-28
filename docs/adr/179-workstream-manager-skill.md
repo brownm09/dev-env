@@ -602,3 +602,35 @@ limit. Ordering, the cross-manager yield and 0's first-in, first-out rule are un
 **Consequences.** Work the owner wants at once waits while memory is high, as every other item
 does, and starts first once the Host line drops under the hold line. Two emulators plus several
 sessions can no longer push the host past the line through priority 0 starts.
+
+## Amendment 14 (2026-12-28): priority 0 runs the cross-manager yield check too
+
+[dev-env#1826](https://github.com/brownm09/dev-env/issues/1826). A fresh-agent usability test of
+PR #1825 found that Amendment 10's decision 3 ran the cross-manager check (`order --all`) only
+before a priority 1+ start, while the skill also said priority 0 yields to "an earlier 0 waiting for
+the same slot". No step let a 0 item see another manager's 0, and "same slot" was never defined.
+
+**Decision.** While resources are short, the yield check runs before every start, priority 0
+included. `order` already ranks every 0 row first by Queued time across managers, so a 0 item can
+only find an earlier 0 ahead of it, and it yields to one only when that row waits for a resource
+(`memory hold` or `5 working` in its Queued cell), the same test every priority uses. "Same slot"
+is dropped. The same change states three things the skill had left to examples: a refusal is
+recorded in the Queued cell exactly as the refusal table spells it, the hold line in force is
+written as a number (90% memory, interim, replaced by the change that settles dev-env#1794), and
+the Host line's three endings are set by the memory reading alone, never by an app refusal. An
+unread memory figure (`· starts unknown`) holds starts as `· starts held` does, since a limit that
+can't be read can't be shown to be clear (fail-safe default). The yield check runs only while
+memory is at or under the line: above it nothing starts, so a yield message would ask the other
+manager to start past the hold.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Drop the "earlier 0" exception | It breaks first in, first out for 0 across managers, which Amendment 10 set |
+| 2 | Keep "same slot" and define it per resource | The general rule already requires a resource wait, so a second definition adds nothing |
+| 3 | Let an app refusal end the Host line `starts held` | The Host line reports the host; app limits lift per start and are already recorded per row |
+
+**Consequences.** A priority 0 start while resources are short costs one `list_sessions` save and
+one `order --all` run. `workstream-priority.py` is unchanged: it already ranks 0 by arrival and
+reads the same two marks.
