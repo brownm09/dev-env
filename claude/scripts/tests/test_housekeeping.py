@@ -831,6 +831,88 @@ class UnpushedTest(CopiedFixture):
                               journal_stubs=lambda j, p, n, t: [])["criteria"]["unpushed"]
         self.assertTrue(c["met"], c)
 
+    def full_unpushed(self, prs=(), commit_prs=None, last="2099-01-01T00:00:00Z"):
+        s = {"sessionId": "s1", "title": "s1", "cwd": str(self.wt), "branch": "claude/x", "state": "idle",
+             "lastActivityAt": last}
+        return hk.assess_session(s, {}, journal="j", prs_for=lambda slug, b, n: list(prs),
+                                 journal_stubs=lambda j, p, n, t: [], commit_prs=commit_prs)["criteria"]["unpushed"]
+
+    def old_commit(self, msg):
+        env = dict(os.environ, GIT_COMMITTER_DATE="2026-01-01T00:00:00Z", GIT_AUTHOR_DATE="2026-01-01T00:00:00Z")
+        subprocess.run(["git", "-c", "core.hooksPath=", "-C", str(self.wt), "commit", "-q", "--allow-empty",
+                        "-m", msg], check=True, capture_output=True, env=env)
+
+    def reuse(self):
+        """What the app does when it hands this worktree to a new session."""
+        main = subprocess.run(["git", "-C", str(self.clone), "rev-parse", "main"], capture_output=True,
+                              text=True, check=True).stdout.strip()
+        sh(self.wt, "checkout", "-q", main + "^{commit}")
+
+    def test_branch_pushed_under_another_name_is_found_by_commit(self):
+        sha = self.commit()  # local claude/x; the PR's head branch had another name
+        self.assertFalse(self.full_unpushed()["met"])
+        pr = dict(merged_pr(1706), head_sha=sha)
+        looked = []
+        c = self.full_unpushed(commit_prs=lambda slug, s: looked.append(s) or [pr])
+        self.assertTrue(c["met"], c)
+        self.assertEqual(looked, [sha])
+        self.assertFalse(self.full_unpushed(commit_prs=lambda slug, s: [dict(pr, merged_at=None)])["met"])
+        with self.subTest("a detached commit pushed under another name"):
+            sh(self.wt, "checkout", "-q", "--detach")
+            sh(self.wt, "commit", "-q", "--allow-empty", "-m", "detached")
+            head = subprocess.run(["git", "-C", str(self.wt), "rev-parse", "HEAD"], capture_output=True,
+                                  text=True, check=True).stdout.strip()
+            sh(self.wt, "checkout", "-q", "claude/x")
+            self.assertFalse(self.full_unpushed(commit_prs=lambda slug, s: [pr])["met"])
+            self.assertTrue(self.full_unpushed(
+                commit_prs=lambda slug, s: [pr, dict(merged_pr(1798), head_sha=head)])["met"])
+
+    def test_commit_lookup_failure_is_unconfirmed(self):
+        self.commit()
+
+        def fail(slug, sha):
+            raise RuntimeError("rate limited")
+        c = self.full_unpushed(commit_prs=fail)
+        self.assertIs(c["met"], False)
+        self.assertIn("rate limited", c["why"])
+
+    def test_inherited_commits_do_not_block_but_own_ones_do(self):
+        sh(self.wt, "checkout", "-q", "--detach")
+        self.old_commit("an earlier user's wip")
+        self.reuse()
+        c = self.full_unpushed()
+        self.assertTrue(c["met"], c)
+        self.assertEqual(c["inherited"], ["detached HEAD: 1 commit(s) from before this session took over the worktree"])
+        with self.subTest("an own commit after the reuse blocks"):
+            self.reuse()
+            sh(self.wt, "commit", "-q", "--allow-empty", "-m", "mine")
+            sh(self.wt, "checkout", "-q", "claude/x")
+            c = self.full_unpushed()
+            self.assertFalse(c["met"])
+            self.assertIn("detached HEAD: 1 commit(s) on no branch", c["why"])
+            self.assertIn("inherited", c)
+
+    def test_inherited_needs_a_reuse_checkout_and_a_last_activity(self):
+        sh(self.wt, "checkout", "-q", "--detach")
+        self.old_commit("an earlier user's wip")
+        sh(self.wt, "checkout", "-q", "claude/x")  # a plain checkout: no reuse
+        self.assertFalse(self.full_unpushed()["met"])
+        self.reuse()
+        self.assertTrue(self.full_unpushed()["met"])
+        self.assertFalse(self.full_unpushed(last=None)["met"])
+        # A reuse after this session's last activity is a later session's, not this one's.
+        self.assertFalse(self.full_unpushed(last="2026-01-02T00:00:00Z")["met"])
+
+    def test_inherited_branch_does_not_block(self):
+        self.old_commit("an earlier user's branch work")
+        self.reuse()
+        c = self.full_unpushed()
+        self.assertTrue(c["met"], c)
+        self.assertEqual(c["inherited"], ["claude/x: 1 commit(s) from before this session took over the worktree"])
+        sh(self.wt, "checkout", "-q", "claude/x")
+        self.commit()  # one of this session's own on top: the branch is no longer all inherited
+        self.assertFalse(self.full_unpushed()["met"])
+
     def test_worktree_with_a_removed_registration_is_unconfirmed(self):
         import shutil
         shutil.rmtree(self.clone / ".git" / "worktrees" / "x")
@@ -1142,7 +1224,8 @@ class AuditLogTest(unittest.TestCase):
 class AssetsTest(CopiedFixture):
     """`assets` and `delete --assets-of`: what an archived session left, and what is safe (dev-env#1793)."""
 
-    NAMES = ("done", "live", "handover", "squash", "unpushed", "dirty", "later", "closing", "accent", "reset")
+    NAMES = ("done", "live", "handover", "squash", "unpushed", "dirty", "later", "closing", "accent", "reset",
+             "reused")
 
     @classmethod
     def build(cls, root):
@@ -1294,6 +1377,26 @@ class AssetsTest(CopiedFixture):
         self.assertEqual(rows[("worktree", "w-squash")]["action"], "delete", rows)
         self.assertEqual(rows[("branch", "squash-br")]["action"], "delete", rows)
         self.assertIn("by diff", rows[("branch", "squash-br")]["why"])
+
+    def test_inherited_commit_leaves_the_session_ready_and_the_worktree_kept(self):
+        """dev-env#1827: an earlier user's commit in a reused worktree is the folder's, not the session's."""
+        wt = self.wt["reused"]
+        sh(wt, "checkout", "-q", "--detach")
+        env = dict(os.environ, GIT_COMMITTER_DATE="2026-01-01T00:00:00Z", GIT_AUTHOR_DATE="2026-01-01T00:00:00Z")
+        subprocess.run(["git", "-c", "core.hooksPath=", "-C", str(wt), "commit", "-q", "--allow-empty", "-m", "wip"],
+                       check=True, capture_output=True, env=env)
+        main = subprocess.run(["git", "-C", str(self.root / "r"), "rev-parse", "main"], capture_output=True,
+                              text=True, check=True).stdout.strip()
+        sh(wt, "checkout", "-q", main + "^{commit}")  # the app hands the folder to the next session
+        s = next(x for x in json.loads(self.archived_file.read_text(encoding="utf-8")) if x["title"] == "reused")
+        r = hk.assess_session(dict(s, state="idle"), {}, journal="j", prs_for=lambda *a: [],
+                              journal_stubs=lambda *a: [], commit_prs=lambda *a: [])
+        self.assertTrue(r["criteria"]["unpushed"]["met"], r["criteria"]["unpushed"])
+        self.assertEqual(r["verdict"], "check-transcript")
+        self.assertIn("detached HEAD: 1 commit(s) from before", r["criteria"]["unpushed"]["why"])
+        rows = self.assets("reused")["reused"]
+        self.assertEqual(rows[("worktree", "w-reused")]["action"], "keep", rows)
+        self.assertIn("commits no branch or remote has", rows[("worktree", "w-reused")]["why"])
 
     def test_work_on_no_remote_keeps_the_branch(self):
         rows = self.assets("unpushed")["unpushed"]

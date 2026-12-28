@@ -47,7 +47,15 @@ for one manager's family.
    criterion failed) or `check-transcript`. A met `5_journaled` lists candidate `stubs`: stubs
    with a line naming the PR added after the merge, not yet known to be this session's.
    `unpushed` is `false` while the session's worktree has commits on no remote and in no merged
-   PR, naming each branch; the fix is to push it or delete it on purpose, never to archive. An
+   PR, naming each branch; the fix is to push it or delete it on purpose, never to archive. A
+   branch pushed under another name (a local `rebase-1706` whose tip is the head of merged PR
+   #1706) is found by commit and counts as merged. In a worktree the app reused, an earlier
+   session's commits are listed in `unpushed.inherited` and don't block: those inherited commits
+   were made before the app's reuse checkout (`checkout: moving from … to <sha>^{commit}` in the
+   worktree's HEAD reflog). Archiving doesn't lose them: a branch outlives its worktree, and the
+   asset check that runs after an archive (step 8 below) keeps a worktree whose commits are on no
+   branch
+   ([dev-env#1827](https://github.com/brownm09/dev-env/issues/1827)). An
    open PR the audit log shows `handed-off` to a successor, with a later stub line naming it,
    leaves `1_prs_merged` `null` with the PR and successor in `handed_off`.
 3. **Transcript, for each `check-transcript` session only:** `list_events` on the session. It
