@@ -156,7 +156,9 @@ busy or current manager session, and logs every decision to
 `~/.claude/workstreams/archive-audit.jsonl`
 ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). Its report is
 `~/.claude/workstreams/<slug>.sweeps/<date>.md`, plus a message to the manager. The Log is newest first, one line per change; trim lines older than
-a week. Bump `Updated` with the local time (`date +"%Y-%m-%d %H:%M"`) on every write.
+a week. Bump `Updated` with the local time (`date +"%Y-%m-%d %H:%M"`) on every write, and take
+every other time the file records (a Queued cell, a Log line) from the same command run at that
+write, never from memory: priority-0 starts go in Queued-time order (dev-env#1643).
 
 ## Step 2 — When the file is written
 
