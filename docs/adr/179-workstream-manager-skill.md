@@ -698,3 +698,34 @@ managers can both start; the memory read before each start still holds the line.
 **Consequences.** A `5 working` row can be refused, and re-carded, at several turns in a row.
 `workstream-priority.py` is unchanged; a test pins that a cell holding both notes still waits for a
 resource and keeps its first Queued time.
+
+## Amendment 17 (2026-12-29): "every turn" is bounded by the hold, and five Step 6 wordings
+
+[dev-env#1833](https://github.com/brownm09/dev-env/issues/1833). The usability test for Amendment
+16 found six older gaps in Step 6.
+
+**Decision.**
+1. The standing permission and sub-step 4 start ready items "within the hold and yield rules" of
+   *Priority when resources are short*, so "every ready item at every turn" no longer reads as an
+   unconditional start.
+2. Sub-step 4 counts side-session-event turns only for work in this project, as refusal-table row 1
+   already says; a start in another folder on such a turn goes through this session's folder with
+   a `git worktree add` brief, like the Remote Control case.
+3. Sub-step 3 says one chat line per wording that applies, each naming only its own titles, so a
+   turn with mixed refusals is not forced into one line.
+4. A first refusal records the time now; a row already queued keeps its first time.
+5. A click on a case 2 card shows when `dismiss_task` at sub-step 4 reports the card started, or
+   `list_sessions` lists a session with its title.
+6. The `5 working` line says the start comes once fewer than 5 sessions are working.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Move *Priority when resources are short* above sub-step 4 | A large reorder of text other sections cite; a pointer closes the gap |
+| 2 | Bar starts in other projects on side-session-event turns | The worktree brief already makes them possible in this folder; refusing would strand the work |
+| 3 | Poll `list_sessions` between turns to see card clicks | Polling is what the app forbids; the next allowed turn reads it anyway |
+
+**Consequences.** Text only; `workstream-priority.py` and its tests are unchanged. A turn can now
+print up to four refusal lines.
+
