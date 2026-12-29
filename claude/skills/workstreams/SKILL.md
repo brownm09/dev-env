@@ -440,7 +440,8 @@ repo: see the paragraph after the sub-steps). The owner's standing permission (2
 queued row starts the moment it is ready**, in whatever turn that is. **That approval is recorded
 once**, as a standing request in the file (Step 1), and holds until the owner withdraws it: start
 every ready item at every turn the app allows, never waiting for another "start the queued ones"
-(dev-env#1757). Nothing starts while the owner has paused it
+(dev-env#1757), within the memory hold and yield check of *Priority when resources are short*
+below. Nothing starts while the owner has paused it
 (*Pause and resume* below) or drains the manager (*Drain* below: while the file has a `Draining:`
 line, nothing here or in the sweep starts, and no card is proposed, without the owner's override).
 **A start whose title would repeat an earlier session's** (a stream's next part, a continuation
@@ -458,7 +459,8 @@ always try the call; the refusal is the signal. The app refuses in these cases:
 When it refuses:
 
 1. Put the item in the Queue with its full brief, or update its row if it is already there, with
-   the reason in the Queued cell after the time, spelled exactly as the table's "Refusal reason to
+   the reason in the Queued cell after the time (the time now on a first refusal; a row already
+   queued keeps its first time), spelled exactly as the table's "Refusal reason to
    record" column gives it (`2026-12-23 15:31, Remote Control, session-started manager`;
    `2026-12-23 15:31, 5 working`; `2026-12-23 15:31, 10 per message`), and write the file.
    `workstream-priority.py` reads `5 working` in that cell as a wait for a resource, so don't
@@ -478,12 +480,17 @@ When it refuses:
    manager's project, so a card for work in another repo has a brief that first runs
    `git worktree add <path> -b <branch> origin/<default branch>` against that repo's clone (named
    by its path) and works only there.
-3. Say in one line, with no question: "Queued to start at your next message, or click its card:
-   <titles>." In case 2 say instead "Type any message here from the desktop app, or click its card
-   there, to start: <titles>." (Remote Control can't release them, and doesn't show cards). An
-   item whose card the app refused has no card to click, so name it in a line without one:
-   "Queued to start at your next message: <titles>." (case 2: "Type any message here from the
-   desktop app to start: <titles>."). A case 4 item has no Queue row, only its card: "Click its
+3. Say, with no question, one line for each wording below that applies this turn, each naming
+   only its own titles: "Queued to start at your next message, or click its card: <titles>." A
+   `5 working` item is only retried then, and starts once fewer than 5 sessions are working, so its
+   line promises a retry: "Queued to retry at your next message (it starts once fewer than 5
+   sessions are working), or click its card: <titles>." In case 2 say instead "Type any message
+   here from the desktop app, or click its card there, to start: <titles>." (Remote Control can't
+   release them, and doesn't show cards). An item whose card the app refused has no card to click,
+   so its line drops ", or click its card": "Queued to start at your next message: <titles>."
+   (`5 working`: "Queued to retry at your next message (it starts once fewer than 5 sessions are
+   working): <titles>."; case 2: "Type any message here from the desktop app to start:
+   <titles>."). A case 4 item has no Queue row, only its card: "Click its
    card to start: <titles>." This is
    the one case where work does wait on the owner: the app, not the session, holds it. **In case 2,
    also ping every channel** (dev-env#1808): run `py -3 ~/.claude/scripts/desk-ping.py start --key
@@ -492,13 +499,19 @@ When it refuses:
    item now waiting on case 2) and send one `PushNotification`. A later refusal reruns `start` with
    the same key and an updated count, with no second push. Run `desk-ping.py stop --key
    workstreams-<manager session id>` at the first turn where no Queue item waits on case 2 any more
-   (the owner's desktop message at sub-step 4, or their clicks on every such card), and before a
+   (the owner's desktop message at sub-step 4, or their clicks on every such card, which show when
+   `dismiss_task` at sub-step 4 reports each card started, or `list_sessions` shows a session
+   with its title; a clicked card's session reports to this manager when its turn ends, which
+   begins such a turn even if the owner types nothing), and before a
    hand-over (Step 7, step 1), so the ping never outlives the wait.
 4. **At every turn the app allows** (the owner's typed turns, whatever they ask, even "?", and the
-   side-session-event turns that continue them), read the owner's message first, if there is one,
-   for a pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After
-   condition (`list_sessions`, or the PR's state) and start every ready item whose stream is not
-   `held`, together with the Next of every stream whose session has stopped (the sweep's step 2).
+   side-session-event turns that continue them, for work in this project only: a start in another
+   folder goes as the paragraph after these sub-steps says), read the owner's message first, if
+   there is one, for a pause, drop or change of a queued item (sub-step 5). Then check each Queue
+   item's After
+   condition (`list_sessions`, or the PR's state) and start, within the hold and yield rules
+   below, every ready item whose stream is not `held`, together with the Next of every stream
+   whose session has stopped (the sweep's step 2).
    A stopped stream's Next is not a Queue row, so `order` can't rank it and the yield check can't
    see it: before ordering, add it to the Queue as a row with its full brief (Step 1), its
    Priority blank (its stream's) and the time now in its Queued cell. A row queued for
@@ -523,9 +536,11 @@ When it refuses:
 5. A pause, drop or change in the owner's message: a pause runs *Pause and resume* below; an item
    the message drops or changes is removed or rewritten, after `dismiss_task` on its card.
 
-A start in another folder can also be refused over Remote Control: start it in this session's own
-folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, or queue
-it as above. Work nobody asked for is still a card (`own_initiative`), not a queued start.
+A start in another folder can also be refused over Remote Control, and on a side-session-event
+turn the app allows only work in this project (table row 1): start it in this session's own
+folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, and
+queue it as above only if the app refuses that start too. Work nobody asked for is still a card
+(`own_initiative`), not a queued start.
 
 **Priority when resources are short** (the owner, 2026-12-27,
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
