@@ -482,13 +482,15 @@ When it refuses:
    by its path) and works only there.
 3. Say, with no question, one line for each wording below that applies this turn, each naming
    only its own titles: "Queued to start at your next message, or click its card: <titles>." A
-   `5 working` item starts only once fewer than 5 sessions are working, so its line says so:
-   "Queued to start at your next message once fewer than 5 sessions are working, or click its
-   card: <titles>." In case 2 say instead "Type any message here from the desktop app, or click
-   its card there, to start: <titles>." (Remote Control can't release them, and doesn't show cards). An
-   item whose card the app refused has no card to click, so name it in a line without one:
-   "Queued to start at your next message: <titles>." (case 2: "Type any message here from the
-   desktop app to start: <titles>."). A case 4 item has no Queue row, only its card: "Click its
+   `5 working` item is only retried then, and starts once fewer than 5 sessions are working, so its
+   line promises a retry: "Queued to retry at your next message (it starts once fewer than 5
+   sessions are working), or click its card: <titles>." In case 2 say instead "Type any message
+   here from the desktop app, or click its card there, to start: <titles>." (Remote Control can't
+   release them, and doesn't show cards). An item whose card the app refused has no card to click,
+   so its line drops ", or click its card": "Queued to start at your next message: <titles>."
+   (`5 working`: "Queued to retry at your next message (it starts once fewer than 5 sessions are
+   working): <titles>."; case 2: "Type any message here from the desktop app to start:
+   <titles>."). A case 4 item has no Queue row, only its card: "Click its
    card to start: <titles>." This is
    the one case where work does wait on the owner: the app, not the session, holds it. **In case 2,
    also ping every channel** (dev-env#1808): run `py -3 ~/.claude/scripts/desk-ping.py start --key
@@ -499,7 +501,8 @@ When it refuses:
    workstreams-<manager session id>` at the first turn where no Queue item waits on case 2 any more
    (the owner's desktop message at sub-step 4, or their clicks on every such card, which show when
    `dismiss_task` at sub-step 4 reports each card started, or `list_sessions` shows a session
-   with its title), and before a
+   with its title; a clicked card's session reports to this manager when its turn ends, which
+   begins such a turn even if the owner types nothing), and before a
    hand-over (Step 7, step 1), so the ping never outlives the wait.
 4. **At every turn the app allows** (the owner's typed turns, whatever they ask, even "?", and the
    side-session-event turns that continue them, for work in this project only: a start in another
@@ -535,8 +538,9 @@ When it refuses:
 
 A start in another folder can also be refused over Remote Control, and on a side-session-event
 turn the app allows only work in this project (table row 1): start it in this session's own
-folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, or queue
-it as above. Work nobody asked for is still a card (`own_initiative`), not a queued start.
+folder (the file's `Folder`) with a brief that runs `git worktree add` for the other repo, and
+queue it as above only if the app refuses that start too. Work nobody asked for is still a card
+(`own_initiative`), not a queued start.
 
 **Priority when resources are short** (the owner, 2026-12-27,
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is

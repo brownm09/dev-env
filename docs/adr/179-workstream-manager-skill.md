@@ -710,13 +710,16 @@ resource and keeps its first Queued time.
    unconditional start.
 2. Sub-step 4 counts side-session-event turns only for work in this project, as refusal-table row 1
    already says; a start in another folder on such a turn goes through this session's folder with
-   a `git worktree add` brief, like the Remote Control case.
+   a `git worktree add` brief, like the Remote Control case, and is queued only if that start is
+   refused too.
 3. Sub-step 3 says one chat line per wording that applies, each naming only its own titles, so a
    turn with mixed refusals is not forced into one line.
 4. A first refusal records the time now; a row already queued keeps its first time.
 5. A click on a case 2 card shows when `dismiss_task` at sub-step 4 reports the card started, or
-   `list_sessions` lists a session with its title.
-6. The `5 working` line says the start comes once fewer than 5 sessions are working.
+   `list_sessions` lists a session with its title; the clicked session's first report begins that
+   turn even when the owner types nothing.
+6. The `5 working` line promises a retry at the next message, not a start, with a card-less form
+   for an item whose card was refused.
 
 **Alternatives rejected.**
 
