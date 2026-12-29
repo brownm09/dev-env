@@ -114,6 +114,15 @@ class Order(unittest.TestCase):
             text = wfile("local_a", [(1, "2", "running")], [(1, 1, "t", queued, "")])
             self.assertEqual(items(text)[0]["waits_for_resources"], waits, queued)
 
+    def test_hold_keeping_a_yield_note_waits_and_keeps_its_first_time(self):
+        # dev-env#1831: `memory hold` keeps a `yields to` note after it; the row still waits for
+        # memory, and arrival is the first Queued time, not the `told` time.
+        queued = "2026-12-28 09:00, memory hold, yields to dev-env-high, told 2026-12-28 10:05"
+        text = wfile("local_a", [(1, "2", "running")], [(1, 1, "t", queued, "")])
+        item = items(text)[0]
+        self.assertTrue(item["waits_for_resources"])
+        self.assertEqual(item["arrival"], "2026-12-28 09:00")
+
     def test_skill_names_every_marker(self):
         skill = SKILL.read_text(encoding="utf-8")
         for marker in wp.RESOURCE_WAITS:
