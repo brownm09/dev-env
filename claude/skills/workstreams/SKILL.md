@@ -241,7 +241,8 @@ Three more lines go above the table, after any of those, on every report
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
   Elsewhere (a cloud session), memory: `free -b`, whose `Mem:` row gives used percent as
-  `100*(1-available/total)`, rounded to one decimal, and GB free as `available`; disk: `df -Pk ~`,
+  `100*(1-available/total)`, rounded to one decimal, and GB free of the total as `available` and
+  `total` divided by 1024³ (the Windows command's GB); disk: `df -Pk ~`,
   whose `Available` column is free KB. When a command fails, replace only the figure it reads
   with `<memory or disk> unread (<what failed>)` and print the rest as usual; when memory is
   unread, end with `· starts unknown`, since the hold can't be judged:
@@ -500,10 +501,11 @@ When it refuses:
    `start_session` each with its brief as the prompt, in priority order: the order
    `workstream-priority.py order <file>` prints sets this manager's start order (`order --all` is
    only the yield check below). While resources are not short, independent starts go in one
-   message. While they are short (*Priority when resources are short* below), apply that section
-   first: memory above the hold line or unread starts nothing; otherwise run its yield check once,
-   then start one item per message, reading memory again before each and stopping once it is
-   above the line or unread.
+   message of this manager's. While they are short (*Priority when resources are short* below),
+   apply that section first: memory above the hold line or unread starts nothing; otherwise run
+   its yield check once, then start the items one `start_session` per message of this manager's,
+   for each reading memory again (stopping once it is above the line or unread), then
+   `dismiss_task` on its card if it has one, then the start.
    Remove them from the Queue, write the file, then answer what the owner wrote. A start refused
    again stays queued with its new reason, keeping its first Queued time, and gets a new card
    (sub-steps 1 and 2), since the old one was dismissed.
@@ -517,7 +519,8 @@ it as above. Work nobody asked for is still a card (`own_initiative`), not a que
 **Priority when resources are short** (the owner, 2026-12-27,
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
 above the hold line or unread (Step 4's Host line ends `· starts held` or `· starts unknown`), or
-when a Queue row's Queued cell holds an app refusal for `5 working` or `10 per message`. Nothing
+while a row of this manager's Queue holds an app refusal for `5 working` or `10 per message`
+in its Queued cell. Nothing
 here needs a prediction: an app limit counts only once the app has refused a start (the refusal
 is the signal, above). Then:
 
@@ -543,8 +546,8 @@ is the signal, above). Then:
   `memory hold`. `workstream-priority.py` reads `memory hold` as a wait for a resource, so don't
   reword it. Say in one line, with no question: "Held for memory (<percent> used, hold line 90%):
   <titles>. They start, in priority order, at the first allowed turn with memory at or under the
-  line." A row that already had `memory hold` at the last report gets no second line until its
-  titles change.
+  line." Titles go in that order. Once said, the line is not repeated until the set of held
+  titles changes.
 - **Yield across managers.** Once per turn, before the first start while resources are short
   and memory is at or under the hold line (above it nothing starts, so there is nothing to yield),
   save `list_sessions` (`include_archived` true) to a scratch file and run `order <file> --all
