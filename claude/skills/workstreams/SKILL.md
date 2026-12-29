@@ -237,14 +237,19 @@ Three more lines go above the table, after any of those, on every report
   refusal (`5 working`, `10 per message`) never changes the ending: it is not a host reading, and
   it shows in the refused row's Queued cell instead. A child's wait for the test slot happens
   inside that child and shows nowhere here. Read
-  each figure with one command. On Windows, memory:
+  memory with one command and disk with another. On Windows, memory:
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
-  Elsewhere (a cloud session), `free -b` and `df -Pk ~`. When a command fails, print what was
-  read and, in place of the rest, `<memory or disk> unread (<what failed>)`; when memory is unread,
-  end with `· starts unknown`, since the hold can't be judged:
+  Elsewhere (a cloud session), memory: `free -b`, whose `Mem:` row gives used percent as
+  `100*(1-available/total)`, rounded to one decimal, and GB free as `available`; disk: `df -Pk ~`,
+  whose `Available` column is free KB. When a command fails, replace only the figure it reads
+  with `<memory or disk> unread (<what failed>)` and print the rest as usual; when memory is
+  unread, end with `· starts unknown`, since the hold can't be judged:
   `Host: memory unread (Get-CimInstance: access denied) · C: 54 GB free · hold line 90% memory
-  (interim, dev-env#1794) · starts unknown`. Go on with the report: an unread figure never blocks it.
+  (interim, dev-env#1794) · starts unknown`. Disk unread leaves the ending to memory:
+  `Host: memory 81.7% used (5.8 GB free of 31.9 GB) · disk unread (Get-PSDrive: drive not found) ·
+  hold line 90% memory (interim, dev-env#1794) · starts not held`. Go on with the report: an
+  unread figure never blocks it.
 - **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
   has added each family PR that a report, or `gh pr view <N> --json state` for a family session's
   `prNumber` in `list_sessions`, shows `MERGED` and the Log doesn't yet record as merged (writing
@@ -455,8 +460,8 @@ When it refuses:
    the reason in the Queued cell after the time, spelled exactly as the table's "Refusal reason to
    record" column gives it (`2026-12-23 15:31, Remote Control, session-started manager`;
    `2026-12-23 15:31, 5 working`; `2026-12-23 15:31, 10 per message`), and write the file.
-   `workstream-priority.py` reads `5 working` (and `memory hold`) in that cell as a wait for a
-   resource, so don't reword it. Don't retry a refused item in the same turn, since the app
+   `workstream-priority.py` reads `5 working` in that cell as a wait for a resource, so don't
+   reword it. Don't retry a refused item in the same turn, since the app
    refuses it the same way; still try each other ready item.
 2. **Propose a card for each refused item** (`start_session`, `initiation: "own_initiative"`, the
    item's full brief), so the owner can release it with one click (dev-env#1757). **Cases 1 to
@@ -492,12 +497,16 @@ When it refuses:
    **Before starting an item with a card, call `dismiss_task` on it:** if the result says the card
    was started or is being started, or is "Not withdrawn", the owner's click has it, so log that,
    remove the row and don't start it; otherwise drop its `card` note and start it. Then one
-   `start_session` each with its brief as the prompt, in one message where they are independent,
-   in priority order (`workstream-priority.py order <file>`; *Priority when resources are short*
-   below says which wait).
+   `start_session` each with its brief as the prompt, in priority order: the order
+   `workstream-priority.py order <file>` prints sets this manager's start order (`order --all` is
+   only the yield check below). While resources are not short, independent starts go in one
+   message. While they are short (*Priority when resources are short* below), apply that section
+   first: memory above the hold line or unread starts nothing; otherwise run its yield check once,
+   then start one item per message, reading memory again before each and stopping once it is
+   above the line or unread.
    Remove them from the Queue, write the file, then answer what the owner wrote. A start refused
-   again stays queued with its new reason and gets a new card (sub-steps 1 and 2), since the old
-   one was dismissed.
+   again stays queued with its new reason, keeping its first Queued time, and gets a new card
+   (sub-steps 1 and 2), since the old one was dismissed.
 5. A pause, drop or change in the owner's message: a pause runs *Pause and resume* below; an item
    the message drops or changes is removed or rewritten, after `dismiss_task` on its card.
 
@@ -507,9 +516,10 @@ it as above. Work nobody asked for is still a card (`own_initiative`), not a que
 
 **Priority when resources are short** (the owner, 2026-12-27,
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
-above the hold line or unread (Step 4's Host line ends `· starts held` or `· starts unknown`),
-when the app refuses for `5 working` or `10 per message`, or when more items are ready than the
-app will take. Then:
+above the hold line or unread (Step 4's Host line ends `· starts held` or `· starts unknown`), or
+when a Queue row's Queued cell holds an app refusal for `5 working` or `10 per message`. Nothing
+here needs a prediction: an app limit counts only once the app has refused a start (the refusal
+is the signal, above). Then:
 
 - **Start order.** Ready items start in the order `py -3 ~/.claude/scripts/workstream-priority.py
   order <file>` prints: priority 0 first, first in, first out by Queued time; then by priority,
@@ -530,13 +540,21 @@ app will take. Then:
   (sub-step 4's rule for a card already started applies). They start, in the order above, at the
   first allowed turn whose Host line reads memory at or under the line, reading memory again
   before each start and stopping once it is above or unread; the items not started keep, or get,
-  `memory hold`.
+  `memory hold`. `workstream-priority.py` reads `memory hold` as a wait for a resource, so don't
+  reword it. Say in one line, with no question: "Held for memory (<percent> used, hold line 90%):
+  <titles>. They start, in priority order, at the first allowed turn with memory at or under the
+  line." A row that already had `memory hold` at the last report gets no second line until its
+  titles change.
 - **Yield across managers.** Once per turn, before the first start while resources are short
   and memory is at or under the hold line (above it nothing starts, so there is nothing to yield),
   save `list_sessions` (`include_archived` true) to a scratch file and run `order <file> --all
   --list-file <it>`, then check each item about to start, priority 0 included. It merges the
   Queues of every registered manager that is open, by 0 first, then manager priority (an
-  unregistered manager last), then the item's. If a row of another
+  unregistered manager last), then the item's. A manager is registered when it has an entry in
+  `~/.claude/workstreams/managers.json` (Step 1, **The manager's own priority**), and open when
+  the session its file's `Manager:` line names is in the saved list and not archived. Rows that
+  tie (two priority 0 rows with the same Queued time, say) keep the order `order --all` prints,
+  this manager's own rows first, so an item never yields to a tie. If a row of another
   manager that waits for a resource (its Queued cell holds `memory hold` or `5 working`) comes
   before this item, don't start it: queue it (adding a row if it has none) with `yields to <slug>,
   told <time>` in place of its reason and any `card` note, after `dismiss_task` on its card as for
