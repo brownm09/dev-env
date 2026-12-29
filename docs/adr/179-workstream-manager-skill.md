@@ -634,3 +634,35 @@ manager to start past the hold.
 **Consequences.** A priority 0 start while resources are short costs one `list_sessions` save and
 one `order --all` run. `workstream-priority.py` is unchanged: it already ranks 0 by arrival and
 reads the same two marks.
+
+## Amendment 15 (2026-12-29): starts one at a time while short, "short" without a prediction, and ties
+
+[dev-env#1828](https://github.com/brownm09/dev-env/issues/1828). The fresh-agent usability test for
+dev-env#1826 found Step 4 and Step 6 text, older than Amendment 14, that left a manager guessing.
+
+**Decision.**
+1. `order <file>` sets a manager's start order; `order --all` is only the yield check.
+2. While resources are short, sub-step 4 applies the hold first, runs the yield check once, then
+   starts one item per message of the manager's, reading memory before each start, then
+   `dismiss_task` on its card, then the start. Outside a shortage, independent starts still go in
+   one message.
+3. Resources are short when memory is above the hold line or unread, or while a row of this
+   manager's Queue holds an app refusal (`5 working`, `10 per message`). "More items are ready than
+   the app will take" is dropped, since only the app's refusal can tell.
+4. Rows that tie in `order --all` keep its printed order, this manager's own rows first (the
+   script's stable sort over its own file, then the others), so an item never yields to a tie.
+   Registered means an entry in `managers.json`; open means the `Manager:` session is in the saved
+   `list_sessions` result and not archived, as the script filters.
+5. A re-refused item keeps its first Queued time, and `memory hold` rows get a chat line.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep all starts in one message while short | No memory reading between starts, so a batch can carry the host past the line |
+| 2 | Count ready items against the app's limit to predict "short" | The limit isn't readable before a start; the refusal already records it |
+| 3 | Change `workstream-priority.py` to break ties by manager priority | A code change for a case the current order already settles; documenting it closes the gap |
+
+**Consequences.** A short turn costs one message per start. Two tied priority 0 items of two
+managers can both start; the memory read before each start still holds the line.
+`workstream-priority.py` is unchanged.
