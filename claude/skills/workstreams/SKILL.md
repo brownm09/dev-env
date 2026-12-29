@@ -452,7 +452,7 @@ always try the call; the refusal is the signal. The app refuses in these cases:
 |---|---|---|---|
 | 1 | A turn another session's message (a child's report included) or an automated event began, unless it is a side-session event continuing the user's own turn and the work is in this project | `event turn` | the owner's next typed message, or a click on its card (sub-step 2) |
 | 2 | The owner is on Remote Control and this manager was started by another session or forked from one (every successor is: Step 7). The app says: "The user is working over Remote Control, and this session was started by another session or forked from one, so it can't start sessions that way." | `Remote Control, session-started manager` | the owner's next message typed **in the desktop app**, or a click on its card there (sub-step 2) |
-| 3 | The app's limit of 5 sessions working at once | `5 working` | the owner's next typed message, once fewer than 5 are working, or a click on its card (sub-step 2) |
+| 3 | The app's limit of 5 sessions working at once | `5 working` | the next turn the app allows (sub-step 4), once fewer than 5 are working, or a click on its card (sub-step 2) |
 | 4 | The app's limit of 10 starts per owner message | `10 per message` | a card, made at once (sub-step 2) |
 
 When it refuses:
@@ -480,7 +480,11 @@ When it refuses:
    by its path) and works only there.
 3. Say in one line, with no question: "Queued to start at your next message, or click its card:
    <titles>." In case 2 say instead "Type any message here from the desktop app, or click its card
-   there, to start: <titles>." (Remote Control can't release them, and doesn't show cards). This is
+   there, to start: <titles>." (Remote Control can't release them, and doesn't show cards). An
+   item whose card the app refused has no card to click, so name it in a line without one:
+   "Queued to start at your next message: <titles>." (case 2: "Type any message here from the
+   desktop app to start: <titles>."). A case 4 item has no Queue row, only its card: "Click its
+   card to start: <titles>." This is
    the one case where work does wait on the owner: the app, not the session, holds it. **In case 2,
    also ping every channel** (dev-env#1808): run `py -3 ~/.claude/scripts/desk-ping.py start --key
    workstreams-<manager session id> --reason "<n> starts wait on a message typed in the desktop app"
@@ -495,6 +499,12 @@ When it refuses:
    for a pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After
    condition (`list_sessions`, or the PR's state) and start every ready item whose stream is not
    `held`, together with the Next of every stream whose session has stopped (the sweep's step 2).
+   A stopped stream's Next is not a Queue row, so `order` can't rank it and the yield check can't
+   see it: before ordering, add it to the Queue as a row with its full brief (Step 1), its
+   Priority blank (its stream's) and the time now in its Queued cell. A row queued for
+   `5 working` is tried at every such turn like any other, without counting working sessions
+   first: only the app's answer shows whether fewer than 5 are working (the refusal is the
+   signal, above).
    **Before starting an item with a card, call `dismiss_task` on it:** if the result says the card
    was started or is being started, or is "Not withdrawn", the owner's click has it, so log that,
    remove the row and don't start it; otherwise drop its `card` note and start it. Then one
@@ -507,7 +517,8 @@ When it refuses:
    for each reading memory again (stopping once it is above the line or unread), then
    `dismiss_task` on its card if it has one, then the start.
    Remove them from the Queue, write the file, then answer what the owner wrote. A start refused
-   again stays queued with its new reason, keeping its first Queued time, and gets a new card
+   again stays queued with its new reason, keeping its first Queued time and any `yields to`
+   note, and gets a new card
    (sub-steps 1 and 2), since the old one was dismissed.
 5. A pause, drop or change in the owner's message: a pause runs *Pause and resume* below; an item
    the message drops or changes is removed or rewritten, after `dismiss_task` on its card.
@@ -519,15 +530,16 @@ it as above. Work nobody asked for is still a card (`own_initiative`), not a que
 **Priority when resources are short** (the owner, 2026-12-27,
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
 above the hold line or unread (Step 4's Host line ends `· starts held` or `· starts unknown`), or
-while a row of this manager's Queue holds an app refusal for `5 working` or `10 per message`
-in its Queued cell. Nothing
+while a row of this manager's Queue holds an app refusal for `5 working` or `10 per message`,
+or `memory hold`, in its Queued cell (so rows released from a hold start one at a time, with
+memory read before each). Nothing
 here needs a prediction: an app limit counts only once the app has refused a start (the refusal
 is the signal, above). Then:
 
 - **Start order.** Ready items start in the order `py -3 ~/.claude/scripts/workstream-priority.py
   order <file>` prints: priority 0 first, first in, first out by Queued time; then by priority,
-  lowest first, and arrival. A stopped stream's Next starts at its stream's priority, after the
-  Queue rows of that priority.
+  lowest first, and arrival. A stopped stream's Next, queued at sub-step 4, ranks at its
+  stream's priority, after the rows already queued there.
   `order` prints a `warning:` line for a priority it can't read, which ranks that row last: fix
   the cell in this write.
 - **Priority orders starts; it never overrides a resource limit** (the owner, 2026-12-27,
@@ -538,7 +550,9 @@ is the signal, above). Then:
   alike, priority 0 included, as would any other limit the owner sets (disk has none yet). Above
   the hold line, or while memory is unread, every ready item goes to, or stays in, the Queue with
   `memory hold` after the time in its Queued cell, replacing any earlier reason and any `card`
-  note and keeping the first Queued time (`2026-12-28 09:00, memory hold`), and no card, since a
+  note, keeping the first Queued time and keeping a `yields to` note after it, so the yield limit
+  below survives the hold (`2026-12-28 09:00, memory hold`;
+  `2026-12-28 09:00, memory hold, yields to dev-env-high, told 2026-12-28 10:05`), and no card, since a
   click would start it past the hold: a row that already has one gets `dismiss_task` on it first
   (sub-step 4's rule for a card already started applies). They start, in the order above, at the
   first allowed turn whose Host line reads memory at or under the line, reading memory again
@@ -566,15 +580,18 @@ is the signal, above). Then:
   manager one `SendMessage` (its `Manager:` session id), once for that pair of rows and never
   again on a later turn: "Resources are short and your queue row <n> ranks ahead of mine
   (`workstream-priority.py order --all`): start it at your next allowed turn." `order --all`
-  prints both: `<slug> queue row <n>`. A `yields to` row is not a resource wait, and neither is
+  prints both: `<slug> queue row <n>`. A `yields to` note is not a resource wait (a row that also
+  holds `memory hold` waits for memory), and neither is
   `10 per message`, which limits only this manager's own message, so other managers never yield
   to either. The `yields to` note goes when the item starts. **An item yields for one of this
   manager's allowed turns at most:** at the next one it starts without the yield check, whatever
   the other row's state, unless a resource limit holds it, since that row may wait on an owner
-  message to its own manager. `order` ranks every priority 0 row first, oldest Queued time
-  first, across all managers, so a priority 0 item can only find an earlier 0 ahead of it, and yields only to
-  that: an earlier 0 of another manager whose Queued cell holds `memory hold` or `5 working`. A
-  priority 0 item never yields to a row of priority 1 or more.
+  message to its own manager. A row whose cell still holds a `yields to` note, kept through a
+  `memory hold`, has had its turn of yielding and starts without the check. `order` ranks every
+  priority 0 row first, oldest Queued time first, across all managers, so a priority 0 item can
+  only find an earlier 0 ahead of it, and yields only to that: an earlier 0 of another manager
+  whose Queued cell holds `memory hold` or `5 working`. A priority 0 item never yields to a row
+  of priority 1 or more.
 
 **Pause and resume** (`/workstreams pause …` and `resume …`, or the owner's own words: "pause the
 grouping work", "hold everything", "carry on"). **Only `resume`, or the owner's own words,

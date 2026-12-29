@@ -666,3 +666,35 @@ dev-env#1826 found Step 4 and Step 6 text, older than Amendment 14, that left a 
 **Consequences.** A short turn costs one message per start. Two tied priority 0 items of two
 managers can both start; the memory read before each start still holds the line.
 `workstream-priority.py` is unchanged.
+
+## Amendment 16 (2026-12-29): a yield survives a hold, a stopped stream's Next is queued, and `5 working` is retried
+
+[dev-env#1831](https://github.com/brownm09/dev-env/issues/1831). The usability test for Amendment
+15 found four older gaps in Step 6.
+
+**Decision.**
+1. `memory hold` keeps a `yields to <slug>, told <time>` note after it
+   (`2026-12-28 09:00, memory hold, yields to dev-env-high, told 2026-12-28 10:05`). A row still
+   holding the note has used its one turn of yielding and starts without the yield check. The row
+   waits for memory, so other managers yield to it as to any `memory hold` row. A start refused
+   again keeps the note too. A Queue row holding `memory hold` also makes resources short, so rows
+   released from a hold start one per message with memory read before each, rather than in one
+   batch that could carry the host past the line.
+2. Before ordering, a stopped stream's Next is added to the Queue as a row (its full brief, its
+   stream's priority, the time now), so `order` ranks it and the yield check sees it.
+3. An item whose card the app refused is named in a chat line without "click its card", and a
+   case 4 item, which has only its card, in a line saying to click it.
+4. A `5 working` row is tried at every turn the app allows, the side-session-event turns that
+   continue the owner's included, without counting working sessions first.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Record a yield in the Log instead of the Queued cell | The manager would have to search the Log at every start; the cell is already read |
+| 2 | Teach `order` to read stream Next cells | A script change and a second format to parse, for what a Queue row already carries |
+| 3 | Count `working` sessions in `list_sessions` before trying a `5 working` row | A prediction: the list may be cut at its limit and the app's count can differ; the refusal is the signal |
+
+**Consequences.** A `5 working` row can be refused, and re-carded, at several turns in a row.
+`workstream-priority.py` is unchanged; a test pins that a cell holding both notes still waits for a
+resource and keeps its first Queued time.
