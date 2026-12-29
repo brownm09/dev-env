@@ -676,10 +676,14 @@ managers can both start; the memory read before each start still holds the line.
 1. `memory hold` keeps a `yields to <slug>, told <time>` note after it
    (`2026-12-28 09:00, memory hold, yields to dev-env-high, told 2026-12-28 10:05`). A row still
    holding the note has used its one turn of yielding and starts without the yield check. The row
-   waits for memory, so other managers yield to it as to any `memory hold` row.
+   waits for memory, so other managers yield to it as to any `memory hold` row. A start refused
+   again keeps the note too. A Queue row holding `memory hold` also makes resources short, so rows
+   released from a hold start one per message with memory read before each, rather than in one
+   batch that could carry the host past the line.
 2. Before ordering, a stopped stream's Next is added to the Queue as a row (its full brief, its
    stream's priority, the time now), so `order` ranks it and the yield check sees it.
-3. An item whose card the app refused is named in a chat line without "click its card".
+3. An item whose card the app refused is named in a chat line without "click its card", and a
+   case 4 item, which has only its card, in a line saying to click it.
 4. A `5 working` row is tried at every turn the app allows, the side-session-event turns that
    continue the owner's included, without counting working sessions first.
 
