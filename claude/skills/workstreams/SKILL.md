@@ -507,8 +507,8 @@ When it refuses:
 4. **At every turn the app allows** (the owner's typed turns, whatever they ask, even "?", and the
    side-session-event turns that continue them, for work in this project only: a start in another
    folder goes as the paragraph after these sub-steps says), read the owner's message first, if
-   there is one,
-   for a pause, drop or change of a queued item (sub-step 5). Then check each Queue item's After
+   there is one, for a pause, drop or change of a queued item (sub-step 5). Then check each Queue
+   item's After
    condition (`list_sessions`, or the PR's state) and start, within the hold and yield rules
    below, every ready item whose stream is not `held`, together with the Next of every stream
    whose session has stopped (the sweep's step 2).
