@@ -501,9 +501,10 @@ When it refuses:
    `held`, together with the Next of every stream whose session has stopped (the sweep's step 2).
    A stopped stream's Next is not a Queue row, so `order` can't rank it and the yield check can't
    see it: before ordering, add it to the Queue as a row with its full brief (Step 1), its
-   Priority blank (its stream's) and the time now in its Queued cell. A row queued for `5 working` is tried at every such turn like any other, without counting
-   working sessions first: only the app's answer shows whether fewer than 5 are working (the
-   refusal is the signal, above).
+   Priority blank (its stream's) and the time now in its Queued cell. A row queued for
+   `5 working` is tried at every such turn like any other, without counting working sessions
+   first: only the app's answer shows whether fewer than 5 are working (the refusal is the
+   signal, above).
    **Before starting an item with a card, call `dismiss_task` on it:** if the result says the card
    was started or is being started, or is "Not withdrawn", the owner's click has it, so log that,
    remove the row and don't start it; otherwise drop its `card` note and start it. Then one
@@ -586,10 +587,11 @@ is the signal, above). Then:
   manager's allowed turns at most:** at the next one it starts without the yield check, whatever
   the other row's state, unless a resource limit holds it, since that row may wait on an owner
   message to its own manager. A row whose cell still holds a `yields to` note, kept through a
-  `memory hold`, has had its turn of yielding and starts without the check. `order` ranks every priority 0 row first, oldest Queued time
-  first, across all managers, so a priority 0 item can only find an earlier 0 ahead of it, and yields only to
-  that: an earlier 0 of another manager whose Queued cell holds `memory hold` or `5 working`. A
-  priority 0 item never yields to a row of priority 1 or more.
+  `memory hold`, has had its turn of yielding and starts without the check. `order` ranks every
+  priority 0 row first, oldest Queued time first, across all managers, so a priority 0 item can
+  only find an earlier 0 ahead of it, and yields only to that: an earlier 0 of another manager
+  whose Queued cell holds `memory hold` or `5 working`. A priority 0 item never yields to a row
+  of priority 1 or more.
 
 **Pause and resume** (`/workstreams pause …` and `resume …`, or the owner's own words: "pause the
 grouping work", "hold everything", "carry on"). **Only `resume`, or the owner's own words,
