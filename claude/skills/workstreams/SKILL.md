@@ -308,7 +308,8 @@ Three more lines go above the table, after any of those, on every report
    link as its list entry (the session, else the PR or readout URL; a deploy, its run; a
    Switchyard escalation, its run's PR URL), says what is being decided, and offers the real
    options, each with a description of what it does, marking one "(Recommended)" only where the
-   asker named one:
+   asker named one. Right before each dialog, a line of chat repeats every link it names, so it
+   can be clicked; the list entry may be screens above (global *Asking the User*, dev-env#1792):
 
    - a child's question: its own options and descriptions, copied; where the child gave none,
      the manager writes each, starting "(manager's note)";
