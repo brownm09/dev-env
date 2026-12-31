@@ -18,6 +18,7 @@ Usage:
   py -3 housekeeping.py audit --record-file <run.json> [--log ~/.claude/workstreams/archive-audit.jsonl]
   py -3 housekeeping.py audit-history --session ID [--session ID ...] [--log ...]
   py -3 housekeeping.py verify-request --session ID --event UUID --date YYYY-MM-DD
+  py -3 housekeeping.py verify-request --session ID --find "<the owner's words>"
 
 `sessions` reads a saved list_sessions result (include_archived false). The six archive criteria
 are in the global CLAUDE.md (Session Summaries & Tile Tracking). This script checks what it can:
@@ -83,6 +84,8 @@ the session's transcript through the app's own session record and accepts only t
 event on that local date, either a message the person typed (origin `human`) or the answer to an
 `AskUserQuestion` call the same session made. It prints the typed text, or each question with its
 answer, for the caller to judge. Anything it can't read or match is `verified: false` with a `why`.
+With `--find`, it lists every event of the session holding those words that verifies (exit 1 when
+none), so a manager can read the uuid to record.
 
 Output is JSON on stdout. Exit 0 on success, 1 when delete refused or failed for any path or
 verify-request did not verify, 2 on bad input.
@@ -1911,6 +1914,66 @@ def app_records(session_id: str, app_root: Path | None = None) -> list[dict]:
     return out
 
 
+def session_transcripts(session_id: str, app_root: Path | None = None,
+                        projects_root: Path | None = None) -> tuple[set[str], list[Path], str]:
+    """The session's CLI ids and transcript files from its app record, or a reason there are none."""
+    records = app_records(session_id, app_root)
+    if not records:
+        return set(), [], "no app record for this session"
+    cli_ids = {r.get(k) for r in records for k in ("cliSessionId", "lastAssistantCliSessionId")}
+    cli_ids = {c for c in cli_ids if isinstance(c, str) and EVENT_ID_RE.match(c)}
+    if not cli_ids:
+        return set(), [], "the app record names no transcript"
+    projects = projects_root or default_projects_root()
+    files = sorted({p for c in cli_ids for p in projects.glob(f"*/{c}.jsonl")})
+    return cli_ids, files, "" if files else "transcript file not found"
+
+
+def event_texts(e: dict) -> list[str]:
+    """The words a person's event carries: typed text, or the answers in an AskUserQuestion result."""
+    content = (e.get("message") or {}).get("content")
+    out = [content] if isinstance(content, str) else [
+        b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text"]
+    result = e.get("toolUseResult")
+    if isinstance(result, dict) and isinstance(result.get("answers"), dict):
+        out += [str(a) for a in result["answers"].values()]
+    return out
+
+
+def find_requests(session_id: str, words: str, *, app_root: Path | None = None,
+                  projects_root: Path | None = None, tz=None) -> list[dict]:
+    """Every verified owner event in the session whose text holds ``words``, oldest first.
+
+    Lets a manager find the uuid to record: each candidate goes through verify_request, so only
+    the session's own typed messages and AskUserQuestion answers come back.
+    """
+    _, files, why = session_transcripts(session_id, app_root, projects_root)
+    if why:
+        raise ValueError(why)
+    hits: list[tuple[str, str]] = []
+    for path in files:
+        with path.open(encoding="utf-8") as fh:
+            for line in fh:
+                if '"type":"user"' not in line.replace(" ", ""):
+                    continue
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(e, dict) and e.get("type") == "user" and any(words in t for t in event_texts(e)):
+                    try:
+                        when = datetime.fromisoformat(str(e.get("timestamp")).replace("Z", "+00:00"))
+                    except ValueError:
+                        continue
+                    hits.append((str(e.get("uuid")), when.astimezone(tz).strftime("%Y-%m-%d")))
+    out = []
+    for uuid, date in dict.fromkeys(hits):
+        res = verify_request(session_id, uuid, date, app_root=app_root, projects_root=projects_root, tz=tz)
+        if res["verified"]:
+            out.append(res)
+    return out
+
+
 def verify_request(session_id: str, event_id: str, date: str, *, app_root: Path | None = None,
                    projects_root: Path | None = None, tz=None) -> dict:
     """Whether ``event_id`` is the owner's own turn in ``session_id``'s transcript, dated ``date``.
@@ -1925,17 +1988,9 @@ def verify_request(session_id: str, event_id: str, date: str, *, app_root: Path 
         res["why"] = why
         return res
 
-    records = app_records(session_id, app_root)
-    if not records:
-        return no("no app record for this session")
-    cli_ids = {r.get(k) for r in records for k in ("cliSessionId", "lastAssistantCliSessionId")} - {None, ""}
-    cli_ids = {c for c in cli_ids if isinstance(c, str) and EVENT_ID_RE.match(c)}
-    if not cli_ids:
-        return no("the app record names no transcript")
-    projects = projects_root or default_projects_root()
-    files = sorted({p for c in cli_ids for p in projects.glob(f"*/{c}.jsonl")})
-    if not files:
-        return no("transcript file not found")
+    cli_ids, files, why = session_transcripts(session_id, app_root, projects_root)
+    if why:
+        return no(why)
     found: list[tuple[Path, dict]] = []
     tool_uses: dict[tuple[Path, str], tuple[str, dict]] = {}  # (file, tool_use id) -> (name, event)
     for path in files:
@@ -2023,12 +2078,21 @@ def verify_request(session_id: str, event_id: str, date: str, *, app_root: Path 
 
 
 def cmd_verify_request(args) -> int:
-    bad = [f"{flag} {v!r}" for flag, v, rx in (("--session", args.session, SESSION_ID_RE),
-                                                 ("--event", args.event, EVENT_ID_RE),
-                                                 ("--date", args.date, DATE_RE)) if not rx.match(v)]
-    if bad:
-        print("housekeeping: malformed " + ", ".join(bad), file=sys.stderr)
+    finding = args.find is not None
+    if (finding and (args.event or args.date)) or (not finding and not (args.event and args.date)):
+        print("housekeeping: verify-request takes --event and --date, or --find", file=sys.stderr)
         return 2
+    checks = [("--session", args.session, SESSION_ID_RE)]
+    if not finding:
+        checks += [("--event", args.event, EVENT_ID_RE), ("--date", args.date, DATE_RE)]
+    bad = [f"{flag} {v!r}" for flag, v, rx in checks if not rx.match(v)]
+    if bad or args.find == "":
+        print("housekeeping: malformed " + (", ".join(bad) or "--find ''"), file=sys.stderr)
+        return 2
+    if finding:
+        found = find_requests(args.session, args.find)
+        print(json.dumps(found, ensure_ascii=False))
+        return 0 if found else 1
     res = verify_request(args.session, args.event, args.date)
     print(json.dumps(res, ensure_ascii=False))
     return 0 if res["verified"] else 1
@@ -2094,8 +2158,10 @@ def main(argv: list[str] | None = None) -> int:
     h.add_argument("--log", default=str(AUDIT_LOG))
     v = sub.add_parser("verify-request")
     v.add_argument("--session", required=True, help="the manager session (local_<uuid>) the request is in")
-    v.add_argument("--event", required=True, help="the event uuid the standing-request line names")
-    v.add_argument("--date", required=True, help="the line's date, YYYY-MM-DD, local time")
+    v.add_argument("--event", help="the event uuid the standing-request line names")
+    v.add_argument("--date", help="the line's date, YYYY-MM-DD, local time")
+    v.add_argument("--find", metavar="WORDS", help="instead: list the session's verified owner events "
+                                                   "holding these words, to find the uuid to record")
     args = ap.parse_args(argv)
     try:
         return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete, "assets": cmd_assets,

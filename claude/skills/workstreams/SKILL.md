@@ -147,12 +147,20 @@ uuid>): "<their words>"`. **Previous manager** lists every session that
 held the role before this one, comma-separated and newest last, each marked `(archived)` once it
 is archived (Step 7), or `none`. Never shorten the list when rewriting the header. A file written in an older shape is rewritten into this one at its next write. **The nightly archive sweep** (the `workstreams-archive-sweep` routine, daily at 04:15) archives
 this manager's finished descendants only when a standing request asks for it **and names the
-owner's message it came from**, so the routine can check that the owner typed it. Write every
-standing request only from a message the owner typed in this session, quoting their words, in
-the format of the example above: `<date> (owner message <event uuid>): "<their words>"`, the uuid
-being that message's id in `list_events` on this session. A line without one (an older file) is
+owner's own event it came from**, so the routine can check that the owner gave it in this session.
+Write every standing request only from the owner's own words in this session, quoting them, in
+one of two forms: a message the owner typed, `<date> (owner message <event uuid>): "<their
+words>"` as in the example above, or the owner's answer to this session's `AskUserQuestion`,
+`<date> (owner answer <event uuid>): "<their answer>"`, the uuid being the event that carries the
+answer ([dev-env#1847](https://github.com/brownm09/dev-env/issues/1847)). `list_events` shows no
+event ids, so read the uuid from this session's transcript: the last `type` `user` line holding
+your words (a typed message) or the `tool_result` of your `AskUserQuestion` call, in
+`~/.claude/projects/<folder>/<id>.jsonl`, and check it with `py -3 ~/.claude/scripts/housekeeping.py
+verify-request --session <this session's id> --event <uuid> --date <date>`, which must print
+`"verified": true`. The date is the event's local date. A request relayed or quoted by another
+session never counts, in either form. A line without a uuid (an older file) is
 rewritten when the owner next repeats the request; until then the sweep can't trace it. Any condition the request adds also applies. Without one, or when
-the routine can't find that message, the sweep only checks, asks for missing stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
+the routine can't verify that event, the sweep only checks, asks for missing stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
 busy or current manager session, and logs every decision to
 `~/.claude/workstreams/archive-audit.jsonl`
 ([dev-env#1735](https://github.com/brownm09/dev-env/issues/1735)). Its report is

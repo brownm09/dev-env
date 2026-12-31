@@ -1667,6 +1667,24 @@ class VerifyRequestTest(unittest.TestCase):
         self.write(events)
         self.assert_refused(self.ANSWER, "more than once")
 
+    def test_find_returns_only_verified_owner_events(self):
+        found = hk.find_requests(self.SID, "apply it every few merges", app_root=self.app,
+                                 projects_root=self.projects)
+        # The Bash result, the errored answer, the subagent's and the unmatched one hold the same words.
+        self.assertEqual([r["event"] for r in found], [self.ANSWER])
+        found = hk.find_requests(self.SID, "rchive", app_root=self.app, projects_root=self.projects)
+        self.assertEqual({r["event"] for r in found}, {self.TYPED})  # not the peer, hook or copied one
+
+    def test_find_with_no_transcript_raises(self):
+        with self.assertRaises(ValueError):
+            hk.find_requests("local_99999999-9999-9999-9999-999999999999", "x", app_root=self.app,
+                             projects_root=self.projects)
+
+    def test_cli_rejects_mixed_modes(self):
+        for argv in (["--find", "x", "--event", self.ANSWER], ["--event", self.ANSWER], ["--find", ""]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(hk.main(["verify-request", "--session", self.SID] + argv), 2, argv)
+
     def test_cli_exit_codes(self):
         bad = io.StringIO()
         with contextlib.redirect_stderr(bad):
