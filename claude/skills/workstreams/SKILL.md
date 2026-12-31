@@ -454,7 +454,7 @@ tried, and the item waits in the Queue as that section says. The app refuses in 
 
 | # | Case | Refusal reason to record | What releases it |
 |---|---|---|---|
-| 1 | Any turn but these two: the owner's typed turn, and a side-session-event turn that continues one (the app begins it with a `<side-sessions-event>` message right after the owner's turn, or after another such turn), for work in this project. A turn another session's message (a child's report included) or any other automated event began is refused | `event turn` | the owner's next typed message, or a click on its card (sub-step 2) |
+| 1 | Any turn but these two: the owner's typed turn (work in any project), and a side-session-event turn that continues one (the app begins it with a `<side-sessions-event>` message right after the owner's turn, or after another such turn; work in this project only). A turn another session's message (a child's report included) or any other automated event began is refused | `event turn` | the owner's next typed message, or a click on its card (sub-step 2) |
 | 2 | The owner is on Remote Control and this manager was started by another session or forked from one (every successor is: Step 7). The app says: "The user is working over Remote Control, and this session was started by another session or forked from one, so it can't start sessions that way." | `Remote Control, session-started manager` | the owner's next message typed **in the desktop app**, or a click on its card there (sub-step 2) |
 | 3 | The app's limit of 5 sessions working at once | `5 working` | the next turn the app allows (sub-step 4), once fewer than 5 are working, or a click on its card (sub-step 2) |
 | 4 | The app's limit of 10 starts per owner message | `10 per message` | a card, made at once (sub-step 2) |
@@ -564,7 +564,8 @@ sub-step 2 does, and starts those items at the user's next turn the same way, ap
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
 above the hold line or unread (Step 4's Host line ends `· starts held` or `· starts unknown`), or
 while a row of this manager's Queue holds an app refusal for `5 working` or `10 per message`,
-or `memory hold`, in its Queued cell. A `memory hold` row means: start one per message, reading
+or `memory hold`, in its Queued cell (a row of a `held` stream, which the start check skips,
+doesn't count). A `memory hold` row means: start one per message, reading
 memory before each. An app refusal means: the start order and the yield check below decide which
 item gets the scarce slots, then independent items start together in one message (sub-step 4).
 Nothing
@@ -741,7 +742,8 @@ started and archived, acting on nothing.
    (its tile shard `sessions/<project>/tiles/<issue>.json` in engineering-journal, or its issue),
    then send the session that proposed it one `SendMessage` asking it to call `dismiss_task` on
    the card, named by its title and issue, and report the result (a dismissal is not a start, so
-   its event turn allows it). If it reports the card already started, the work runs twice: stop
+   its event turn allows it). If it reports the card started, being started or "Not withdrawn",
+   the work runs twice: stop
    the session you started and tell the owner. Until it confirms, list
    the card under Waiting on you as "don't start: already running as [session]", so a click can't
    start the work twice. Write the file.
