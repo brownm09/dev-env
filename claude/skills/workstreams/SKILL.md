@@ -454,7 +454,7 @@ tried, and the item waits in the Queue as that section says. The app refuses in 
 
 | # | Case | Refusal reason to record | What releases it |
 |---|---|---|---|
-| 1 | A turn another session's message (a child's report included) or an automated event began. The app allows starts only in the owner's typed turns, and in a side-session-event turn that continues one of them, for work in this project | `event turn` | the owner's next typed message, or a click on its card (sub-step 2) |
+| 1 | Any turn but these two: the owner's typed turn, and a side-session-event turn that continues one (the app begins it with a `<side-sessions-event>` message right after the owner's turn, or after another such turn), for work in this project. A turn another session's message (a child's report included) or any other automated event began is refused | `event turn` | the owner's next typed message, or a click on its card (sub-step 2) |
 | 2 | The owner is on Remote Control and this manager was started by another session or forked from one (every successor is: Step 7). The app says: "The user is working over Remote Control, and this session was started by another session or forked from one, so it can't start sessions that way." | `Remote Control, session-started manager` | the owner's next message typed **in the desktop app**, or a click on its card there (sub-step 2) |
 | 3 | The app's limit of 5 sessions working at once | `5 working` | the next turn the app allows (sub-step 4), once fewer than 5 are working, or a click on its card (sub-step 2) |
 | 4 | The app's limit of 10 starts per owner message | `10 per message` | a card, made at once (sub-step 2) |
@@ -474,8 +474,8 @@ When it refuses:
    3:** the item stays queued; append `card <task_id>` to its Queued cell
    (`2026-12-28 10:05, 5 working, card task_ab12cd34`) and write the file. An
    item whose cell already names a card gets no second one. Only the session that proposed a card
-   can dismiss it, so before a hand-over (Step 7, step 1) the manager dismisses every Queue card
-   and drops its note, and a successor finds none to dismiss. **Case 4:** remove its Queue row
+   can dismiss it, so before a hand-over (Step 7, step 1) the manager applies sub-step 4's dismiss
+   rule to every Queue card, and a successor finds none to dismiss. **Case 4:** remove its Queue row
    instead, with a Log line naming the card's `task_id`. If the app refuses the card itself (any
    case), keep the row with its refusal reason and no `card` note
    (`2026-12-28 10:05, 10 per message`), for the next message. A `memory hold` row is not an app
@@ -523,9 +523,10 @@ When it refuses:
    first: only the app's answer shows whether fewer than 5 are working (the refusal is the
    signal, above).
    **The dismiss rule: call `dismiss_task` on an item's card before starting it, or before
-   anything else that must keep a click from starting it** (a hold, a yield, a pause, a drop). This
-   is the one statement of the rule; every other place in this skill that dismisses a card applies
-   it. If the result says the card was started or is being started, or is "Not withdrawn", the
+   anything else that must keep a click from starting it** (a hold, a yield, a pause, a drop, a
+   hand-over). This is the one statement of the rule; every other place in Step 6 that dismisses
+   one of this manager's own cards applies it. A card a child proposed is the sweep's case (step
+   2): only the child can dismiss it. If the result says the card was started or is being started, or is "Not withdrawn", the
    owner's click has it: the app withdraws only a card nobody has answered, so "Not withdrawn"
    means the owner already answered it and its session runs (or is starting). Log that, remove
    the row and don't start it. Otherwise drop its `card` note and go on.
@@ -534,8 +535,8 @@ When it refuses:
    only the yield check below). While resources are not short, independent starts go in one
    message of this manager's. While they are short (*Priority when resources are short* below),
    apply that section first: memory above the hold line or unread starts nothing; otherwise run
-   its yield check once. Then, if memory is part of the shortage (a row of this manager's Queue
-   holds `memory hold`), start the items one `start_session` per
+   its yield check once. Then, if memory is part of the shortage (a row of this manager's Queue,
+   in a stream that is not `held`, holds `memory hold`), start the items one `start_session` per
    message of this manager's, reading memory again before each (stopping once it is above the
    line or unread); a shortage of app limits alone (`5 working`, `10 per message`) still starts
    independent items in one message, since reading memory between them would change nothing.
@@ -563,10 +564,10 @@ sub-step 2 does, and starts those items at the user's next turn the same way, ap
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
 above the hold line or unread (Step 4's Host line ends `· starts held` or `· starts unknown`), or
 while a row of this manager's Queue holds an app refusal for `5 working` or `10 per message`,
-or `memory hold`, in its Queued cell. Each kind makes resources short for its own reason:
-a `memory hold` row, so rows released from a hold start one per message with memory read before
-each; an app refusal, so the start order and the yield check below decide which item gets the
-scarce slots, while independent starts still go in one message (sub-step 4). Nothing
+or `memory hold`, in its Queued cell. A `memory hold` row means: start one per message, reading
+memory before each. An app refusal means: the start order and the yield check below decide which
+item gets the scarce slots, then independent items start together in one message (sub-step 4).
+Nothing
 here needs a prediction: an app limit counts only once the app has refused a start (the refusal
 is the signal, above). Then:
 
@@ -701,8 +702,9 @@ finish its current item, wait until no `/workstreams` change is in flight, then 
      `/workstreams` in its title. Find the files, then the issues:
      ```bash
      grep -l "brownm09/dev-env" ~/.claude/workstreams/*.md
-     gh issue list --repo brownm09/dev-env --state open --search "workstreams in:title" --json number,title
+     gh issue list --repo brownm09/dev-env --state open --limit 200 --search "workstreams in:title" --json number,title
      ```
+     The search also matches titles without the slash: keep only those containing `/workstreams`.
 
    For each such PR that no session is at work on (no `working` session in `list_sessions` has it
    as `prNumber`, and no running row in those files names it), ask the owner once, through
@@ -737,7 +739,10 @@ started and archived, acting on nothing.
    session can dismiss it, and asking it to start the work would begin an event turn there (table
    row 1), which the app refuses. So start that card's work here from its brief
    (its tile shard `sessions/<project>/tiles/<issue>.json` in engineering-journal, or its issue),
-   then message the owner to `dismiss_task` the card. Until the owner confirms the dismissal, list
+   then send the session that proposed it one `SendMessage` asking it to call `dismiss_task` on
+   the card, named by its title and issue, and report the result (a dismissal is not a start, so
+   its event turn allows it). If it reports the card already started, the work runs twice: stop
+   the session you started and tell the owner. Until it confirms, list
    the card under Waiting on you as "don't start: already running as [session]", so a click can't
    start the work twice. Write the file.
 3. **Route what waits on the user:** every session in `needs_input` or `failed`, every PR waiting
