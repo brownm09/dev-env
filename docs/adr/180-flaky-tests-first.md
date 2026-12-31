@@ -48,3 +48,21 @@ Three runners already take work from a coordinator's card queue file: the coordi
 - `overnight-card-queue` still picks the lowest-numbered free row, so it doesn't yet put flaky rows first. Adopting that belongs to dev-env#1672; this ADR asked for it there.
 - Registering the live scheduled task is a post-merge step. The live copy reads this routine from `origin/main` at run time (dev-env#344).
 - A crashed run leaves its claim cell `in progress`. The next run reports any claim older than 24 hours as stale and never reclaims it.
+
+## Amendment 1 (2026-12-31): a row is in progress only while its issue is still open
+
+**Closes:** [dev-env#1842](https://github.com/brownm09/dev-env/issues/1842)
+
+The routine skips its fix when two or more rows are in progress. It decided that from the words `in progress` in the Started cell, but the runners sharing the lifting-logbook queue append their outcome after the claim text and leave the claim in place. On 2026-12-31, 17 rows matched and all 17 were finished, so the routine could never fix anything and reported finished work as stale.
+
+**Decision.** For the busy check, the check for the routine's own claim and the stale report, a row is in progress when its Started cell contains `in progress` and the issue its Card is about is still open. A row whose issue can't be identified or read still counts. The limit of two rows and the claim protocol are unchanged.
+
+**Calibration (2026-12-31, live queues).** Of the 17 finished rows, the new rule counts 0. Of the 16 rows that record a claim time, all 16 had an open issue at that time, so each would have counted when it was claimed.
+
+**Rejected:**
+
+1. **Read the end of the cell for `merged` or `done`.** Notes are free text: one finished row ends "no new fix started".
+2. **Rewrite the finished cells.** The protocol forbids changing another runner's cell, and new ones appear daily.
+3. **Ignore claims older than 24 hours.** Work finished within a day would still block, and a long fix would stop counting.
+
+**Consequence.** A fix that merges without closing its issue keeps counting until the issue closes. It is reported as stale after 24 hours.

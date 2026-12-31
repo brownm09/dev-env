@@ -138,11 +138,16 @@ row `| # | Card | task_id | Started |` plus its separator row.
    `still open after row <n>` for a session or the owner to decide.
 
 4. **Work one flaky row**, unless the machine is busy:
-   - Count the rows, across every queue file in the table, whose Started cell contains `in progress`.
+   - Count the rows, across every queue file in the table, that are **in progress**: the Started
+     cell contains `in progress`, and the issue the Card is about is still open
+     (`gh issue view <N> --repo <repo> --json state`). The words alone aren't enough, because other
+     runners append their outcome after the claim text and leave it there
+     ([dev-env#1842](https://github.com/brownm09/dev-env/issues/1842)). If the Card names no
+     issue, or its state can't be read, count the row.
    - If any of them is a `flaky-test-check in progress` row, or if two or more rows are in
      progress in all, skip this step and say why in the report.
-   - Any `in progress` cell more than 24 hours old goes in the report as **stale**, with its
-     queue and row. Don't reclaim it: the owner decides.
+   - Any row in progress whose claim is more than 24 hours old goes in the report as **stale**,
+     with its queue and row. Don't reclaim it: the owner decides.
    - Otherwise pick the oldest flaky row whose Started cell is exactly `no` (lowest row number,
      repos in table order). A flaky row is one whose Card starts `Flaky:` or names a confirmed
      flaky-test issue.
