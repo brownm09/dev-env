@@ -786,16 +786,27 @@ transcript with a one-off script.
    transcript through the app's own session record (`cliSessionId`) and accepts the event only when
    all of these hold: it is a `user` event of that session, not a subagent's, dated `<date>` in local
    time; and either the app recorded it as typed by a person (`origin.kind` `human`, not a hook or
-   meta message), or it is the one, non-error `tool_result` of an `AskUserQuestion` call made by the
-   same session in the same transcript, carrying answers. It prints the text, or each question
-   with its answer.
-3. It fails closed: no record, no transcript, an unreadable file, an event not found, or found
-   twice with different content is "not verified", and the sweep archives nothing for that manager.
+   meta message) and some text remains once the blocks the app inserts into a person's turn
+   (`<system-reminder>`, `<ci-monitor-event>`, `<side-sessions-event>`,
+   `<cross-session-message>`, which quote hooks and other sessions) are cut out, or it is the one,
+   non-error `tool_result` of an `AskUserQuestion` call made by the same session in the same
+   transcript, carrying answers and recorded as a person's (`permissionDecision` `accept` from
+   `user_temporary`, as on all 311 answered results in 300 recent transcripts). It prints the
+   remaining text, or each question with its answer and any notes.
+3. It fails closed: no record, no transcript, a file that can't be opened, an event not found, or
+   found twice with different content is "not verified", and the sweep archives nothing for that
+   manager. A damaged line is skipped, so it hides only the event on it.
 4. The sweep judges an answer by its question and answer together: a "yes" counts only when the
    question asked for archiving on future runs without asking.
-5. `verify-request --find '<words>'` lists the session's own verified events holding those words,
-   so a manager records the uuid without reading its transcript; a relayed or quoted request is
-   never returned.
+5. `verify-request --find '<words>'` lists the session's own verified events holding those words
+   (case and spacing ignored, the app's inserted blocks excluded), so a manager records the uuid
+   without reading its transcript; a relayed or quoted request is never returned.
+6. **Residual trust.** The transcript and the app record are files the user's own account can
+   write, so anything running as the user could forge an event. The check stops a session from
+   counting words it was sent or quoted, which is the threat here; it is not proof against code
+   already running as the user, which could archive sessions directly anyway.
+   [dev-env#1851](https://github.com/brownm09/dev-env/issues/1851) tracks moving to a source the
+   app attests, should it offer one.
 
 **Alternatives rejected.**
 

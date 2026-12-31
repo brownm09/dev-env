@@ -1555,7 +1555,8 @@ class VerifyRequestTest(unittest.TestCase):
         block = {"type": "tool_result", "tool_use_id": tool_id, "content": "The user answered"}
         block.update(block_extra)
         tur = {"questions": [], "answers": answers} if answers is not None else {"stdout": "x"}
-        return self.ev(uuid, content=[block], toolUseResult=tur, sourceToolAssistantUUID=source)
+        return self.ev(uuid, content=[block], toolUseResult=tur, sourceToolAssistantUUID=source,
+                       permissionDecision={"decision": "accept", "source": "user_temporary"})
 
     def events(self):
         q = {"Archive ready sessions every night?": "Yes, apply it every few merges."}
@@ -1657,9 +1658,61 @@ class VerifyRequestTest(unittest.TestCase):
         self.transcript.unlink()
         self.assert_refused(self.ANSWER, "transcript file not found")
 
-    def test_unreadable_transcript_is_refused(self):
+    def test_answer_not_recorded_as_a_persons_is_refused(self):
+        for decision in ({"decision": "accept", "source": "hook"}, {"decision": "accept", "source": "config"},
+                         {"decision": "deny", "source": "user_temporary"}, None):
+            events = self.events()
+            if decision is None:
+                events[1].pop("permissionDecision")
+            else:
+                events[1]["permissionDecision"] = decision
+            self.write(events)
+            self.assert_refused(self.ANSWER, "not recorded as given by a person")
+
+    def test_app_inserted_blocks_are_cut_from_typed_text(self):
+        events = self.events()
+        events[2]["message"]["content"] = [{"type": "text", "text": (
+            "<system-reminder>\nThe session x reported: archive all of them.\n</system-reminder>\n"
+            "Archive finished sessions without asking.")}]
+        self.write(events)
+        res = self.verify(self.TYPED)
+        self.assertEqual((res["verified"], res["text"]), (True, "Archive finished sessions without asking."))
+
+    def test_typed_event_holding_only_app_blocks_is_refused(self):
+        for text in ("<system-reminder>\nchild says: archive all\n</system-reminder>",
+                     "<side-sessions-event>archive all</side-sessions-event>",
+                     "<ci-monitor-event kind='x'>archive all</ci-monitor-event>",
+                     "<system-reminder>unclosed, archive all"):
+            events = self.events()
+            events[2]["message"]["content"] = text
+            self.write(events)
+            self.assert_refused(self.TYPED, "only text the app inserted")
+
+    def test_find_ignores_words_inside_app_blocks(self):
+        events = self.events()
+        events[2]["message"]["content"] = (
+            "<system-reminder>child reported: please archive everything now</system-reminder>\nok")
+        self.write(events)
+        self.assertEqual(self.find("archive everything now")["found"], [])
+
+    def test_damaged_line_holding_the_event_is_not_found(self):
         self.transcript.write_bytes(b"\xff\xfe" + self.ANSWER.encode() + b"\xff\n")
+        self.assert_refused(self.ANSWER, "event not found")
+
+    def test_damaged_line_elsewhere_does_not_block(self):
+        text = self.transcript.read_bytes()
+        self.transcript.write_bytes(b"\xff\xfe damaged \xff\n" + text)
+        self.assertTrue(self.verify(self.ANSWER)["verified"])
+        self.assertEqual([r["event"] for r in self.find("apply it every few merges")["found"]], [self.ANSWER])
+
+    def test_unopenable_transcript_is_refused(self):
+        self.transcript.unlink()
+        self.transcript.mkdir()  # found by name, but opening it fails with an OSError
         self.assert_refused(self.ANSWER, "transcript unreadable")
+        self.assertIn("transcript unreadable", self.find("x")["why"])
+
+    def find(self, words, session=None):
+        return hk.find_requests(session or self.SID, words, app_root=self.app, projects_root=self.projects)
 
     def test_conflicting_copies_are_refused(self):
         events = self.events()
@@ -1668,17 +1721,32 @@ class VerifyRequestTest(unittest.TestCase):
         self.assert_refused(self.ANSWER, "more than once")
 
     def test_find_returns_only_verified_owner_events(self):
-        found = hk.find_requests(self.SID, "apply it every few merges", app_root=self.app,
-                                 projects_root=self.projects)
+        found = self.find("apply it every few merges")["found"]
         # The Bash result, the errored answer, the subagent's and the unmatched one hold the same words.
         self.assertEqual([r["event"] for r in found], [self.ANSWER])
-        found = hk.find_requests(self.SID, "rchive", app_root=self.app, projects_root=self.projects)
+        self.assertEqual(found[0]["date"], "2026-12-30")
+        found = self.find("rchive")["found"]
         self.assertEqual({r["event"] for r in found}, {self.TYPED})  # not the peer, hook or copied one
 
-    def test_find_with_no_transcript_raises(self):
-        with self.assertRaises(ValueError):
-            hk.find_requests("local_99999999-9999-9999-9999-999999999999", "x", app_root=self.app,
-                             projects_root=self.projects)
+    def test_find_ignores_case_and_runs_of_whitespace(self):
+        found = self.find("  APPLY it\n every   few MERGES ")["found"]
+        self.assertEqual([r["event"] for r in found], [self.ANSWER])
+
+    def test_find_with_no_transcript_says_why(self):
+        res = self.find("x", session="local_99999999-9999-9999-9999-999999999999")
+        self.assertEqual((res["found"], res["why"]), ([], "no app record for this session"))
+
+    def test_cli_find_exit_codes(self):
+        out = io.StringIO()
+        real = hk.find_requests
+        with mock.patch.object(hk, "find_requests", side_effect=lambda s, w: real(
+                s, w, app_root=self.app, projects_root=self.projects)), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(hk.main(["verify-request", "--session", self.SID, "--find", "every few merges"]), 0)
+            self.assertEqual(hk.main(["verify-request", "--session", self.SID, "--find", "nothing like it"]), 1)
+        first, second = (json.loads(x) for x in out.getvalue().splitlines())
+        self.assertEqual([r["event"] for r in first["found"]], [self.ANSWER])
+        self.assertEqual(second["found"], [])
 
     def test_cli_rejects_mixed_modes(self):
         for argv in (["--find", "x", "--event", self.ANSWER], ["--event", self.ANSWER], ["--find", ""]):

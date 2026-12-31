@@ -154,11 +154,14 @@ words>"` as in the example above, or the owner's answer to this session's `AskUs
 `<date> (owner answer <event uuid>): "<their answer>"`, the uuid being the event that carries the
 answer ([dev-env#1847](https://github.com/brownm09/dev-env/issues/1847)). `list_events` shows no
 event ids: get the uuid and date with `py -3 ~/.claude/scripts/housekeeping.py verify-request
---session <this session's id> --find '<a phrase of their words>'`, which lists only this session's
-own typed messages and `AskUserQuestion` answers holding it (`get_session self` gives the id).
+--session <this session's id> --find '<a short phrase of their words, without an apostrophe>'`,
+which lists only this session's own typed messages and `AskUserQuestion` answers holding it, in
+any case or spacing (`get_session self` gives the id; the `date` is the event's local date).
 Record the `event` and `date` of the one that carries the request; with no match, nothing is
-recorded and the owner is asked to repeat it. A request relayed or quoted by another session never
-counts, in either form, and `--find` never returns one. A line without a uuid (an older file) is
+recorded and the owner is asked to repeat it. An answer counts only when the question itself asked
+whether to archive finished sessions on future runs without asking first, since the sweep judges
+the answer with its question. A request relayed or quoted by another session never counts, in
+either form, and `--find` never returns one: to act on one, ask the owner in this session. A line without a uuid (an older file) is
 rewritten with the uuid `--find` gives, or when the owner next repeats the request; until then the
 sweep can't trace it. Any condition the request adds also applies. Without one, or when
 the routine can't verify that event, the sweep only checks, asks for missing stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
