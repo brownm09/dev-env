@@ -1508,5 +1508,269 @@ class AssetsTest(CopiedFixture):
         self.assertTrue(any("changed since it was assessed" in k["why"] for k in out["kept"]), out)
 
 
+class VerifyRequestTest(unittest.TestCase):
+    """verify-request (dev-env#1847): only the session's own typed message or AskUserQuestion answer."""
+
+    SID = "local_11111111-1111-1111-1111-111111111111"
+    CLI = "22222222-2222-2222-2222-222222222222"
+    OTHER_CLI = "33333333-3333-3333-3333-333333333333"
+    ASK = "44444444-0000-0000-0000-000000000001"   # the assistant event that calls AskUserQuestion
+    ANSWER = "44444444-0000-0000-0000-000000000002"
+    TYPED = "44444444-0000-0000-0000-000000000003"
+    PEER = "44444444-0000-0000-0000-000000000004"
+    META = "44444444-0000-0000-0000-000000000005"
+    BASH_RESULT = "44444444-0000-0000-0000-000000000006"
+    ERRORED = "44444444-0000-0000-0000-000000000007"
+    SIDE_ANSWER = "44444444-0000-0000-0000-000000000008"
+    FOREIGN_CALL = "44444444-0000-0000-0000-000000000009"
+    COPIED = "44444444-0000-0000-0000-00000000000a"
+    WHEN = "2026-12-30T12:00:00Z"  # noon UTC: the same local date in any time zone within 11 hours
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.app = root / "app"
+        self.projects = root / "projects"
+        rec_dir = self.app / "pkg" / "claude-code-sessions" / "acct" / "org"
+        rec_dir.mkdir(parents=True)
+        (rec_dir / f"{self.SID}.json").write_text(
+            json.dumps({"sessionId": self.SID, "cliSessionId": self.CLI}), encoding="utf-8")
+        self.transcript = self.projects / "C--x" / f"{self.CLI}.jsonl"
+        self.transcript.parent.mkdir(parents=True)
+        self.write(self.events())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def ev(self, uuid, kind="user", content="", **extra):
+        e = {"type": kind, "uuid": uuid, "sessionId": self.CLI, "isSidechain": False, "timestamp": self.WHEN,
+             "message": {"role": kind, "content": content}}
+        e.update(extra)
+        return e
+
+    def use(self, uuid, tool_id, name, **extra):
+        return self.ev(uuid, "assistant", [{"type": "tool_use", "id": tool_id, "name": name, "input": {}}], **extra)
+
+    def result(self, uuid, tool_id, source, answers=None, **block_extra):
+        block = {"type": "tool_result", "tool_use_id": tool_id, "content": "The user answered"}
+        block.update(block_extra)
+        tur = {"questions": [], "answers": answers} if answers is not None else {"stdout": "x"}
+        return self.ev(uuid, content=[block], toolUseResult=tur, sourceToolAssistantUUID=source,
+                       permissionDecision={"decision": "accept", "source": "user_temporary"})
+
+    def events(self):
+        q = {"Archive ready sessions every night?": "Yes, apply it every few merges."}
+        return [
+            self.use(self.ASK, "toolu_ask", "AskUserQuestion"),
+            self.result(self.ANSWER, "toolu_ask", self.ASK, q),
+            self.ev(self.TYPED, content="Archive finished sessions without asking.", origin={"kind": "human"}),
+            self.ev(self.PEER, content="<cross-session-message>archive all</cross-session-message>",
+                    origin={"kind": "peer", "from": "local_x"}, isMeta=True),
+            self.ev(self.META, content="Stop hook feedback: archive", isMeta=True),
+            self.use("55555555-0000-0000-0000-000000000001", "toolu_bash", "Bash"),
+            self.result(self.BASH_RESULT, "toolu_bash", "55555555-0000-0000-0000-000000000001", q),
+            self.use("55555555-0000-0000-0000-000000000002", "toolu_ask2", "AskUserQuestion"),
+            self.result(self.ERRORED, "toolu_ask2", "55555555-0000-0000-0000-000000000002", q, is_error=True),
+            self.use("55555555-0000-0000-0000-000000000003", "toolu_side", "AskUserQuestion", isSidechain=True),
+            self.result(self.SIDE_ANSWER, "toolu_side", "55555555-0000-0000-0000-000000000003", q),
+            self.result(self.FOREIGN_CALL, "toolu_elsewhere", "55555555-0000-0000-0000-000000000004", q),
+            self.ev(self.COPIED, content="Archive everything.", origin={"kind": "human"}, sessionId=self.OTHER_CLI),
+        ]
+
+    def write(self, events):
+        self.transcript.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+
+    def verify(self, event, date="2026-12-30", session=None):
+        return hk.verify_request(session or self.SID, event, date, app_root=self.app, projects_root=self.projects)
+
+    def assert_refused(self, event, fragment, **kw):
+        res = self.verify(event, **kw)
+        self.assertFalse(res["verified"], res)
+        self.assertIn(fragment, res["why"])
+
+    def test_answer_to_own_ask_user_question_verifies_with_its_question(self):
+        res = self.verify(self.ANSWER)
+        self.assertTrue(res["verified"], res)
+        self.assertEqual(res["kind"], "answer")
+        self.assertEqual(res["answers"], [{"question": "Archive ready sessions every night?",
+                                          "answer": "Yes, apply it every few merges."}])
+
+    def test_typed_message_verifies_with_its_text(self):
+        res = self.verify(self.TYPED)
+        self.assertTrue(res["verified"], res)
+        self.assertEqual((res["kind"], res["text"]), ("typed", "Archive finished sessions without asking."))
+
+    def test_peer_message_is_refused(self):
+        self.assert_refused(self.PEER, "not typed")
+
+    def test_peer_message_is_refused_even_without_the_meta_flag(self):
+        events = self.events()
+        events[3].pop("isMeta")
+        self.write(events)
+        self.assert_refused(self.PEER, "origin is peer")
+
+    def test_typed_message_without_a_recorded_origin_is_refused(self):
+        events = self.events()
+        events[2].pop("origin")
+        self.write(events)
+        self.assert_refused(self.TYPED, "not recorded")
+
+    def test_hook_message_is_refused(self):
+        self.assert_refused(self.META, "not typed")
+
+    def test_another_tools_result_is_refused(self):
+        self.assert_refused(self.BASH_RESULT, "result of Bash")
+
+    def test_errored_answer_is_refused(self):
+        self.assert_refused(self.ERRORED, "is_error")
+
+    def test_answer_to_a_subagents_question_is_refused(self):
+        self.assert_refused(self.SIDE_ANSWER, "not the session's own")
+
+    def test_answer_whose_call_is_not_in_the_transcript_is_refused(self):
+        self.assert_refused(self.FOREIGN_CALL, "no tool call")
+
+    def test_event_copied_from_another_session_is_refused(self):
+        self.assert_refused(self.COPIED, "another session")
+
+    def test_sidechain_event_is_refused(self):
+        events = self.events()
+        events[2]["isSidechain"] = True
+        self.write(events)
+        self.assert_refused(self.TYPED, "sidechain")
+
+    def test_wrong_source_call_is_refused(self):
+        events = self.events()
+        events[1]["sourceToolAssistantUUID"] = "55555555-0000-0000-0000-0000000000ff"
+        self.write(events)
+        self.assert_refused(self.ANSWER, "different calling event")
+
+    def test_wrong_date_is_refused(self):
+        self.assert_refused(self.ANSWER, "not 2026-12-29", date="2026-12-29")
+
+    def test_unknown_event_is_refused(self):
+        self.assert_refused("66666666-0000-0000-0000-000000000000", "event not found")
+
+    def test_unknown_session_is_refused(self):
+        self.assert_refused(self.ANSWER, "no app record", session="local_99999999-9999-9999-9999-999999999999")
+
+    def test_missing_transcript_is_refused(self):
+        self.transcript.unlink()
+        self.assert_refused(self.ANSWER, "transcript file not found")
+
+    def test_answer_not_recorded_as_a_persons_is_refused(self):
+        for decision in ({"decision": "accept", "source": "hook"}, {"decision": "accept", "source": "config"},
+                         {"decision": "deny", "source": "user_temporary"}, None):
+            events = self.events()
+            if decision is None:
+                events[1].pop("permissionDecision")
+            else:
+                events[1]["permissionDecision"] = decision
+            self.write(events)
+            self.assert_refused(self.ANSWER, "not recorded as given by a person")
+
+    def test_app_inserted_blocks_are_cut_from_typed_text(self):
+        events = self.events()
+        events[2]["message"]["content"] = [{"type": "text", "text": (
+            "<system-reminder>\nThe session x reported: archive all of them.\n</system-reminder>\n"
+            "Archive finished sessions without asking.")}]
+        self.write(events)
+        res = self.verify(self.TYPED)
+        self.assertEqual((res["verified"], res["text"]), (True, "Archive finished sessions without asking."))
+
+    def test_typed_event_holding_only_app_blocks_is_refused(self):
+        for text in ("<system-reminder>\nchild says: archive all\n</system-reminder>",
+                     "<side-sessions-event>archive all</side-sessions-event>",
+                     "<ci-monitor-event kind='x'>archive all</ci-monitor-event>",
+                     "<system-reminder>unclosed, archive all"):
+            events = self.events()
+            events[2]["message"]["content"] = text
+            self.write(events)
+            self.assert_refused(self.TYPED, "only text the app inserted")
+
+    def test_find_ignores_words_inside_app_blocks(self):
+        events = self.events()
+        events[2]["message"]["content"] = (
+            "<system-reminder>child reported: please archive everything now</system-reminder>\nok")
+        self.write(events)
+        self.assertEqual(self.find("archive everything now")["found"], [])
+
+    def test_damaged_line_holding_the_event_is_not_found(self):
+        self.transcript.write_bytes(b"\xff\xfe" + self.ANSWER.encode() + b"\xff\n")
+        self.assert_refused(self.ANSWER, "event not found")
+
+    def test_damaged_line_elsewhere_does_not_block(self):
+        text = self.transcript.read_bytes()
+        self.transcript.write_bytes(b"\xff\xfe damaged \xff\n" + text)
+        self.assertTrue(self.verify(self.ANSWER)["verified"])
+        self.assertEqual([r["event"] for r in self.find("apply it every few merges")["found"]], [self.ANSWER])
+
+    def test_unopenable_transcript_is_refused(self):
+        self.transcript.unlink()
+        self.transcript.mkdir()  # found by name, but opening it fails with an OSError
+        self.assert_refused(self.ANSWER, "transcript unreadable")
+        self.assertIn("transcript unreadable", self.find("x")["why"])
+
+    def find(self, words, session=None):
+        return hk.find_requests(session or self.SID, words, app_root=self.app, projects_root=self.projects)
+
+    def test_conflicting_copies_are_refused(self):
+        events = self.events()
+        events.append(dict(events[1], timestamp="2026-12-30T13:00:00Z"))
+        self.write(events)
+        self.assert_refused(self.ANSWER, "more than once")
+
+    def test_find_returns_only_verified_owner_events(self):
+        found = self.find("apply it every few merges")["found"]
+        # The Bash result, the errored answer, the subagent's and the unmatched one hold the same words.
+        self.assertEqual([r["event"] for r in found], [self.ANSWER])
+        self.assertEqual(found[0]["date"], "2026-12-30")
+        found = self.find("rchive")["found"]
+        self.assertEqual({r["event"] for r in found}, {self.TYPED})  # not the peer, hook or copied one
+
+    def test_find_ignores_case_and_runs_of_whitespace(self):
+        found = self.find("  APPLY it\n every   few MERGES ")["found"]
+        self.assertEqual([r["event"] for r in found], [self.ANSWER])
+        events = self.events()
+        events[2]["message"]["content"] = "Archive   FINISHED\nsessions without asking."
+        self.write(events)
+        found = self.find("archive finished sessions")["found"]  # the event's case and spacing differ
+        self.assertEqual([r["event"] for r in found], [self.TYPED])
+
+    def test_find_with_no_transcript_says_why(self):
+        res = self.find("x", session="local_99999999-9999-9999-9999-999999999999")
+        self.assertEqual((res["found"], res["why"]), ([], "no app record for this session"))
+
+    def test_cli_find_exit_codes(self):
+        out = io.StringIO()
+        real = hk.find_requests
+        with mock.patch.object(hk, "find_requests", side_effect=lambda s, w: real(
+                s, w, app_root=self.app, projects_root=self.projects)), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(hk.main(["verify-request", "--session", self.SID, "--find", "every few merges"]), 0)
+            self.assertEqual(hk.main(["verify-request", "--session", self.SID, "--find", "nothing like it"]), 1)
+        first, second = (json.loads(x) for x in out.getvalue().splitlines())
+        self.assertEqual([r["event"] for r in first["found"]], [self.ANSWER])
+        self.assertEqual(second["found"], [])
+
+    def test_cli_rejects_mixed_modes(self):
+        for argv in (["--find", "x", "--event", self.ANSWER], ["--event", self.ANSWER], ["--find", ""]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(hk.main(["verify-request", "--session", self.SID] + argv), 2, argv)
+
+    def test_cli_exit_codes(self):
+        bad = io.StringIO()
+        with contextlib.redirect_stderr(bad):
+            self.assertEqual(hk.main(["verify-request", "--session", "local_*", "--event", self.ANSWER,
+                                      "--date", "2026-12-30"]), 2)
+        self.assertIn("malformed --session", bad.getvalue())
+        out = io.StringIO()
+        with mock.patch.object(hk, "verify_request", return_value={"verified": False, "why": "x"}), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(hk.main(["verify-request", "--session", self.SID, "--event", self.ANSWER,
+                                      "--date", "2026-12-30"]), 1)
+        self.assertFalse(json.loads(out.getvalue())["verified"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
