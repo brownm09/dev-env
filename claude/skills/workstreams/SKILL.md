@@ -448,11 +448,13 @@ line, nothing here or in the sweep starts, and no card is proposed, without the 
 **A start whose title would repeat an earlier session's** (a stream's next part, a continuation
 from a hand-over note, a restarted item) adds a part number and the local date and time, such as
 `Grouping, part 3 (2026-12-23 14:40)`, so the owner can tell which is newest (dev-env#1756). A session can't always tell whether the app will allow a start, so
-always try the call; the refusal is the signal. The app refuses in these cases:
+always try the call; the refusal is the signal. The one exception is a hold of this manager's own:
+under a memory hold or a yield (*Priority when resources are short* below), a pause or a drain, no call is
+tried, and the item waits in the Queue as that section says. The app refuses in these cases:
 
 | # | Case | Refusal reason to record | What releases it |
 |---|---|---|---|
-| 1 | A turn another session's message (a child's report included) or an automated event began, unless it is a side-session event continuing the user's own turn and the work is in this project | `event turn` | the owner's next typed message, or a click on its card (sub-step 2) |
+| 1 | A turn another session's message (a child's report included) or an automated event began. The app allows starts only in the owner's typed turns, and in a side-session-event turn that continues one of them, for work in this project | `event turn` | the owner's next typed message, or a click on its card (sub-step 2) |
 | 2 | The owner is on Remote Control and this manager was started by another session or forked from one (every successor is: Step 7). The app says: "The user is working over Remote Control, and this session was started by another session or forked from one, so it can't start sessions that way." | `Remote Control, session-started manager` | the owner's next message typed **in the desktop app**, or a click on its card there (sub-step 2) |
 | 3 | The app's limit of 5 sessions working at once | `5 working` | the next turn the app allows (sub-step 4), once fewer than 5 are working, or a click on its card (sub-step 2) |
 | 4 | The app's limit of 10 starts per owner message | `10 per message` | a card, made at once (sub-step 2) |
@@ -497,7 +499,8 @@ When it refuses:
    also ping every channel** (dev-env#1808): run `py -3 ~/.claude/scripts/desk-ping.py start --key
    workstreams-<manager session id> --reason "<n> starts wait on a message typed in the desktop app"
    --all-channels` (the id as `list_sessions` gives it, `local_` prefix included; `<n>` counts every
-   item now waiting on case 2) and send one `PushNotification`. A later refusal reruns `start` with
+   Queue item now waiting on case 2, an item whose card the app refused included, since it waits on
+   the same desktop message) and send one `PushNotification`. A later refusal reruns `start` with
    the same key and an updated count, with no second push. Run `desk-ping.py stop --key
    workstreams-<manager session id>` at the first turn where no Queue item waits on case 2 any more
    (the owner's desktop message at sub-step 4, or their clicks on every such card, which show when
@@ -519,23 +522,30 @@ When it refuses:
    `5 working` is tried at every such turn like any other, without counting working sessions
    first: only the app's answer shows whether fewer than 5 are working (the refusal is the
    signal, above).
-   **Before starting an item with a card, call `dismiss_task` on it:** if the result says the card
-   was started or is being started, or is "Not withdrawn", the owner's click has it, so log that,
-   remove the row and don't start it; otherwise drop its `card` note and start it. Then one
-   `start_session` each with its brief as the prompt, in priority order: the order
+   **The dismiss rule: call `dismiss_task` on an item's card before starting it, or before
+   anything else that must keep a click from starting it** (a hold, a yield, a pause, a drop). This
+   is the one statement of the rule; every other place in this skill that dismisses a card applies
+   it. If the result says the card was started or is being started, or is "Not withdrawn", the
+   owner's click has it: the app withdraws only a card nobody has answered, so "Not withdrawn"
+   means the owner already answered it and its session runs (or is starting). Log that, remove
+   the row and don't start it. Otherwise drop its `card` note and go on.
+   Then one `start_session` each with its brief as the prompt, in priority order: the order
    `workstream-priority.py order <file>` prints sets this manager's start order (`order --all` is
    only the yield check below). While resources are not short, independent starts go in one
    message of this manager's. While they are short (*Priority when resources are short* below),
    apply that section first: memory above the hold line or unread starts nothing; otherwise run
-   its yield check once, then start the items one `start_session` per message of this manager's,
-   for each reading memory again (stopping once it is above the line or unread), then
-   `dismiss_task` on its card if it has one, then the start.
+   its yield check once. Then, if memory is part of the shortage (a row of this manager's Queue
+   holds `memory hold`), start the items one `start_session` per
+   message of this manager's, reading memory again before each (stopping once it is above the
+   line or unread); a shortage of app limits alone (`5 working`, `10 per message`) still starts
+   independent items in one message, since reading memory between them would change nothing.
    Remove them from the Queue, write the file, then answer what the owner wrote. A start refused
    again stays queued with its new reason, keeping its first Queued time and any `yields to`
    note, and gets a new card
    (sub-steps 1 and 2), since the old one was dismissed.
 5. A pause, drop or change in the owner's message: a pause runs *Pause and resume* below; an item
-   the message drops or changes is removed or rewritten, after `dismiss_task` on its card.
+   the message drops or changes is removed or rewritten, after the dismiss rule (sub-step 4) on
+   its card.
 
 A start in another folder can also be refused over Remote Control, and on a side-session-event
 turn the app allows only work in this project (table row 1): start it in this session's own
@@ -543,12 +553,20 @@ folder (the file's `Folder`) with a brief that runs `git worktree add` for the o
 queue it as above only if the app refuses that start too. Work nobody asked for is still a card
 (`own_initiative`), not a queued start.
 
+**A session with no workstream file.** The global *Don't ask* rule sends every session here, not
+only managers. Such a session keeps its queue in the "Queued to start at your next message" line
+(repeat it in each later reply until the user's next turn), proposes each item's card as
+sub-step 2 does, and starts those items at the user's next turn the same way, applying sub-step
+4's dismiss rule to each card first.
+
 **Priority when resources are short** (the owner, 2026-12-27,
 [dev-env#1811](https://github.com/brownm09/dev-env/issues/1811)). Resources are short when memory is
 above the hold line or unread (Step 4's Host line ends `· starts held` or `· starts unknown`), or
 while a row of this manager's Queue holds an app refusal for `5 working` or `10 per message`,
-or `memory hold`, in its Queued cell (so rows released from a hold start one at a time, with
-memory read before each). Nothing
+or `memory hold`, in its Queued cell. Each kind makes resources short for its own reason:
+a `memory hold` row, so rows released from a hold start one per message with memory read before
+each; an app refusal, so the start order and the yield check below decide which item gets the
+scarce slots, while independent starts still go in one message (sub-step 4). Nothing
 here needs a prediction: an app limit counts only once the app has refused a start (the refusal
 is the signal, above). Then:
 
@@ -569,8 +587,8 @@ is the signal, above). Then:
   note, keeping the first Queued time and keeping a `yields to` note after it, so the yield limit
   below survives the hold (`2026-12-28 09:00, memory hold`;
   `2026-12-28 09:00, memory hold, yields to dev-env-high, told 2026-12-28 10:05`), and no card, since a
-  click would start it past the hold: a row that already has one gets `dismiss_task` on it first
-  (sub-step 4's rule for a card already started applies). They start, in the order above, at the
+  click would start it past the hold: a row that already has one applies sub-step 4's dismiss
+  rule first. They start, in the order above, at the
   first allowed turn whose Host line reads memory at or under the line, reading memory again
   before each start and stopping once it is above or unread; the items not started keep, or get,
   `memory hold`. `workstream-priority.py` reads `memory hold` as a wait for a resource, so don't
@@ -585,29 +603,30 @@ is the signal, above). Then:
   Queues of every registered manager that is open, by 0 first, then manager priority (an
   unregistered manager last), then the item's. A manager is registered when it has an entry in
   `~/.claude/workstreams/managers.json` (Step 1, **The manager's own priority**), and open when
-  the session its file's `Manager:` line names is in the saved list and not archived. Rows that
-  tie (two priority 0 rows with the same Queued time, say) keep the order `order --all` prints,
-  this manager's own rows first, so an item never yields to a tie. If a row of another
-  manager that waits for a resource (its Queued cell holds `memory hold` or `5 working`) comes
-  before this item, don't start it: queue it (adding a row if it has none) with `yields to <slug>,
-  told <time>` in place of its reason and any `card` note, after `dismiss_task` on its card as for
-  `memory hold`, keeping its Queued time (`2026-12-28 09:00, yields to dev-env-high, told
-  2026-12-28 10:05`; `<slug>` is that manager's workstream file name without `.md`). Send that
-  manager one `SendMessage` (its `Manager:` session id), once for that pair of rows and never
-  again on a later turn: "Resources are short and your queue row <n> ranks ahead of mine
-  (`workstream-priority.py order --all`): start it at your next allowed turn." `order --all`
-  prints both: `<slug> queue row <n>`. A `yields to` note is not a resource wait (a row that also
-  holds `memory hold` waits for memory), and neither is
-  `10 per message`, which limits only this manager's own message, so other managers never yield
-  to either. The `yields to` note goes when the item starts. **An item yields for one of this
-  manager's allowed turns at most:** at the next one it starts without the yield check, whatever
-  the other row's state, unless a resource limit holds it, since that row may wait on an owner
-  message to its own manager. A row whose cell still holds a `yields to` note, kept through a
-  `memory hold`, has had its turn of yielding and starts without the check. `order` ranks every
-  priority 0 row first, oldest Queued time first, across all managers, so a priority 0 item can
-  only find an earlier 0 ahead of it, and yields only to that: an earlier 0 of another manager
-  whose Queued cell holds `memory hold` or `5 working`. A priority 0 item never yields to a row
-  of priority 1 or more.
+  the session its file's `Manager:` line names is in the saved list and not archived. Then:
+  - **When to yield.** If a row of another manager that waits for a resource (its Queued cell
+    holds `memory hold` or `5 working`) comes before this item, don't start it: queue it (adding a
+    row if it has none) with `yields to <slug>, told <time>` in place of its reason and any `card`
+    note, after sub-step 4's dismiss rule on its card, keeping its Queued time
+    (`2026-12-28 09:00, yields to dev-env-high, told 2026-12-28 10:05`; `<slug>` is that manager's
+    workstream file name without `.md`). Send that manager one `SendMessage` (its `Manager:`
+    session id), once for that pair of rows and never again on a later turn: "Resources are short
+    and your queue row <n> ranks ahead of mine (`workstream-priority.py order --all`): start it at
+    your next allowed turn." `order --all` prints both: `<slug> queue row <n>`.
+  - **What is not a resource wait.** Other managers never yield to a `yields to` note, nor to
+    `10 per message`, which limits only this manager's own message.
+  - **Ties.** Rows that tie (two priority 0 rows with the same Queued time, say) keep the order
+    `order --all` prints, this manager's own rows first, so an item never yields to a tie.
+  - **Priority 0.** `order` ranks every priority 0 row first, oldest Queued time first, across all
+    managers, so a priority 0 item yields only to an earlier priority 0 row of another manager
+    whose Queued cell holds `memory hold` or `5 working`, never to a row of priority 1 or more.
+  - **One turn at most.** An item yields for one of this manager's allowed turns at most: at the
+    next one it starts without the yield check, whatever the other row's state, unless a resource
+    limit holds it, since that row may wait on an owner message to its own manager. The `yields
+    to` note goes when the item starts.
+  - **`memory hold` with a yield.** A row whose cell holds both `memory hold` and a `yields to`
+    note waits for memory, so other managers yield to it as to any `memory hold` row. Once memory
+    allows, it has had its turn of yielding and starts without the check.
 
 **Pause and resume** (`/workstreams pause …` and `resume …`, or the owner's own words: "pause the
 grouping work", "hold everything", "carry on"). **Only `resume`, or the owner's own words,
@@ -618,8 +637,8 @@ later runs unless paused too); a resume names rows, or `all` (every `held` strea
 - **Pause:** in the file, set each named stream's State to `held` and put `paused by you <date>;
   was: ` before its Waiting on cell, keeping the old text (a stream already held keeps its row as
   it is). Its Queue items stay in the Queue, where the start check skips a held stream's items;
-  call `dismiss_task` on each one's card and drop its `card` note, so a click can't start held
-  work (a card already started is that item's running session now: log it).
+  apply sub-step 4's dismiss rule to each one's card, so a click can't start held work (a card
+  already started is that item's running session now: log it).
   Add a Log line quoting the owner's words, dated, with the message's event uuid as for a
   standing request. Write the file first (Step 2). Then send one `SendMessage` to each running
   child of those streams, meaning its session in `list_sessions` is `working` or it carries on:
@@ -671,18 +690,25 @@ finish its current item, wait until no `/workstreams` change is in flight, then 
 4. **Check for in-flight `/workstreams` changes** at every status refresh, every child report and
    the owner's every turn, never on a timer. (A running manager reloads such a change in place,
    but the drain still waits, so the successor starts from the final text rather than a reload of
-   it.) A change is in flight while an open dev-env PR
-   touches `claude/skills/workstreams/`:
-   `gh pr list --repo brownm09/dev-env --state open --limit 100 --json number,title,updatedAt,files`,
-   keeping the PRs with a file path under that folder; or while a row of a dev-env workstream file
-   (`grep -l "brownm09/dev-env" ~/.claude/workstreams/*.md`, other than this one) is
-   `running`, `waiting on you` or `waiting on CI` on an issue with `/workstreams` in its title
-   (`gh issue list --repo brownm09/dev-env --state open --search "workstreams in:title" --json
-   number,title`). For each such PR that no session is at work on (no `working` session in
-   `list_sessions` has it as `prNumber`, and no running row in those files names it), ask the
-   owner once, through `AskUserQuestion`: "Wait for it" or "Hand over without it", with its URL
-   and last update; log the answer and leave out each one they let go. When `gh` or the read
-   fails, don't hand over: say so and check again next time.
+   it.) A change is in flight while either holds:
+   - **An open dev-env PR touches `claude/skills/workstreams/`.** List the open PRs and keep those
+     with a file path under that folder:
+     ```bash
+     gh pr list --repo brownm09/dev-env --state open --limit 100 --json number,title,updatedAt,files
+     ```
+   - **A dev-env workstream row is at work on a `/workstreams` issue.** A row of another dev-env
+     workstream file is `running`, `waiting on you` or `waiting on CI` on an issue with
+     `/workstreams` in its title. Find the files, then the issues:
+     ```bash
+     grep -l "brownm09/dev-env" ~/.claude/workstreams/*.md
+     gh issue list --repo brownm09/dev-env --state open --search "workstreams in:title" --json number,title
+     ```
+
+   For each such PR that no session is at work on (no `working` session in `list_sessions` has it
+   as `prNumber`, and no running row in those files names it), ask the owner once, through
+   `AskUserQuestion`: "Wait for it" or "Hand over without it", with its URL and last update; log
+   the answer and leave out each one they let go. When `gh` or the read fails, don't hand over:
+   say so and check again next time.
 5. **Hand over** once every child told in sub-step 3 has reported its merge or its hand-over
    note, and sub-step 4 finds nothing in flight. First confirm the canonical checkout has the
    final skill: `GIT_TERMINAL_PROMPT=0 timeout 60 git -C ~/Git/dev-env -c
@@ -698,11 +724,6 @@ While draining, the status report puts one line above the table: "Draining since
 nothing; hand-over waits on <each child still finishing, linked, and each in-flight PR's URL>",
 or "Draining: ready to hand over" once sub-step 5 can run.
 
-The global *Don't ask* rule sends every session here, not only managers. A session with no
-workstream file keeps its queue in the "Queued to start at your next message" line (repeat it in
-each later reply until the user's next turn), proposes each item's card as sub-step 2 does, and
-starts those items at the user's next turn the same way, dismissing each card first.
-
 **The sweep** (`/workstreams sweep`, or when the user asks to "start what's ready", "route me to
 approvals" or "archive what's done"). With `--dry-run`, do steps 1 to 4 and list what would be
 started and archived, acting on nothing.
@@ -711,8 +732,10 @@ started and archived, acting on nothing.
    session's `state`, `prNumber` and `startedBy`.
 2. **Start what's ready:** every Queue item whose After condition holds, every stream whose session
    is finished and whose Next is not blocked or held, and every unstarted card in the family that the
-   user's request covers. A card belongs to the session that proposed it, and that session can't
-   start it in a turn this manager's message begins, so start the card's work here from its brief
+   user's request covers. This manager's own cards go through sub-step 4: the dismiss rule, then
+   the start. A card another session of the family proposed (a child's) is different: only that
+   session can dismiss it, and asking it to start the work would begin an event turn there (table
+   row 1), which the app refuses. So start that card's work here from its brief
    (its tile shard `sessions/<project>/tiles/<issue>.json` in engineering-journal, or its issue),
    then message the owner to `dismiss_task` the card. Until the owner confirms the dismissal, list
    the card under Waiting on you as "don't start: already running as [session]", so a click can't
