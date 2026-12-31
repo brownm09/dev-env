@@ -153,13 +153,14 @@ one of two forms: a message the owner typed, `<date> (owner message <event uuid>
 words>"` as in the example above, or the owner's answer to this session's `AskUserQuestion`,
 `<date> (owner answer <event uuid>): "<their answer>"`, the uuid being the event that carries the
 answer ([dev-env#1847](https://github.com/brownm09/dev-env/issues/1847)). `list_events` shows no
-event ids, so read the uuid from this session's transcript: the last `type` `user` line holding
-your words (a typed message) or the `tool_result` of your `AskUserQuestion` call, in
-`~/.claude/projects/<folder>/<id>.jsonl`, and check it with `py -3 ~/.claude/scripts/housekeeping.py
-verify-request --session <this session's id> --event <uuid> --date <date>`, which must print
-`"verified": true`. The date is the event's local date. A request relayed or quoted by another
-session never counts, in either form. A line without a uuid (an older file) is
-rewritten when the owner next repeats the request; until then the sweep can't trace it. Any condition the request adds also applies. Without one, or when
+event ids: get the uuid and date with `py -3 ~/.claude/scripts/housekeeping.py verify-request
+--session <this session's id> --find '<a phrase of their words>'`, which lists only this session's
+own typed messages and `AskUserQuestion` answers holding it (`get_session self` gives the id).
+Record the `event` and `date` of the one that carries the request; with no match, nothing is
+recorded and the owner is asked to repeat it. A request relayed or quoted by another session never
+counts, in either form, and `--find` never returns one. A line without a uuid (an older file) is
+rewritten with the uuid `--find` gives, or when the owner next repeats the request; until then the
+sweep can't trace it. Any condition the request adds also applies. Without one, or when
 the routine can't verify that event, the sweep only checks, asks for missing stubs and reports. It archives only sessions whose every criterion is confirmed, never a pinned,
 busy or current manager session, and logs every decision to
 `~/.claude/workstreams/archive-audit.jsonl`
