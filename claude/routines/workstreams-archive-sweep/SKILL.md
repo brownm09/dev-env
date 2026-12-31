@@ -88,7 +88,8 @@ and its `Standing requests` list:
   runs without asking first: a "yes" counts only when the question asked exactly that. A one-time
   agreement ("archive these three"), a negation ("never archive without asking me") or a question
   is no agreement, whatever words it contains. Copy the line verbatim; any condition the message
-  or answer adds must also hold for a session to be archived. A line with no event uuid, or one
+  or answer adds must also hold for a session to be archived, and a session it can't be confirmed
+  for is kept, with the condition named as unconfirmed. A line with no event uuid, or one
   that doesn't verify, is **no agreement**, and the report says why. With no agreement this run
   still checks, asks for stubs and reports, but archives nothing for that manager.
 
@@ -185,13 +186,15 @@ and `agreement` the traced line (or empty).
    requested <k>, disk freed <MB> MB (<a> assets kept). Report: <path>. Audit log: ~/.claude/workstreams/archive-audit.jsonl.
    Add a Log line and show 'Archived overnight' and 'Kept' in your next status report." When a
    standing archive request couldn't be traced, add: "The archive request in the file can't be
-   traced to the owner's own message or answer in your session (<why>). If the owner gave it in your
-   session, find its id with `housekeeping.py verify-request --session <your id> --find '<a short
-   phrase of their words, without an apostrophe>'` and record it as /workstreams Step 1 says;
-   otherwise ask the owner to repeat it there." When the request traces but doesn't ask for a
-   standing archive on future runs (one-time, negated, a question, or a "yes" to a question that
-   asked something else), add instead: "The archive request in the file traces to the owner's
-   event but isn't a standing request to archive without asking (<why>). Ask the owner in your
+   traced to the owner's own message or answer in your session (<each session tried, with its
+   why>). If the owner gave it in your session or a previous manager's, find its id with
+   `housekeeping.py verify-request --session <that session's id> --find '<a short phrase of their
+   words, without an apostrophe>'` and record it as /workstreams Step 1 says; otherwise ask the
+   owner to repeat it there." When the request traces but doesn't ask for a standing archive on
+   future runs (one-time, negated, a question, or a "yes" to a question that asked something
+   else), add instead: "The archive request in the file traces to the owner's event but isn't a
+   standing request to archive without asking (<your reason, since the script's why is empty
+   here>). Ask the owner in your
    session whether to archive finished sessions on future runs, and record their answer as
    /workstreams Step 1 says." If the
    message fails, save it as a routine finding (top of this file).
