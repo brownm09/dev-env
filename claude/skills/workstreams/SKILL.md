@@ -526,10 +526,11 @@ When it refuses:
    anything else that must keep a click from starting it** (a hold, a yield, a pause, a drop, a
    hand-over). This is the one statement of the rule; every other place in Step 6 that dismisses
    one of this manager's own cards applies it. A card a child proposed is the sweep's case (step
-   2): only the child can dismiss it. If the result says the card was started or is being started, or is "Not withdrawn", the
-   owner's click has it: the app withdraws only a card nobody has answered, so "Not withdrawn"
-   means the owner already answered it and its session runs (or is starting). Log that, remove
-   the row and don't start it. Otherwise drop its `card` note and go on.
+   2): only the child can dismiss it. If the result says the card was started or is being
+   started, or is "Not withdrawn", the owner's click has it: the app withdraws only a card nobody
+   has answered, so "Not withdrawn" means the owner already answered it and its session runs (or
+   is starting). Log that, remove the row and don't start it. Otherwise drop its `card` note and
+   go on.
    Then one `start_session` each with its brief as the prompt, in priority order: the order
    `workstream-priority.py order <file>` prints sets this manager's start order (`order --all` is
    only the yield check below). While resources are not short, independent starts go in one
@@ -743,8 +744,7 @@ started and archived, acting on nothing.
    then send the session that proposed it one `SendMessage` asking it to call `dismiss_task` on
    the card, named by its title and issue, and report the result (a dismissal is not a start, so
    its event turn allows it). If it reports the card started, being started or "Not withdrawn",
-   the work runs twice: stop
-   the session you started and tell the owner. Until it confirms, list
+   the work runs twice: stop the session you started and tell the owner. Until it confirms, list
    the card under Waiting on you as "don't start: already running as [session]", so a click can't
    start the work twice. Write the file.
 3. **Route what waits on the user:** every session in `needs_input` or `failed`, every PR waiting

@@ -745,7 +745,7 @@ print up to four refusal lines.
    holds `memory hold`; a paused stream's row, which the start check skips, no longer makes
    resources short. This refines Amendment 15's decision 2.
 2. Sub-step 4 holds the one statement of the dismiss rule (call `dismiss_task` before starting an
-   item or before holding, yielding, pausing or dropping it), with the reason "Not withdrawn" means
+   item or before holding, yielding, pausing, dropping or handing it over), with the reason "Not withdrawn" means
    started: the app withdraws only a card nobody has answered. Every other place refers to it.
 3. Step 6's opening names the exception to "always try the call": a hold of the manager's own
    (memory, a yield, a pause, a drain) tries nothing.
