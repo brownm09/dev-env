@@ -741,8 +741,9 @@ print up to four refusal lines.
 1. A shortage of app limits alone (a Queue row holding `5 working` or `10 per message`) still runs
    the start order and the cross-manager yield check, but no longer starts items one per message.
    Starting one per message exists to read memory between starts (Amendment 15, alternative 1;
-   Amendment 16, decision 1), so it now applies only while a row holds `memory hold`. This refines
-   Amendment 15's decision 2.
+   Amendment 16, decision 1), so it now applies only while a row of a stream that is not `held`
+   holds `memory hold`; a paused stream's row, which the start check skips, no longer makes
+   resources short. This refines Amendment 15's decision 2.
 2. Sub-step 4 holds the one statement of the dismiss rule (call `dismiss_task` before starting an
    item or before holding, yielding, pausing or dropping it), with the reason "Not withdrawn" means
    started: the app withdraws only a card nobody has answered. Every other place refers to it.
@@ -752,6 +753,10 @@ print up to four refusal lines.
    items whose card was refused; the yield rules are separate bullets; the sweep separates the
    manager's own cards from a child's; the no-workstream-file paragraph sits with the refusal
    sub-steps it uses; Drain's in-flight check is a list with its commands in code blocks.
+5. In the sweep, a child's card whose work the manager starts is dismissed by the child, asked by
+   `SendMessage` (a dismissal is not a start, so the child's event turn allows it), not by the
+   owner, who can't call `dismiss_task`. If the child reports the card already started, the
+   manager stops its own duplicate and tells the owner.
 
 **Alternatives rejected.**
 
