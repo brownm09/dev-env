@@ -1,0 +1,94 @@
+<#
+.SYNOPSIS
+    Turn the memory-trend logger on or off.
+
+.DESCRIPTION
+    Purpose: register the ClaudeMemoryTrend scheduled task, which runs memory-trend.py sample
+    every 10 minutes (dev-env#1845, ADR-185).
+
+    Each run appends one reading (kernel pool, commit, used percent, top processes by private
+    bytes) to Documents\LOGS\memory-trend.jsonl, outside AppData. The task is non-elevated and
+    windowless (ADR-041): Limited run level, Interactive logon, pyw.exe, marked Hidden, and each
+    run is stopped after 2 minutes. Registering again is safe: it replaces the definition.
+
+.PARAMETER ScriptPath
+    The logger to run. Defaults to the junctioned ~/.claude/scripts path, which tracks dev-env
+    main; override only to test an unmerged worktree.
+
+.PARAMETER Unregister
+    Undo: back up the task definition to Documents\LOGS\ClaudeMemoryTrendBackup.xml
+    (write-if-absent, ADR-079), then remove the task. The log stays.
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File register-memory-trend.ps1
+    powershell -ExecutionPolicy Bypass -File register-memory-trend.ps1 -Unregister
+#>
+[CmdletBinding()]
+param(
+    [string]$ScriptPath = (Join-Path $env:USERPROFILE '.claude\scripts\memory-trend.py'),
+    [switch]$Unregister
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$TaskName = 'ClaudeMemoryTrend'
+$LogsDir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'LOGS'
+$BackupPath = Join-Path $LogsDir 'ClaudeMemoryTrendBackup.xml'
+
+function Backup-Task {
+    # Back up before mutating (ADR-079); write-if-absent so the first capture survives.
+    if ((Test-Path $BackupPath) -and (Get-Item $BackupPath).Length -gt 0) { return }
+    if (-not (Test-Path $LogsDir)) { New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null }
+    try {
+        Export-ScheduledTask -TaskName $TaskName -ErrorAction Stop |
+            Out-File -FilePath $BackupPath -Encoding unicode -ErrorAction Stop  # the export declares UTF-16
+    } catch {
+        throw "Failed to back up '$TaskName' to $BackupPath -- refusing to change it without a restorable backup (ADR-079). $_"
+    }
+}
+
+$existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+
+if ($Unregister) {
+    if (-not $existing) {
+        Write-Host "No scheduled task '$TaskName' to remove."
+        return
+    }
+    Backup-Task
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+        throw "Unregister-ScheduledTask completed but '$TaskName' is still present at read-back."
+    }
+    Write-Host "Removed scheduled task '$TaskName' (definition backed up to $BackupPath). The log stays."
+    return
+}
+
+$launcher = Get-Command pyw.exe -ErrorAction SilentlyContinue
+if (-not $launcher) { throw "pyw.exe (the Python launcher) is not on PATH; install Python with the py launcher first." }
+if (-not (Test-Path $ScriptPath)) { throw "Logger not found at $ScriptPath. Pull dev-env main first." }
+if ($existing) { Backup-Task }
+
+$action = New-ScheduledTaskAction -Execute $launcher.Source -Argument ('-3 "{0}" sample' -f $ScriptPath)
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date `
+    -RepetitionInterval (New-TimeSpan -Minutes 10)
+$principal = New-ScheduledTaskPrincipal -UserId ("{0}\{1}" -f $env:USERDOMAIN, $env:USERNAME) `
+    -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -MultipleInstances IgnoreNew `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 2) `
+    -Hidden
+
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
+    -Principal $principal -Settings $settings -Force `
+    -Description "Logs kernel pool, commit and top processes every 10 minutes. Observes only. dev-env #1845 / ADR-185." | Out-Null
+
+if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
+    throw "Register-ScheduledTask completed but '$TaskName' is missing at read-back."
+}
+Start-ScheduledTask -TaskName $TaskName
+Write-Host "Registered and started scheduled task '$TaskName' (every 10 minutes; non-elevated, hidden)."
+Write-Host "Log:    $(Join-Path $LogsDir 'memory-trend.jsonl')"
+Write-Host "Report: py -3 `"$ScriptPath`" report"
+Write-Host "Undo:   powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Unregister"

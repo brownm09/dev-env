@@ -220,8 +220,9 @@ reloads the changed files at once (Step 7, *Propagating a change to every manage
 the file has a `Draining:` line, the refresh also runs the drain check (Step 6, *Drain*) and puts
 its line above the table.
 
-Three more lines go above the table, after any of those, on every report
-([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802), the third dev-env#1811):
+Four more lines go above the table, after any of those, on every report
+([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802), the Kernel line dev-env#1845,
+the last dev-env#1811):
 
 - **Host:** memory in use (percent, and GB free of the total), free disk on the drive holding
   `~` (where `~/.claude` and the repos live), the hold line in force, and whether starts are held:
@@ -251,6 +252,16 @@ Three more lines go above the table, after any of those, on every report
   `Host: memory 81.7% used (5.8 GB free of 31.9 GB) · disk unread (Get-PSDrive: drive not found) ·
   hold line 90% memory (interim, dev-env#1794) · starts not held`. Go on with the report: an
   unread figure never blocks it.
+- **Kernel** (on the line under Host): memory a restart gives back, so chronic loss shows before
+  it throttles starts ([dev-env#1845](https://github.com/brownm09/dev-env/issues/1845),
+  [ADR-185](../../../docs/adr/185-track-kernel-memory-and-advise-restarts.md)). Print what
+  `py -3 ~/.claude/scripts/memory-trend.py status` prints, unchanged: kernel pool, growth since
+  the hour-1 baseline, commit, uptime, any leftover processes, and whether a restart is advised:
+  `Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB
+  of 65.1 GB · up 21 h · restart not advised (advisory, dev-env#1845)`. When it says `restart
+  advised` or names leftover processes, add one line to *Waiting on you* with the
+  `memory-trend.py report` command. Its thresholds are uncalibrated, so the line never holds a
+  start: only the Host line's memory reading does.
 - **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
   has added each family PR that a report, or `gh pr view <N> --json state` for a family session's
   `prNumber` in `list_sessions`, shows `MERGED` and the Log doesn't yet record as merged (writing
@@ -372,6 +383,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
+Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB of 65.1 GB · up 21 h · restart not advised (advisory, dev-env#1845)
 Archive check: 5 PRs merged since 2026-12-12 09:00 · due
 Priority: this manager 1 (none ahead)
 

@@ -187,3 +187,4 @@ Consult the relevant ADR before overriding any rule, hook, skill, or config.
 | [182](182-headless-runs-relay-questions-as-validated-output.md) | Headless Runs on Another Machine Relay Their Questions as Validated Output | 2026-12-23 | Accepted | scripts, headless, ssh, machines, sessions, questions |
 | [183](183-desk-ping.md) | Ping Desktop and Phone, Repeatedly, While a Step Needs the User at the Desk | 2026-12-23 | Accepted | notifications, windows, phone, ntfy, idle-detection, scheduled-tasks, claude-md |
 | [184](184-wait-link-check-blocks-once.md) | The Wait-Link Check Blocks Once at Stop, After Calibration | 2026-12-23 | Accepted | hooks, stop, gates, calibration, sessions, links, terminal, switchyard, claude-md |
+| [185](185-track-kernel-memory-and-advise-restarts.md) | Track Kernel Memory and Leftover Processes, and Advise Restarts Without Holding Work | 2026-12-31 | Accepted | memory, windows, scheduled-tasks, workstreams, gates, calibration |
