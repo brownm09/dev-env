@@ -55,7 +55,7 @@ Three runners already take work from a coordinator's card queue file: the coordi
 
 The routine skips its fix when two or more rows are in progress. It decided that from the words `in progress` in the Started cell, but the runners sharing the lifting-logbook queue append their outcome after the claim text and leave the claim in place. On 2026-12-31, 17 rows matched and all 17 were finished, so the routine could never fix anything and reported finished work as stale.
 
-**Decision.** For the busy check, the check for the routine's own claim and the stale report, a row is in progress when its Started cell contains `in progress` and the issue its Card is about is still open. A row whose issue can't be identified or read still counts. The limit of two rows and the claim protocol are unchanged.
+**Decision.** For the busy check, the check for the routine's own claim and the stale report, a row is in progress when its Started cell contains `in progress` and the issue its Card is about is still open. A Card about several issues counts while any of them is open, and a row whose issue can't be identified or read still counts. The limit of two rows and the claim protocol are unchanged.
 
 **Calibration (2026-12-31, live queues).** Of the 17 finished rows, the new rule counts 0. Of the 16 rows that record a claim time, all 16 had an open issue at that time, so each would have counted when it was claimed.
 

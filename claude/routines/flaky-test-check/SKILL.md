@@ -142,8 +142,9 @@ row `| # | Card | task_id | Started |` plus its separator row.
      cell contains `in progress`, and the issue the Card is about is still open
      (`gh issue view <N> --repo <repo> --json state`). The words alone aren't enough, because other
      runners append their outcome after the claim text and leave it there
-     ([dev-env#1842](https://github.com/brownm09/dev-env/issues/1842)). If the Card names no
-     issue, or its state can't be read, count the row.
+     ([dev-env#1842](https://github.com/brownm09/dev-env/issues/1842)). A Card about several issues
+     counts while any of them is open, and `dev-env#N` in a Card means that repo's issue. If the
+     Card names no issue, or a state can't be read, count the row.
    - If any of them is a `flaky-test-check in progress` row, or if two or more rows are in
      progress in all, skip this step and say why in the report.
    - Any row in progress whose claim is more than 24 hours old goes in the report as **stale**,
