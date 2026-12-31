@@ -1044,8 +1044,9 @@ each repo in its table, the routine:
   no queue row names it and no open PR does.
 
 It then claims at most one flaky row, using the Started-cell protocol it shares with
-`overnight-card-queue` (dev-env#1672), and works that row to a reviewed PR in a worktree. It
-never merges, and it posts only the `/signoff` readout. A repo with no coordinator queue gets its
+`overnight-card-queue` (dev-env#1672), and works that row to a reviewed PR in a worktree. It skips
+this when two or more rows are in progress, counting a row only while its issue is still open
+(dev-env#1842). It never merges, and it posts only the `/signoff` readout. A repo with no coordinator queue gets its
 own queue file under `~/.claude/routine-findings/flaky-test-check/`. The run reports everything in
 one push. The live task reads this canonical file at run time and falls back to an embedded copy
 (dev-env#344).
