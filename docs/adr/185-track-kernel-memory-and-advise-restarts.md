@@ -16,14 +16,14 @@ Kernel pool in normal use is freed while Windows runs; only a leak by a driver o
 
 ## Decision
 
-1. **A logger.** `claude/scripts/memory-trend.py sample`, run every 10 minutes by the `ClaudeMemoryTrend` scheduled task (`register-memory-trend.ps1`, non-elevated and hidden, listed in `claude/machine-installs.json`), appends one JSON line to `Documents\LOGS\memory-trend.jsonl`: boot time, used percent, nonpaged and paged pool, commit and commit limit, and the 10 largest processes by private bytes with PID and start time. No command lines. Ten minutes follows Microsoft's 600-second sampling in the leak procedure above.
+1. **A logger.** `claude/scripts/memory-trend.py sample`, run every 10 minutes and at sign-in by the `ClaudeMemoryTrend` scheduled task (`register-memory-trend.ps1`, non-elevated and hidden, listed in `claude/machine-installs.json`), appends one JSON line to `Documents\LOGS\memory-trend.jsonl`: boot time, used percent, nonpaged and paged pool, commit and commit limit, and the 10 largest processes by private bytes plus any other of 500 MB or more, each with PID and start time. Times are stored in UTC. No command lines. Ten minutes follows Microsoft's 600-second sampling in the leak procedure above. A failed reading goes to `memory-trend-errors.log` beside it, capped at 256 KB.
 2. **A report.** `memory-trend.py report` gives pool growth per day of uptime since a baseline, leftover processes, and a restart recommendation. `memory-trend.py status` prints one `Kernel:` line that `/workstreams` Step 4 shows under the Host line.
 3. **Advisory only.** Its three thresholds are uncalibrated, so under [ADR-144](144-gate-calibration-pass-3-dimension.md) they report and never hold a start. Only the Host line's memory reading holds starts.
 
 | # | Threshold | Value | Where it came from |
 |---|---|---|---|
-| 1 | Baseline | first reading at least 60 minutes after boot | Pools rose from 2.2 GB to 3.6 GB combined between 6 and 16 minutes after the 2026-12-31 restart: warm-up, not leak. |
-| 2 | Restart advised | combined pool growth of 2 GB or more since the baseline | A fresh boot sits near 83% of 32 GB; the 90% hold line leaves about 2.2 GB. 2 GB of pool growth uses nearly all of it. |
+| 1 | Baseline | first reading at least 60 minutes after boot; if none was taken in the first 2 hours, the first reading after that, reported as a late baseline | Pools rose from 2.2 GB at 7 minutes to 3.8 GB at 16 minutes combined (nonpaged 713 to 1,113 MB) after the 2026-12-31 restart: warm-up, not leak. |
+| 2 | Restart advised | combined pool growth of 1/16 of RAM or more since the baseline (2 GB on 32 GB) | A fresh boot sits near 83% of 32 GB; the 90% hold line leaves about 2.2 GB. 2 GB of pool growth uses nearly all of it. Scaled to RAM so a smaller or larger machine gets the same proportion. |
 | 3 | Leftover process | 500 MB or more private, alive 12 hours or more, started more than 10 minutes after boot | About half the smallest of the five largest consumers at that baseline (Defender, 0.9 GB); longer than any single session task; the start rule leaves out boot-time services. |
 
 Calibration: once the log holds a boot that ended in a restart the owner judged needed and one that did not, re-derive thresholds 2 and 3 from those boots, and only then consider letting the restart advice hold work.
@@ -40,5 +40,7 @@ Calibration: once the log holds a boot that ended in a restart the owner judged 
 ## Consequences
 
 - Each manager report shows chronic memory loss next to the hold line, and `Waiting on you` names a restart when the advice fires.
-- About 144 short PowerShell runs a day and under 10 MB of log (30-day trim). Undo: `register-memory-trend.ps1 -Unregister` backs up the task definition first ([ADR-079](079-backup-restore-convention.md)).
+- About 144 short PowerShell runs a day, about 160 KB of log a day and about 5 MB at the 30-day trim. Each `/workstreams` report also runs `memory-trend.py status` once, about 2 seconds, cut off at 15.
+- If Documents is redirected to OneDrive, the log syncs there. It holds process names and memory figures, no command lines.
+- Undo: `register-memory-trend.ps1 -Unregister` backs up the task definition first ([ADR-079](079-backup-restore-convention.md)); to keep `setup.sh` from registering it again, add `memory-trend` to `skip_installs` in `~/.claude/machine.json`.
 - The owner-facing guidance (other ways to release memory, restart cadence, what to turn off) is in [`docs/kernel-memory.md`](../kernel-memory.md).

@@ -18,6 +18,7 @@ import datetime as dt
 import importlib.util
 import io
 import json
+import math
 import subprocess
 import tempfile
 import unittest
@@ -52,7 +53,7 @@ def series(start_np, start_pp, step_mb, hours):
 class Analyze(unittest.TestCase):
     def test_growing_pool_recommends_restart(self):
         a = mt.analyze(series(1100, 2600, 30, 24))  # 92 readings past hour 1, +2.7 GB
-        self.assertGreaterEqual(a["growth_mb"], mt.RESTART_GROWTH_MB)
+        self.assertGreaterEqual(a["growth_mb"], a["threshold_mb"])
         self.assertTrue(a["advise"])
         text = mt.report(a, Path("log"))
         self.assertIn("Restart advised", text)
@@ -67,10 +68,36 @@ class Analyze(unittest.TestCase):
         self.assertIn("Restart not advised", mt.report(a, Path("log")))
 
     def test_growth_just_under_threshold_does_not(self):
-        rows = [row(60, 1000, 2000), row(600, 1000, 2000 + mt.RESTART_GROWTH_MB - 1)]
+        under = math.floor(mt.restart_growth_mb(32683))  # 1/16 of the fixture's RAM, about 2 GB
+        rows = [row(60, 1000, 2000), row(600, 1000, 2000 + under)]
         self.assertFalse(mt.analyze(rows)["advise"])
         rows[-1]["paged_mb"] += 1
         self.assertTrue(mt.analyze(rows)["advise"])
+
+    def test_threshold_scales_with_ram(self):
+        rows = [row(60, 1000, 2000), row(600, 1000, 3200)]  # +1.2 GB
+        self.assertFalse(mt.analyze(rows)["advise"])  # under 2 GB on 32 GB
+        for r in rows:
+            r["total_mb"] = 16384
+        self.assertTrue(mt.analyze(rows)["advise"])  # over 1 GB on 16 GB
+
+    def test_late_baseline_is_named(self):
+        rows = [row(300, 1000, 2000), row(900, 1000, 2100)]  # task first ran 5 hours after boot
+        a = mt.analyze(rows)
+        self.assertTrue(a["late"])
+        self.assertIn("since a late baseline at", mt.status_line(a))
+        self.assertIn("baseline is late", mt.report(a, Path("log")))
+        self.assertFalse(mt.analyze([row(61, 1000, 2000), row(900, 1000, 2100)])["late"])
+
+    def test_utc_rows_and_older_local_rows_mix(self):
+        # Rows are written in UTC; a row from before that change is naive local time.
+        utc = BOOT.astimezone(dt.timezone.utc)
+        new = row(600, 1000, 2100)
+        new["ts"] = (utc + dt.timedelta(minutes=600)).isoformat()
+        new["boot"] = utc.isoformat()
+        a = mt.analyze([row(60, 1000, 2000), new])
+        self.assertEqual(a["growth_mb"], 100)
+        self.assertAlmostEqual(a["uptime_days"] * 24, 10.0)
 
     def test_warmup_readings_are_never_the_baseline(self):
         # Pools rise 2 GB in the first hour after boot: warm-up, not a leak.
@@ -133,6 +160,17 @@ class Log(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertFalse(self.log.with_suffix(".tmp").exists())
 
+    def test_rows_just_past_retention_wait_for_a_batch_trim(self):
+        mt.append(self.log, row(0, 1, 2, boot=BOOT - dt.timedelta(days=30, hours=12)), now=BOOT)
+        mt.append(self.log, row(0, 1, 2), now=BOOT)
+        self.assertEqual(len(mt.load(self.log)), 2)  # under a day past: no rewrite yet
+
+    def test_a_failed_trim_still_keeps_the_reading(self):
+        mt.append(self.log, row(0, 1, 2, boot=BOOT - dt.timedelta(days=40)), now=BOOT)
+        with mock.patch.object(mt.os, "replace", side_effect=PermissionError("in use")):
+            mt.append(self.log, row(0, 1, 2), now=BOOT)
+        self.assertEqual(len(mt.load(self.log)), 2)  # appended; trimmed on a later run
+
     def test_corrupt_line_is_skipped(self):
         self.log.parent.mkdir(parents=True)
         self.log.write_text("not json\n" + json.dumps(row(60, 1, 2)) + "\n{\"ts\": 1}\n", encoding="utf-8")
@@ -184,6 +222,25 @@ class Main(unittest.TestCase):
             rc, out = self.run_main("status")
             self.assertEqual((rc, out.strip()), (0, "Kernel: unread (powershell exit 1: denied)"))
 
+    def test_any_sample_failure_is_logged(self):
+        with mock.patch.object(mt, "read_live", return_value=row(70, 1000, 2000)), \
+                mock.patch.object(mt, "append", side_effect=PermissionError("disk")):
+            self.assertEqual(self.run_main("sample")[0], 1)
+        self.assertIn("PermissionError: disk",
+                      (self.log.parent / "memory-trend-errors.log").read_text(encoding="utf-8"))
+
+    def test_errors_log_is_capped(self):
+        errors = Path(self.tmp.name) / "memory-trend-errors.log"
+        errors.write_text("old line\n" * (mt.ERRORS_CAP_BYTES // 9 + 10), encoding="utf-8")
+        mt._record_error(errors, "new")
+        self.assertLess(errors.stat().st_size, mt.ERRORS_CAP_BYTES)
+        self.assertTrue(errors.read_text(encoding="utf-8").rstrip().endswith("new"))
+
+    def test_status_uses_a_short_timeout(self):
+        with mock.patch.object(mt, "read_live", return_value=row(70, 1000, 2000)) as live:
+            self.run_main("status")
+        self.assertEqual(live.call_args.kwargs["timeout"], mt.STATUS_TIMEOUT_SECONDS)
+
     def test_sample_then_status(self):
         with mock.patch.object(mt, "read_live", return_value=row(70, 1000, 2000)):
             self.assertEqual(self.run_main("sample")[0], 0)
@@ -198,22 +255,23 @@ class ReadLive(unittest.TestCase):
         return lambda *a, **k: subprocess.CompletedProcess(a, returncode, stdout, stderr)
 
     def test_parses_and_adds_time_and_used_percent(self):
-        if mt.os.name != "nt":
-            return  # off Windows read_live only reports "not Windows" (next test)
         payload = {k: v for k, v in row(0, 1000, 2000).items() if k not in ("ts", "used_pct")}
         s = mt.read_live(run=self.fake(json.dumps(payload)), now=BOOT)
-        self.assertEqual(s["ts"], BOOT.isoformat())
+        self.assertEqual(mt._parse_time(s["ts"]), mt._aware(BOOT))
         self.assertEqual(s["used_pct"], 84.7)
 
     def test_failures_raise_a_short_reason(self):
-        if mt.os.name != "nt":
-            with self.assertRaisesRegex(RuntimeError, "not Windows"):
-                mt.read_live()
-            return
         with self.assertRaisesRegex(RuntimeError, "exit 1: Access denied"):
             mt.read_live(run=self.fake(returncode=1, stderr="Access denied\nmore"))
         with self.assertRaisesRegex(RuntimeError, "not JSON"):
             mt.read_live(run=self.fake("garbage"))
+        with self.assertRaisesRegex(RuntimeError, "lacks a required field"):
+            mt.read_live(run=self.fake(json.dumps({"boot": "2026-12-31T10:00:00+00:00"})))
+        with self.assertRaisesRegex(RuntimeError, "lacks a required field"):
+            mt.read_live(run=self.fake("[1, 2]"))
+        if mt.os.name != "nt":
+            with self.assertRaisesRegex(RuntimeError, "not Windows"):
+                mt.read_live()
 
 
 if __name__ == "__main__":

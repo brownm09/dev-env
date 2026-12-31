@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Purpose: register the ClaudeMemoryTrend scheduled task, which runs memory-trend.py sample
-    every 10 minutes (dev-env#1845, ADR-185).
+    every 10 minutes and at sign-in (dev-env#1845, ADR-185).
 
     Each run appends one reading (kernel pool, commit, used percent, top processes by private
     bytes) to Documents\LOGS\memory-trend.jsonl, outside AppData. The task is non-elevated and
@@ -17,7 +17,10 @@
 
 .PARAMETER Unregister
     Undo: back up the task definition to Documents\LOGS\ClaudeMemoryTrendBackup.xml
-    (write-if-absent, ADR-079), then remove the task. The log stays.
+    (write-if-absent, ADR-079), then remove the task. The log stays. This alone isn't lasting:
+    the task is in claude/machine-installs.json, so dev-env-doctor reports it missing and its
+    install step registers it again. To keep it off on a machine, also add
+    "skip_installs": ["memory-trend"] to ~/.claude/machine.json.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File register-memory-trend.ps1
@@ -70,8 +73,13 @@ if (-not (Test-Path $ScriptPath)) { throw "Logger not found at $ScriptPath. Pull
 if ($existing) { Backup-Task }
 
 $action = New-ScheduledTaskAction -Execute $launcher.Source -Argument ('-3 "{0}" sample' -f $ScriptPath)
-$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date `
-    -RepetitionInterval (New-TimeSpan -Minutes 10)
+# Minute 7 of every 10: off the 2- and 5-minute boundaries other tasks fire on, and away from
+# win11-init-tools' idle memory trim at minute 1, which emptied working sets mid-reading and timed one
+# out on 2026-12-31.
+$every10 = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(7) `
+    -RepetitionInterval (New-TimeSpan -Minutes 10)  # no duration: repeats indefinitely
+# The task runs only while the user is signed in; a reading at sign-in starts the boot's series.
+$atLogon = New-ScheduledTaskTrigger -AtLogOn -User ("{0}\{1}" -f $env:USERDOMAIN, $env:USERNAME)
 $principal = New-ScheduledTaskPrincipal -UserId ("{0}\{1}" -f $env:USERDOMAIN, $env:USERNAME) `
     -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet `
@@ -80,7 +88,7 @@ $settings = New-ScheduledTaskSettingsSet `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 2) `
     -Hidden
 
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($every10, $atLogon) `
     -Principal $principal -Settings $settings -Force `
     -Description "Logs kernel pool, commit and top processes every 10 minutes. Observes only. dev-env #1845 / ADR-185." | Out-Null
 
@@ -88,7 +96,7 @@ if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) 
     throw "Register-ScheduledTask completed but '$TaskName' is missing at read-back."
 }
 Start-ScheduledTask -TaskName $TaskName
-Write-Host "Registered and started scheduled task '$TaskName' (every 10 minutes; non-elevated, hidden)."
+Write-Host "Registered and started scheduled task '$TaskName' (every 10 minutes and at sign-in; non-elevated, hidden)."
 Write-Host "Log:    $(Join-Path $LogsDir 'memory-trend.jsonl')"
 Write-Host "Report: py -3 `"$ScriptPath`" report"
 Write-Host "Undo:   powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Unregister"

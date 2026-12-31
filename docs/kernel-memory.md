@@ -25,7 +25,7 @@ So pool that rises during heavy work and falls afterwards is not a leak. Microso
 leak is the `Pool Nonpaged Bytes` and `Pool Paged Bytes` counters rising steadily over several
 hours, sampled every 600 seconds ([Determining whether a leak exists](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/determining-whether-a-leak-exists)),
 which is what the `ClaudeMemoryTrend` task records. The first hour after boot is warm-up: on
-2026-12-31 the pools went from 2.2 GB to 3.8 GB combined in the first 16 minutes.
+2026-12-31 the pools went from 2.2 GB at 7 minutes to 3.8 GB at 16 minutes combined.
 
 ## 2. Other ways to release memory without a restart
 
@@ -58,8 +58,8 @@ restart is the last one it causes:
 
 ## 4. When, and how often, to restart
 
-- **Restart when the report says `Restart advised`**: pool has grown 2 GB or more since an hour
-  after boot. On 32 GB that is about the room between a fresh boot (about 83% used) and the 90%
+- **Restart when the report says `Restart advised`**: pool has grown 1/16 of RAM or more (2 GB on
+  32 GB) since an hour after boot. On 32 GB that is about the room between a fresh boot (about 83% used) and the 90%
   hold line, so a restart then wins back most of the room managers start work in. The figure is
   not yet calibrated (ADR-185), so treat it as a prompt to look, not a rule.
 - **Until the log shows a trend, also restart about once a week**, at a quiet time, whichever
