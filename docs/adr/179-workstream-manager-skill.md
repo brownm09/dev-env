@@ -732,3 +732,40 @@ resource and keeps its first Queued time.
 **Consequences.** Text only; `workstream-priority.py` and its tests are unchanged. A turn can now
 print up to four refusal lines.
 
+## Amendment 18 (2026-12-31): one start per message only for memory, and the dismiss rule stated once
+
+[dev-env#1836](https://github.com/brownm09/dev-env/issues/1836). The usability test for Amendment
+17 found ten older gaps in Step 6. Nine are wording; one changes a decision.
+
+**Decision.**
+1. A shortage of app limits alone (a Queue row holding `5 working` or `10 per message`) still runs
+   the start order and the cross-manager yield check, but no longer starts items one per message.
+   Starting one per message exists to read memory between starts (Amendment 15, alternative 1;
+   Amendment 16, decision 1), so it now applies only while a row of a stream that is not `held`
+   holds `memory hold`; a paused stream's row, which the start check skips, no longer makes
+   resources short. This refines Amendment 15's decision 2.
+2. Sub-step 4 holds the one statement of the dismiss rule (call `dismiss_task` before starting an
+   item or before holding, yielding, pausing, dropping or handing it over), with the reason "Not
+   withdrawn" means started: the app withdraws only a card nobody has answered. Every other place
+   refers to it.
+3. Step 6's opening names the exception to "always try the call": a hold of the manager's own
+   (memory, a yield, a pause, a drain) tries nothing.
+4. Refusal-table row 1 states the allowed turns positively; the desk-ping count includes case 2
+   items whose card was refused; the yield rules are separate bullets; the sweep separates the
+   manager's own cards from a child's; the no-workstream-file paragraph sits with the refusal
+   sub-steps it uses; Drain's in-flight check is a list with its commands in code blocks.
+5. In the sweep, a child's card whose work the manager starts is dismissed by the child, asked by
+   `SendMessage` (a dismissal is not a start, so the child's event turn allows it), not by the
+   owner, who can't call `dismiss_task`. If the child reports the card already started, the
+   manager stops its own duplicate and tells the owner.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | Keep one start per message for any shortage and only explain it | Nothing is read between starts that are short only of app slots, so the slowdown buys nothing |
+| 2 | Drop app refusals from "short" altogether | The yield check would then not run while session slots are scarce, letting a lower-priority manager take them |
+
+**Consequences.** A turn short only of app slots starts its items in one message again, after
+the yield check. `workstream-priority.py` and its tests are unchanged.
+
