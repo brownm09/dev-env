@@ -47,6 +47,15 @@
       ],
       "outside_app": false,
       "why": "pings desktop and phone while a step needs you at the desk (ADR-183)"
+    },
+    {
+      "name": "memory-trend",
+      "register": "register-memory-trend.ps1",
+      "tasks": [
+        {"name": "ClaudeMemoryTrend", "script": "memory-trend.py", "time_limit_minutes": 2}
+      ],
+      "outside_app": false,
+      "why": "logs kernel pool and leftover processes so /workstreams can advise a restart (ADR-185)"
     }
   ]
 }
