@@ -6,6 +6,13 @@ The owner-facing guidance behind [ADR-185](adr/185-track-kernel-memory-and-advis
 current boot. Measurements are from ANGSTROM-B (32 GB) on 2026-12-31. Text marked *inference* is
 reasoning, not a claim a cited page makes.
 
+Terms used in the tracker's output:
+- **Pool**: memory the Windows kernel and drivers allocate for themselves (section 1).
+- **Commit**: memory promised to all processes, in RAM or the page file, out of the commit limit.
+- **Hour-1 baseline**: the first reading at least an hour after boot; growth is measured from it.
+- **Hold line**: the memory level (90% used) above which `/workstreams` managers start no new
+  sessions. The fewer gigabytes lost to pool and leftovers, the more often managers can start work.
+
 ## 1. Is kernel memory only released by a restart?
 
 No, not in general. Windows has two kernel pools: nonpaged pool, which stays in physical memory,
@@ -25,9 +32,9 @@ which is what the `ClaudeMemoryTrend` task records. The first hour after boot is
 | # | Way | What it frees | Source |
 |---|---|---|---|
 | 1 | Close what holds the memory: leftover `node`, `python` or `claude` processes, extra Android emulators | Their private memory, and the pool charged for their handles | `memory-trend.py report` lists leftovers; pool charging: Russinovich, above |
-| 2 | `wsl --shutdown` | The WSL 2 virtual machine (`vmmem`), which Docker Desktop also runs in | [WSL configuration](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) |
-| 3 | Cap WSL in `%UserProfile%\.wslconfig`: `[wsl2] memory=8GB`, and `[experimental] autoMemoryReclaim=dropCache` | Stops the VM growing to its default of half of RAM | [WSL configuration](https://learn.microsoft.com/en-us/windows/wsl/wsl-config); [Docker WSL best practices](https://docs.docker.com/desktop/features/wsl/best-practices/) |
-| 4 | Restart or disable the device whose driver holds the pool: `pnputil /restart-device <instance ID>` (elevated) | *Inference:* that driver's pool, if it frees it on removal; leaked blocks may stay | [PnPUtil command syntax](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-command-syntax) |
+| 2 | `wsl --shutdown` | The WSL 2 virtual machine (`vmmem`), which Docker Desktop also runs in. It stops every WSL distribution and every running container, so run it only when no session is using Docker or WSL | [WSL configuration](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) |
+| 3 | Cap WSL in `%UserProfile%\.wslconfig`: `[wsl2] memory=8GB`, and `[experimental] autoMemoryReclaim=dropCache` | Stops the VM growing to its default of half of RAM. Takes effect after the next `wsl --shutdown` | [WSL configuration](https://learn.microsoft.com/en-us/windows/wsl/wsl-config); [Docker WSL best practices](https://docs.docker.com/desktop/features/wsl/best-practices/) |
+| 4 | Restart or disable the device whose driver holds the pool: `pnputil /restart-device <instance ID>` (elevated); `pnputil /enum-devices /drivers` lists each device's instance ID with its driver files, so match the driver section 3 found | *Inference:* that driver's pool, if it frees it on removal; leaked blocks may stay | [PnPUtil command syntax](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-command-syntax) |
 | 5 | Update or remove the leaking driver | The leak itself, for good | Find it first: section 3 |
 
 RAMMap's *Empty* commands ([RAMMap](https://learn.microsoft.com/en-us/sysinternals/downloads/rammap))
@@ -41,9 +48,11 @@ restart is the last one it causes:
 
 1. Install the [Windows Driver Kit](https://learn.microsoft.com/en-us/windows-hardware/drivers/download-the-wdk);
    PoolMon is in its `Tools\Other` folder ([PoolMon](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/poolmon)).
-2. Run `poolmon` in an elevated terminal (no Microsoft page says whether it needs elevation, so
-   run it elevated), press `P` for the pool type and `B` to sort by bytes, and save its output
-   twice, 30 minutes apart ([Using PoolMon to find a kernel-mode memory leak](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/using-poolmon-to-find-a-kernel-mode-memory-leak)).
+2. The tracker's log has already shown growth over hours; PoolMon now names its source. Run
+   `poolmon` in an elevated terminal (no Microsoft page says whether it needs elevation, so run it
+   elevated), press `P` for the pool type and `B` to sort by bytes, and copy the top rows into a
+   text file. Do it again 30 minutes later and compare the two
+   ([Using PoolMon to find a kernel-mode memory leak](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/using-poolmon-to-find-a-kernel-mode-memory-leak)).
 3. The tag whose bytes keep rising is the leak. Find its driver with
    `findstr /s /m <tag> C:\Windows\System32\drivers\*.sys`, then update or remove that driver.
 
@@ -53,10 +62,10 @@ restart is the last one it causes:
   after boot. On 32 GB that is about the room between a fresh boot (about 83% used) and the 90%
   hold line, so a restart then wins back most of the room managers start work in. The figure is
   not yet calibrated (ADR-185), so treat it as a prompt to look, not a rule.
-- **Until the log shows a trend, restart about once a week**, at a quiet time. *Heuristic:* the
-  log will replace this once it has a few boots in it; if pool stays flat across a week, restarts
-  buy nothing and can be rarer.
-- **Use Restart, not Shut down.** With Fast Startup on, Shut down hibernates the kernel session
+- **Until the log shows a trend, also restart about once a week**, at a quiet time, whichever
+  comes first. *Heuristic:* the log will replace this once it has a few boots in it; if pool stays
+  flat across a week, restarts buy nothing and can be rarer.
+- **How:** Start → Power → Restart, or `shutdown /r /t 0`. **Use Restart, not Shut down.** With Fast Startup on, Shut down hibernates the kernel session
   and its drivers instead of closing them, so leaked pool survives; Restart does a full boot
   ([Fast Startup](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail),
   a Windows 10 page).
@@ -69,9 +78,9 @@ Largest consumers on 2026-12-31 at 10:52 (private memory, all processes of each 
 | # | Process | Memory | What to do |
 |---|---|---|---|
 | 1 | `claude` (30 processes) | 6.6 GB | Archive finished sessions (`/housekeeping`); each open session keeps its processes. |
-| 2 | `node` (17) | 5.5 GB | Most is test runs and `npm ci`; a `node` alive for hours after its session is a leftover (the report names it). |
+| 2 | `node` (17) | 5.5 GB | Most is test runs and `npm ci`; a `node` alive for hours after its session is a leftover (the report names it). Before closing a leftover, check what it is with the command the report prints (its command line and parent process); a `claude` process may be a live session, so archive its session instead of killing it. |
 | 3 | `qemu-system-x86_64-headless` (3) | 5.2 GB | Android emulators. Keep at most one running and shut it down after a check (win11-init-tools `apps/AndroidEmulator/README.md`). |
-| 4 | `python` (7) | 2.6 GB | Mostly the Whisper job; run it when managers are idle. |
+| 4 | `python` (7) | 2.6 GB | Mostly a Whisper speech-to-text transcription job; run it when managers are idle. |
 | 5 | `MsMpEng` (Defender) | 0.9 GB | Leave on. Microsoft's performance mode only applies on a Dev Drive and does not address Defender's memory use ([performance mode](https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-endpoint-antivirus-performance-mode)), and every exclusion is a protection gap ([exclusions](https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-exclusions-overview)). |
 
 Apps that start at sign-in, each worth turning off in Settings → Apps → Startup if you don't need

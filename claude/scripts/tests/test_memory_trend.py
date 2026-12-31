@@ -54,7 +54,10 @@ class Analyze(unittest.TestCase):
         a = mt.analyze(series(1100, 2600, 30, 24))  # 92 readings past hour 1, +2.7 GB
         self.assertGreaterEqual(a["growth_mb"], mt.RESTART_GROWTH_MB)
         self.assertTrue(a["advise"])
-        self.assertIn("Restart advised", mt.report(a, Path("log")))
+        text = mt.report(a, Path("log"))
+        self.assertIn("Restart advised", text)
+        self.assertIn("PoolMon", text)  # find the driver before restarting
+        self.assertIn("shutdown /r /t 0", text)  # how to restart, not Shut down
         self.assertGreater(a["per_day_mb"], 0)
 
     def test_flat_pool_does_not(self):
@@ -104,7 +107,9 @@ class Analyze(unittest.TestCase):
                {"name": "System", "pid": 4, "private_mb": 900, "start": None}]
         a = mt.analyze([row(now_min, 1000, 2000, top=top)])
         self.assertEqual([x["name"] for x in a["leftovers"]], ["node"])
-        self.assertIn("node pid 1: 900 MB", mt.report(a, Path("log")))
+        text = mt.report(a, Path("log"))
+        self.assertIn("node pid 1: 900 MB", text)
+        self.assertIn("ProcessId=<pid>", text)  # how to check one before closing it
 
 
 class Log(unittest.TestCase):

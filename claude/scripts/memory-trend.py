@@ -221,13 +221,18 @@ def report(a: dict, log: Path) -> str:
                      " started after boot):")
         for p in a["leftovers"]:
             lines.append(f"    {p['name']} pid {p['pid']}: {p['private_mb']} MB, {p['age_hours']:.0f} h old")
+        lines.append("  Before closing one, see what it is: powershell -NoProfile -Command"
+                     " \"Get-CimInstance Win32_Process -Filter 'ProcessId=<pid>' | Select-Object"
+                     " CommandLine,ParentProcessId\". A claude process may be a live session.")
     else:
         lines.append("  Leftover processes: none")
     if a["advise"]:
         lines.append(f"Restart advised: pool grew {_signed_gb(a['growth_mb'])} since the baseline"
-                     f" (threshold {_gb(RESTART_GROWTH_MB)}). Use Restart, not Shut down: with Fast"
-                     " Startup on, Shut down keeps the kernel session. Advisory only; nothing holds"
-                     " work on it.")
+                     f" (threshold {_gb(RESTART_GROWTH_MB)}). First find the driver behind it with"
+                     " PoolMon (docs/kernel-memory.md, section 3), then restart between work:"
+                     " Start > Power > Restart, or shutdown /r /t 0. Use Restart, not Shut down:"
+                     " with Fast Startup on, Shut down keeps the kernel session. Advisory only;"
+                     " nothing holds work on it.")
     else:
         lines.append(f"Restart not advised (threshold: pool growth of {_gb(RESTART_GROWTH_MB)}"
                      " since the baseline). Advisory only.")
