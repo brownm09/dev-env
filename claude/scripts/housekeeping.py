@@ -17,6 +17,7 @@ Usage:
         --assets-of ID [--assets-of ID ...]
   py -3 housekeeping.py audit --record-file <run.json> [--log ~/.claude/workstreams/archive-audit.jsonl]
   py -3 housekeeping.py audit-history --session ID [--session ID ...] [--log ...]
+  py -3 housekeeping.py verify-request --session ID --event UUID --date YYYY-MM-DD
 
 `sessions` reads a saved list_sessions result (include_archived false). The six archive criteria
 are in the global CLAUDE.md (Session Summaries & Tile Tracking). This script checks what it can:
@@ -77,8 +78,14 @@ writes it with a warning. `all_met` is null on a line that carries no criteria (
 time, e.g. how often a stub was already requested. To trace a session: grep its id in the log;
 `unarchive_session` restores an archived one.
 
-Output is JSON on stdout. Exit 0 on success, 1 when delete refused or failed for any path, 2 on bad
-input.
+`verify-request` traces a standing request's event to the session it names (dev-env#1847): it finds
+the session's transcript through the app's own session record and accepts only the session's own
+event on that local date, either a message the person typed (origin `human`) or the answer to an
+`AskUserQuestion` call the same session made. It prints the typed text, or each question with its
+answer, for the caller to judge. Anything it can't read or match is `verified: false` with a `why`.
+
+Output is JSON on stdout. Exit 0 on success, 1 when delete refused or failed for any path or
+verify-request did not verify, 2 on bad input.
 """
 from __future__ import annotations
 
@@ -1881,6 +1888,152 @@ def cmd_audit(args) -> int:
     return 0
 
 
+# --- verify-request: trace a standing request to the owner's own event (dev-env#1847) ----------------
+# list_events shows no event uuids or tool results, so a request is traced in the session's own
+# transcript, found through the app's session record. Fails closed: anything not read or not matched
+# is "not verified", and the sweep archives nothing on it.
+SESSION_ID_RE = re.compile(r"^local_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+EVENT_ID_RE = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def app_records(session_id: str, app_root: Path | None = None) -> list[dict]:
+    """The app's own records (``local_<id>.json``) for a session: the MSIX install's layout."""
+    root = app_root or Path(os.environ.get("LOCALAPPDATA", "")) / "Claude-Data"
+    out = []
+    for f in root.glob(f"*/claude-code-sessions/*/*/{session_id}.json"):
+        try:
+            j = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(j, dict) and j.get("sessionId") == session_id:
+            out.append(j)
+    return out
+
+
+def verify_request(session_id: str, event_id: str, date: str, *, app_root: Path | None = None,
+                   projects_root: Path | None = None, tz=None) -> dict:
+    """Whether ``event_id`` is the owner's own turn in ``session_id``'s transcript, dated ``date``.
+
+    Two kinds count: a message the person typed (the app records its origin as ``human``), and the
+    result of an ``AskUserQuestion`` call the same session made. A peer, hook or system message, any
+    other tool's result, a subagent's (sidechain) event and an errored answer do not.
+    """
+    res = {"verified": False, "kind": None, "session": session_id, "event": event_id, "date": date}
+
+    def no(why: str) -> dict:
+        res["why"] = why
+        return res
+
+    records = app_records(session_id, app_root)
+    if not records:
+        return no("no app record for this session")
+    cli_ids = {r.get(k) for r in records for k in ("cliSessionId", "lastAssistantCliSessionId")} - {None, ""}
+    cli_ids = {c for c in cli_ids if isinstance(c, str) and EVENT_ID_RE.match(c)}
+    if not cli_ids:
+        return no("the app record names no transcript")
+    projects = projects_root or default_projects_root()
+    files = sorted({p for c in cli_ids for p in projects.glob(f"*/{c}.jsonl")})
+    if not files:
+        return no("transcript file not found")
+    found: list[tuple[Path, dict]] = []
+    tool_uses: dict[tuple[Path, str], tuple[str, dict]] = {}  # (file, tool_use id) -> (name, event)
+    for path in files:
+        try:
+            with path.open(encoding="utf-8") as fh:
+                for line in fh:
+                    is_use = '"tool_use"' in line
+                    if event_id not in line and not is_use:
+                        continue
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(e, dict):
+                        continue
+                    if e.get("uuid") == event_id:
+                        found.append((path, e))
+                    content = (e.get("message") or {}).get("content") if e.get("type") == "assistant" else None
+                    if is_use and isinstance(content, list):
+                        for b in content:
+                            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id"):
+                                tool_uses[(path, b["id"])] = (b.get("name") or "", e)
+        except (OSError, UnicodeDecodeError) as exc:
+            return no(f"transcript unreadable: {exc}")
+    if not found:
+        return no("event not found in the session's transcript")
+    if len({json.dumps(e, sort_keys=True) for _, e in found}) > 1:
+        return no("event appears more than once with different content")
+    path, e = found[0]
+    res["transcript"] = str(path)
+    res["timestamp"] = e.get("timestamp")
+    if e.get("type") != "user":
+        return no(f"event is a {e.get('type')} event, not the person's turn")
+    if e.get("isSidechain"):
+        return no("event is a subagent's (sidechain), not the session's own")
+    if e.get("sessionId") not in cli_ids:
+        return no("event was copied from another session's transcript")
+    try:
+        when = datetime.fromisoformat(str(e.get("timestamp")).replace("Z", "+00:00")).astimezone(tz)
+    except ValueError:
+        return no("event has no readable timestamp")
+    if when.strftime("%Y-%m-%d") != date:
+        return no(f"event is dated {when.strftime('%Y-%m-%d')}, not {date}")
+    content = (e.get("message") or {}).get("content")
+    blocks = content if isinstance(content, list) else []
+    if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
+        if len(blocks) != 1:
+            return no("event holds more than one block")
+        b = blocks[0]
+        if b.get("is_error"):
+            return no("the question was dismissed or failed (is_error)")
+        name, call = tool_uses.get((path, b.get("tool_use_id") or ""), ("", {}))
+        if not call:
+            return no("no tool call in this transcript matches the result")
+        if name != "AskUserQuestion":
+            return no(f"event is the result of {name or 'an unnamed tool'}, not AskUserQuestion")
+        if call.get("isSidechain") or call.get("sessionId") not in cli_ids:
+            return no("the AskUserQuestion call is not the session's own")
+        source = e.get("sourceToolAssistantUUID")
+        if source and source != call.get("uuid"):
+            return no("the result names a different calling event")
+        result = e.get("toolUseResult")
+        answers = result.get("answers") if isinstance(result, dict) else None
+        if not isinstance(answers, dict) or not answers:
+            return no("the result carries no answers")
+        res.update(kind="answer", verified=True, why="",
+                   answers=[{"question": q, "answer": a} for q, a in answers.items()])
+        if isinstance(result.get("annotations"), dict) and result["annotations"]:
+            res["annotations"] = result["annotations"]
+        return res
+    origin = e.get("origin")
+    if e.get("isMeta") or e.get("isCompactSummary"):
+        return no("event is a hook, skill or summary message, not typed")
+    if not isinstance(origin, dict) or origin.get("kind") != "human":
+        kind = origin.get("kind") if isinstance(origin, dict) else None
+        return no(f"event origin is {kind or 'not recorded'}, not human")
+    if isinstance(content, str):
+        text = content
+    elif blocks and all(isinstance(b, dict) and b.get("type") == "text" for b in blocks):
+        text = "\n".join(b.get("text", "") for b in blocks)
+    else:
+        return no("event holds no text")
+    res.update(kind="typed", verified=True, why="", text=text)
+    return res
+
+
+def cmd_verify_request(args) -> int:
+    bad = [f"{flag} {v!r}" for flag, v, rx in (("--session", args.session, SESSION_ID_RE),
+                                                 ("--event", args.event, EVENT_ID_RE),
+                                                 ("--date", args.date, DATE_RE)) if not rx.match(v)]
+    if bad:
+        print("housekeeping: malformed " + ", ".join(bad), file=sys.stderr)
+        return 2
+    res = verify_request(args.session, args.event, args.date)
+    print(json.dumps(res, ensure_ascii=False))
+    return 0 if res["verified"] else 1
+
+
 def load_list(path: str) -> list[dict]:
     return parse_list(Path(path).read_text(encoding="utf-8"))
 
@@ -1939,10 +2092,15 @@ def main(argv: list[str] | None = None) -> int:
     h = sub.add_parser("audit-history")
     h.add_argument("--session", required=True, action="append", help="repeatable")
     h.add_argument("--log", default=str(AUDIT_LOG))
+    v = sub.add_parser("verify-request")
+    v.add_argument("--session", required=True, help="the manager session (local_<uuid>) the request is in")
+    v.add_argument("--event", required=True, help="the event uuid the standing-request line names")
+    v.add_argument("--date", required=True, help="the line's date, YYYY-MM-DD, local time")
     args = ap.parse_args(argv)
     try:
         return {"sessions": cmd_sessions, "folders": cmd_folders, "delete": cmd_delete, "assets": cmd_assets,
-                "audit": cmd_audit, "audit-history": cmd_audit_history}[args.cmd](args)
+                "audit": cmd_audit, "audit-history": cmd_audit_history,
+                "verify-request": cmd_verify_request}[args.cmd](args)
     except (OSError, ValueError) as exc:
         print(f"housekeeping: {exc}", file=sys.stderr)
         return 2
