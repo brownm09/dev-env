@@ -188,7 +188,7 @@ def status_line(a: dict) -> str:
         parts[0] += f" ({_signed_gb(a['growth_mb'])} since the hour-1 baseline)"
     parts.append(f"commit {_gb(r['commit_mb'])} of {_gb(r['commit_limit_mb'])}")
     days = a["uptime_days"]
-    parts.append(f"up {days * 24:.0f} h" if days < 2 else f"up {days:.1f} days")
+    parts.append(f"up {days * 24:.1f} h" if days < 2 else f"up {days:.1f} days")
     if a["leftovers"]:
         parts.append(f"{len(a['leftovers'])} leftover process(es)")
     if a["advise"]:

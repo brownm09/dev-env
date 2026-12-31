@@ -258,7 +258,7 @@ the last dev-env#1811):
   `py -3 ~/.claude/scripts/memory-trend.py status` prints, unchanged: kernel pool, growth since
   the hour-1 baseline, commit, uptime, any leftover processes, and whether a restart is advised:
   `Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB
-  of 65.1 GB · up 21 h · restart not advised (advisory, dev-env#1845)`. When it says `restart
+  of 65.1 GB · up 21.0 h · restart not advised (advisory, dev-env#1845)`. When it says `restart
   advised` or names leftover processes, add one line to *Waiting on you* with the
   `memory-trend.py report` command. Its thresholds are uncalibrated, so the line never holds a
   start: only the Host line's memory reading does.
@@ -383,7 +383,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
-Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB of 65.1 GB · up 21 h · restart not advised (advisory, dev-env#1845)
+Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB of 65.1 GB · up 21.0 h · restart not advised (advisory, dev-env#1845)
 Archive check: 5 PRs merged since 2026-12-12 09:00 · due
 Priority: this manager 1 (none ahead)
 

@@ -141,7 +141,7 @@ class StatusLine(unittest.TestCase):
     def test_forms(self):
         pending = mt.status_line(mt.analyze([], live=row(20, 1100, 2700)))
         self.assertTrue(pending.startswith("Kernel: pool 1.1 GB nonpaged + 2.6 GB paged (baseline pending"))
-        self.assertIn("up 0 h", pending)
+        self.assertIn("up 0.3 h", pending)
         self.assertIn("restart not advised (advisory, dev-env#1845)", pending)
         flat = mt.status_line(mt.analyze([row(60, 1000, 2000)], live=row(600, 1000, 2100)))
         self.assertIn("(+0.1 GB since the hour-1 baseline)", flat)
