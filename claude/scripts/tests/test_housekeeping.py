@@ -1731,6 +1731,11 @@ class VerifyRequestTest(unittest.TestCase):
     def test_find_ignores_case_and_runs_of_whitespace(self):
         found = self.find("  APPLY it\n every   few MERGES ")["found"]
         self.assertEqual([r["event"] for r in found], [self.ANSWER])
+        events = self.events()
+        events[2]["message"]["content"] = "Archive   FINISHED\nsessions without asking."
+        self.write(events)
+        found = self.find("archive finished sessions")["found"]  # the event's case and spacing differ
+        self.assertEqual([r["event"] for r in found], [self.TYPED])
 
     def test_find_with_no_transcript_says_why(self):
         res = self.find("x", session="local_99999999-9999-9999-9999-999999999999")
