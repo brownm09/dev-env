@@ -17,7 +17,10 @@ ownership races, the process lock, ending Docker's processes when its own stop f
 the start task's wait for an exiting backend and its launch of Docker Desktop when
 Docker's own start did nothing, the evidence saved before a force stop
 (from a fake Docker log directory), the once-per-boot hypervisor check, deleting
-only old AF_UNIX sockets, and the registration script's task settings.
+only old AF_UNIX sockets, and the registration script's task settings, and (dev-env#1861) the force stop after
+repeated idle stops that leave Docker running, held while a container runs, ending
+Docker's own WSL distro after any stop, and the log line for every tick that leaves
+an idle engine up.
 
 Scope gap: the failure this exists for only reproduces on a real machine, inside the
 Claude app's process tree, and CI has no Docker Desktop. When changing how Docker is
@@ -90,7 +93,10 @@ class FakeDocker:
     def __init__(self, engine=False, backend=False, tray=False, containers=0,
                  hypervisor=True, stop_rc=0, task_rc=0, up_after_polls=None, failing=(),
                  backend_pid=4242, on=None, answers_within=None, kill_works=True, start_works=True,
-                 stop_works=True):
+                 stop_works=True, distro=None, ubuntu=False, terminate_works=True):
+        self.distro = distro  # docker-desktop Running; None: whenever the backend runs.
+        self.ubuntu = ubuntu
+        self.terminate_works = terminate_works
         self.failing = failing  # Command prefixes that time out.
         self.answers_within = answers_within  # `docker version` times out below this timeout.
         self.kill_works = kill_works
@@ -140,7 +146,15 @@ class FakeDocker:
         if joined.startswith("docker ps"):
             return 0, "abc\n" * self.containers
         if joined.startswith("wsl --list --verbose"):
-            return 0, "  NAME              STATE           VERSION\n* docker-desktop    Running         2\n"
+            # Docker's distro runs with its backend unless a test pins it.
+            distro = self.backend if self.distro is None else self.distro
+            return 0, ("  NAME              STATE           VERSION\n"
+                       f"* docker-desktop    {'Running' if distro else 'Stopped'}         2\n"
+                       f"  Ubuntu            {'Running' if self.ubuntu else 'Stopped'}         2\n")
+        if joined.startswith("wsl --terminate docker-desktop"):
+            if self.terminate_works:
+                self.distro = False
+            return 0, ""
         if joined.startswith("tasklist"):
             image = joined.split("IMAGENAME eq ")[1].split(" /FO")[0]
             if image == "vmmemWSL":
@@ -568,8 +582,10 @@ def test_tick_stops_an_idle_session_engine_and_tidies():
     _eq(_tick(fake, now=now), lifecycle.STOP, "action")
     assert fake.ran("docker", "desktop", "stop"), fake.calls
     assert not fake.ran("--force"), "a healthy engine gets a clean stop"
-    assert not fake.ran("wsl"), "never touches WSL"
+    assert fake.ran("wsl", "--list"), "the WSL distros are checked after the stop (dev-env#1861)"
+    assert not fake.ran("wsl", "--shutdown") and not fake.ran("wsl", "--terminate"), fake.calls
     assert not lifecycle.has_marker(), "ownership cleared"
+    assert "after the stop: WSL docker-desktop Stopped" in _watchdog_log(), _watchdog_log()
 
 
 def test_tick_failed_stop_keeps_the_marker_and_retries():
@@ -579,7 +595,147 @@ def test_tick_failed_stop_keeps_the_marker_and_retries():
     fake = FakeDocker(engine=True, backend=True, stop_rc=1)
     _eq(_tick(fake, now=now), lifecycle.STOP, "action")
     assert lifecycle.has_marker(), "kept for the next tick"
-    assert not fake.ran("--force"), "a failed idle stop never escalates"
+    assert not fake.ran("--force"), "one failed idle stop doesn't escalate"
+    assert "Docker is still running (failed idle stop 1 of 2" in _watchdog_log(), _watchdog_log()
+
+
+def _idle_stop_ticks(fake, now, ticks):
+    """The actions and whether each tick forced a stop."""
+    results = []
+    for _ in range(ticks):
+        before = len(fake.calls)
+        action = _tick(fake, now=now)
+        results.append((action, any("--force" in call for call in fake.calls[before:])))
+    return results
+
+
+def test_a_failed_idle_stop_escalates_on_the_tick_the_bound_names():
+    # 2027-01-01 on ANGSTROM-B: the stop failed and Docker's VM kept 4.3 GB (dev-env#1861).
+    for label, failure in (("rc=1", dict(stop_rc=1)), ("no answer", dict(failing=("docker desktop stop",)))):
+        _reset_state()
+        now = time.time()
+        _session_started(lifecycle.IDLE_SECONDS + 1, now)
+        fake = FakeDocker(engine=True, backend=True, tray=True, distro=True, ubuntu=True, **failure)
+        plain = [(lifecycle.STOP, False)] * lifecycle.IDLE_STOP_TRIES
+        _eq(_idle_stop_ticks(fake, now, lifecycle.IDLE_STOP_TRIES), plain, f"{label}: plain stops first")
+        _eq(_idle_stop_ticks(fake, now, 1), [(lifecycle.FORCE_STOP, True)], f"{label}: then forced")
+        assert not fake.backend and not fake.tray, f"{label}: Docker ended"
+        assert fake.ran("wsl", "--terminate", "docker-desktop"), f"{label}: its distro ended"
+        assert not fake.ran("wsl", "--terminate", "Ubuntu") and not fake.ran("wsl", "--shutdown"), fake.calls
+        assert not lifecycle.has_marker(), f"{label}: ownership cleared"
+        _eq(lifecycle.idle_stop_failures(), 0, f"{label}: count cleared")
+        log = _watchdog_log()
+        assert "repair: 2 idle stops in a row left Docker running" in log, log
+        assert "terminated docker-desktop rc=0" in log and "Ubuntu still running keeps WSL's VM" in log, log
+        assert not lifecycle.wsl_check_pending(), f"{label}: nothing left to check"
+
+
+def test_escalation_needs_readable_processes():
+    # Owning the engine proves only the backend's IDs were read; the window's can time out.
+    _reset_state()
+    now = time.time()
+    _session_started(lifecycle.IDLE_SECONDS + 1, now)
+    for _ in range(lifecycle.IDLE_STOP_TRIES):
+        lifecycle.record_idle_stop_failure()
+    fake = FakeDocker(engine=True, backend=True, tray=True, stop_rc=1, kill_works=False,
+                      failing=(f"tasklist /FI IMAGENAME eq {lifecycle.TRAY_IMAGE}",))
+    _eq(_tick(fake, now=now), lifecycle.STOP, "a plain stop instead")
+    assert not fake.ran("--force"), fake.calls
+    assert "force stop held: Docker's processes can't be read" in _watchdog_log(), _watchdog_log()
+
+
+def test_a_new_start_forgets_earlier_failed_stops():
+    _reset_state()
+    for _ in range(lifecycle.IDLE_STOP_TRIES):
+        lifecycle.record_idle_stop_failure()
+    _eq(_start(FakeDocker()), 0, "started")
+    _eq(lifecycle.idle_stop_failures(), 0, "a new engine starts with no failed stops")
+
+
+def test_a_stop_that_reports_failure_but_ends_docker_is_a_stop():
+    # 33 of the 42 non-zero idle stops up to 2027-01-01 had in fact stopped Docker.
+    _reset_state()
+    now = time.time()
+    _session_started(lifecycle.IDLE_SECONDS + 1, now)
+    fake = FakeDocker(engine=True, backend=True, tray=True, stop_rc=1)
+    fake.on = {"docker desktop stop": lambda: setattr(fake, "backend", False) or setattr(fake, "tray", False)}
+    _eq(_tick(fake, now=now), lifecycle.STOP, "action")
+    assert not lifecycle.has_marker(), "ownership cleared"
+    _eq(lifecycle.idle_stop_failures(), 0, "not counted as a failure")
+    assert "idle stop rc=1; Docker is down" in _watchdog_log(), _watchdog_log()
+
+
+def test_escalation_never_runs_under_a_recent_lease():
+    _reset_state()
+    now = time.time()
+    _session_started(lifecycle.IDLE_SECONDS - 60, now)
+    for _ in range(lifecycle.IDLE_STOP_TRIES + 1):
+        lifecycle.record_idle_stop_failure()
+    fake = FakeDocker(engine=True, backend=True, tray=True, stop_rc=1)
+    _eq(_tick(fake, now=now), lifecycle.NOTHING, "action")
+    assert not fake.ran("docker", "desktop", "stop"), fake.calls
+
+
+def test_escalation_is_held_while_a_container_runs():
+    _reset_state()
+    now = time.time()
+    _session_started(lifecycle.CONTAINER_HOLD_SECONDS + 1, now)
+    for _ in range(lifecycle.IDLE_STOP_TRIES):
+        lifecycle.record_idle_stop_failure()
+    fake = FakeDocker(engine=True, backend=True, tray=True, containers=1, stop_rc=1)
+    _eq(_tick(fake, now=now), lifecycle.STOP, "a plain stop, as after the 2-hour hold before")
+    assert fake.ran("docker", "desktop", "stop") and not fake.ran("--force"), fake.calls
+    assert not fake.ran("taskkill"), fake.calls
+    assert "force stop held: 1 containers running" in _watchdog_log(), _watchdog_log()
+
+
+def test_a_docker_distro_left_running_after_a_stop_is_ended_or_checked_again():
+    _reset_state()
+    now = time.time()
+    _session_started(lifecycle.IDLE_SECONDS + 1, now)
+    fake = FakeDocker(engine=True, backend=True, tray=True, distro=True, terminate_works=False)
+    _eq(_tick(fake, now=now), lifecycle.STOP, "action")
+    assert fake.ran("wsl", "--terminate", "docker-desktop"), fake.calls
+    assert "docker-desktop Running" in _watchdog_log() and "the next tidy tick checks again" in _watchdog_log()
+    assert lifecycle.wsl_check_pending(), "the next tidy checks again"
+    fake.terminate_works = True
+    fake.calls = []
+    _eq(_tick(fake, now=now + 300), lifecycle.TIDY, "everything else is down")
+    assert fake.ran("wsl", "--terminate", "docker-desktop"), "retried"
+    assert not lifecycle.wsl_check_pending(), "settled"
+    fake.calls = []
+    _tick(fake, now=now + 600)
+    assert not fake.ran("wsl"), "a tidy with nothing pending reads no WSL state"
+
+
+def test_the_wsl_check_never_ends_a_distro_while_docker_runs_or_is_unreadable():
+    _reset_state()
+    fake = FakeDocker(backend=True, distro=True)
+    assert watchdog.settle_wsl(fake), "a Docker running again owns its distro"
+    assert not fake.ran("wsl", "--terminate"), fake.calls
+    fake = FakeDocker(distro=True, failing=("tasklist",))
+    assert not watchdog.settle_wsl(fake)
+    assert not fake.ran("wsl", "--terminate"), fake.calls
+    assert lifecycle.wsl_check_pending(), "checked again later"
+
+
+def test_an_idle_engine_left_up_says_why():
+    # On 2027-01-01 six hours of ticks left an idle engine up and wrote nothing.
+    _reset_state()
+    now = time.time()
+    _eq(_tick(FakeDocker(engine=True, backend=True, tray=True), now=now), lifecycle.NOTHING, "user's")
+    assert "left alone: the engine is up and no session has run docker, and no session started it" \
+        in _watchdog_log(), _watchdog_log()
+    _reset_state()
+    _session_started(lifecycle.IDLE_SECONDS + 1, now)
+    fake = FakeDocker(engine=True, backend=True, failing=("tasklist",))
+    _eq(_tick(fake, now=now), lifecycle.NOTHING, "ownership unknown")
+    assert "process IDs can't be read, so whether a session started it is unknown" in _watchdog_log(), \
+        _watchdog_log()
+    _reset_state()
+    lifecycle.touch_lease("s1", now - 60)
+    _tick(FakeDocker(engine=True, backend=True, tray=True), now=now)
+    assert not os.path.exists(os.path.join(lifecycle.state_dir(), "watchdog.log")), "in use: nothing to say"
 
 
 def test_tick_never_stops_a_user_started_engine():
@@ -1423,6 +1579,7 @@ def test_tick_skips_when_a_start_holds_the_lock():
         fake = FakeDocker(tray=True)
         _eq(_tick(fake, now=time.time()), "locked", "action")
         _eq(fake.calls, [], "calls")
+    assert "holds the lock" in _watchdog_log(), "a skipped tick says so (dev-env#1861)"
 
 
 _HOLDER = """
