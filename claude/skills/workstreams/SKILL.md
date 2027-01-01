@@ -310,7 +310,9 @@ the last dev-env#1811):
   reading, even on a report turn. A source it couldn't read shows as `<source> unread (<why>)`, and
   `host not read, so stalls unknown` means no verdict at all; when the host stays unread at two
   refreshes in a row, read `throughput-check-errors.log` beside the log and check the host
-  yourself (`Get-Counter '\Processor(_Total)\% Processor Time'` and free memory). On a turn a child's report began, run
+  yourself (`Get-Counter '\Processor(_Total)\% Processor Time'` and free memory). A repo's merge
+  queue or runs unread twice in a row: check `gh auth status` and the GraphQL rate limit, and read
+  that repo's queue and runs by hand until it reads again. On a turn a child's report began, run
   `throughput-check.py latest` instead (no external calls) and act on any stall the last report
   didn't show. *Advisory* means the line never holds a start; each stall still gets its action.
   **The manager acts on each stall**, by `py -3 ~/.claude/scripts/throughput-check.py report`

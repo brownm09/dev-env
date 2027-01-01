@@ -714,6 +714,9 @@ def _judge_sessions(sessions, now, findings):
                              "fix": "read its list_events; message it, or report it if it failed"})
 
 
+SIGNAL_ORDER = ("emulator", "host", "docker", "merge queue", "ci", "session", "deploy")
+
+
 def judge(reading: dict, history: list, sessions=None, now=None, sessions_now=None) -> dict:
     """Findings and unread sources for one reading, judged at `now` (the reading's time); session
     quietness is judged at `sessions_now`, the real time, since the session list is current. Pure."""
@@ -735,6 +738,7 @@ def judge(reading: dict, history: list, sessions=None, now=None, sessions_now=No
             unread.append(f"{repo} runs unread ({data['runs_unread']})")
         findings.extend(_judge_runs(repo, data.get("runs") or {}, now))
     _judge_sessions(sessions, sessions_now or now, findings)
+    findings.sort(key=lambda f: SIGNAL_ORDER.index(f["signal"]))  # the order the skill works them in
     return {"findings": findings, "unread": unread, "summary": summary, "host_read": "unread" not in host}
 
 
@@ -854,7 +858,7 @@ def _stale_note(t: _dt.datetime, now: _dt.datetime) -> str:
     if _minutes(now, t) <= STALE_LATEST_MINUTES:
         return ""
     return (f"STALE: the last reading is {_span(_minutes(now, t))} old, so current stalls are unknown; "
-            f"register the sampler again ({REGISTER}) and run `throughput-check.py status` for a live reading")
+            f"register the sampler again ({REGISTER}) and run `throughput-check.py status --sessions <list_sessions file>` for a live reading")
 
 
 def main(argv=None, runner=None, now=None, **reading_kw) -> int:
@@ -894,7 +898,7 @@ def main(argv=None, runner=None, now=None, **reading_kw) -> int:
     if use_logged:
         if not logged:
             print(f"Throughput: STALE: no reading logged in the last {_span(window + STALE_LATEST_MINUTES)}, so "
-                  f"stalls are unknown; register the sampler ({REGISTER}) and run `throughput-check.py status` "
+                  f"stalls are unknown; register the sampler ({REGISTER}) and run `throughput-check.py status --sessions <list_sessions file>` "
                   f"for a live reading (advisory, {ISSUE})")
             return 0
         reading, prefix, history = logged, f" (as of {_local(logged_t)})", history[:-1]

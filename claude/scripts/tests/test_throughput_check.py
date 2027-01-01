@@ -189,6 +189,12 @@ class HostSignal(unittest.TestCase):
     def test_known_good_is_quiet(self):
         self.assertEqual(tc.judge(reading(0), [reading(10)], now=NOW)["findings"], [])
 
+    def test_findings_come_in_the_skills_order(self):
+        # Emulator first, since rebooting it frees the most for the rest (SKILL.md Step 4).
+        bad = host(cpu=98.0, emus=[emu(cores=3.9, load5=14)])
+        v = tc.judge(reading(0, host=bad), [reading(10, host=bad)], now=NOW)
+        self.assertEqual([f["signal"] for f in v["findings"]], ["emulator", "host"])
+
     def test_session_by_exact_worktree(self):
         p = {"name": "java.exe", "pid": 1, "worktree": WT_REL, "ancestors": []}
         self.assertIn("session local_x", tc._name_process(p, [{"sessionId": "local_x", "pid": 5, "cwd": WT}]))
