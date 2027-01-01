@@ -300,14 +300,18 @@ the last dev-env#1811):
   [ADR-187](../../../docs/adr/187-throughput-watchdog.md)). Write what `list_sessions {"linked":
   true}` returned to a scratch file and print what
   `py -3 ~/.claude/scripts/throughput-check.py status --sessions <that file>` prints, unchanged:
-  `Throughput: no stalls · CPU 45%, memory 81.2% · emulators 5554 1.3 cores, 5556 0.8 cores
+  `Throughput: no stalls seen · CPU 45%, memory 81.2% · emulators 5554 1.3 cores, 5556 0.8 cores
   (advisory, dev-env#1867)`. It reads host CPU and memory, the emulators and adb, Docker, the
   merge queues and CI and Deploy runs of the file's repos, and the sessions; the
-  `ClaudeThroughputCheck` task logs a reading every 10 minutes, so a host or emulator stall counts
-  only once two readings 8 or more minutes apart agree. On a turn a child's report began, run
-  `throughput-check.py latest` instead (no external calls) and act on any stall the last report
-  didn't show. The check changes nothing; **the manager acts on each stall**, by
-  `py -3 ~/.claude/scripts/throughput-check.py report`, saying in the Log what it did:
+  `ClaudeThroughputCheck` task logs a reading every 10 minutes, so a host, emulator or Docker stall
+  counts only once two readings 8 or more minutes apart agree. A reading under 5 minutes old is
+  reused, shown as `Throughput (as of 14:04): …`; `, stale: is ClaudeThroughputCheck running?`
+  after the time means the task has logged nothing for 25 minutes, so register it again. A source
+  it couldn't read shows as `<source> unread (<why>)`, and `host not read, so stalls unknown` means
+  no verdict at all. On a turn a child's report began, run `throughput-check.py latest` instead (no
+  external calls) and act on any stall the last report didn't show. The check changes nothing;
+  **the manager acts on each stall**, by `py -3 ~/.claude/scripts/throughput-check.py report`
+  (`throughput-check.py report --latest` on a report turn), saying in the Log what it did:
   - **An emulator spinning:** if no child holds its lane, cold-reboot it (stop it, start it with
     `-no-snapshot-load`); if one does, tell that child and reboot it when the lane is released.
   - **adb not answering:** when no child is mid-step on a lane, `adb kill-server`, then
@@ -317,11 +321,13 @@ the last dev-env#1811):
     finished or archived session's worktree.
   - **A quiet session:** read its `list_events`; message it, or list it under *Waiting on you* if it
     failed.
-  - **A merge-queue drop or unmergeable entry:** tell the PR's session to merge `origin/main`, fix
+  - **A merge-queue drop or unmergeable entry:** if GitHub's reason says it was removed by hand,
+    ask the owner before re-queueing. Otherwise tell the PR's session to merge `origin/main`, fix
     the conflict or check, and re-queue; with no session, do it yourself. **A stuck head or a long
     CI run:** read the run's job step statuses and re-run a runner fault.
   - **A Deploy run at a gate:** a *Waiting on you* entry with its run link, unless the project's
-    rules let the manager approve it.
+    rules let the manager approve it. A run marked `(superseded)` has a newer run of the same
+    workflow: never approve it; it is left to be cancelled.
   - **Docker not answering:** the global `CLAUDE.md` Docker recovery.
   A stall the fix can't clear, or one that needs the owner, goes under *Waiting on you*. Like the
   Kernel line, it never holds a start.
@@ -459,7 +465,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
 Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB of 65.1 GB · up 21.0 h · restart not advised (advisory, dev-env#1845)
-Throughput: no stalls · CPU 45%, memory 81.7% · emulators 5554 1.3 cores, 5556 0.8 cores (advisory, dev-env#1867)
+Throughput: no stalls seen · CPU 45%, memory 81.7% · emulators 5554 1.3 cores, 5556 0.8 cores (advisory, dev-env#1867)
 Archive check: 5 PRs merged since 2026-12-12 09:00 · due
 Priority: this manager 1 (none ahead)
 

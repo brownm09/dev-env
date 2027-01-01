@@ -10,7 +10,8 @@
     queues and runs) to Documents\LOGS\throughput-check.jsonl, outside AppData, so a workstream
     manager can tell a sustained stall from a busy moment. The task is non-elevated and
     windowless (ADR-041): Limited run level, Interactive logon, pyw.exe, marked Hidden, and each
-    run is stopped after 4 minutes (its calls' timeouts add up to under 4 with three repos). Registering again is safe: it replaces the definition.
+    run is stopped after 4 minutes (the script stops starting calls 180 seconds in, so its
+    last call ends inside the limit however many repos there are). Registering again is safe: it replaces the definition.
 
 .PARAMETER ScriptPath
     The sampler to run. Defaults to the junctioned ~/.claude/scripts path, which tracks dev-env
