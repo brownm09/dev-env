@@ -503,14 +503,13 @@ Applies to every table shown to the user: chat replies, PR and issue bodies, rev
 
 ## Asking the User
 
-**Ask through `AskUserQuestion` whenever the answers can be enumerated.** Use single-select when one answer applies and multi-select when several can, rather than listing the options in prose for the user to answer by typing. This includes decisions left open at the end of a turn, such as the *Context / ask* part of a stop summary.
+**Ask through `AskUserQuestion` whenever the answers can be enumerated.** Single-select when one answer applies, multi-select when several can; never options listed in prose. This includes any question closing a reply, such as a stop summary's *Context / ask*.
 
 - **Keep what the tool's own description asks.** Each question stands on its own, since the dialog may hide the text around it. **Every link a dialog names is repeated in chat right before it,** where it can be clicked: the dialog shows plain text. A recommended option comes first and is labelled "(Recommended)". A choice with a conventional default, or a fact you can check yourself, doesn't get asked at all: pick the default, say so, and proceed.
-- **Put decisions to the user one at a time,** one `AskUserQuestion` call each, sending the next after the answer, since an answer can change the next question. Each question says what is being decided, why it matters and the current default; its options are the real alternatives, each with its trade-off, so the user can decide from the dialog alone. Never ask for blanket approval of a set ("are these defaults good?"), in a question, a table or a stop summary; a conventional default you don't ask about is reported as picked, not put up for approval ([dev-env#1291](https://github.com/brownm09/dev-env/issues/1291)).
+- **Ask again when the user's message doesn't answer your question.** Deal with the message first, then ask again at the end of that turn, even where the app says not to repeat a question. Stop once it's answered, declined or moot (say so). [Detail](../docs/REFERENCE.md#detail-asking-the-user)
+- **Put decisions to the user one at a time,** one `AskUserQuestion` call each, sending the next after the answer, since an answer can change the next question. Each question says what is being decided, why it matters and the current default; its options are the real alternatives, each with its trade-off. Never ask for blanket approval of a set ("are these defaults good?") anywhere; a conventional default you don't ask about is reported as picked, not put up for approval ([dev-env#1291](https://github.com/brownm09/dev-env/issues/1291)).
 - **This rule says how to ask, not whether to.** Rules that say not to ask still stand, such as *Fix everything, always* and not asking when to tile a follow-up.
-- **Limits.** An open-ended question has no options to click, so it goes in prose. `AskUserQuestion` also isn't available everywhere: in a background or headless session, put the questions in the final message, each with its context and alternatives, or park the session until someone can answer it.
-
-[Detail](../docs/REFERENCE.md#detail-asking-the-user)
+- **Limits.** An open-ended question goes in prose. In a background or headless session without the tool, put the questions in the final message, each with its context and alternatives, or park the session.
 
 ---
 
