@@ -409,7 +409,8 @@ class ReadOnlyAndTimeouts(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 tc.main(["latest", "--log", str(log)], runner=None, now=NOW)
-            self.assertIn("no reading logged yet", out.getvalue())
+            self.assertIn("STALE: no reading logged in the last", out.getvalue())
+            self.assertIn("register-throughput-check.ps1", out.getvalue())
             bad = host(emus=[emu(cores=3.9, load5=14)])
             tc.append(log, reading(40, host=bad), NOW)
             tc.append(log, reading(30, host=bad), NOW)
@@ -421,8 +422,11 @@ class ReadOnlyAndTimeouts(unittest.TestCase):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     tc.main(argv + ["--log", str(log)], runner=no_calls, now=NOW)
-                self.assertIn("1 stall: emulator-5556 spinning", out.getvalue())
-                self.assertIn("stale", out.getvalue())
+                line = out.getvalue()
+                self.assertIn("1 stall: emulator-5556 spinning", line)
+                # Staleness leads the line, before any verdict, and says how to recover.
+                self.assertTrue(line.startswith("Throughput (as of ") and "): STALE: the last reading is 30 m old" in line, line)
+                self.assertIn("register-throughput-check.ps1", line)
 
     def test_sample_logs_one_line_and_records_failures(self):
         with tempfile.TemporaryDirectory() as d, tools_present():

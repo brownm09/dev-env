@@ -305,29 +305,38 @@ the last dev-env#1811):
   merge queues and CI and Deploy runs of the file's repos, and the sessions; the
   `ClaudeThroughputCheck` task logs a reading every 10 minutes, so a host, emulator or Docker stall
   counts only once two readings 8 or more minutes apart agree. A reading under 5 minutes old is
-  reused, shown as `Throughput (as of 14:04): …`; `, stale: is ClaudeThroughputCheck running?`
-  after the time means the task has logged nothing for 25 minutes, so register it again. A source
-  it couldn't read shows as `<source> unread (<why>)`, and `host not read, so stalls unknown` means
-  no verdict at all. On a turn a child's report began, run `throughput-check.py latest` instead (no
-  external calls) and act on any stall the last report didn't show. The check changes nothing;
-  **the manager acts on each stall**, by `py -3 ~/.claude/scripts/throughput-check.py report`
-  (`throughput-check.py report --latest` on a report turn), saying in the Log what it did:
+  reused, shown as `Throughput (as of 14:04): …`. A line that opens `STALE:` means the task has
+  logged nothing for 25 minutes: run the register command it names, then `status` for a live
+  reading, even on a report turn. A source it couldn't read shows as `<source> unread (<why>)`, and
+  `host not read, so stalls unknown` means no verdict at all; when the host stays unread at two
+  refreshes in a row, read `throughput-check-errors.log` beside the log and check the host
+  yourself (`Get-Counter '\Processor(_Total)\% Processor Time'` and free memory). On a turn a child's report began, run
+  `throughput-check.py latest` instead (no external calls) and act on any stall the last report
+  didn't show. *Advisory* means the line never holds a start; each stall still gets its action.
+  **The manager acts on each stall**, by `py -3 ~/.claude/scripts/throughput-check.py report`
+  (`throughput-check.py report --latest` on a report turn), saying in the Log what it did. Work
+  through them in this order, since the first ones free the most for the rest: emulator and adb,
+  host, Docker, merge queue and CI, quiet sessions, then Deploy gates.
   - **An emulator spinning:** if no child holds its lane, cold-reboot it (stop it, start it with
-    `-no-snapshot-load`); if one does, tell that child and reboot it when the lane is released.
+    `-no-snapshot-load`; boot commands in win11-init-tools
+    [`apps/AndroidEmulator/README.md`](https://github.com/brownm09/win11-init-tools/blob/main/apps/AndroidEmulator/README.md));
+    if one does, tell that child and reboot it when the lane is released.
   - **adb not answering:** when no child is mid-step on a lane, `adb kill-server`, then
     `adb start-server`, and tell each lane holder to set its port forwards again.
-  - **Host CPU or memory:** message the named session to stop or cap the process (a full suite
-    through `test-slot.py`, `--concurrency=1`). Stop a process yourself only when it runs from a
-    finished or archived session's worktree.
+  - **Host CPU or memory:** ask the named session what the process is, and to stop or cap it if
+    its work can spare it (a full suite through `test-slot.py`, `--concurrency=1`). Stop a process
+    yourself only when it runs from a finished or archived session's worktree.
   - **A quiet session:** read its `list_events`; message it, or list it under *Waiting on you* if it
     failed.
   - **A merge-queue drop or unmergeable entry:** if GitHub's reason says it was removed by hand,
-    ask the owner before re-queueing. Otherwise tell the PR's session to merge `origin/main`, fix
+    ask the owner before re-queueing. Otherwise tell the PR's session (the family session whose
+    `prNumber` in `list_sessions` matches) to merge `origin/main`, fix
     the conflict or check, and re-queue; with no session, do it yourself. **A stuck head or a long
     CI run:** read the run's job step statuses and re-run a runner fault.
   - **A Deploy run at a gate:** a *Waiting on you* entry with its run link, unless the project's
     rules let the manager approve it. A run marked `(superseded)` has a newer run of the same
-    workflow: never approve it; it is left to be cancelled.
+    workflow: never approve it and give it no *Waiting on you* entry; the newer run gets its own
+    finding once it waits.
   - **Docker not answering:** the global `CLAUDE.md` Docker recovery.
   A stall the fix can't clear, or one that needs the owner, goes under *Waiting on you*. Like the
   Kernel line, it never holds a start.

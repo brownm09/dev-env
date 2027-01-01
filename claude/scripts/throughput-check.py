@@ -550,8 +550,9 @@ def _judge_host(host, history, now, sessions, findings, summary):
             "signal": "host", "subject": f"host {label} {value}% for {SUSTAIN_MINUTES}+ m",
             "evidence": f"{label} at or above {limit:g}% in this and an earlier reading; top: {tops}",
             "cause": "the processes above; a session-owned one is named by its checkout or session",
-            "fix": "ask the named session to stop or cap it (full suites through test-slot.py, "
-                   "turbo --concurrency=1); a leftover from a finished session's checkout may be stopped"})
+            "fix": "ask the named session what the process is and to stop or cap it if its work can "
+                   "spare it (a full suite: through test-slot.py, turbo --concurrency=1); a leftover from "
+                   "a finished session's checkout may be stopped"})
 
 
 def _judge_emulators(reading, host, history, now, findings, summary):
@@ -686,7 +687,8 @@ def _judge_runs(repo: str, runs: dict, now: _dt.datetime) -> list:
                 "evidence": f"{url} waiting since about {_local(since)}"
                             + ("; a newer run of this workflow exists" if superseded else ""),
                 "cause": "an environment approval no one has given",
-                "fix": "don't approve a superseded run: leave it to be cancelled" if superseded else
+                "fix": "don't approve or list this run: a newer run of the workflow replaces it, so handle "
+                       "that one (it gets its own finding once it waits)" if superseded else
                        "put it in Waiting on you with the run link, or approve it where the project's rules let the manager"})
         elif name in usual:
             started = _parse(r.get("startedAt")) or _parse(r.get("createdAt"))
@@ -706,7 +708,8 @@ def _judge_sessions(sessions, now, findings):
         last = _parse(s.get("lastActivityAt"))
         if last and _minutes(now, last) >= QUIET_SESSION_MINUTES:
             findings.append({"signal": "session", "subject": f"{s.get('name') or s.get('title')} quiet {_span(_minutes(now, last))}",
-                             "evidence": f"session {s.get('sessionId')} is working with no activity since {_local(last)}",
+                             "evidence": f"session {s.get('sessionId')} shows as working, but its last activity "
+                                         f"was at {_local(last)}",
                              "cause": "a long wait (lane, CPU, test slot, CI) or a hung tool call",
                              "fix": "read its list_events; message it, or report it if it failed"})
 
@@ -744,8 +747,9 @@ def status_line(verdict: dict, prefix: str = "") -> str:
     elif verdict["unread"] and not verdict.get("host_read", True):
         head = "host not read, so stalls unknown"
     else:
-        head = "no stalls seen"
-    parts = [head] + ([] if f else verdict["summary"]) + verdict["unread"]
+        head = "no stalls seen" + (" in that reading" if verdict.get("stale") else "")
+    parts = ([verdict["stale"]] if verdict.get("stale") else []) + [head] + \
+        ([] if f else verdict["summary"]) + verdict["unread"]
     if f:
         parts.append("report: py -3 ~/.claude/scripts/throughput-check.py report")
     return f"Throughput{prefix}: " + " · ".join(parts) + f" (advisory, {ISSUE})"
@@ -842,9 +846,15 @@ def workstream_repos(root: Path) -> list:
     return sorted(repos)
 
 
-def _as_of(t: _dt.datetime, now: _dt.datetime) -> str:
-    stale = _minutes(now, t) > STALE_LATEST_MINUTES
-    return f" (as of {_local(t)}{', stale: is ClaudeThroughputCheck running?' if stale else ''})"
+REGISTER = "powershell -ExecutionPolicy Bypass -File ~/.claude/scripts/register-throughput-check.ps1"
+
+
+def _stale_note(t: _dt.datetime, now: _dt.datetime) -> str:
+    """Leads the line when the logged reading is too old to trust, so it is read before the rest."""
+    if _minutes(now, t) <= STALE_LATEST_MINUTES:
+        return ""
+    return (f"STALE: the last reading is {_span(_minutes(now, t))} old, so current stalls are unknown; "
+            f"register the sampler again ({REGISTER}) and run `throughput-check.py status` for a live reading")
 
 
 def main(argv=None, runner=None, now=None, **reading_kw) -> int:
@@ -883,12 +893,16 @@ def main(argv=None, runner=None, now=None, **reading_kw) -> int:
         (args.mode == "status" and logged_t is not None and _minutes(now, logged_t) <= FRESH_MINUTES)
     if use_logged:
         if not logged:
-            print(f"Throughput: no reading logged yet · is ClaudeThroughputCheck registered? (advisory, {ISSUE})")
+            print(f"Throughput: STALE: no reading logged in the last {_span(window + STALE_LATEST_MINUTES)}, so "
+                  f"stalls are unknown; register the sampler ({REGISTER}) and run `throughput-check.py status` "
+                  f"for a live reading (advisory, {ISSUE})")
             return 0
-        reading, prefix, history = logged, _as_of(logged_t, now), history[:-1]
+        reading, prefix, history = logged, f" (as of {_local(logged_t)})", history[:-1]
     else:
         reading, prefix = take_reading(runner or lifecycle.run, repos, now=now, **reading_kw), ""
     verdict = judge(reading, history, sessions, now=_parse(reading["ts"]), sessions_now=now)
+    if use_logged:
+        verdict["stale"] = _stale_note(logged_t, now)
     print(report_text(verdict, reading, prefix) if args.mode == "report" else status_line(verdict, prefix))
     return 0
 
