@@ -28,7 +28,9 @@ new-branch() {
     sleep 2
   fi
 
-  git checkout -b "$branch_name" origin/main
+  # --no-track: a branch tracking origin/main pushes straight to main under
+  # push.default=upstream (dev-env#1838, ADR-186).
+  git checkout --no-track -b "$branch_name" origin/main
 
   # Optional: snapshot pre-existing test failures so the fix-on-touch policy
   # (ADR-030) can distinguish "introduced on this branch" from "inherited".

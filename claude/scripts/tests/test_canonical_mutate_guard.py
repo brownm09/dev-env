@@ -1460,7 +1460,8 @@ def test_main_blocks_mutating_command_from_canonical_root() -> str:
         root = reason.split("Root    : ", 1)[1].split("\n", 1)[0]
         for want in ("BLOCKED: this command did not run, and nothing in the checkout changed. "
                      "Running it again unchanged is blocked again.",
-                     f"worktree add {root}/.claude/worktrees/some-branch -b some-branch origin/main",
+                     # --no-track: a branch tracking origin/main can push to main (dev-env#1838).
+                     f"worktree add --no-track {root}/.claude/worktrees/some-branch -b some-branch origin/main",
                      f"Then run the command in that worktree, giving it and each later command `git -C "
                      f"{root}/.claude/worktrees/some-branch`. Leave out the -b/-c that created the branch",
                      "Background: https://github.com/brownm09/dev-env/issues/453"):

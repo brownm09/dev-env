@@ -1149,7 +1149,7 @@ def _emit_block(matched: str, root: str, redirected: bool = False) -> None:
         f"  1. Isolate into a worktree. Either tool works: EnterWorktree makes one of the repo this "
         f"session was started in; for any repo, run (this guard allows it; fetch origin first if "
         f"origin/main may be stale):\n"
-        f"     git -C {root} worktree add {path} -b {branch} origin/main\n"
+        f"     git -C {root} worktree add --no-track {path} -b {branch} origin/main\n"
         f"     Then run the command in that worktree, giving it and each later command "
         f"`git -C {path}`.{leave_out}\n"
         f"{carry_over}"
