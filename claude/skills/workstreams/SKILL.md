@@ -374,6 +374,17 @@ the last dev-env#1811):
    box is ticked) is dropped, not asked twice. An entry with nothing to choose, such as a failed
    session to look at, stays a list line only.
 
+   **Sign-off notification: after the dialog, never before** (the owner, 2026-12-31: "don't
+   trigger the windows notification until after the prompt has been displayed in the manager";
+   dev-env#1854). A coordinated child shows none (`/signoff` Step 5.2), so the manager does, for
+   each sign-off it puts to the user. In the same message as that sign-off's `AskUserQuestion`,
+   and just before it, start in the background (`run_in_background: true`)
+   `py -3 ~/.claude/scripts/signoff-notify.py --url "<READOUT_URL>" --title "<owner/repo>#<N>: <title>" --delay 10`:
+   the first notification comes once the dialog is on screen, and clicking it opens the manager.
+   After the answer, whatever it is, run `signoff-notify.py --stop "<READOUT_URL>"`, which also
+   ends a notifier still inside its delay with nothing shown. Another entry's dialog gets no
+   notification from this.
+
    **Run the user's step yourself wherever this machine can** (global *User-Actionable
    References*; dev-env#1731). A question offers choices, never a command: no command goes inside
    an `AskUserQuestion` question or option. A child's own question is never acted on by the
@@ -390,7 +401,7 @@ the last dev-env#1811):
    - c. **Re-read** just before acting. If it was answered elsewhere, approved or expired, skip the
       step and say so.
    - d. **Act** in the manager's folder unless the escalation or `switchyard --help` names another:
-      the `switchyard answer`, or a deploy approval, a `POST` to the path in a with
+      the `switchyard answer`, or a deploy approval, a `POST` to the path in step a with
       `-F "environment_ids[]=<id>" -f state=approved` (or `state=rejected`) and
       `-f comment="<state> by <login> via /workstreams"` (`-F`, since the ids are integers).
    - e. **Read back** (the escalation answered, no deployment still pending) and report it.
@@ -469,6 +480,10 @@ Every child's brief carries, besides its task:
   over, start the continuation from the note like any ready item (Step 6, queued if refused), and
   replace the Session cell; if a continuation is already waiting for that note (Step 7, *When the
   hand-over doesn't finish cleanly*, case 3), send it the note instead of starting another.
+- the sign-off rule: "`/signoff` here is coordinated: its notification step passes
+  `--coordinator <this manager's local_ id>`, so no notification comes from you; report the
+  readout to me, and I show the notification once my own dialog for it is up" (Step 4,
+  *Sign-off notification*).
 
 When a report arrives, apply its row line to the file (Step 2.1). Under the default rule, a report
 that its PR merged means the child has stopped, whatever `state=` says, so the stream's Next is

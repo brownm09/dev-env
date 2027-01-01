@@ -855,3 +855,39 @@ stood.
 **Consequences.** Each typed reply costs one refresh (`list_sessions`, PR states, host and kernel
 reads) in subscription tokens. `test_workstreams_status_first.py` pins the rule.
 
+## Amendment 21 (2027-01-01): the sign-off notification comes from the manager, after its dialog
+
+[dev-env#1854](https://github.com/brownm09/dev-env/issues/1854). On 2026-12-31 the owner typed in
+the lifting-logbook-lg manager: "About the signoff notification; don't trigger the windows
+notification until after the prompt has been displayed in the manager--global rule." Until then a
+child's `/signoff` showed its Windows notification as soon as it posted the readout. The owner
+answers sign-offs in the manager, which relays them later, one at a time; the notification came
+first and sent the owner to a manager with nothing to show yet, or to the child, where answering
+goes around the manager's relay.
+
+**Decision.**
+1. A coordinated session (a `/workstreams` manager started it, or its brief names the session that
+   relays its questions) runs `signoff-notify.py` with `--coordinator <id>`: the script shows
+   nothing, and prints and logs the skip (`/signoff` Step 5.2). A session with no coordinator is
+   unchanged.
+2. The manager shows the notification for each sign-off it puts to the user: in the same message as
+   that sign-off's `AskUserQuestion`, just before it, it starts `signoff-notify.py --delay 10` in the
+   background, so the first notification comes once the dialog is on screen, and clicking it opens
+   the manager; after the answer it runs `--stop` (Step 4, *Sign-off notification*). A `--stop`
+   inside the delay ends the notifier with nothing shown.
+3. `signoff-notify.py` stays the one entry point for whoever shows the notification, so the
+   buttons dev-env#1863 adds land once, in `toast_for`.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | The rule in skill prose only | Nothing a test can fail on when a coordinated run would still notify |
+| 2 | The manager starts the notifier after `AskUserQuestion` returns | The dialog waits for the answer, so the notification would come after it |
+| 3 | The script finds the coordinator itself, from the environment | The app sets no variable naming the session that started this one; the session knows from its brief |
+| 4 | A separate notifier for the manager | Two entry points for dev-env#1863 to extend |
+
+**Consequences.** The 10-second delay is a fixed guess, not a signal that the dialog is drawn: no
+such signal exists. The dialog appears well within it, and the reminder repeats every 2 minutes
+while the owner is at the computer. `test_signoff_notify.py` pins both flags.
+

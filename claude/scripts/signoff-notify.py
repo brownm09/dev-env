@@ -9,6 +9,13 @@ user is active in it). Stops when the stop file appears, or after --max-minutes.
   signoff-notify.py --url <readout or PR URL> --title <text>          notify, repeat until stopped
   signoff-notify.py --url <readout or PR URL> --title <text> --once   notify once and exit
   signoff-notify.py --stop <readout or PR URL>                        stop, and clear the notification
+  ... --delay <seconds>            wait before the first notification; a --stop meanwhile shows none
+  ... --coordinator <session id>   show nothing: a coordinated session leaves the notification to its
+                                   coordinator, which shows it once its own sign-off dialog is on
+                                   screen (dev-env#1854); prints and logs the skip
+
+This is the one entry point for the sign-off notification, whoever shows it (the asking session, or
+a `/workstreams` manager relaying the sign-off), so a change to the notification lands once.
 
 Either URL form names the same PR: the stop file and the notification's tag are keyed on the
 owner, repo and PR number, so `--stop` with the PR URL stops a watcher started with the readout's.
@@ -126,9 +133,17 @@ def clear(url: str) -> None:
 
 def watch(url, title, toaster=default_toaster, idle=idle_seconds, sleep=time.sleep,
           clock=time.monotonic, interval=INTERVAL, max_minutes=MAX_MINUTES, once=False,
-          clearer=clear) -> int:
-    """Notify, then repeat while the user is active. Returns the number of notifications shown."""
+          clearer=clear, delay=0) -> int:
+    """Notify, then repeat while the user is active. Returns the number of notifications shown.
+
+    With `delay`, the first notification waits that many seconds, and a stop file that appears
+    meanwhile ends the watch with none shown: the manager's dialog was answered first."""
     stop = stop_file(url)
+    begin = clock()
+    while clock() - begin < delay:
+        sleep(min(POLL, delay - (clock() - begin)))
+        if stop.exists():
+            return 0
     shown = 1 if toaster(title, url) else 0
     if once:
         return shown
@@ -162,6 +177,8 @@ def main(argv=None) -> int:
     p.add_argument("--title", default="design sign-off")
     p.add_argument("--once", action="store_true")
     p.add_argument("--stop", metavar="URL")
+    p.add_argument("--delay", type=float, default=0, metavar="SECONDS")
+    p.add_argument("--coordinator", metavar="SESSION_ID")
     a = p.parse_args(argv)
     if a.stop:
         stop(a.stop)
@@ -169,12 +186,18 @@ def main(argv=None) -> int:
         return 0
     if not a.url:
         p.error("--url is required unless --stop is given")
+    if a.coordinator:
+        note = (f"coordinated by {a.coordinator}: no notification here for {a.url}; "
+                "the coordinator shows it once its sign-off dialog is on screen")
+        log(note)
+        print(f"[signoff-notify] {note}")
+        return 0
     if sys.platform != "win32":
         print(f"[signoff-notify] not Windows; no notification for {a.url}")
         return 0
     with contextlib.suppress(OSError):
         stop_file(a.url).unlink()
-    shown = watch(a.url, a.title, once=a.once)
+    shown = watch(a.url, a.title, once=a.once, delay=max(a.delay, 0))
     print(f"[signoff-notify] {shown} notification(s) shown for {a.url}")
     return 0
 
