@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-06
 **Status:** Accepted
-**Amended:** 2026-12-10, 2026-12-11, 2026-12-14 (see Amendments below)
+**Amended:** 2026-12-10, 2026-12-11, 2026-12-14, 2027-01-01 (see Amendments below)
 **Closes:** [dev-env#1278](https://github.com/brownm09/dev-env/issues/1278)
 **Tags:** docker, wsl, memory, hooks, scheduled-task, watchdog, windows, hypervisor, adr-041, adr-079
 **Related:** [ADR-041](041-no-terminal-spawn-in-windows-scripts.md), [ADR-079](079-backup-restore-convention.md), [ADR-144](144-gate-calibration-pass-3-dimension.md), [ADR-155](155-record-console-flashes-before-fixing-them.md)
@@ -188,3 +188,35 @@ It sits in `force_stop`, so it covers both wedge paths and the orphan-tray stop 
 **The tradeoff is row 5.** Those engines would have come back by themselves, and stopping them ends their containers. The user's sessions get a working engine after about 20 minutes instead of up to 3 hours. The log can't show how many of the 21 the last look would have spared. Named volumes and images survive. The 60-second look and the 60-second wait are judgments, not measurements. The 10 minutes for a window rests on one slow launch, and a window left by a crash blocks a start for that long.
 
 **Alternatives rejected.** A longer limit for an engine that answered before: the stalls that recovered run from 20 to 180 minutes with no gap to put a limit in. Counting checks instead of minutes: ticks ran 5 to 45 minutes apart under pressure. Letting `--start` stop any backend that doesn't answer: one slow check from any session's hook would end every session's containers. Skipping the repair while memory is short: stopping Docker is what frees the WSL VM's memory. For a start that started nothing: running Docker's command again did nothing either, at 22:26, and always launching `Docker Desktop.exe` gives up the normal command's wait for the engine.
+
+## Amendment (2027-01-01): a failed idle stop escalates, and a stop checks WSL
+
+**Closes:** [dev-env#1861](https://github.com/brownm09/dev-env/issues/1861).
+
+**What went wrong.** On ANGSTROM-B, idle stops failed at 2026-12-31 13:27 and 14:11 (`rc=-1`) and at 2027-01-01 04:25 (`rc=1`). Decision 3 said a failed idle stop retries and never escalates. After 04:49 the log went silent for six hours while Docker was up, and `vmmemWSL` held 4.3 GB with the Ubuntu distro Running. The host sat at 84 to 93% memory, which starved the emulator lanes. Three gaps: nothing bounded the retries; a tick that left an idle engine up, or found the lock held, wrote nothing; and no stop checked that Docker's WSL distro had stopped.
+
+**What the log shows.** From 2026-11-06 to 2027-01-01 there were 239 idle stops, 42 with a non-zero `rc`. In 33 of those 42 the next tick found Docker entirely down, so the code rarely meant the stop had failed. When a plain stop was retried on a Docker that stayed up, the second try worked 4 times out of 4 (2026-12-10 15:38, 12-13 22:32, 12-27 22:06, 12-31 11:31). Once, 2026-12-12 12:02 and 12:12, two failed in a row and Docker was down by the next tick.
+
+**Decision.**
+
+1. **An idle stop is judged by Docker's processes.** After `docker desktop stop` the tick waits up to 60 seconds for the backend and window to go. If they've gone, ownership is cleared, whatever the code. If not, a counter in `idle-stop-failures` goes up and the log line says `Docker is still running (failed idle stop N of 2 before a force stop)`.
+2. **Escalation.** On a stop tick after `IDLE_STOP_TRIES` (2) such failures, the watchdog saves the evidence and ends Docker the way the wedge repair does: `docker desktop stop --force`, then `taskkill` of the processes the decision was made on. This reverses decision 3's "never escalates". It runs only where a plain idle stop would: `decide()` says stop, which rules out a recent lease, and the leases are read again after the checks. It doesn't run while a container runs: then it logs `force stop held` and tries a plain stop again, as the 2-hour hold already allowed. The wedge repair's "the engine answered meanwhile" check isn't used here, because an idle engine does answer: only the kill step is shared.
+3. **WSL after every stop.** After any stop that leaves Docker down (idle, escalated or wedge repair), the watchdog reads `wsl --list --verbose`. If Docker's processes are still gone, it runs `wsl --terminate` on each `docker-desktop*` distro still Running, and logs every distro's state, naming any other distro that keeps WSL's VM up. If a Docker distro is still Running, or the state can't be read, the next tidy tick checks again. Decision 5 holds: never `wsl --shutdown`, and never another distro. Terminating the user's Ubuntu would free the memory, but it isn't Docker's to end.
+4. **No silent tick.** A tick that leaves an up, idle engine alone (no session command for 15 minutes) logs why: no session started it, or its backend's process IDs can't be read, so ownership is unknown. The second case is the likely one on 2027-01-01, with memory that high. A tick that finds the lock held logs that too.
+
+**Calibration** (per [ADR-144](144-gate-calibration-pass-3-dimension.md)). The property is consecutive plain idle stops that left Docker running. Corpus: the 42 failed idle stops above.
+
+| # | Case | Result |
+|---|---|---|
+| 1 | Known good: 33 stops with a non-zero code that had stopped Docker | Not counted as failures, because Docker's processes are gone |
+| 2 | Known good: 4 retries that worked on the second plain stop | Never forced |
+| 3 | Known good: 2026-12-12, two failures, then Docker went down by itself | Never forced: the next tick tidies rather than stops |
+| 4 | Known bad: an idle engine whose stop keeps failing (2027-01-01) | Forced on the third stop tick, at least 10 minutes after the first failure; synthetic in `test_a_failed_idle_stop_escalates_on_the_tick_the_bound_names` |
+
+`IDLE_STOP_TRIES = 2` is a judgment, not a calibrated threshold. It keeps one retry of margin over the worst known-good case, and the log has no run of three failed plain stops on a Docker that stayed up. The 60-second wait is decision 3's existing `EXIT_WAIT_SECONDS`.
+
+**The tradeoffs.** A force stop may end a Docker that was still shutting down slowly. That costs nothing a plain stop wouldn't, since no container runs and no session is using it. Each stop tick can take 60 seconds longer, inside the task's 10-minute limit. A user-started engine left idle now writes a line every tick: about 25 KB a day against the log's 1 MB rotation.
+
+**Alternatives rejected.** `wsl --shutdown` (decision 5). Forcing on the first non-zero code: 33 of 42 had worked. Reusing the wedge repair's `force_stop` unchanged: its answered-meanwhile check would cancel every escalation. Forcing under a running container: the one state where a force stop can lose work.
+
+**What it doesn't fix.** Why `docker desktop stop` fails or times out is still unknown. The watchdog can't release `vmmemWSL` while another distro runs: it names that distro in the log. dev-env#1705, not stopping while a suite that needs Docker waits in the test slot, is still open; it will act through `decide()`, which guards this escalation too.

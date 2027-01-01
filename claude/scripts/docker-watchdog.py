@@ -15,15 +15,18 @@ Claude app's tree can delete Docker's stale socket files.
             are saved
             (`_docker_lifecycle.capture_evidence`); delete stale sockets
             whenever no backend is running, so the next start can't hit them.
-            Idle stop: stop a session-started engine per `_docker_lifecycle.decide`.
+            Idle stop: stop a session-started engine per `_docker_lifecycle.decide`,
+            forcing it after IDLE_STOP_TRIES plain stops that left it running, unless
+            a container runs. A tick that leaves an idle engine up logs why.
   --start   Wait for a backend that is exiting, or stop one stuck as above, then
             `docker desktop start`, and mark the engine as a session's. If that
             reports success with nothing running, launch Docker Desktop itself.
   --status  Print the current state. Changes nothing, so it's safe from a session.
 
 Registered by register-docker-watchdog.ps1. Actions go to watchdog.log in
-`_docker_lifecycle.state_dir()`. Stopping Docker never calls `wsl --shutdown`:
-WSL stops its VM by itself, and that command would also kill other distros.
+`_docker_lifecycle.state_dir()`. Stopping Docker never calls `wsl --shutdown`,
+which would also kill other distros: after a stop it terminates only Docker's own
+distros, if they outlived it, and logs every distro's state (dev-env#1861).
 """
 import json
 import os
@@ -87,11 +90,45 @@ def repair_sockets(runner=lifecycle.run) -> None:
         lifecycle.log(f"could not remove stale socket {line}")
 
 
-def force_stop(cause: str, before: lifecycle.DockerState, runner=lifecycle.run, clock=time.monotonic,
-               sleep=time.sleep) -> str:
-    """Stop Docker, ending its processes if its own stop doesn't. `before` is what ran
-    when the stop was decided: a Docker that has come back since is left alone."""
-    lifecycle.log(f"repair: {cause}; {lifecycle.resources()}")
+def settle_wsl(runner=lifecycle.run) -> bool:
+    """After a stop, end any of Docker's WSL distros that outlived it, and log every
+    distro's state: a running one keeps WSL's VM, and its memory, up (dev-env#1861).
+    Never `wsl --shutdown`, and never another distro. Returns whether Docker's are all
+    stopped; if not, or unknown, the next tidy tick checks again."""
+    distros = lifecycle.wsl_distros(runner)
+    state = lifecycle.docker_state(runner)
+    if state.backends or state.windows:
+        lifecycle.set_wsl_check_pending(False)
+        lifecycle.log("after the stop: Docker is running again; its WSL distro is left alone")
+        return True
+    if distros is None or None in (state.backends, state.windows):
+        lifecycle.set_wsl_check_pending(True)
+        lifecycle.log("after the stop: WSL's distros or Docker's processes can't be read; "
+                      "the next tidy tick checks again")
+        return False
+    ours = [name for name in distros if name.lower().startswith(lifecycle.DOCKER_DISTRO_PREFIX)]
+    terminated = []
+    for name in ours:
+        if distros[name].lower() == "running":
+            code, _ = runner(["wsl", "--terminate", name], timeout=30)
+            terminated.append(f"{name} rc={code}")
+    if terminated:
+        distros = lifecycle.wsl_distros(runner) or {name: "unknown" for name in distros}
+    still = [name for name in ours if distros.get(name, "unknown").lower() != "stopped"]
+    others = [name for name, how in distros.items() if name not in ours and how.lower() == "running"]
+    line = "after the stop: WSL " + (", ".join(f"{name} {how}" for name, how in distros.items()) or "has no distros")
+    if terminated:
+        line += "; terminated " + ", ".join(terminated)
+    if others:
+        line += f"; {', '.join(others)} still running keeps WSL's VM (vmmemWSL) up"
+    if still:
+        line += "; the next tidy tick checks again"
+    lifecycle.log(line)
+    lifecycle.set_wsl_check_pending(bool(still))
+    return not still
+
+
+def save_evidence(runner=lifecycle.run) -> None:
     # Docker's logs rotate away within hours; this is the last moment they show the
     # stall (dev-env#1542). Best effort: the stop runs whatever happens here.
     if lifecycle.evidence_saved():
@@ -104,6 +141,14 @@ def force_stop(cause: str, before: lifecycle.DockerState, runner=lifecycle.run, 
         lifecycle.log(f"evidence saved to {folder}" if folder else "evidence not saved")
         for problem in problems:
             lifecycle.log(f"evidence incomplete: {problem}")
+
+
+def force_stop(cause: str, before: lifecycle.DockerState, runner=lifecycle.run, clock=time.monotonic,
+               sleep=time.sleep) -> str:
+    """Stop Docker, ending its processes if its own stop doesn't. `before` is what ran
+    when the stop was decided: a Docker that has come back since is left alone."""
+    lifecycle.log(f"repair: {cause}; {lifecycle.resources()}")
+    save_evidence(runner)
     # The last look and the evidence can take minutes, long enough for Docker to recover
     # or for someone to start it again.
     if lifecycle.engine_up(runner):
@@ -114,6 +159,13 @@ def force_stop(cause: str, before: lifecycle.DockerState, runner=lifecycle.run, 
         reason = "the backend has gone and may be restarting"
     if reason:
         return spare(reason, after)
+    return end_docker(before, runner, clock, sleep)
+
+
+def end_docker(before: lifecycle.DockerState, runner=lifecycle.run, clock=time.monotonic,
+               sleep=time.sleep) -> str:
+    """Docker's own force stop, falling back to ending the processes in `before`, then
+    the WSL check. Shared by the wedge repair and an idle stop that keeps failing."""
     decided = time.time()
     code, _ = runner(["docker", "desktop", "stop", "--force", "--timeout", "60"], timeout=90)
     lifecycle.log(f"force stop rc={code}" + (" (Docker didn't answer)" if code == lifecycle.RUN_FAILED else ""))
@@ -141,8 +193,10 @@ def force_stop(cause: str, before: lifecycle.DockerState, runner=lifecycle.run, 
             return FAILED
         lifecycle.log("ended Docker's processes instead; nothing of Docker is running")
     lifecycle.clear_ownership(before=decided)
+    lifecycle.clear_idle_stop_failures()
     lifecycle.unhealthy_for(time.time(), False)
     repair_sockets(runner)
+    settle_wsl(runner)
     return STOPPED
 
 
@@ -202,7 +256,9 @@ def tick(runner=lifecycle.run, now=None, clock=time.monotonic, sleep=time.sleep)
     began = time.time()
     with lifecycle.lifecycle_lock() as held:
         if not held:
-            return "locked"  # A start or stop is in progress.
+            # A start or stop is in progress. Said, because a silent log hid dev-env#1861.
+            lifecycle.log("skipped: a start, a stop or another tick holds the lock")
+            return "locked"
         engine = lifecycle.engine_up(runner)
         lapsed = lifecycle.lapsed(now, record=True)
         if engine:
@@ -239,16 +295,21 @@ def tick(runner=lifecycle.run, now=None, clock=time.monotonic, sleep=time.sleep)
             return lifecycle.UNKNOWN
         if not engine and (backend or tray) and silent is None:
             lifecycle.log(silence("the engine check failed", silent, state))
-        marker = lifecycle.owns_engine(runner) is True if engine else lifecycle.has_marker()
+        owned = lifecycle.owns_engine(runner) if engine else None
+        marker = owned is True if engine else lifecycle.has_marker()
+        lease_age = lifecycle.newest_lease_age(now)
+        containers = lifecycle.container_count(runner) if engine else 0
         action = lifecycle.decide(lifecycle.Snapshot(
             marker=marker,
             engine=engine,
             backend=backend,
             tray=tray,
-            lease_age=lifecycle.newest_lease_age(now),
-            containers=lifecycle.container_count(runner) if engine else 0,
+            lease_age=lease_age,
+            containers=containers,
             unhealthy_for=silent or 0,
         ))
+        if action == lifecycle.NOTHING and engine and (lease_age is None or lease_age >= lifecycle.IDLE_SECONDS):
+            lifecycle.log(left_alone(owned, lease_age))
         if action == lifecycle.STOP:
             # The checks above can take a minute under load; a session may have run
             # `docker` since the snapshot.
@@ -256,12 +317,7 @@ def tick(runner=lifecycle.run, now=None, clock=time.monotonic, sleep=time.sleep)
             if age is not None and age < lifecycle.IDLE_SECONDS:
                 lifecycle.log("idle stop skipped: a session ran docker during the checks")
                 return lifecycle.NOTHING
-            decided = time.time()
-            code, _ = runner(["docker", "desktop", "stop", "--timeout", "60"], timeout=90)
-            lifecycle.log(f"idle stop rc={code}")
-            if code == 0:  # Otherwise the marker stays and the next tick retries.
-                lifecycle.clear_ownership(before=decided)
-                repair_sockets(runner)
+            return idle_stop(state, containers, runner, clock, sleep)
         elif action == lifecycle.FORCE_STOP:
             return stop_stuck(engine, silent, state, runner, clock, sleep)
         elif action == lifecycle.HOLD:
@@ -273,8 +329,50 @@ def tick(runner=lifecycle.run, now=None, clock=time.monotonic, sleep=time.sleep)
                 lifecycle.log("tidy: engine, backend and tray all down; cleared session ownership")
             lifecycle.clear_marker()
             lifecycle.clear_leases(before=now - lifecycle.IDLE_SECONDS)
+            lifecycle.clear_idle_stop_failures()
             repair_sockets(runner)
+            if lifecycle.wsl_check_pending():
+                settle_wsl(runner)
         return action
+
+
+def left_alone(owned, lease_age) -> str:
+    """Why a tick leaves an idle engine up. On 2027-01-01 six hours of such ticks wrote
+    nothing while the WSL VM held 4.3 GB (dev-env#1861)."""
+    last = "no session has run docker" if lease_age is None else \
+        f"the last docker command was {int(lease_age // 60)} minutes ago"
+    if owned is None:
+        return (f"left alone: the engine is up and {last}, but its backend's process IDs "
+                "can't be read, so whether a session started it is unknown")
+    return f"left alone: the engine is up and {last}, and no session started it (no ownership marker)"
+
+
+def idle_stop(state: lifecycle.DockerState, containers: int, runner, clock, sleep) -> str:
+    """Stop an idle session engine. A stop that leaves Docker running is counted, and after
+    IDLE_STOP_TRIES of them in a row the next one is forced, unless a container runs."""
+    failures = lifecycle.idle_stop_failures()
+    if failures >= lifecycle.IDLE_STOP_TRIES:
+        if not containers:
+            lifecycle.log(f"repair: {failures} idle stops in a row left Docker running; {lifecycle.resources()}")
+            save_evidence(runner)
+            outcome = end_docker(state, runner, clock, sleep)
+            return lifecycle.NOTHING if outcome == SPARED else lifecycle.FORCE_STOP
+        lifecycle.log(f"force stop held: {containers} containers running; trying a plain stop again")
+    decided = time.time()
+    code, _ = runner(["docker", "desktop", "stop", "--timeout", "60"], timeout=90)
+    # Judged by Docker's processes, not the exit code: 33 of the 42 stops with a non-zero
+    # code up to 2027-01-01 had stopped Docker (dev-env#1861).
+    if lifecycle.wait_for_exit(runner, clock, sleep):
+        lifecycle.log(f"idle stop rc={code}; Docker is down")
+        lifecycle.clear_ownership(before=decided)
+        lifecycle.clear_idle_stop_failures()
+        repair_sockets(runner)
+        settle_wsl(runner)
+    else:  # The marker stays, and the next tick tries again.
+        count = lifecycle.record_idle_stop_failure()
+        lifecycle.log(f"idle stop rc={code}; Docker is still running "
+                      f"(failed idle stop {count} of {lifecycle.IDLE_STOP_TRIES} before a force stop)")
+    return lifecycle.STOP
 
 
 def start(runner=lifecycle.run, clock=time.monotonic, sleep=time.sleep) -> int:

@@ -80,6 +80,12 @@ ENGINE_SEEN_SECONDS = 60
 LAPSE_SECONDS = 60 * 60
 SAME_BOOT_SECONDS = 120
 LOG_MAX_BYTES = 1_000_000
+# Plain idle stops that may leave Docker running before the next one is forced. On
+# ANGSTROM-B from 2026-11-06 to 2027-01-01, every retried plain stop worked on its second
+# try, or Docker went down by itself after two (dev-env#1861): a judgment with one retry
+# of margin, not a calibrated threshold.
+IDLE_STOP_TRIES = 2
+DOCKER_DISTRO_PREFIX = "docker-desktop"  # docker-desktop, and docker-desktop-data on older installs.
 
 START_TASK = "ClaudeDockerStart"
 REGISTER_HINT = (
@@ -197,6 +203,42 @@ def clear_ownership(before: Optional[float] = None) -> None:
     stamp = _mtime(_path("started-by-session"))
     if stamp is not None and (before is None or stamp < before):
         clear_marker()
+
+
+def idle_stop_failures() -> int:
+    """Plain idle stops in a row that left Docker running."""
+    with contextlib.suppress(OSError, ValueError):
+        with open(_path("idle-stop-failures"), encoding="utf-8") as handle:
+            return int(handle.read().strip() or 0)
+    return 0
+
+
+def record_idle_stop_failure() -> int:
+    count = idle_stop_failures() + 1
+    os.makedirs(state_dir(), exist_ok=True)
+    with open(_path("idle-stop-failures"), "w", encoding="utf-8") as handle:
+        handle.write(str(count))
+    return count
+
+
+def clear_idle_stop_failures() -> None:
+    with contextlib.suppress(OSError):
+        os.remove(_path("idle-stop-failures"))
+
+
+def wsl_check_pending() -> bool:
+    """Whether a stop left Docker's WSL distro running, or its state unread."""
+    return os.path.exists(_path("wsl-check-pending"))
+
+
+def set_wsl_check_pending(pending: bool) -> None:
+    if pending:
+        os.makedirs(state_dir(), exist_ok=True)
+        with open(_path("wsl-check-pending"), "w", encoding="utf-8"):
+            pass
+    else:
+        with contextlib.suppress(OSError):
+            os.remove(_path("wsl-check-pending"))
 
 
 def mark_engine_seen() -> None:
@@ -408,6 +450,21 @@ def backend_pids(runner: Runner = run) -> Optional[set]:
 
 def tray_running(runner: Runner = run) -> bool:
     return _image_running(TRAY_IMAGE, runner)
+
+
+def wsl_distros(runner: Runner = run) -> Optional[dict]:
+    """Each WSL distro's state by name, from `wsl --list --verbose`; None when it
+    can't be read. Listing never starts WSL's VM."""
+    os.environ["WSL_UTF8"] = "1"  # Otherwise wsl.exe writes UTF-16.
+    code, out = runner(["wsl", "--list", "--verbose"], timeout=30)
+    if code != 0:
+        return None
+    distros = {}
+    for line in out.replace("\x00", "").splitlines():
+        words = line.strip().lstrip("*").split()
+        if len(words) >= 3 and words[0] != "NAME":
+            distros[words[0]] = words[1]
+    return distros
 
 
 def container_count(runner: Runner = run) -> int:
