@@ -18,10 +18,9 @@ import os
 import subprocess
 import time
 import unittest
-from unittest import mock
 from pathlib import Path
 
-from test_housekeeping import CopiedFixture, hk, make_repo, merged_pr, open_pr, sh  # puts scripts/ on the path
+from test_housekeeping import CopiedFixture, hk, make_repo, merged_pr, open_pr, origin_reads, sh  # puts scripts/ on the path
 from _worktree_liveness import encode_project_slug  # noqa: E402
 
 
@@ -125,14 +124,7 @@ class FoldersTest(CopiedFixture):
     def test_categories_and_offers(self):
         # One scan checks three things: a scan costs dozens of git process starts, several seconds
         # each on a loaded machine, so read-only checks of the same fixture share it (dev-env#1777).
-        reads = []
-        real = hk.run
-
-        def counting(args, **kw):
-            if args[-3:] == ["remote", "get-url", "origin"]:
-                reads.append(hk.norm(args[args.index("-C") + 1]))
-            return real(args, **kw)
-        with mock.patch.object(hk, "run", counting):
+        with origin_reads() as reads:
             listed = hk.scan(self.root, [str(self.root / "in-use" / "sub")], sizes=False,
                              prs_for=self.prs_for, live_check=lambda p: False)
         with self.subTest("each entry once"):

@@ -4,11 +4,12 @@
 Required when changing claude/scripts/housekeeping.py or claude/skills/housekeeping/SKILL.md's use of it.
 Run: py -3 claude/scripts/tests/test_housekeeping.py
 
-Builds throwaway git repos, worktrees and plain folders in a temp directory, and fakes the gh and
-journal lookups, so no network or real ~/Git is touched. Checks each archive criterion the script
-settles, both met and unmet, and that every folder category lands where it should: a canonical
-clone, a dirty worktree, a clone with unpushed commits and a folder a live session uses are never
-offered, and `delete` refuses anything not offered.
+Builds throwaway git repos and worktrees in a temp directory, and fakes the gh and journal
+lookups, so no network or real ~/Git is touched. Checks each archive criterion the script
+settles, both met and unmet. The folder checks are in test_housekeeping_folders.py and the
+session-asset checks in test_housekeeping_assets.py (split off for dev-env#1777); both import
+this file's fixtures (CopiedFixture, make_repo, sh, origin_reads), so a change to housekeeping.py
+or to those fixtures runs all three files.
 """
 from __future__ import annotations
 
@@ -38,6 +39,10 @@ def make_repo(path: Path, slug: str = "o/r", files=("a.txt", "b.txt", "c.txt", "
     # No template: its sample hooks are a third of a fixture's files, and every test copies them.
     sh(path, "init", "-q", "-b", "main", "--template=")
     (path / ".git" / "info").mkdir()  # the template's one folder the tests write to (exclude)
+    # --template= also drops the runner's GIT_TEMPLATE_DIR config (dev-env#1720), so turn off
+    # background maintenance here, or each commit starts another git process.
+    with open(path / ".git" / "config", "a", encoding="utf-8") as f:
+        f.write("[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
     sh(path, "config", "user.email", "t@example.com")
     sh(path, "config", "user.name", "t")
     for f in files:
@@ -46,6 +51,20 @@ def make_repo(path: Path, slug: str = "o/r", files=("a.txt", "b.txt", "c.txt", "
     sh(path, "commit", "-q", "-m", "init")
     sh(path, "remote", "add", "origin", f"https://github.com/{slug}.git")
     return path
+
+
+@contextlib.contextmanager
+def origin_reads():
+    """Yields the list of clones whose origin URL git was asked for while the block ran."""
+    reads = []
+    real = hk.run
+
+    def counting(args, **kw):
+        if args[-3:] == ["remote", "get-url", "origin"]:
+            reads.append(hk.norm(args[args.index("-C") + 1]))
+        return real(args, **kw)
+    with mock.patch.object(hk, "run", counting):
+        yield reads
 
 
 def remove_tree(path: Path) -> None:
@@ -67,7 +86,8 @@ class CopiedFixture(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._dir = Path(tempfile.mkdtemp())
+        # resolve() expands 8.3 short names, the spelling git writes into worktree links.
+        cls._dir = Path(tempfile.mkdtemp()).resolve()
         case = cls._dir / "case"
         case.mkdir()
         try:
@@ -747,6 +767,19 @@ class RunTest(unittest.TestCase):
         done = hk.run([sys.executable, "-c", code], timeout=2)
         self.assertEqual(done.returncode, 124)
         self.assertLess(time.monotonic() - start, 30)
+
+
+class MakeRepoTest(unittest.TestCase):
+    def test_fixture_repos_run_no_background_maintenance(self):
+        # --template= drops the runner's quiet template (dev-env#1720); make_repo must put its
+        # settings back, or every fixture commit starts `git maintenance run --auto` (dev-env#1777).
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(remove_tree, root)
+        repo = make_repo(root / "r")
+        for key, want in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            got = subprocess.run(["git", "-C", str(repo), "config", "--local", key],
+                                 capture_output=True, text=True).stdout.strip()
+            self.assertEqual(got, want, key)
 
 
 class AuditLogTest(unittest.TestCase):

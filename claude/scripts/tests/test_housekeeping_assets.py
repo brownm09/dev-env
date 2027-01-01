@@ -18,10 +18,9 @@ import os
 import subprocess
 import time
 import unittest
-from unittest import mock
 from pathlib import Path
 
-from test_housekeeping import CopiedFixture, hk, make_repo, sh  # puts scripts/ on the path
+from test_housekeeping import CopiedFixture, hk, make_repo, origin_reads, sh  # puts scripts/ on the path
 from _worktree_liveness import encode_project_slug  # noqa: E402
 
 
@@ -140,14 +139,7 @@ class AssetsTest(CopiedFixture):
                 for o in out["sessions"]}
 
     def test_clean_pushed_session_assets_are_deleted(self):
-        reads = []
-        real = hk.run
-
-        def counting(args, **kw):
-            if args[-3:] == ["remote", "get-url", "origin"]:
-                reads.append(hk.norm(args[args.index("-C") + 1]))
-            return real(args, **kw)
-        with mock.patch.object(hk, "run", counting):
+        with origin_reads() as reads:
             rows = self.assets("done")["done"]
         # Each git call is a process start: one run reads each clone's origin once (dev-env#1777).
         self.assertEqual(sorted(reads), sorted(hk.norm(self.root / n) for n in ("r", "r2")))

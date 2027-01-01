@@ -193,6 +193,20 @@ def repo_slug(clone: str | Path) -> str | None:
     return f"{m.group(1)}/{m.group(2)}" if m else None
 
 
+def slug_cache():
+    """A repo_slug that reads each clone's origin once. Each git call is a process start, about
+    0.1 s and far more on a loaded machine, and one run asks for the same clone's slug again for
+    each entry, worktree and session of it (dev-env#1777)."""
+    slugs: dict[str, str | None] = {}
+
+    def slug_of(clone: Path) -> str | None:
+        key = norm(clone)
+        if key not in slugs:
+            slugs[key] = repo_slug(clone)
+        return slugs[key]
+    return slug_of
+
+
 def canonical_clone_for(cwd: str) -> Path | None:
     """The clone a session's cwd belongs to: <clone>/.claude/worktrees/<name> or the clone itself."""
     p = Path(cwd)
@@ -965,10 +979,10 @@ def merged_or_pushed(path: Path, slug: str | None, branch: str | None, prs_for) 
 
 def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str], live_cwds: list[str],
              prs_for=None, live_check=None, describe: bool = True, worktree_adds: list[str] = (),
-             slug_of=repo_slug) -> dict:
+             slug_of) -> dict:
     """One row for one entry of the root folder. Apart from `git fetch` on an extra clone, it only
     reads. `describe` adds a stale copy's newest-file date, which walks the whole folder. `slug_of`
-    is `repo_slug`, or scan's copy that reads each clone's origin once (dev-env#1777)."""
+    is the caller's slug_cache(), so each clone's origin is read once per run (dev-env#1777)."""
     row: dict = {"path": str(entry), "name": entry.name, "offer": False}
     if is_link(entry):
         row.update(category="link", why="a junction or symlink: deleting it could reach its target; check by hand")
@@ -1058,16 +1072,7 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
 def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_check=None,
          describe: bool = True, worktree_adds: list[str] = ()) -> list[dict]:
     entries = sorted(root.iterdir(), key=lambda p: p.name.lower())
-    slugs: dict[str, str | None] = {}
-
-    def slug_of(clone: Path) -> str | None:
-        # Each git call is a process start, about 0.1 s and far more on a loaded machine: read
-        # each clone's origin once, not again for each entry or worktree of it (dev-env#1777).
-        key = norm(clone)
-        if key not in slugs:
-            slugs[key] = repo_slug(clone)
-        return slugs[key]
-
+    slug_of = slug_cache()
     canonicals = {}
     for e in entries:
         if (e / ".git").is_dir():
@@ -1352,7 +1357,7 @@ def branch_reflog_lost(clone: Path, name: str, main: str) -> str | None:
             f"such as {lost[0][:9]}") if lost else None
 
 
-def canonical_clones(root: Path, slug_of=repo_slug) -> list[Path]:
+def canonical_clones(root: Path, *, slug_of) -> list[Path]:
     out = []
     for e in sorted(root.iterdir(), key=lambda p: p.name.lower()) if root.is_dir() else []:
         if (e / ".git").is_dir() and not is_link(e):
@@ -1368,9 +1373,9 @@ class AssetRun:
 
     def __init__(self, root: Path):
         self._worktrees: dict[str, list[dict]] = {}
-        self._slugs: dict[str, str | None] = {}
+        self._slug = slug_cache()
         self._mains: dict[str, str] = {}
-        self.clones = {norm(c): c for c in canonical_clones(root, self.slug)}  # slugs read once (#1777)
+        self.clones = {norm(c): c for c in canonical_clones(root, slug_of=self._slug)}
 
     def add_clone(self, clone: Path) -> None:
         self.clones.setdefault(norm(clone), clone)
@@ -1384,10 +1389,7 @@ class AssetRun:
         return self._worktrees[key]
 
     def slug(self, clone: Path) -> str | None:
-        key = norm(clone)
-        if key not in self._slugs:
-            self._slugs[key] = repo_slug(clone)
-        return self._slugs[key]
+        return self._slug(clone)
 
     def main(self, clone: Path) -> str:
         key = norm(clone)
