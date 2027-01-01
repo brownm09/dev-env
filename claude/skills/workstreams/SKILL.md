@@ -25,7 +25,8 @@ start is never a question.**
 | 8 | `drain` | Starts nothing new, lets each running child finish its current item through merge and post-merge, waits until no `/workstreams` change is in flight, then hands over (Step 6, *Drain*) |
 
 Once a session has run `init`, it follows Steps 2, 5 and 6 while the file's `Manager` is this
-session, invoked or not, and Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
+session, invoked or not, opens every reply to a message the owner typed with the Step 4 report
+(Step 4, *Status first*), and follows Step 7 when its trigger fires. Once Step 7 finishes (its step 8),
 those duties end: it only passes reports on to the successor. A manager that finds another
 session named in the file's `Manager:` line, or gets a successor's "Taking over the hand-over"
 message, stops at once and writes nothing (Step 7, *When the hand-over doesn't finish cleanly*).
@@ -217,6 +218,25 @@ A "no" is just the answer; add the issue to a stream only if the user asks.
 
 ## Step 4 — The status report
 
+**Status first: every reply to a message the owner typed opens with this report, then answers
+the message** (the owner, 2026-12-31, "For any typed message, prepend your response with the
+result of `/workstreams status`";
+[dev-env#1853](https://github.com/brownm09/dev-env/issues/1853)). It holds while the file's
+`Manager:` line names this session, whatever the message asks, even "?", and the report is the
+whole one below, refresh included. A turn that another session's message or an automated event
+began (a child's report, a `<side-sessions-event>`, a CI event, a scheduled trigger) is not a
+typed message and keeps its short reply, and neither is the owner's answer to a dialog, which
+continues the same turn. The order: the refresh applies whatever the message
+asks that changes the file (a pause, a drop, a new item), so the report shows it; then the
+whole report, its lines above the table and items 1 to 4; then the answer to the message,
+saying what was done; then, last, the
+report's dialogs (item 2) and any the answer needs, so no dialog cuts the answer off. A due
+archive check (the Archive check line below) runs after the answer, and its question is one of
+those last dialogs. An entry the owner answered "Hold" or "Not now" in this session stays a list
+line, not a dialog, until its state changes or the owner asks for status, so a typed message
+never repeats a question they just put off. A message that only asks for status gets one report,
+not two.
+
 Every status answer ("Status?", "Workstream progress?") has this shape. First refresh: run
 `list_sessions {"linked": true}`, check each open PR's state, read each wait the manager acts
 on itself (item 2, step a: an escalation, a deployment), apply any change to the file
@@ -324,7 +344,8 @@ the last dev-env#1811):
    from the readout comment, and its screenshots are sent with `SendUserFile` (`/signoff` Step 4,
    *Relaying a sign-off*; dev-env#1649). Write "Nothing." when empty.
 
-   **After the whole report (items 3 and 4 too), put each entry to the user through
+   **After the whole report (items 3 and 4 too, and the answer to a typed message, *Status
+   first*), put each entry to the user through
    `AskUserQuestion`, one decision per call**, sending the next only after the answer (global
    *Asking the User*; the owner, 2026-12-23, dev-env#1739). The list above is the index; the
    dialog is where the user decides. Each question stands on its own: it opens with the same lead
