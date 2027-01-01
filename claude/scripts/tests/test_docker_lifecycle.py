@@ -630,6 +630,28 @@ def test_a_failed_idle_stop_escalates_on_the_tick_the_bound_names():
         assert not lifecycle.wsl_check_pending(), f"{label}: nothing left to check"
 
 
+def test_escalation_needs_readable_processes():
+    # Owning the engine proves only the backend's IDs were read; the window's can time out.
+    _reset_state()
+    now = time.time()
+    _session_started(lifecycle.IDLE_SECONDS + 1, now)
+    for _ in range(lifecycle.IDLE_STOP_TRIES):
+        lifecycle.record_idle_stop_failure()
+    fake = FakeDocker(engine=True, backend=True, tray=True, stop_rc=1, kill_works=False,
+                      failing=(f"tasklist /FI IMAGENAME eq {lifecycle.TRAY_IMAGE}",))
+    _eq(_tick(fake, now=now), lifecycle.STOP, "a plain stop instead")
+    assert not fake.ran("--force"), fake.calls
+    assert "force stop held: Docker's processes can't be read" in _watchdog_log(), _watchdog_log()
+
+
+def test_a_new_start_forgets_earlier_failed_stops():
+    _reset_state()
+    for _ in range(lifecycle.IDLE_STOP_TRIES):
+        lifecycle.record_idle_stop_failure()
+    _eq(_start(FakeDocker()), 0, "started")
+    _eq(lifecycle.idle_stop_failures(), 0, "a new engine starts with no failed stops")
+
+
 def test_a_stop_that_reports_failure_but_ends_docker_is_a_stop():
     # 33 of the 42 non-zero idle stops up to 2027-01-01 had in fact stopped Docker.
     _reset_state()

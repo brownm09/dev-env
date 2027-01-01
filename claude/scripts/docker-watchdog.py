@@ -352,12 +352,16 @@ def idle_stop(state: lifecycle.DockerState, containers: int, runner, clock, slee
     IDLE_STOP_TRIES of them in a row the next one is forced, unless a container runs."""
     failures = lifecycle.idle_stop_failures()
     if failures >= lifecycle.IDLE_STOP_TRIES:
-        if not containers:
+        # The kill ends only the processes the decision was made on, so it needs them all.
+        if None in (state.backends, state.windows):
+            lifecycle.log("force stop held: Docker's processes can't be read; trying a plain stop again")
+        elif not containers:
             lifecycle.log(f"repair: {failures} idle stops in a row left Docker running; {lifecycle.resources()}")
             save_evidence(runner)
             outcome = end_docker(state, runner, clock, sleep)
             return lifecycle.NOTHING if outcome == SPARED else lifecycle.FORCE_STOP
-        lifecycle.log(f"force stop held: {containers} containers running; trying a plain stop again")
+        else:
+            lifecycle.log(f"force stop held: {containers} containers running; trying a plain stop again")
     decided = time.time()
     code, _ = runner(["docker", "desktop", "stop", "--timeout", "60"], timeout=90)
     # Judged by Docker's processes, not the exit code: 33 of the 42 stops with a non-zero
@@ -413,8 +417,10 @@ def start(runner=lifecycle.run, clock=time.monotonic, sleep=time.sleep) -> int:
                 if outcome != STOPPED:
                     return 0 if outcome == SPARED else 1
         repair_sockets(runner)
-        # Under the lock, so a tick can't clear it while this start runs.
+        # Under the lock, so a tick can't clear it while this start runs. A new engine
+        # doesn't inherit the last one's failed stops (dev-env#1861).
         lifecycle.write_marker()
+        lifecycle.clear_idle_stop_failures()
         code, _ = runner(
             ["docker", "desktop", "start", "--timeout", str(lifecycle.START_TIMEOUT_SECONDS)],
             timeout=lifecycle.START_TIMEOUT_SECONDS + 15,
