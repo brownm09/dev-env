@@ -31,13 +31,15 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     echo "ERROR: this push would put $local_ref onto $default on $1. Nothing was pushed." >&2
     echo "Changes reach $default through a PR. The usual cause: the branch tracks origin/$default" >&2
     echo "(cut with 'git checkout -b <name> origin/$default'), and push.default=upstream sends" >&2
-    echo "'git push -u origin <name>' to $default. Check with: git rev-parse --abbrev-ref @{u}" >&2
+    echo "'git push -u origin <name>' to $default. 'git rev-parse --abbrev-ref @{u}' printing" >&2
+    echo "origin/$default confirms it." >&2
     if [ "$local_name" != "$local_ref" ]; then
-      echo "Fix: stop tracking $default, push to a branch of the same name, then open the PR:" >&2
-      echo "  git branch --unset-upstream $local_name" >&2
+      echo "Fix: push to a branch of the same name (this also moves its upstream off $default)," >&2
+      echo "then open the PR (gh pr create):" >&2
       echo "  git push -u $1 $local_name:$local_name" >&2
     else
-      echo "Fix: put the commit on a branch, push it to a branch of the same name, then open the PR:" >&2
+      echo "Fix: put the commit on a branch, push it to a branch of the same name, then open the" >&2
+      echo "PR (gh pr create):" >&2
       echo "  git switch --no-track -c <branch-name>" >&2
       echo "  git push -u $1 <branch-name>:<branch-name>" >&2
     fi

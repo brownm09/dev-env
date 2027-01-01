@@ -81,7 +81,7 @@ tracking_branch_upstream() {
   push -u origin feat/x
   expect_blocked "$before"
   [ -z "$(remote_sha feat/x)" ] && ok "no feat/x created either" || bad "feat/x appeared on the remote"
-  case "$ERR" in *"git branch --unset-upstream feat/x"*) ok "fix names the branch" ;; *) bad "fix missing: $ERR" ;; esac
+  case "$ERR" in *"git push -u origin feat/x:feat/x"*) ok "fix names the branch" ;; *) bad "fix missing: $ERR" ;; esac
 }
 plain_push_tracking() {
   echo "[2] same, plain git push -> BLOCK"
@@ -175,17 +175,22 @@ override() {
   expect_allowed
 }
 fix_command_works() {
-  echo "[12] the block message's fix commands push the branch to its own name"
+  echo "[12] the block message's fix command pushes the branch to its own name and retargets it"
   make_fixture
   local before; before=$(remote_sha main)
   git -C "$W" checkout -q -b feat/f origin/main
   git -C "$W" commit -q --allow-empty -m feat
   push -u origin feat/f
   [ "$RC" != "0" ] && ok "first push refused" || bad "first push went through"
-  git -C "$W" branch --unset-upstream feat/f
   push -u origin feat/f:feat/f
   expect_allowed
   [ -n "$(remote_sha feat/f)" ] && [ "$(remote_sha main)" = "$before" ] && ok "landed on feat/f" || bad "wrong destination"
+  # The upstream moved off main, so a later plain `git push` goes to feat/f, not main.
+  git -C "$W" commit -q --allow-empty -m more
+  push
+  expect_allowed
+  [ "$(remote_sha feat/f)" = "$(git -C "$W" rev-parse HEAD)" ] && [ "$(remote_sha main)" = "$before" ] \
+    && ok "later plain push landed on feat/f" || bad "later plain push went elsewhere"
 }
 
 # --- new-branch.sh ---
