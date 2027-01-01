@@ -964,9 +964,11 @@ def merged_or_pushed(path: Path, slug: str | None, branch: str | None, prs_for) 
 
 
 def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str], live_cwds: list[str],
-             prs_for=None, live_check=None, describe: bool = True, worktree_adds: list[str] = ()) -> dict:
+             prs_for=None, live_check=None, describe: bool = True, worktree_adds: list[str] = (),
+             slug_of=repo_slug) -> dict:
     """One row for one entry of the root folder. Apart from `git fetch` on an extra clone, it only
-    reads. `describe` adds a stale copy's newest-file date, which walks the whole folder."""
+    reads. `describe` adds a stale copy's newest-file date, which walks the whole folder. `slug_of`
+    is `repo_slug`, or scan's copy that reads each clone's origin once (dev-env#1777)."""
     row: dict = {"path": str(entry), "name": entry.name, "offer": False}
     if is_link(entry):
         row.update(category="link", why="a junction or symlink: deleting it could reach its target; check by hand")
@@ -977,7 +979,7 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
         row["why"] = "log file" if row["offer"] else "not a log file: check by hand"
         return row
     dot_git = entry / ".git"
-    slug = repo_slug(entry) if dot_git.is_dir() else None
+    slug = slug_of(entry) if dot_git.is_dir() else None
     if slug and slug.split("/")[1].lower() == entry.name.lower():
         row.update(category="canonical", repo=slug, why="the main clone of " + slug)
         return row
@@ -1028,7 +1030,7 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
             return row
         branch = git(entry, "branch", "--show-current").stdout.strip() or None
         main_clone = gitdir.parent.parent.parent
-        slug = repo_slug(main_clone)
+        slug = slug_of(main_clone)
         row.update(category="worktree", repo=slug, branch=branch, main_clone=str(main_clone))
         problems = work_left(entry)
         if problems:
@@ -1056,16 +1058,27 @@ def classify(entry: Path, *, canonicals: dict[str, set[str]], protected: set[str
 def scan(root: Path, live_cwds: list[str], *, sizes: bool, prs_for=None, live_check=None,
          describe: bool = True, worktree_adds: list[str] = ()) -> list[dict]:
     entries = sorted(root.iterdir(), key=lambda p: p.name.lower())
+    slugs: dict[str, str | None] = {}
+
+    def slug_of(clone: Path) -> str | None:
+        # Each git call is a process start, about 0.1 s and far more on a loaded machine: read
+        # each clone's origin once, not again for each entry or worktree of it (dev-env#1777).
+        key = norm(clone)
+        if key not in slugs:
+            slugs[key] = repo_slug(clone)
+        return slugs[key]
+
     canonicals = {}
     for e in entries:
         if (e / ".git").is_dir():
-            slug = repo_slug(e)
+            slug = slug_of(e)
             if slug and slug.split("/")[1].lower() == e.name.lower():
                 tracked = git(e, "ls-tree", "--name-only", "HEAD").stdout.split()
                 canonicals[e.name] = set(tracked) | {".git"}
     protected = protected_paths()
     rows = [classify(e, canonicals=canonicals, protected=protected, live_cwds=live_cwds,
-                     prs_for=prs_for, live_check=live_check, describe=describe, worktree_adds=worktree_adds)
+                     prs_for=prs_for, live_check=live_check, describe=describe, worktree_adds=worktree_adds,
+                     slug_of=slug_of)
             for e in entries]
     if sizes:
         for row in rows:
@@ -1339,11 +1352,11 @@ def branch_reflog_lost(clone: Path, name: str, main: str) -> str | None:
             f"such as {lost[0][:9]}") if lost else None
 
 
-def canonical_clones(root: Path) -> list[Path]:
+def canonical_clones(root: Path, slug_of=repo_slug) -> list[Path]:
     out = []
     for e in sorted(root.iterdir(), key=lambda p: p.name.lower()) if root.is_dir() else []:
         if (e / ".git").is_dir() and not is_link(e):
-            slug = repo_slug(e)
+            slug = slug_of(e)
             if slug and slug.split("/")[1].lower() == e.name.lower():
                 out.append(e)
     return out
@@ -1354,10 +1367,10 @@ class AssetRun:
     clones under --root, each clone's worktree list, its GitHub slug and its default branch."""
 
     def __init__(self, root: Path):
-        self.clones = {norm(c): c for c in canonical_clones(root)}
         self._worktrees: dict[str, list[dict]] = {}
         self._slugs: dict[str, str | None] = {}
         self._mains: dict[str, str] = {}
+        self.clones = {norm(c): c for c in canonical_clones(root, self.slug)}  # slugs read once (#1777)
 
     def add_clone(self, clone: Path) -> None:
         self.clones.setdefault(norm(clone), clone)
