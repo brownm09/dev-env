@@ -822,3 +822,33 @@ the app compacted keeps its events, so an old answer still verifies; one the app
 and the owner repeats the request. The lifting-logbook-lg line of 2026-12-30 verifies as
 `owner answer c86ad515-89ed-4606-8d5c-ac77e0f0e964` once the manager rewrites it.
 
+## Amendment 20 (2027-01-01): every reply to a typed message opens with the status report
+
+[dev-env#1853](https://github.com/brownm09/dev-env/issues/1853). On 2026-12-31 the owner typed in
+the lifting-logbook-lg manager: "For any typed message, prepend your response with the result of
+`/workstreams status`, as a global rule in workstream managers." Until then a manager answered
+only what a message asked, and the owner asked for status separately to see where every stream
+stood.
+
+**Decision.**
+1. While the file's `Manager:` line names the session, every reply to a message the owner typed
+   opens with the whole Step 4 report, refresh included, then answers the message (Step 4,
+   *Status first*). A message that only asks for status gets one report.
+2. Turns another session's message or an automated event began (a child's report, a
+   side-session event, a CI event, a scheduled trigger) are not typed messages and keep their
+   short replies.
+3. Order: the refresh applies whatever the message asks that changes the file (a pause, a drop, a
+   new item), so the report shows it; then the report; then the answer; then, last, the report's
+   dialogs and any the answer needs, so no dialog cuts the answer off.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | A one-line status instead of the full report | The owner asked for the result of `/workstreams status`; the fixed shape is Step 4's point |
+| 2 | Apply the rule to event turns too | Most manager turns are event turns (194 of 311 in one manager, Context); a full report on each would flood the conversation |
+| 3 | A hook that injects the report | A hook can't run the session tools the refresh needs |
+
+**Consequences.** Each typed reply costs one refresh (`list_sessions`, PR states, host and kernel
+reads) in subscription tokens. `test_workstreams_status_first.py` pins the rule.
+
