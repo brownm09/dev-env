@@ -503,7 +503,7 @@ Applies to every table shown to the user: chat replies, PR and issue bodies, rev
 
 ## Asking the User
 
-**Ask through `AskUserQuestion` whenever the answers can be enumerated.** Single-select when one answer applies, multi-select when several can; never options listed in prose. This includes any question closing a reply, such as a stop summary's *Context / ask*.
+**Ask through `AskUserQuestion` whenever the answers can be enumerated.** Single-select when one answer applies, multi-select when several can; never options in prose. This includes any question closing a reply, such as a stop summary's *Context / ask*.
 
 - **Keep what the tool's own description asks.** Each question stands on its own, since the dialog may hide the text around it. **Every link a dialog names is repeated in chat right before it,** where it can be clicked: the dialog shows plain text. A recommended option comes first and is labelled "(Recommended)". A choice with a conventional default, or a fact you can check yourself, doesn't get asked at all: pick the default, say so, and proceed.
 - **Ask again when the user's message doesn't answer your question.** Deal with the message first, then ask again at the end of that turn, even where the desktop app's instructions say not to. An automated notice isn't their message. Stop once it's answered, declined, put off or moot; if moot, say so. [Detail](../docs/REFERENCE.md#detail-asking-the-user)
