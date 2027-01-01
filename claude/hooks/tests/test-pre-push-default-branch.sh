@@ -65,7 +65,7 @@ expect_blocked() {
   local before=$1
   [ "$RC" != "0" ] && ok "push refused" || bad "push was not refused: $ERR"
   [ "$(remote_sha main)" = "$before" ] && ok "remote main unchanged" || bad "remote main moved"
-  case "$ERR" in *"would update main"*) ok "block message names main" ;; *) bad "no block message: $ERR" ;; esac
+  case "$ERR" in *"onto main on"*) ok "block message names main" ;; *) bad "no block message: $ERR" ;; esac
 }
 expect_allowed() {
   [ "$RC" = "0" ] && ok "push allowed" || bad "push refused (rc=$RC): $ERR"

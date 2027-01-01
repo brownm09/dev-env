@@ -28,20 +28,21 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     [ "$local_ref" = "refs/heads/$default" ] && continue
     [ "${ALLOW_PUSH_TO_DEFAULT:-0}" = "1" ] && continue
     local_name="${local_ref#refs/heads/}"
-    echo "ERROR: this push would update $default on $1 from $local_ref. Nothing was pushed." >&2
+    echo "ERROR: this push would put $local_ref onto $default on $1. Nothing was pushed." >&2
     echo "Changes reach $default through a PR. The usual cause: the branch tracks origin/$default" >&2
     echo "(cut with 'git checkout -b <name> origin/$default'), and push.default=upstream sends" >&2
-    echo "'git push -u origin <name>' to $default." >&2
+    echo "'git push -u origin <name>' to $default. Check with: git rev-parse --abbrev-ref @{u}" >&2
     if [ "$local_name" != "$local_ref" ]; then
-      echo "Fix: stop tracking $default, then push to a branch of the same name:" >&2
+      echo "Fix: stop tracking $default, push to a branch of the same name, then open the PR:" >&2
       echo "  git branch --unset-upstream $local_name" >&2
       echo "  git push -u $1 $local_name:$local_name" >&2
     else
-      echo "Fix: put the commit on a branch, then push that branch to a branch of the same name:" >&2
+      echo "Fix: put the commit on a branch, push it to a branch of the same name, then open the PR:" >&2
       echo "  git switch --no-track -c <branch-name>" >&2
       echo "  git push -u $1 <branch-name>:<branch-name>" >&2
     fi
-    echo "Only when the owner asked for this exact push: ALLOW_PUSH_TO_DEFAULT=1 git push ..." >&2
+    echo "Next time, create branches with: git checkout --no-track -b <name> origin/$default" >&2
+    echo "Only when the repository's owner asked for this exact push: ALLOW_PUSH_TO_DEFAULT=1 git push ..." >&2
     exit 1  # intentionally skips per-repo hook chain — push is fully blocked
   done
   # A tag is not a PR base, so the merge-base warning below skips it (dev-env#1661).
