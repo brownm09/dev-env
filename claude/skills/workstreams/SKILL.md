@@ -228,10 +228,14 @@ began (a child's report, a `<side-sessions-event>`, a CI event, a scheduled trig
 typed message and keeps its short reply, and neither is the owner's answer to a dialog, which
 continues the same turn. The order: the refresh applies whatever the message
 asks that changes the file (a pause, a drop, a new item), so the report shows it; then the
-report, items 1 to 4; then the answer to the message, saying what was done; then, last, the
+whole report, its lines above the table and items 1 to 4; then the answer to the message,
+saying what was done; then, last, the
 report's dialogs (item 2) and any the answer needs, so no dialog cuts the answer off. A due
 archive check (the Archive check line below) runs after the answer, and its question is one of
-those last dialogs. A message that only asks for status gets one report, not two.
+those last dialogs. An entry the owner answered "Hold" or "Not now" in this session stays a list
+line, not a dialog, until its state changes or the owner asks for status, so a typed message
+never repeats a question they just put off. A message that only asks for status gets one report,
+not two.
 
 Every status answer ("Status?", "Workstream progress?") has this shape. First refresh: run
 `list_sessions {"linked": true}`, check each open PR's state, read each wait the manager acts

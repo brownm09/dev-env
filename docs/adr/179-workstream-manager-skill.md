@@ -841,7 +841,8 @@ stood.
    new item), so the report shows it; then the report; then the answer; then, last, the report's
    dialogs and any the answer needs, so no dialog cuts the answer off. A due archive check runs
    after the answer, its question among those dialogs; the owner's answer to a dialog is not a new
-   typed message.
+   typed message. An entry the owner answered "Hold" or "Not now" stays a list line until its
+   state changes or they ask for status, so the rule doesn't repeat a question at every message.
 
 **Alternatives rejected.**
 

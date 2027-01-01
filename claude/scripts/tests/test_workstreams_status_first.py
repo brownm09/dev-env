@@ -39,6 +39,8 @@ class StatusFirst(unittest.TestCase):
         self.assertIn("then the answer to the message", self.text)
         self.assertIn("so no dialog cuts the answer off", self.text)
         self.assertIn("archive check (the Archive check line below) runs after the answer", self.text)
+        self.assertIn("whole report, its lines above the table and items 1 to 4", self.text)
+        self.assertIn("never repeats a question they just put off", self.text)
         self.assertIn("and the answer to a typed message, *Status first*", self.text)
 
     def test_opening_points_to_the_rule(self):
