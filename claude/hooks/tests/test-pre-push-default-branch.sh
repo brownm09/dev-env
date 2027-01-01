@@ -193,6 +193,7 @@ new_branch_untracked() {
   echo "[13] new-branch creates its branch with no upstream"
   make_fixture
   local merge
+  # shellcheck source=../../scripts/new-branch.sh
   merge=$(cd "$W" && source "$NEW_BRANCH" && BASELINE_TESTS_SKIP=1 new-branch feat/nb >/dev/null 2>&1 \
     && git config --get branch.feat/nb.merge)
   [ "$(git -C "$W" branch --show-current)" = "feat/nb" ] && ok "on feat/nb" || bad "new-branch did not switch"
