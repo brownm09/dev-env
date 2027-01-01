@@ -5,12 +5,48 @@
 # a branch cut from a pre-squash ancestor will have a merge base that doesn't
 # match origin/main's tip. The PR will target the wrong base and rebase will fail.
 #
-# This hook WARNS only (exit 0) — it does not block the push.
+# That check WARNS only (exit 0). The hook BLOCKS (exit 1) a push that updates the default
+# branch from a branch with another name (ADR-186), a push to a merged journal draft, and a
+# push with lockfile drift (ADR-036).
 # Install globally: git config --global core.hooksPath ~/.claude/hooks
 
-while read -r _ local_sha remote_ref remote_sha; do
+# The remote's default branch: refs/remotes/<remote>/HEAD, else main and master. $1 is the
+# remote's name, or its URL when the push names a URL, in which case the fallback applies.
+default_branches="main master"
+default_head=$(git symbolic-ref --quiet "refs/remotes/$1/HEAD" 2>/dev/null)
+[ -n "$default_head" ] && default_branches="${default_head#refs/remotes/"$1"/}"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
   # skip deletes
   [ "$local_sha" = "0000000000000000000000000000000000000000" ] && continue
+
+  # Block a push that updates the default branch from a ref with another name (dev-env#1838,
+  # ADR-186). A branch cut with `checkout -b <name> origin/main` tracks origin/main, so under
+  # push.default=upstream `git push -u origin <name>` lands on main, skipping the PR.
+  for default in $default_branches; do
+    [ "$remote_ref" = "refs/heads/$default" ] || continue
+    [ "$local_ref" = "refs/heads/$default" ] && continue
+    [ "${ALLOW_PUSH_TO_DEFAULT:-0}" = "1" ] && continue
+    local_name="${local_ref#refs/heads/}"
+    echo "ERROR: this push would put $local_ref onto $default on $1. Nothing was pushed." >&2
+    echo "Changes reach $default through a PR. The usual cause: the branch tracks origin/$default" >&2
+    echo "(cut with 'git checkout -b <name> origin/$default'), and push.default=upstream sends" >&2
+    echo "'git push -u origin <name>' to $default. 'git rev-parse --abbrev-ref @{u}' printing" >&2
+    echo "origin/$default confirms it." >&2
+    if [ "$local_name" != "$local_ref" ]; then
+      echo "Fix: push to a branch of the same name (this also moves its upstream off $default)," >&2
+      echo "then open the PR (gh pr create):" >&2
+      echo "  git push -u $1 $local_name:$local_name" >&2
+    else
+      echo "Fix: put the commit on a branch, push it to a branch of the same name, then open the" >&2
+      echo "PR (gh pr create):" >&2
+      echo "  git switch --no-track -c <branch-name>" >&2
+      echo "  git push -u $1 <branch-name>:<branch-name>" >&2
+    fi
+    echo "Next time, create branches with: git checkout --no-track -b <name> origin/$default" >&2
+    echo "Only when the repository's owner asked for this exact push: ALLOW_PUSH_TO_DEFAULT=1 git push ..." >&2
+    exit 1  # intentionally skips per-repo hook chain — push is fully blocked
+  done
   # A tag is not a PR base, so the merge-base warning below skips it (dev-env#1661).
   is_tag=0
   case "$remote_ref" in refs/tags/*) is_tag=1 ;; esac
