@@ -99,6 +99,51 @@ class Watch(unittest.TestCase):
         if sys.platform == "win32":
             self.assertEqual(removed, [(sn.tag_for(URL), sn.GROUP)])
 
+    def test_delay_holds_the_first_toast(self):
+        # dev-env#1854: the manager starts the watcher just before its dialog; the first toast
+        # must come after the delay, not at once.
+        shown = self.run_watch(lambda: 600.0, delay=10)
+        self.assertEqual(shown, 1)
+        self.assertGreaterEqual(self.toasts[0], 10)
+
+    def test_stop_inside_the_delay_shows_nothing(self):
+        # The owner answered the manager's dialog before the delay ran out.
+        def sleep(s):
+            self.clock.sleep(s)
+            sn.stop_dir().mkdir(parents=True, exist_ok=True)
+            sn.stop_file(URL).write_text("stop", encoding="utf-8")
+        shown = sn.watch(URL, "t", toaster=self.toaster, idle=lambda: 1.0, sleep=sleep,
+                         clock=self.clock.now, interval=120, max_minutes=10, delay=10)
+        self.assertEqual((shown, self.toasts), (0, []))
+
+    def test_coordinated_run_shows_no_toast(self):
+        # dev-env#1854: a session with a coordinator leaves the notification to it. Force the
+        # Windows path so this fails on any OS if the coordinator flag stops short-circuiting.
+        calls, logged = [], []
+        orig = (sn.sys.platform, sn.watch, sn._toast.show, sn.log)
+        sn.sys.platform = "win32"
+        sn.watch = lambda *a, **k: calls.append("watch") or 1
+        sn._toast.show = lambda *a, **k: calls.append("show") or (True, "")
+        sn.log = logged.append
+        try:
+            rc = sn.main(["--url", READOUT, "--title", "o/r#7: t", "--coordinator", "local_abc"])
+        finally:
+            sn.sys.platform, sn.watch, sn._toast.show, sn.log = orig
+        self.assertEqual((rc, calls), (0, []))
+        self.assertIn("coordinated by local_abc", logged[0])
+
+    def test_uncoordinated_run_still_notifies(self):
+        # Today's behaviour for a session with no coordinator, and the delay reaches watch().
+        seen = []
+        orig = (sn.sys.platform, sn.watch)
+        sn.sys.platform = "win32"
+        sn.watch = lambda url, title, **k: seen.append(k) or 1
+        try:
+            self.assertEqual(sn.main(["--url", READOUT, "--delay", "10"]), 0)
+        finally:
+            sn.sys.platform, sn.watch = orig
+        self.assertEqual(seen, [{"once": False, "delay": 10.0}])
+
     def test_stop_with_the_pr_url_stops_a_readout_watcher(self):
         # The skill starts with the readout URL; stopping with the PR URL must still match.
         self.assertEqual(sn.stop_file(READOUT), sn.stop_file(URL))
