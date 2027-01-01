@@ -4,11 +4,12 @@
 Required when changing claude/scripts/housekeeping.py or claude/skills/housekeeping/SKILL.md's use of it.
 Run: py -3 claude/scripts/tests/test_housekeeping.py
 
-Builds throwaway git repos, worktrees and plain folders in a temp directory, and fakes the gh and
-journal lookups, so no network or real ~/Git is touched. Checks each archive criterion the script
-settles, both met and unmet, and that every folder category lands where it should: a canonical
-clone, a dirty worktree, a clone with unpushed commits and a folder a live session uses are never
-offered, and `delete` refuses anything not offered.
+Builds throwaway git repos and worktrees in a temp directory, and fakes the gh and journal
+lookups, so no network or real ~/Git is touched. Checks each archive criterion the script
+settles, both met and unmet. The folder checks are in test_housekeeping_folders.py and the
+session-asset checks in test_housekeeping_assets.py (split off for dev-env#1777); both import
+this file's fixtures (CopiedFixture, make_repo, sh, origin_reads), so a change to housekeeping.py
+or to those fixtures runs all three files.
 """
 from __future__ import annotations
 
@@ -27,7 +28,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import housekeeping as hk  # noqa: E402
-from _worktree_liveness import encode_project_slug  # noqa: E402
 
 
 def sh(cwd, *args):
@@ -36,7 +36,13 @@ def sh(cwd, *args):
 
 def make_repo(path: Path, slug: str = "o/r", files=("a.txt", "b.txt", "c.txt", "d.txt")) -> Path:
     path.mkdir(parents=True)
-    sh(path, "init", "-q", "-b", "main")
+    # No template: its sample hooks are a third of a fixture's files, and every test copies them.
+    sh(path, "init", "-q", "-b", "main", "--template=")
+    (path / ".git" / "info").mkdir()  # the template's one folder the tests write to (exclude)
+    # --template= also drops the runner's GIT_TEMPLATE_DIR config (dev-env#1720), so turn off
+    # background maintenance here, or each commit starts another git process.
+    with open(path / ".git" / "config", "a", encoding="utf-8") as f:
+        f.write("[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
     sh(path, "config", "user.email", "t@example.com")
     sh(path, "config", "user.name", "t")
     for f in files:
@@ -47,12 +53,18 @@ def make_repo(path: Path, slug: str = "o/r", files=("a.txt", "b.txt", "c.txt", "
     return path
 
 
-def make_link(link: Path, target: Path) -> None:
-    """A junction on Windows (what npm workspaces make), a symlink elsewhere."""
-    if os.name == "nt":
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
-    else:
-        link.symlink_to(target, target_is_directory=True)
+@contextlib.contextmanager
+def origin_reads():
+    """Yields the list of clones whose origin URL git was asked for while the block ran."""
+    reads = []
+    real = hk.run
+
+    def counting(args, **kw):
+        if args[-3:] == ["remote", "get-url", "origin"]:
+            reads.append(hk.norm(args[args.index("-C") + 1]))
+        return real(args, **kw)
+    with mock.patch.object(hk, "run", counting):
+        yield reads
 
 
 def remove_tree(path: Path) -> None:
@@ -74,7 +86,8 @@ class CopiedFixture(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._dir = Path(tempfile.mkdtemp())
+        # resolve() expands 8.3 short names, the spelling git writes into worktree links.
+        cls._dir = Path(tempfile.mkdtemp()).resolve()
         case = cls._dir / "case"
         case.mkdir()
         try:
@@ -446,274 +459,6 @@ class SessionsTest(CopiedFixture):
         self.assertEqual(self.stubs_after(j, 316, merge), [])  # composed, but only the opening line names it
 
 
-class FoldersTest(CopiedFixture):
-    @classmethod
-    def build(cls, root):
-        # Each test gets a copy at this same path, so these class attributes hold for all of them.
-        cls.root = root / "Git"
-        cls.root.mkdir()
-        canon = make_repo(cls.root / "r")
-        (cls.root / "empty").mkdir()
-        copy = cls.root / "r-copy"
-        (copy / "node_modules").mkdir(parents=True)
-        for name in ("a.txt", "b.txt", "c.txt"):
-            (copy / name).write_text("x", encoding="utf-8")
-        home = cls.root / "Home"
-        home.mkdir()
-        (home / ".obsidian").mkdir()
-        (home / "note.md").write_text("x", encoding="utf-8")
-        (cls.root / "npm-ci-1.log").write_text("x", encoding="utf-8")
-        (cls.root / "notes.txt").write_text("x", encoding="utf-8")
-        sh(canon, "worktree", "add", "-q", "-b", "dirty-br", str(cls.root / "r-wt-dirty"))
-        (cls.root / "r-wt-dirty" / "a.txt").write_text("changed", encoding="utf-8")
-        sh(canon, "worktree", "add", "-q", "-b", "merged-br", str(cls.root / "r-wt-merged"))
-        sh(canon, "worktree", "add", "-q", "-b", "open-br", str(cls.root / "r-wt-open"))
-        # Ignored files: node_modules is rebuilt by an install, a .env is not.
-        (canon / ".git" / "info" / "exclude").write_text(".env\nnode_modules/\n", encoding="utf-8")
-        (cls.root / "r-wt-merged" / "node_modules").mkdir()
-        (cls.root / "r-wt-merged" / "node_modules" / "m.js").write_text("x", encoding="utf-8")
-        sh(canon, "worktree", "add", "-q", "-b", "env-br", str(cls.root / "r-wt-env"))
-        (cls.root / "r-wt-env" / ".env").write_text("SECRET=1", encoding="utf-8")
-        extra = make_repo(cls.root / "r-extra")
-        (extra / "e.txt").write_text("x", encoding="utf-8")
-        sh(extra, "add", ".")
-        sh(extra, "commit", "-q", "-m", "local only")
-        for name in ("r-extra-clean", "r-extra-env", "r-extra-nested"):
-            clone = make_repo(cls.root / name)
-            sh(clone, "update-ref", "refs/remotes/origin/main", "HEAD")  # everything pushed
-        (cls.root / "r-extra-env" / ".git" / "info" / "exclude").write_text(".env\n", encoding="utf-8")
-        (cls.root / "r-extra-env" / ".env").write_text("SECRET=1", encoding="utf-8")
-        nested = cls.root / "r-extra-nested"
-        sh(nested, "worktree", "add", "-q", "-b", "wip", str(nested / ".claude" / "worktrees" / "wip"))
-        (nested / ".git" / "info" / "exclude").write_text(".claude/\n", encoding="utf-8")
-        cls.outside = root / "outside"
-        cls.outside.mkdir()
-        (cls.outside / "keep.txt").write_text("x", encoding="utf-8")
-        (cls.root / "in-use").mkdir()
-        (cls.root / "in-use" / "f").write_text("x", encoding="utf-8")
-        tool = make_repo(cls.root / "tool-clone", slug="o/tool")
-        cls.cfg = root / "switchyard"
-        cls.cfg.mkdir()
-        (cls.cfg / "c.json").write_text(json.dumps({"p": str(tool).replace("\\", "/")}), encoding="utf-8")
-        cls.list_file = root / "sessions.json"
-        cls.list_file.write_text("[]", encoding="utf-8")
-
-    def setUp(self):
-        super().setUp()
-        make_link(self.root / "outside-link", self.outside)  # a junction is made per copy, never copied
-        # delete runs scan with its defaults: never call gh, the network or the real session logs.
-        self.saved = (hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live,
-                      hk.IDLE_WINDOW_SECONDS, hk.default_projects_root)
-        hk.SWITCHYARD_CONFIGS = (self.cfg,)
-        hk.fetch_prs = self.prs_for
-        hk.fetch_origin = lambda p: True
-        hk.worktree_session_is_live = lambda p, **kw: False
-        # The fixture was just built, so every checkout is inside the real idle window: tests of the
-        # other categories turn the window off; the idle-window tests set it back.
-        self.real_idle_window = hk.IDLE_WINDOW_SECONDS
-        hk.IDLE_WINDOW_SECONDS = 0
-        self.projects = self.base / "projects"  # no transcripts unless a test writes one
-        hk.default_projects_root = lambda: self.projects
-
-    def tearDown(self):
-        (hk.SWITCHYARD_CONFIGS, hk.fetch_prs, hk.fetch_origin, hk.worktree_session_is_live,
-         hk.IDLE_WINDOW_SECONDS, hk.default_projects_root) = self.saved
-
-    @staticmethod
-    def prs_for(slug, branch, n):
-        return {"merged-br": [merged_pr()], "env-br": [merged_pr()], "open-br": [open_pr()]}.get(branch, [])
-
-    def delete(self, *paths, root=None):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = hk.main(["delete", "--root", str(root or self.root), "--list-file", str(self.list_file),
-                          *map(str, paths)])
-        return rc, {Path(r["path"]).name: r for r in json.loads(out.getvalue())}
-
-    def rows(self):
-        rows = hk.scan(self.root, [str(self.root / "in-use" / "sub")], sizes=False,
-                       prs_for=self.prs_for, live_check=lambda p: False)
-        return {r["name"]: r for r in rows}
-
-    def test_each_entry_once(self):
-        rows = hk.scan(self.root, [], sizes=False, prs_for=self.prs_for, live_check=lambda p: False)
-        names = [r["name"] for r in rows]
-        self.assertEqual(sorted(names), sorted(p.name for p in self.root.iterdir()))
-        self.assertEqual(len(names), len(set(names)))
-
-    def test_categories_and_offers(self):
-        rows = self.rows()
-        expect = {
-            "r": ("canonical", False),
-            "empty": ("empty", True),
-            "r-copy": ("stale-copy", True),
-            "Home": ("unknown", False),
-            "npm-ci-1.log": ("stray-file", True),
-            "notes.txt": ("stray-file", False),
-            "r-wt-dirty": ("worktree", False),
-            "r-wt-merged": ("worktree", True),
-            "r-wt-open": ("worktree", False),
-            "r-wt-env": ("worktree", False),
-            "r-extra": ("extra-clone", False),
-            "r-extra-clean": ("extra-clone", True),
-            "r-extra-env": ("extra-clone", False),
-            "r-extra-nested": ("extra-clone", False),
-            "outside-link": ("link", False),
-            "in-use": ("in-use", False),
-            "tool-clone": ("tool-clone", False),
-        }
-        for name, (category, offer) in expect.items():
-            with self.subTest(name=name):
-                self.assertEqual(rows[name]["category"], category, rows[name])
-                self.assertEqual(rows[name]["offer"], offer, rows[name])
-        self.assertIn("uncommitted", rows["r-wt-dirty"]["why"])
-        self.assertIn(".env", rows["r-wt-env"]["why"])
-        self.assertIn("unpushed", rows["r-extra"]["why"])
-        self.assertIn(".env", rows["r-extra-env"]["why"])
-        self.assertIn("worktrees", rows["r-extra-nested"]["why"])
-
-    def test_failed_fetch_is_not_offered(self):
-        hk.fetch_origin = lambda p: False
-        self.assertFalse(self.rows()["r-extra-clean"]["offer"])
-
-    def test_unreadable_folder_is_not_offered_as_empty(self):
-        real = hk.top_names
-        hk.top_names = lambda p: None if p.name == "empty" else real(p)
-        try:
-            row = self.rows()["empty"]
-        finally:
-            hk.top_names = real
-        self.assertEqual((row["category"], row["offer"]), ("unknown", False))
-
-    def test_delete_refuses_a_link_and_keeps_its_target(self):
-        rc, results = self.delete(self.root / "outside-link")
-        self.assertEqual(rc, 1)
-        self.assertFalse(results["outside-link"]["deleted"])
-        self.assertTrue((self.outside / "keep.txt").exists())
-
-    def test_delete_removes_a_merged_worktree(self):
-        rc, results = self.delete(self.root / "r-wt-merged")
-        self.assertEqual(rc, 0, results)
-        self.assertFalse((self.root / "r-wt-merged").exists())
-        listed = subprocess.run(["git", "-C", str(self.root / "r"), "worktree", "list"],
-                                capture_output=True, text=True, check=True).stdout
-        self.assertNotIn("r-wt-merged", listed)
-
-    def test_delete_refuses_unoffered_and_removes_offered(self):
-        rc, results = self.delete(self.root / "r-copy", self.root / "r-wt-dirty", self.root / "r")
-        self.assertEqual(rc, 1)
-        self.assertTrue(results["r-copy"]["deleted"])
-        self.assertFalse((self.root / "r-copy").exists())
-        self.assertFalse(results["r-wt-dirty"]["deleted"])
-        self.assertTrue((self.root / "r-wt-dirty" / "a.txt").exists())
-        self.assertFalse(results["r"]["deleted"])
-        self.assertTrue((self.root / "r" / ".git").exists())
-
-    def test_delete_removes_junction_not_its_target(self):
-        # npm workspaces link packages with junctions; deleting a copy must not follow one.
-        target = self.base / "linked-package"
-        target.mkdir()
-        (target / "keep.txt").write_text("x", encoding="utf-8")
-        make_link(self.root / "r-copy" / "node_modules" / "pkg", target)
-        rc, _ = self.delete(self.root / "r-copy")
-        self.assertEqual(rc, 0)
-        self.assertFalse((self.root / "r-copy").exists())
-        self.assertTrue((target / "keep.txt").exists())
-
-    def folders(self, sessions=()):
-        self.list_file.write_text(json.dumps(list(sessions)), encoding="utf-8")
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(hk.main(["folders", "--root", str(self.root), "--list-file", str(self.list_file)]), 0)
-        return {r["name"]: r for r in json.loads(out.getvalue())}
-
-    def fresh_worktree(self, name="r-wt-fresh"):
-        """What a session working on another repo does: a worktree on a new branch at origin/main,
-        outside its own folder, with no commits yet (dev-env#1746)."""
-        canon = self.root / "r"
-        sh(canon, "update-ref", "refs/remotes/origin/main", "main")
-        sh(canon, "worktree", "add", "-q", "-b", "fix/new", str(self.root / name), "origin/main")
-        return self.root / name
-
-    def test_fresh_worktree_is_not_offered_inside_the_idle_window(self):
-        wt = self.fresh_worktree()
-        hk.IDLE_WINDOW_SECONDS = self.real_idle_window
-        row = self.folders()["r-wt-fresh"]
-        self.assertEqual((row["category"], row["offer"]), ("worktree", False), row)
-        self.assertIn("recent activity", row["why"])
-        rc, results = self.delete(wt)
-        self.assertEqual(rc, 1)
-        self.assertTrue((wt / "a.txt").exists(), results)
-        # The same worktree with no activity for two days is offered: the window decided it.
-        old = time.time() - 2 * 24 * 3600
-        gitdir = self.root / "r" / ".git" / "worktrees" / "r-wt-fresh"
-        for d, _, files in os.walk(wt):
-            for f in files:
-                os.utime(os.path.join(d, f), (old, old))
-        os.utime(gitdir / "logs" / "HEAD", (old, old))
-        row = self.folders()["r-wt-fresh"]
-        self.assertEqual((row["category"], row["offer"]), ("worktree", True), row)
-
-    def test_fresh_clone_is_not_offered_inside_the_idle_window(self):
-        hk.IDLE_WINDOW_SECONDS = self.real_idle_window
-        row = self.folders()["r-extra-clean"]
-        self.assertEqual((row["category"], row["offer"]), ("extra-clone", False), row)
-        self.assertIn("recent activity", row["why"])
-
-    def write_transcript(self, cwd: str, text: str, age: float = 0) -> None:
-        d = self.projects / encode_project_slug(cwd)
-        d.mkdir(parents=True, exist_ok=True)
-        f = d / "11111111-2222-3333-4444-555555555555.jsonl"
-        f.write_text(text, encoding="utf-8")
-        if age:
-            os.utime(f, (time.time() - age, time.time() - age))
-
-    def test_worktree_named_by_an_open_session_transcript_is_in_use(self):
-        wt = self.fresh_worktree()
-        cwd = str(self.base / "elsewhere" / ".claude" / "worktrees" / "child")
-        # As a Bash tool call lands in a transcript: a JSON string, Windows path escaped.
-        command = f"git -C {self.root / 'r'} worktree add {wt} -b fix/new origin/main"
-        self.write_transcript(cwd, json.dumps({"input": {"command": command}}) + "\n")
-        session = {"sessionId": "local_child", "cwd": cwd, "state": "working"}
-        row = self.folders([session])["r-wt-fresh"]
-        self.assertEqual((row["category"], row["offer"]), ("in-use", False), row)
-        self.assertIn("git worktree add", row["why"])
-        # The same transcript does not protect a folder once its session is closed (not listed).
-        self.assertEqual(self.folders([])["r-wt-fresh"]["category"], "worktree")
-
-    def test_worktree_add_matching_is_by_whole_name_and_recent_transcripts_only(self):
-        self.fresh_worktree()
-        cwd = str(self.base / "elsewhere")
-        session = {"sessionId": "local_s", "cwd": cwd, "state": "idle"}
-        cases = {
-            "a longer name": json.dumps({"c": "git worktree add ../r-wt-fresh-2 -b x"}),
-            "a rule's text": json.dumps({"c": "use `git worktree add <path> -b <branch>` for repo B"}),
-            "another command": json.dumps({"c": "git worktree add ../other -b x && ls r-wt-fresh"}),
-            # Both seen in real transcripts during calibration (dev-env#1746):
-            "prose after a quoted command": json.dumps({"c": "run `git worktree add` worktree r-wt-fresh here"}),
-            "the name mid-path": json.dumps({"c": "git worktree add C:/Git/r-wt-fresh/.claude/worktrees/x -b y"}),
-        }
-        for label, text in cases.items():
-            with self.subTest(label):
-                self.write_transcript(cwd, text + "\n")
-                self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "worktree")
-        with self.subTest("a transcript older than the lookback"):
-            self.write_transcript(cwd, json.dumps({"c": "git worktree add ../r-wt-fresh"}) + "\n",
-                                  age=hk.TRANSCRIPT_LOOKBACK_SECONDS + 3600)
-            self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "worktree")
-        with self.subTest("a trailing slash"):
-            self.write_transcript(cwd, json.dumps({"c": "git worktree add ../r-wt-fresh/ -b x"}) + "\n")
-            self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "in-use")
-        with self.subTest("forward slashes, newline-separated"):
-            self.write_transcript(cwd, json.dumps({"c": f"cd x\ngit worktree add {self.root.as_posix()}/r-wt-fresh"}) + "\n")
-            self.assertEqual(self.folders([session])["r-wt-fresh"]["category"], "in-use")
-
-    def test_delete_refuses_path_outside_root(self):
-        rc, _ = self.delete(self.root / "r-copy", root=self.root / "empty")
-        self.assertEqual(rc, 1)
-        self.assertTrue((self.root / "r-copy").exists())
-
-
 def met_all() -> dict:
     return {k: {"met": True, "why": "ok"} for k in hk.ALL_CRITERIA}
 
@@ -1024,6 +769,19 @@ class RunTest(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 30)
 
 
+class MakeRepoTest(unittest.TestCase):
+    def test_fixture_repos_run_no_background_maintenance(self):
+        # --template= drops the runner's quiet template (dev-env#1720); make_repo must put its
+        # settings back, or every fixture commit starts `git maintenance run --auto` (dev-env#1777).
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(remove_tree, root)
+        repo = make_repo(root / "r")
+        for key, want in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            got = subprocess.run(["git", "-C", str(repo), "config", "--local", key],
+                                 capture_output=True, text=True).stdout.strip()
+            self.assertEqual(got, want, key)
+
+
 class AuditLogTest(unittest.TestCase):
     """The archive audit log (dev-env#1735): one appended line per session, never a refusal to log."""
 
@@ -1219,293 +977,6 @@ class AuditLogTest(unittest.TestCase):
         got = json.loads(out.getvalue())["actions"]
         self.assertEqual(got["stub-requested"]["count"], 2)
         self.assertIsNotNone(got["stub-requested"]["last"])
-
-
-class AssetsTest(CopiedFixture):
-    """`assets` and `delete --assets-of`: what an archived session left, and what is safe (dev-env#1793)."""
-
-    NAMES = ("done", "live", "handover", "squash", "unpushed", "dirty", "later", "closing", "accent", "reset",
-             "reused")
-
-    @classmethod
-    def build(cls, root):
-        cls.root = root / "Git"
-        cls.root.mkdir()
-        canon = make_repo(cls.root / "r")
-        (canon / ".git" / "info" / "exclude").write_text(".claude/\nnode_modules/\n", encoding="utf-8")
-        init = subprocess.run(["git", "-C", str(canon), "rev-parse", "HEAD"], capture_output=True,
-                              text=True, check=True).stdout.strip()
-        cls.wt = {}
-        for name in cls.NAMES:
-            path = canon / ".claude" / "worktrees" / f"w-{name}"
-            sh(canon, "worktree", "add", "-q", "-b", f"{name}-br", str(path), init)
-            cls.wt[name] = path
-        # Pushed: the branch's commit is on a remote, and its worktree holds node_modules.
-        for name in ("done", "live", "handover", "later", "closing"):
-            (cls.wt[name] / f"{name}.txt").write_text(name, encoding="utf-8")
-            sh(cls.wt[name], "add", ".")
-            sh(cls.wt[name], "commit", "-q", "-m", name)
-            sh(cls.wt[name], "update-ref", f"refs/remotes/origin/{name}-br", "HEAD")
-        (cls.wt["done"] / "node_modules").mkdir()
-        (cls.wt["done"] / "node_modules" / "m.js").write_text("x", encoding="utf-8")
-        # Squash-merged: the branch's commit is on no remote, but main has the same change.
-        for where, message in ((cls.wt["squash"], "the change"), (canon, "the change (#7)")):
-            (where / "a.txt").write_text("squashed", encoding="utf-8")
-            sh(where, "commit", "-q", "-am", message)
-        # The same squash merge, of a file with a non-ASCII name.
-        for where, message in ((cls.wt["accent"], "accent"), (canon, "accent (#8)")):
-            (where / "\N{LATIN SMALL LETTER E WITH ACUTE}.txt").write_text("accent", encoding="utf-8")
-            sh(where, "add", ".")
-            sh(where, "commit", "-q", "-m", message)
-        # A commit reset away: only the branch's and the worktree's reflogs hold it.
-        (cls.wt["reset"] / "r.txt").write_text("wip", encoding="utf-8")
-        sh(cls.wt["reset"], "add", ".")
-        sh(cls.wt["reset"], "commit", "-q", "-m", "wip")
-        sh(cls.wt["reset"], "reset", "-q", "--hard", "HEAD~1")
-        # Another repo with a worktree on a branch of the same name as one of r's.
-        r2 = make_repo(cls.root / "r2", slug="o/r2")
-        sh(r2, "worktree", "add", "-q", "-b", "done-br", str(r2 / ".claude" / "worktrees" / "w-r2"))
-        # Work on no remote and not on main.
-        (cls.wt["unpushed"] / "u.txt").write_text("mine", encoding="utf-8")
-        sh(cls.wt["unpushed"], "add", ".")
-        sh(cls.wt["unpushed"], "commit", "-q", "-m", "mine")
-        (cls.wt["dirty"] / "a.txt").write_text("uncommitted", encoding="utf-8")
-        sh(canon, "update-ref", "refs/remotes/origin/main", "main")
-        sh(canon, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-        cls.scratch = root / "scratch"
-        cls.scratch.mkdir()
-        (cls.scratch / "w-done_pr_body.md").write_text("x", encoding="utf-8")
-        (cls.scratch / "w-live_pr_body.md").write_text("x", encoding="utf-8")
-        cls.notes = root / "notes"
-        (cls.notes / "mgr").mkdir(parents=True)
-        (cls.notes / "mgr" / "row2-handover.md").write_text("Continue in w-handover: the PR is open.",
-                                                           encoding="utf-8")
-        cls.workstreams = root / "workstreams"
-        cls.workstreams.mkdir()
-        cls.list_file = root / "sessions.json"
-        cls.archived_file = root / "sessions-all.json"
-
-    def setUp(self):
-        super().setUp()
-        # Each session was last active now, after everything the fixture did in its folders.
-        last = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1))
-        sessions = [{"sessionId": f"local_{n}", "title": n, "cwd": str(self.wt[n]), "branch": f"{n}-br",
-                     "isArchived": True, "lastActivityAt": last} for n in self.NAMES]
-        sessions.append({"sessionId": "local_main", "title": "main", "cwd": str(self.root / "r"),
-                         "branch": "done-br", "isArchived": True, "lastActivityAt": last})
-        opened = [{"sessionId": "local_open", "title": "open", "cwd": str(self.wt["live"]),
-                   "branch": "live-br", "isArchived": False}]
-        self.list_file.write_text(json.dumps(opened), encoding="utf-8")
-        self.archived_file.write_text(json.dumps(sessions + opened), encoding="utf-8")
-        self.projects = self.base / "projects"
-        names = ("default_projects_root", "fetch_prs", "fetch_remotes", "gh_json", "notes_roots",
-                 "WORKSTREAMS_DIR", "SCRATCH_DIR", "AUDIT_LOG")
-        self.saved = {n: getattr(hk, n) for n in names}
-        self.addCleanup(lambda: [setattr(hk, n, v) for n, v in self.saved.items()])
-        hk.default_projects_root = lambda: self.projects
-        hk.fetch_prs = lambda slug, branch, n: []
-        hk.fetch_remotes = lambda cwd, common, fresh=False: ""
-        hk.gh_json = lambda path: []
-        hk.notes_roots = lambda: [self.notes]
-        hk.WORKSTREAMS_DIR = self.workstreams
-        hk.SCRATCH_DIR = self.scratch
-        hk.AUDIT_LOG = self.base / "audit.jsonl"
-
-    def transcript(self, name, *entries, mtime=None):
-        d = self.projects / encode_project_slug(str(self.wt[name]))
-        d.mkdir(parents=True, exist_ok=True)
-        f = d / "t.jsonl"
-        f.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
-        if mtime:
-            os.utime(f, (mtime, mtime))
-
-    def run_cmd(self, *argv):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = hk.main(list(argv))
-        return rc, json.loads(out.getvalue())
-
-    def assets(self, *names):
-        args = ["assets", "--root", str(self.root), "--list-file", str(self.list_file),
-                               "--archived-file", str(self.archived_file)]
-        for n in names:
-            args += ["--session", f"local_{n}"]
-        rc, out = self.run_cmd(*args)
-        self.assertEqual(rc, 0)
-        return {o["title"]: {(r["kind"], Path(r.get("path") or r.get("branch")).name): r for r in o["assets"]}
-                for o in out["sessions"]}
-
-    def test_clean_pushed_session_assets_are_deleted(self):
-        rows = self.assets("done")["done"]
-        self.assertEqual(rows[("worktree", "w-done")]["action"], "delete", rows)
-        self.assertEqual(rows[("branch", "done-br")]["action"], "delete", rows)
-        self.assertEqual(rows[("scratch", "w-done_pr_body.md")]["action"], "delete", rows)
-        rc, out = self.run_cmd("delete", "--root", str(self.root), "--list-file", str(self.list_file),
-                               "--archived-file", str(self.archived_file),
-                               "--assets-of", "local_done")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual({d["kind"] for d in out["deleted"] if d["deleted"]}, {"worktree", "branch", "scratch"})
-        self.assertFalse(self.wt["done"].exists())
-        self.assertFalse((self.scratch / "w-done_pr_body.md").exists())
-        branches = subprocess.run(["git", "-C", str(self.root / "r"), "branch", "--list", "done-br"],
-                                  capture_output=True, text=True).stdout
-        self.assertEqual(branches.strip(), "")
-        self.assertTrue(self.wt["live"].exists())  # another session's assets are untouched
-
-    def test_folder_a_live_session_works_in_is_kept(self):
-        rows = self.assets("live")["live"]
-        for key in (("worktree", "w-live"), ("scratch", "w-live_pr_body.md")):
-            self.assertEqual(rows[key]["action"], "keep", rows)
-            self.assertIn("an open session works in it", rows[key]["why"])
-        self.assertEqual(rows[("branch", "live-br")]["action"], "keep")  # checked out in the kept worktree
-
-    def test_folder_named_in_a_handover_note_is_kept(self):
-        rows = self.assets("handover")["handover"]
-        self.assertEqual(rows[("worktree", "w-handover")]["action"], "keep", rows)
-        self.assertIn("row2-handover.md", rows[("worktree", "w-handover")]["why"])
-
-    def test_branch_named_in_a_handed_off_audit_line_is_kept(self):
-        hk.AUDIT_LOG.write_text(json.dumps({"action": "handed-off", "ts": "2026-12-01T00:00:00Z", "sessionId": "x",
-                                            "successor": "y", "items": ["branch: done-br"]}) + "\n",
-                                encoding="utf-8")
-        rows = self.assets("done")["done"]
-        self.assertEqual(rows[("worktree", "w-done")]["action"], "keep", rows)
-        self.assertIn("handed-off", rows[("worktree", "w-done")]["why"])
-
-    def test_squash_merged_branch_is_deleted_by_diff(self):
-        rows = self.assets("squash")["squash"]
-        self.assertEqual(rows[("worktree", "w-squash")]["action"], "delete", rows)
-        self.assertEqual(rows[("branch", "squash-br")]["action"], "delete", rows)
-        self.assertIn("by diff", rows[("branch", "squash-br")]["why"])
-
-    def test_inherited_commit_leaves_the_session_ready_and_the_worktree_kept(self):
-        """dev-env#1827: an earlier user's commit in a reused worktree is the folder's, not the session's."""
-        wt = self.wt["reused"]
-        sh(wt, "checkout", "-q", "--detach")
-        env = dict(os.environ, GIT_COMMITTER_DATE="2026-01-01T00:00:00Z", GIT_AUTHOR_DATE="2026-01-01T00:00:00Z")
-        subprocess.run(["git", "-c", "core.hooksPath=", "-C", str(wt), "commit", "-q", "--allow-empty", "-m", "wip"],
-                       check=True, capture_output=True, env=env)
-        main = subprocess.run(["git", "-C", str(self.root / "r"), "rev-parse", "main"], capture_output=True,
-                              text=True, check=True).stdout.strip()
-        sh(wt, "checkout", "-q", main + "^{commit}")  # the app hands the folder to the next session
-        s = next(x for x in json.loads(self.archived_file.read_text(encoding="utf-8")) if x["title"] == "reused")
-        r = hk.assess_session(dict(s, state="idle"), {}, journal="j", prs_for=lambda *a: [],
-                              journal_stubs=lambda *a: [], commit_prs=lambda *a: [])
-        self.assertTrue(r["criteria"]["unpushed"]["met"], r["criteria"]["unpushed"])
-        self.assertEqual(r["verdict"], "check-transcript")
-        self.assertIn("detached HEAD: 1 commit(s) from before", r["criteria"]["unpushed"]["why"])
-        rows = self.assets("reused")["reused"]
-        self.assertEqual(rows[("worktree", "w-reused")]["action"], "keep", rows)
-        self.assertIn("commits no branch or remote has", rows[("worktree", "w-reused")]["why"])
-
-    def test_work_on_no_remote_keeps_the_branch(self):
-        rows = self.assets("unpushed")["unpushed"]
-        # The worktree may go: its branch stays in the clone, and the branch's own row keeps it.
-        self.assertEqual(rows[("worktree", "w-unpushed")]["action"], "delete", rows)
-        self.assertEqual(rows[("branch", "unpushed-br")]["action"], "keep", rows)
-        self.assertIn("not on origin/main", rows[("branch", "unpushed-br")]["why"])
-        rc, out = self.run_cmd("delete", "--root", str(self.root), "--list-file", str(self.list_file),
-                               "--archived-file", str(self.archived_file),
-                               "--assets-of", "local_unpushed")
-        self.assertEqual(rc, 0, out)
-        tip = subprocess.run(["git", "-C", str(self.root / "r"), "rev-parse", "--verify", "unpushed-br"],
-                             capture_output=True, text=True)
-        self.assertEqual(tip.returncode, 0)
-
-    def test_uncommitted_work_keeps_the_worktree(self):
-        rows = self.assets("dirty")["dirty"]
-        self.assertEqual(rows[("worktree", "w-dirty")]["action"], "keep", rows)
-        self.assertIn("uncommitted", rows[("worktree", "w-dirty")]["why"])
-
-    def test_transcript_entry_after_its_last_activity_keeps_it(self):
-        later = time.time() + 600
-        self.transcript("later", {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(later))}, mtime=later)
-        rows = self.assets("later")["later"]
-        self.assertEqual(rows[("worktree", "w-later")]["action"], "keep", rows)
-        self.assertIn("after this session's last activity", rows[("worktree", "w-later")]["why"])
-
-    def test_closing_line_written_on_archive_is_its_own(self):
-        # Archiving stops the process, which appends a summary line with no timestamp.
-        self.transcript("closing", {"timestamp": "2026-12-01T00:00:00Z"}, {"totalCostUSD": 1})
-        rows = self.assets("closing")["closing"]
-        self.assertEqual(rows[("worktree", "w-closing")]["action"], "delete", rows)
-
-    def test_open_session_is_refused(self):
-        rc, out = self.run_cmd("assets", "--root", str(self.root), "--list-file", str(self.list_file),
-                               "--archived-file", str(self.archived_file),
-                               "--session", "local_open")
-        self.assertEqual(out["sessions"][0]["refused"], "still open: archive it first")
-        rc, out = self.run_cmd("delete", "--root", str(self.root), "--list-file", str(self.list_file),
-                               "--archived-file", str(self.archived_file),
-                               "--assets-of", "local_open")
-        self.assertEqual(rc, 1)
-        self.assertTrue(self.wt["live"].exists())
-
-    def test_open_session_cwd_ignores_archived_sessions(self):
-        # A list made with include_archived holds archived folders: they are not protected.
-        self.assertNotIn(str(self.wt["done"]), hk.live_session_cwds(str(self.archived_file)))
-        self.assertIn(str(self.wt["live"]), hk.live_session_cwds(str(self.archived_file)))
-
-    def test_branch_ties_only_a_worktree_in_its_own_clone(self):
-        # r2 has a worktree on a branch of the same name as done's: a different repo's work.
-        rows = self.assets("done")["done"]
-        self.assertNotIn(("worktree", "w-r2"), rows)
-        # A session in a main clone ties nothing by branch: its branch may be anyone's.
-        rows = self.assets("main")["main"]
-        self.assertFalse([k for k in rows if k[0] == "worktree"], rows)
-
-    def test_squash_merged_non_ascii_file_is_on_main_by_diff(self):
-        rows = self.assets("accent")["accent"]
-        self.assertEqual(rows[("branch", "accent-br")]["action"], "delete", rows)
-        self.assertIn("by diff", rows[("branch", "accent-br")]["why"])
-
-    def test_commits_reset_away_keep_the_branch_and_worktree(self):
-        rows = self.assets("reset")["reset"]
-        self.assertEqual(rows[("worktree", "w-reset")]["action"], "keep", rows)
-        self.assertIn("HEAD reflog holds commits", rows[("worktree", "w-reset")]["why"])
-        self.assertEqual(rows[("branch", "reset-br")]["action"], "keep", rows)
-        # With the worktree gone, the branch's own reflog still keeps it.
-        why = hk.branch_reflog_lost(self.root / "r", "reset-br", "main")
-        self.assertIn("reset or amended away", why or "")
-        self.assertIsNone(hk.branch_reflog_lost(self.root / "r", "done-br", "main"))
-
-    def test_reflog_entry_after_its_last_activity_keeps_it_unless_it_moves_nothing(self):
-        # Reflog entries carry the committer date, so the test can place them after the session.
-        env = dict(os.environ, GIT_COMMITTER_DATE=f"{int(time.time()) + 1000} +0000")
-        wt = self.wt["closing"]
-        head = subprocess.run(["git", "-C", str(wt), "rev-parse", "HEAD"], capture_output=True, text=True,
-                              check=True).stdout.strip()
-        # A tool rewriting HEAD to where it already is, with no message: not work.
-        subprocess.run(["git", "-C", str(wt), "update-ref", "HEAD", head], env=env, check=True)
-        rows = self.assets("closing")["closing"]
-        self.assertEqual(rows[("worktree", "w-closing")]["action"], "delete", rows)
-        # A commit made after the session's last activity: someone else's work.
-        subprocess.run(["git", "-c", "core.hooksPath=", "-C", str(wt), "commit", "-q", "--allow-empty", "-m", "later"],
-                       env=env, check=True)
-        rows = self.assets("closing")["closing"]
-        self.assertEqual(rows[("worktree", "w-closing")]["action"], "keep", rows)
-        self.assertIn("HEAD reflog has an entry after", rows[("worktree", "w-closing")]["why"])
-
-    def test_scratch_file_a_note_names_is_kept(self):
-        (self.scratch / "w-closing_plan.md").write_text("x", encoding="utf-8")
-        (self.notes / "mgr" / "row3.md").write_text("Read w-closing_plan.md first.", encoding="utf-8")
-        rows = self.assets("closing")["closing"]
-        self.assertEqual(rows[("scratch", "w-closing_plan.md")]["action"], "keep", rows)
-        self.assertIn("row3.md", rows[("scratch", "w-closing_plan.md")]["why"])
-
-    def test_worktree_changed_after_assessment_is_not_removed(self):
-        real = hk.assess_assets
-
-        def assess_then_dirty(s, **kw):
-            out = real(s, **kw)
-            (self.wt["done"] / "late.txt").write_text("new work", encoding="utf-8")
-            return out
-        hk.assess_assets = assess_then_dirty
-        self.addCleanup(setattr, hk, "assess_assets", real)
-        rc, out = self.run_cmd("delete", "--root", str(self.root), "--list-file", str(self.list_file),
-                               "--archived-file", str(self.archived_file), "--assets-of", "local_done")
-        self.assertTrue(self.wt["done"].exists())
-        self.assertTrue(any("changed since it was assessed" in k["why"] for k in out["kept"]), out)
 
 
 class VerifyRequestTest(unittest.TestCase):
