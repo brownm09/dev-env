@@ -32,11 +32,13 @@ class StatusFirst(unittest.TestCase):
 
     def test_scope_is_typed_messages_only(self):
         self.assertIn("is not a typed message and keeps its short reply", self.text)
+        self.assertIn("neither is the owner's answer to a dialog", self.text)
         self.assertIn("while the file's `Manager:` line names this session", self.text)
 
     def test_dialogs_follow_the_answer(self):
         self.assertIn("then the answer to the message", self.text)
         self.assertIn("so no dialog cuts the answer off", self.text)
+        self.assertIn("archive check (the Archive check line below) runs after the answer", self.text)
         self.assertIn("and the answer to a typed message, *Status first*", self.text)
 
     def test_opening_points_to_the_rule(self):

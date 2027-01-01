@@ -225,11 +225,13 @@ result of `/workstreams status`";
 `Manager:` line names this session, whatever the message asks, even "?", and the report is the
 whole one below, refresh included. A turn that another session's message or an automated event
 began (a child's report, a `<side-sessions-event>`, a CI event, a scheduled trigger) is not a
-typed message and keeps its short reply. The order: the refresh applies whatever the message
+typed message and keeps its short reply, and neither is the owner's answer to a dialog, which
+continues the same turn. The order: the refresh applies whatever the message
 asks that changes the file (a pause, a drop, a new item), so the report shows it; then the
 report, items 1 to 4; then the answer to the message, saying what was done; then, last, the
-report's dialogs (item 2) and any the answer needs, so no dialog cuts the answer off. A message
-that only asks for status gets one report, not two.
+report's dialogs (item 2) and any the answer needs, so no dialog cuts the answer off. A due
+archive check (the Archive check line below) runs after the answer, and its question is one of
+those last dialogs. A message that only asks for status gets one report, not two.
 
 Every status answer ("Status?", "Workstream progress?") has this shape. First refresh: run
 `list_sessions {"linked": true}`, check each open PR's state, read each wait the manager acts
