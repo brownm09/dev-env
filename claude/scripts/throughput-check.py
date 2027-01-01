@@ -112,14 +112,15 @@ _QUEUE_QUERY = (
     " ... on AddedToMergeQueueEvent{createdAt}}}}}}}"
 )
 
-# Every command the check may run: its leading arguments, and for the two that carry a script,
-# the script. Anything else is refused, so no code path can reboot, kill or stop (ADR-144).
+# Every command the check may run, whole: None stands for one argument of any value (a serial, a
+# repo owner or name). Only `gh run list` may carry further arguments, since no flag of it
+# writes. Anything else is refused, so no code path can reboot, kill, stop or approve (ADR-144).
 READ_ONLY_COMMANDS = (
-    ("powershell", "-NoProfile", "-NonInteractive", "-Command", _PS),
-    ("adb", "-s", None, "shell", EMULATOR_GUEST_CMD),
-    ("gh", "api", "graphql"),
-    ("gh", "run", "list"),
-    tuple(lifecycle.DOCKER) + ("version", "--format", "{{.Server.Version}}"),
+    (("powershell", "-NoProfile", "-NonInteractive", "-Command", _PS), True),
+    (("adb", "-s", None, "shell", EMULATOR_GUEST_CMD), True),
+    (("gh", "api", "graphql", "-f", f"query={_QUEUE_QUERY}", "-f", None, "-f", None), True),
+    (("gh", "run", "list"), False),
+    (tuple(lifecycle.DOCKER) + ("version", "--format", "{{.Server.Version}}"), True),
 )
 
 
@@ -128,15 +129,10 @@ class RefusedCommand(RuntimeError):
 
 
 def allowed(args: list) -> bool:
-    for pattern in READ_ONLY_COMMANDS:
-        if len(args) < len(pattern):
+    for pattern, whole in READ_ONLY_COMMANDS:
+        if len(args) < len(pattern) or (whole and len(args) != len(pattern)):
             continue
         if all(p is None or a == p for a, p in zip(args, pattern)):
-            # A pattern that ends in a fixed script must match the whole command.
-            if pattern[0] in ("powershell", "adb") and len(args) != len(pattern):
-                continue
-            if pattern[0] == "docker" and len(args) != len(pattern):
-                continue
             return True
     return False
 
@@ -377,8 +373,12 @@ def _agreeing(history: list, now: _dt.datetime, test) -> bool:
 
 
 def _emu_spinning(emu) -> bool:
-    guest = emu.get("guest") or {}
-    return emu.get("cores", 0) >= EMULATOR_CORES and (guest.get("load5") or 0) >= EMULATOR_LOAD5
+    """qemu busy on the host, and the guest loaded too; with the guest unread (adb hung), the host
+    side alone decides, since a hung adb is when no one can look."""
+    if emu.get("cores", 0) < EMULATOR_CORES:
+        return False
+    guest = emu.get("guest")
+    return guest is None or (guest.get("load5") or 0) >= EMULATOR_LOAD5
 
 
 def _name_process(p: dict, sessions: list) -> str:
@@ -437,11 +437,12 @@ def judge(reading: dict, history: list, sessions=None, now=None) -> dict:
                 summary.append(f"{label} busy in one reading")
                 continue
             tops = ", ".join(f"{t['name']} {t['cpu']:g}%" for t in guest.get("top", []))
+            load = (f"{guest.get('load1')}/{guest.get('load5')}/{guest.get('load15')}" if guest else "unread")
             findings.append({
-                "signal": "emulator", "subject": f"{label} spinning ({emu['cores']} cores, guest load {guest.get('load5')})",
+                "signal": "emulator",
+                "subject": f"{label} spinning ({emu['cores']} cores, guest load {guest.get('load5') if guest else 'unread'})",
                 "evidence": f"qemu pid {emu.get('pid')} at {emu['cores']} host cores (limit {EMULATOR_CORES}), guest "
-                            f"load {guest.get('load1')}/{guest.get('load5')}/{guest.get('load15')}, up {_span(up)}; "
-                            f"guest top: {tops or 'unread'}",
+                            f"load {load}, up {_span(up)}; guest top: {tops or 'unread'}",
                 "cause": "long-uptime idle spin (system services such as sensors-service.multihal busy with no app "
                          "work), unless the guest top shows the app under test",
                 "fix": f"cold-reboot {label} once no child holds its lane (stop it, start with -no-snapshot-load)"})

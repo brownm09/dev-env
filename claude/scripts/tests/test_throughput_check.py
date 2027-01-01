@@ -85,6 +85,15 @@ class EmulatorSignal(unittest.TestCase):
         self.assertEqual(v["findings"], [])
         self.assertIn("emulator-5556 busy in one reading", v["summary"])
 
+    def test_busy_qemu_with_guest_unread_still_fires(self):
+        # adb hung: the guest can't be read, so the host side alone decides.
+        blind = dict(emu(cores=3.9), guest=None)
+        v = tc.judge(reading(0, host=host(emus=[blind])), [reading(10, host=host(emus=[blind]))], now=NOW)
+        self.assertIn("emulator-5556 spinning (3.9 cores, guest load unread)", subjects(v))
+        quiet = dict(emu(cores=1.0), guest=None)
+        self.assertEqual(tc.judge(reading(0, host=host(emus=[quiet])), [reading(10, host=host(emus=[quiet]))],
+                                  now=NOW)["findings"], [])
+
     def test_history_too_recent_does_not_count(self):
         bad = host(emus=[emu(cores=3.9, load5=14)])
         v = tc.judge(reading(0, host=bad), [reading(2, host=bad)], now=NOW)
@@ -219,7 +228,11 @@ class ReadOnlyAndTimeouts(unittest.TestCase):
                      ["adb", "-s", "emulator-5554", "shell", "reboot"], ["taskkill", "/F", "/PID", "1"],
                      ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Stop-Process -Id 1"],
                      tc.lifecycle.DOCKER + ["stop", "x"], ["gh", "run", "rerun", "1"],
-                     ["gh", "api", "-X", "POST", "repos/x/y/actions/runs/1/pending_deployments"]):
+                     ["gh", "api", "-X", "POST", "repos/x/y/actions/runs/1/pending_deployments"],
+                     ["gh", "api", "graphql", "-f", "query=mutation{enqueuePullRequest(input:{}){clientMutationId}}",
+                      "-f", "owner=x", "-f", "name=y"],
+                     ["gh", "api", "graphql", "-f", f"query={tc._QUEUE_QUERY}", "-f", "owner=x", "-f", "name=y",
+                      "-X", "POST"]):
             self.assertFalse(tc.allowed(args), args)
             with self.assertRaises(tc.RefusedCommand):
                 tc.guarded_run(lambda a, timeout=30: (0, ""))(args)
