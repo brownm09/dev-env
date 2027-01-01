@@ -295,7 +295,9 @@ Everything else is attended, and continues to Step 5. In particular:
   (`gh api repos/<owner>/<repo>/issues/comments/<id>`), and sends the screenshots with
   `SendUserFile`, downloading each image the readout's Screenshots section links into the scratch
   directory first; if it can't, it says the readout link carries them. "A sign-off is waiting" with
-  only a link is a missed step.
+  only a link is a missed step. A coordinator that puts the sign-off to the user also shows its
+  notification, after its dialog is on screen, never before (`/workstreams` Step 4, *Sign-off
+  notification*).
 
 ## Step 5 — Put it to the user
 
@@ -320,6 +322,14 @@ Everything else is attended, and continues to Step 5. In particular:
    ```bash
    py -3 ~/.claude/scripts/signoff-notify.py --url "<READOUT_URL>" --title "<owner/repo>#<N>: <title>"
    ```
+
+   **Coordinated, no notification here.** A session with a coordinator (a `/workstreams` manager
+   started it, or its brief names the session that relays its questions) adds
+   `--coordinator <that session's local_ id>`: the script then shows nothing and logs the skip. The
+   owner answers sign-offs in the coordinator, which shows the notification only once its own
+   dialog for this sign-off is on screen (`/workstreams` Step 4; the owner, 2026-12-31,
+   dev-env#1854). The report to the coordinator (step 1) is how it learns of the sign-off. A session
+   with no coordinator notifies as above.
 
 3. **Explain-back, only if turned on.** Read `~/.claude/skills/signoff/config.json`. If
    `explain_back` is `true`, ask in prose for one sentence per entry in the Design decisions
