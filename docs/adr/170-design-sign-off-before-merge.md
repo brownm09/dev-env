@@ -416,7 +416,9 @@ GitHub. The pane runs it when it opens and on Refresh, beside the build and neve
 draws whichever is newer, that read or the build's own list. `--json` still carries the sessions, for
 the row above the prompt and for sessions running the older mod. In the desktop app the pane's buttons
 carry no hotkeys. They didn't register there, and if they did, `a` would approve a merge beside a
-question dialog that labels its own options A, B and C. Other surfaces keep them.
+question dialog that labels its own options A, B and C. Other surfaces keep them. An answer pressed
+while the queue is being read still writes nothing, and now says so: a usability tester's first Hold
+was lost without a word.
 
 **Rejected:** rebuilding more often (each build spends 8 of GitHub's 30 searches a minute, for files
 already on this machine); writing the separate read into the shared build (any write there makes a

@@ -730,6 +730,26 @@ test('the desktop app draws no hotkeys, since they do not register there; the te
   }
 })
 
+test('an answer pressed while the queue is being read writes nothing and says to press again', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const runs = hangingBuild(on, () => ({ ok: true, sessions: { entries: [], note: '' } }))
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  for (const key of ['hold', 'approve']) {
+    await ui.press({ key })
+    expect((await ui.find({ type: 'Text', text: /^Nothing was done/ }))?.text).toContain('was still being read from GitHub')
+    expect(await ui.find({ type: 'Text', text: '1 of 3: PR 1463' })).toBeDefined()
+  }
+  expect(runs.some(r => r.argv.includes('--approve'))).toBe(false)
+  // Dimmed, Refresh looked switched off to a tester, though it works even now.
+  expect((await ui.find({ key: 'refresh' }))?.props.dimColor).toBeUndefined()
+  await ui.unmount()
+})
+
 test('the PR list has one PR per line, and the title and its links have lines of their own', async ($, on) => {
   mock.clock(on)
   mock.store(on)

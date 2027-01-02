@@ -267,7 +267,13 @@ async function act($: EngineInterface, it: QueueItem, action: 'approve' | 'chang
     return
   }
   const doing = action === 'hold' ? 'Holding' : action === 'approve' ? `Approving ${name}...` : `Posting the request on ${name}...`
-  if (!(await claimView($, { busy: doing, flash: null }))) return
+  if (!(await claimView($, { busy: doing, flash: null }))) {
+    // A second press while an answer is written needs no word; one lost to the queue's own read does.
+    if ((await read($, view)).reading) {
+      await setView($, { flash: { text: 'Nothing was done: the queue was still being read from GitHub. Press again once it has been read.', isError: true } })
+    }
+    return
+  }
   try {
     const prior = (await read($, answers))[keyOf(it)]
     if (prior && !unwritten(prior)) return
@@ -451,7 +457,7 @@ export const register: Register = on => {
         {!showSessions && nSessions === 0 && asking?.note && <Text dimColor>Sessions: {asking.note}</Text>}
       </Box>
     )
-    const refreshButton = <Button key="refresh" label="Refresh" {...hotkey('r')} dimColor onPress={() => refreshPaneInBackground($, 0)} />
+    const refreshButton = <Button key="refresh" label="Refresh" {...hotkey('r')} onPress={() => refreshPaneInBackground($, 0)} />
 
     // The Claude sessions waiting on the user's answer: each one's link, then its questions and
     // options as asked, drawn as plain text, never Markdown, since a session wrote them.
