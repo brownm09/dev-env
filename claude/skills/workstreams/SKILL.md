@@ -385,6 +385,8 @@ the last dev-env#1811):
    | 6 | none: not in the table | `done` (the `Done: rows …` line, item 4) |
 
    A child's wait for the test slot shows nowhere (Host line above), so no group holds it.
+   Wherever this skill says "the table", it means these group tables together, and a line
+   "above the table" goes above the first group, never between groups.
    Link each stream to its session as `[Stream](#<session id>)` (the full id, which starts with
    `local_`) and each PR by its full URL. A wait on CI goes in the table only.
 2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a

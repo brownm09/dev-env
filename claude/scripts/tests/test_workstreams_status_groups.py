@@ -76,7 +76,9 @@ class StatusGroups(unittest.TestCase):
     def test_groups_are_in_the_stated_order(self):
         groups = [g for g, _ in group_mapping(self.step4)]
         self.assertEqual(groups[: len(GROUP_ORDER)], GROUP_ORDER)
-        self.assertTrue(groups[len(GROUP_ORDER):][0].startswith("none"), "done must sit outside the table")
+        rest = groups[len(GROUP_ORDER):]
+        self.assertEqual(len(rest), 1, f"expected one row for done after the groups, got {rest}")
+        self.assertTrue(rest[0].startswith("none"), "done must sit outside the table")
 
     def test_rule_keeps_numbers_and_omits_empty_groups(self):
         flat = " ".join(self.step4.split())
