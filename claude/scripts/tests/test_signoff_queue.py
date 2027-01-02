@@ -1589,10 +1589,11 @@ class FakeAgents:
     """`claude agents --json` as run_agents returns it."""
 
     def __init__(self, sessions=(), error=None):
-        self.sessions, self.error, self.calls = list(sessions), error, 0
+        self.sessions, self.error, self.calls, self.called_at = list(sessions), error, 0, None
 
     def __call__(self):
         self.calls += 1
+        self.called_at = time.time() * 1000
         if self.error:
             raise sq.AgentsError(self.error)
         return self.sessions
@@ -1643,7 +1644,29 @@ class WaitingSessions(unittest.TestCase):
     def test_no_records_does_not_run_claude(self):
         agents = FakeAgents([agent(SID_A)])
         out = self.json_for(agents)
-        self.assertEqual((out["sessions"], agents.calls), ({"entries": [], "note": ""}, 0))
+        self.assertEqual((out["sessions"]["entries"], out["sessions"]["note"], agents.calls), ([], "", 0))
+
+    def test_sessions_mode_prints_what_json_does_without_reading_github(self):
+        # A GitHub build can outlast the dialog, so the mod reads the sessions alone (dev-env#1821).
+        write_record(self.dir, SID_A, HOST_A)
+        agents = FakeAgents([agent(SID_A)])
+
+        def no_github(*args, **kwargs):
+            raise AssertionError(f"--sessions called gh: {args}")
+
+        out, before = io.StringIO(), int(time.time() * 1000)
+        with redirect_stdout(out), mock.patch.object(sq, "WAITING_DIR", self.dir):
+            code = sq.main(["--sessions"], gh=no_github, sy=no_github, agents=agents)
+        self.assertEqual(code, 0)
+        asked_claude = agents.called_at
+        alone, built = json.loads(out.getvalue()), self.json_for(agents)["sessions"]
+        self.assertEqual(len(alone["sessions"]["entries"]), 1)
+        # The mod draws whichever list was read later, so each says when, in the milliseconds its own
+        # clock counts in, and from before it looked (review of dev-env#1883).
+        read_at = alone["sessions"].pop("readAt")
+        self.assertTrue(before <= read_at <= asked_claude, (before, read_at, asked_claude))
+        self.assertLessEqual(read_at, built.pop("readAt"))
+        self.assertEqual(alone, {"ok": True, "sessions": built})
 
     def test_claude_missing_lists_the_records_and_says_they_were_not_checked(self):
         write_record(self.dir, SID_A, HOST_A, asked_at=time.time(), cwd="C:/Git/lifting-logbook")

@@ -2,8 +2,8 @@
 """Runs the sign-off queue mod's own checks: `claude plugin validate` and `claude plugin test` (dev-env#1477).
 
 Required when changing anything under `claude/mods/` (the mod, its tests, its type contract or the
-marketplace file), or the JSON that `signoff-queue.py`'s `--json`, `--approve` and `--request-changes`
-modes print, which the mod reads.
+marketplace file), or the JSON that `signoff-queue.py`'s `--json`, `--sessions`, `--approve` and
+`--request-changes` modes print, which the mod reads.
 Run: `py -3 claude/scripts/tests/test_signoff_queue_mod.py`
 
 The mod's tests (`claude/mods/signoff-queue/tests/`) run against the Claude Code engine, so they

@@ -13,6 +13,7 @@ Usage:
 The sign-off queue mod (`claude/mods/signoff-queue/`, dev-env#1477) draws the same queue beside the
 chat and calls these modes, each printing one JSON object on stdout (exit 1 when refused or failed):
     --json                                       the queue, with each readout and its fingerprint
+    --sessions                                   only the waiting Claude sessions, without GitHub
     --approve OWNER/REPO#N --head SHA --shown FINGERPRINT
                                                  Approve merge, as the page's button
     --request-changes OWNER/REPO#N --head SHA    posts the text on stdin as the user's reply
@@ -627,10 +628,12 @@ def session_entry(record, agent):
 
 def build_sessions(agents, folder=None, log=lambda msg: None):
     """Claude sessions waiting on the user's answer: {"entries": [...], "note": why any may be
-    missing or out of date}. A record whose session `claude agents` doesn't list as `waiting` has
-    stopped waiting and is left out; when that can't be checked, a record over a week old is.
-    Never raises."""
+    missing or out of date, "readAt": when they were read, in milliseconds}. A record whose session
+    `claude agents` doesn't list as `waiting` has stopped waiting and is left out; when that can't
+    be checked, a record over a week old is. Never raises."""
     folder = folder or WAITING_DIR
+    # Before the read, so of two lists the one with the later `readAt` saw the later state.
+    read_at = int(time.time() * 1000)
     notes = []
     try:
         records, bad = read_records(folder)
@@ -658,7 +661,7 @@ def build_sessions(agents, folder=None, log=lambda msg: None):
         entries.append(session_entry(r, agent))
     for n in notes:
         log(n)
-    return {"entries": entries, "note": " ".join(notes)}
+    return {"entries": entries, "note": " ".join(notes), "readAt": read_at}
 
 
 def sessions_text(sessions):
@@ -1354,6 +1357,8 @@ def main(argv=None, gh=run_gh, sy=None, agents=None):
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="print the queue and exit")
     mode.add_argument("--json", action="store_true", help="print the queue as JSON, for the sign-off queue mod")
+    mode.add_argument("--sessions", action="store_true",
+                      help="print only the waiting Claude sessions as JSON, for the mod; reads nothing from GitHub")
     mode.add_argument("--approve", metavar="OWNER/REPO#N",
                       help="the mod's Approve merge, on the user's press; needs --head and --shown")
     mode.add_argument("--request-changes", metavar="OWNER/REPO#N",
@@ -1369,6 +1374,10 @@ def main(argv=None, gh=run_gh, sy=None, agents=None):
 
     def reply(obj):
         print(json.dumps(obj))  # ASCII only, so no locale can garble it on the way to the mod
+
+    if args.sessions:
+        reply({"ok": True, "sessions": build_sessions(agents or run_agents, log=log)})
+        return 0
 
     ref = args.approve or args.request_changes
     if ref:

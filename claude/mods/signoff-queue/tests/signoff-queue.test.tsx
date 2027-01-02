@@ -62,7 +62,8 @@ function fakeScript(on: On, items: QueueItem[], act?: (run: Run) => object, swit
     runs.push(run)
     const a = e.argv
     let reply: object
-    if (a.includes('--json')) reply = { ok: true, items, ...(switchyard ? { switchyard } : {}), ...(sessions ? { sessions } : {}) }
+    if (a.includes('--sessions')) reply = { ok: true, sessions: sessions ?? { entries: [], note: '' } }
+    else if (a.includes('--json')) reply = { ok: true, items, ...(switchyard ? { switchyard } : {}), ...(sessions ? { sessions } : {}) }
     else if (act) reply = act(run)
     else if (a.includes('--approve')) {
       const it = items.find(x => `${x.repo}#${x.number}` === a[a.indexOf('--approve') + 1])
@@ -139,9 +140,9 @@ for (const surface of SURFACES) {
     expect(md).toContain('In this pane, answer with the controls above.')
     expect(md).toContain('To request changes, type in the Request changes field above.')
     // What each control writes is said beside it.
-    expect((await ui.find({ type: 'Text', text: /^ Ticks the Approve merge box/ }))?.text)
-      .toBe(' Ticks the Approve merge box in your readout on GitHub, the record the merge gate reads.')
-    expect(await ui.find({ type: 'Text', text: ' Writes nothing: the PR stays in the queue, and you can go back to it from the top of the pane.' })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /^Ticks the Approve merge box/ }))?.text)
+      .toBe('Ticks the Approve merge box in your readout on GitHub, the record the merge gate reads.')
+    expect(await ui.find({ type: 'Text', text: 'Writes nothing: the PR stays in the queue, and you can go back to it from the top of the pane.' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Approve merge ticks the readout's box/ })).toBeUndefined() // the old dim line
     await ui.press({ key: 'approve' })
@@ -162,7 +163,7 @@ for (const surface of SURFACES) {
     // A merged PR's approve says what approving does now.
     expect((await ui.find({ key: 'approve' }))?.props.label).toBe('Approve (already merged)')
     expect((await ui.find({ type: 'Text', text: /The PR has merged/ }))?.text).toBe(
-      ' The PR has merged, so this records your sign-off: it ticks the Approve merge box in your readout on GitHub and removes the signoff-pending label.',
+      'The PR has merged, so this records your sign-off: it ticks the Approve merge box in your readout on GitHub and removes the signoff-pending label.',
     )
     // ...and Request changes says it can't stop the merge (dev-env#1505).
     expect((await ui.find({ type: 'Text', text: /^Posts your words/ }))?.text).toBe(
@@ -248,7 +249,7 @@ test('an approved or change-requested PR reopens to what was written, linked on 
   expect((await ui.find({ type: 'Text', text: /3 of 3/ }))?.text).toContain('3 of 3')
 
   await ui.press({ key: 'back-0' })
-  expect((await ui.find({ type: 'Text', text: /^Approved \(/ }))?.text).toBe('Approved (ticked Approve merge in the readout). See ')
+  expect((await ui.find({ type: 'Text', text: /^Approved \(/ }))?.text).toBe('Approved (ticked Approve merge in the readout). See:')
   expect((await ui.find({ type: 'Link', text: 'your approved readout on GitHub' }))?.props.href).toBe('https://github.com/brownm09/dev-env/pull/1463#issuecomment-1')
   expect(await ui.find({ type: 'Text', text: 'The readout you approved, as posted on GitHub:' })).toBeDefined()
   expect((await ui.find({ type: 'Markdown' }))?.text).toContain('Pane, not page')
@@ -302,7 +303,7 @@ test('a PR whose box is already ticked offers only to remove the label, and says
   await start($, on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ key: 'approve' }))?.props.label).toBe('Remove the signoff-pending label')
-  expect(await ui.find({ type: 'Text', text: " Your readout's box is already ticked on GitHub, so this removes the label and writes nothing else." })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: "Your readout's box is already ticked on GitHub, so this removes the label and writes nothing else." })).toBeDefined()
   expect((await ui.find({ type: 'Text', text: /Its Approve merge checkbox is left out here/ }))?.text).toContain('it is already ticked.')
   await ui.unmount()
 })
@@ -567,17 +568,18 @@ for (const surface of SURFACES) {
     const runs = fakeScript(on, THREE.slice(0, 1), undefined, undefined, ASKING)
     await start($, on)
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /Claude session waits/ }))?.text).toContain('for your answer (not sign-offs)')
+    expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting: 1' })).toBeDefined()
     await ui.press({ key: 'sessions' })
     expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
     // A pane draws only URL links, so the app's session link is shown as text to paste.
     expect((await ui.find({ type: 'Text', text: /^Session link: / }))?.text)
-      .toBe(`Session link: [dev-env#1655: waiting sessions](#${HOST}) · asked 2026-12-22 14:05 · C:/Git/dev-env`)
+      .toBe(`Session link: [dev-env#1655: waiting sessions](#${HOST})`)
+    expect(await ui.find({ type: 'Text', text: 'Asked 2026-12-22 14:05 in C:/Git/dev-env' })).toBeDefined()
     // The question is plain text, as asked: a session wrote it.
     expect(await ui.find({ type: 'Text', text: 'Merge: Merge #12 now, or wait for CI? **not markdown**' })).toBeDefined()
     expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: '  - Merge now (Recommended): CI passed on the last commit' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '  - Wait for CI' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '- Merge now (Recommended): CI passed on the last commit' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '- Wait for CI' })).toBeDefined()
     expect(await ui.find({ key: 'approve' })).toBeUndefined()
     await ui.press({ key: 'back-signoff' })
     expect((await ui.find({ type: 'Text', text: /1 of 1/ }))?.text).toContain('1 of 1')
@@ -601,4 +603,404 @@ test('a session that stopped waiting is gone after the next build', async ($, on
   const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await after.find({ type: 'Text', text: /Claude:/ })).toBeUndefined()
   await after.unmount()
+})
+
+// dev-env#1821: a dialog may close before a GitHub build ends, so the pane reads the waiting
+// sessions on their own when it opens and on Refresh.
+
+/** The fake script with a GitHub build that never ends; `--sessions` answers what `sessions` returns. */
+function hangingBuild(on: On, sessions: () => object) {
+  const runs: Run[] = []
+  let readAt = 1_000_000
+  on('session.info', () => ({ value: { platform: 'windows' } as never }))
+  on('process.run', (_, e) => {
+    runs.push({ argv: e.argv })
+    if (!e.argv.includes('--sessions')) return new Promise(() => {})
+    const reply = sessions() as { sessions?: Sessions }
+    const stamped = reply.sessions ? { ...reply, sessions: { ...reply.sessions, readAt: readAt++ } } : reply
+    return { value: printed(JSON.stringify(stamped), 0) }
+  })
+  return runs
+}
+
+const STORED = { 'snapshot-4': { at: 1_000_000 - 120_000, items: THREE } }
+
+for (const surface of SURFACES) {
+  test(`a dialog opened since the last build shows while GitHub is still being read (${surface})`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    mock.store(on, STORED)
+    let open = false
+    const runs = hangingBuild(on, () => ({ ok: true, sessions: open ? ASKING : { entries: [], note: '' } }))
+    await start($, on)
+    await clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting: not read yet' })).toBeDefined()
+
+    open = true
+    await ui.press({ key: 'refresh' })
+    await clock.settle()
+    expect((await ui.find({ type: 'Text', text: /^Working:/ }))?.text).toContain('Reading the queue from GitHub')
+    await ui.press({ key: 'sessions' })
+    expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
+
+    // The dialog was answered: Refresh, pressed while that build still runs, drops it.
+    open = false
+    await ui.press({ key: 'refresh' })
+    await clock.settle()
+    expect(await ui.find({ type: 'Text', text: 'No Claude session is waiting for your answer.' })).toBeDefined()
+    expect(runs.filter(r => r.argv.includes('--json')).length).toBe(1) // one build, however often Refresh is pressed
+    await ui.unmount()
+  })
+}
+
+test('/signoff-queue shows a waiting session before any build has finished, and the row counts it', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  hangingBuild(on, () => ({ ok: true, sessions: ASKING }))
+  await start($, on)
+  await $.command.run({
+    command: 'signoff-queue', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 },
+  })
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'sessions' })
+  expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
+  await ui.unmount()
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await band.find({ type: 'Text', text: /Claude:/ }))?.text).toContain('1 session waits')
+  await band.unmount()
+})
+
+test('a later build takes over from the sessions read on their own', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  on('session.info', () => ({ value: { platform: 'windows' } as never }))
+  // The read on its own finds the dialog; the build that follows it began before, the next one after it was answered.
+  let builds = 0
+  on('process.run', (_, e) => ({
+    value: printed(JSON.stringify(e.argv.includes('--sessions')
+      ? { ok: true, sessions: { ...ASKING, readAt: 500 } }
+      : { ok: true, items: THREE, sessions: { entries: [], note: '', readAt: builds++ < 2 ? 400 : 600 } }), 0),
+  }))
+  await start($, on)
+  const counts = async () => {
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const text = (await band.find({ type: 'Text', text: /Sign-off/ }))?.text
+    await band.unmount()
+    return text
+  }
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  expect(await counts()).toBe('Sign-off: 3 PRs wait for you · Claude: 1 session waits for your answer ')
+  await clock.advance(11 * 60 * 1000)
+  expect(await counts()).toBe('Sign-off: 3 PRs wait for you ')
+  await ui.unmount()
+})
+
+test('a failed sessions read keeps the sessions last read and says so', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  let reply: object = { ok: true, sessions: ASKING }
+  hangingBuild(on, () => reply)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  reply = { ok: false, error: 'no Python' }
+  await clock.advance(1000)
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  // Said on the PR's own screen too, before the sessions are opened.
+  expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting: 1 (may be wrong)' })).toBeDefined()
+  await ui.press({ key: 'sessions' })
+  expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^Note: / }))?.text).toBe('Note: The waiting sessions could not be read again: no Python')
+  await ui.unmount()
+})
+
+// The two reads end at different times with different lists, so what each saw last decides (review of dev-env#1883).
+const NONE = { entries: [], note: '' }
+const readsByHand = (on: On) => {
+  const pending: { kind: string; done: (reply: object) => void }[] = []
+  on('session.info', () => ({ value: { platform: 'windows' } as never }))
+  on('process.run', (_, e) => new Promise(resolve => {
+    const kind = e.argv.includes('--sessions') ? 'sessions' : 'json'
+    pending.push({ kind, done: reply => resolve({ value: printed(JSON.stringify(reply), 0) }) })
+  }))
+  return pending
+}
+// Anchored: a plain string matches inside a longer text, so "1" would pass for "1 (may be wrong)".
+const count = (n: string) => ({ type: 'Text' as const, text: new RegExp(`^Claude sessions waiting: ${n}$`) })
+
+test('a build that read the sessions after the separate read wins, though both began together', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  await clock.advance(1000)
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...NONE, readAt: 1_000_500 } })
+  await clock.settle()
+  expect(await ui.find(count('0'))).toBeDefined()
+  await clock.advance(50_000)
+  pending.find(p => p.kind === 'json')?.done({ ok: true, items: THREE, sessions: { ...ASKING, readAt: 1_050_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('a failed sessions read does not hide the list a later build brings', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  pending.find(p => p.kind === 'sessions')?.done({ ok: false, error: 'no Python' })
+  await clock.settle()
+  expect(await ui.find(count('0 \\(may be wrong\\)'))).toBeDefined()
+  await ui.press({ key: 'sessions' })
+  expect(await ui.find({ type: 'Text', text: /^Note: / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^No Claude session/ })).toBeUndefined()
+  await ui.press({ key: 'back-signoff' })
+  await clock.advance(50_000)
+  pending.find(p => p.kind === 'json')?.done({ ok: true, items: THREE, sessions: { ...ASKING, readAt: 1_050_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('an older sessions read that ends last does not replace a newer one', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  await clock.advance(5000)
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  const [older, newer] = pending.filter(p => p.kind === 'sessions')
+  newer?.done({ ok: true, sessions: { ...ASKING, readAt: 1_005_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  older?.done({ ok: true, sessions: { ...NONE, readAt: 1_000_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('a failed build does not bring back the sessions an older mod shared', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  // No `readAt`: a session still running the mod from before dev-env#1821 wrote this build.
+  mock.store(on, { 'snapshot-4': { at: 900_000, items: THREE, sessions: ASKING } })
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  await clock.advance(1000)
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...NONE, readAt: 1_000_500 } })
+  pending.find(p => p.kind === 'json')?.done({ ok: false, error: 'gh' })
+  await clock.settle()
+  expect(await ui.find(count('0'))).toBeDefined()
+  await clock.advance(5000)
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  for (const p of pending.slice(2)) p.done({ ok: false, error: 'no Python' })
+  await clock.settle()
+  expect(await ui.find(count('0 \\(may be wrong\\)'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('a build an older mod shared after this read is drawn', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, { 'snapshot-4': { at: 999_000, items: THREE, sessions: ASKING } })
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...NONE, readAt: 998_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('an older read that ends last does not clear or replace a newer failure', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (let k = 0; k < 4; k++) {
+    await ui.press({ key: 'refresh' })
+    await clock.settle()
+    await clock.advance(5000)
+  }
+  const [first, second, third, newest] = pending.filter(p => p.kind === 'sessions')
+  second?.done({ ok: true, sessions: { ...ASKING, readAt: 1_005_100 } })
+  newest?.done({ ok: false, error: 'no Python' })
+  await clock.settle()
+  expect(await ui.find(count('1 \\(may be wrong\\)'))).toBeDefined()
+  first?.done({ ok: false, error: 'stopped after 45 seconds' })
+  await clock.settle()
+  expect(await ui.find(count('1 \\(may be wrong\\)'))).toBeDefined()
+  third?.done({ ok: true, sessions: { ...ASKING, readAt: 1_010_100 } })
+  await clock.settle()
+  expect(await ui.find(count('1 \\(may be wrong\\)'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('while the sessions are being read, neither screen says that none waits', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find(count('not read yet'))).toBeDefined()
+  await ui.press({ key: 'sessions' })
+  expect(await ui.find({ type: 'Text', text: /^No Claude session/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'The waiting sessions have not been read yet.' })).toBeDefined()
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /^No Claude session/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Checking for waiting sessions...' })).toBeDefined()
+  await ui.press({ key: 'back-signoff' })
+  expect(await ui.find(count('checking'))).toBeDefined()
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...ASKING, readAt: 1_000_500 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  expect(await ui.find(count('1 \\(checking\\)'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('"checking" stays until the newest read ends, whichever way an older one does', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (let k = 0; k < 3; k++) {
+    await ui.press({ key: 'refresh' })
+    await clock.settle()
+    await clock.advance(5000)
+  }
+  const [first, second, newest] = pending.filter(p => p.kind === 'sessions')
+  first?.done({ ok: true, sessions: { ...NONE, readAt: 1_000_100 } })
+  await clock.settle()
+  expect(await ui.find(count('checking'))).toBeDefined()
+  second?.done({ ok: false, error: 'no Python' })
+  await clock.settle()
+  expect(await ui.find(count('checking'))).toBeDefined()
+  newest?.done({ ok: true, sessions: { ...NONE, readAt: 1_010_100 } })
+  await clock.settle()
+  expect(await ui.find(count('0'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('a read cut off by a reload does not leave the pane saying "checking"', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  expect(await ui.find(count('checking'))).toBeDefined()
+  expect(pending.length).toBe(2)
+  // A reload runs `session.start` again, and `$.state` outlives it.
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  expect(await ui.find(count('not read yet'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('the waiting-sessions row is there before they are read, so Approve merge does not move when they are', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, { 'snapshot-4': { at: 1_000_000, items: THREE } })
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const row = await ui.find(count('not read yet'))
+  expect(row?.props.wrap).toBe('truncate-end') // one line however narrow the pane, as the text changes
+  expect(await ui.find({ key: 'sessions' })).toBeDefined()
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...ASKING, readAt: 1_000_500 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('the desktop app draws no hotkeys, since they do not register there; the terminal keeps them', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, THREE, undefined, WAITS, ASKING)
+  await start($, on)
+  for (const surface of SURFACES) {
+    const hot = surface === 'terminal'
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const keyOn = async (key: string) => (await ui.find({ key }))?.props.hotkey
+    for (const [key, letter] of [['approve', 'a'], ['hold', 'h'], ['refresh', 'r'], ['switchyard', 'w'], ['sessions', 'c']] as const) {
+      expect(await keyOn(key)).toBe(hot ? letter : undefined)
+    }
+    await ui.press({ key: 'sessions' })
+    expect(await keyOn('back-signoff')).toBe(hot ? 'q' : undefined)
+    await ui.press({ key: 'back-signoff' })
+    await ui.unmount()
+  }
+})
+
+test('an answer pressed while the queue is being read writes nothing and says to press again', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const runs = hangingBuild(on, () => ({ ok: true, sessions: { entries: [], note: '' } }))
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  for (const key of ['hold', 'approve']) {
+    await ui.press({ key })
+    expect((await ui.find({ type: 'Text', text: /^Nothing was done/ }))?.text).toContain('was still being read from GitHub')
+    expect(await ui.find({ type: 'Text', text: '1 of 3: PR 1463' })).toBeDefined()
+  }
+  expect(runs.some(r => r.argv.includes('--approve'))).toBe(false)
+  // Dimmed, Refresh looked switched off to a tester, though it works even now.
+  expect((await ui.find({ key: 'refresh' }))?.props.dimColor).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the PR list has one PR per line, and the title and its links have lines of their own', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  fakeScript(on, THREE)
+  await start($, on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (const line of ['1. dev-env#1463 (current)', '2. dev-env#1464 (waiting)', '3. lifting-logbook#12 (waiting)']) {
+    expect(await ui.find({ type: 'Text', text: line })).toBeDefined()
+  }
+  // A text beside a link splits into columns when it wraps, so the title is one text with no link in its row.
+  expect(await ui.find({ type: 'Text', text: '1 of 3: PR 1463' })).toBeDefined()
+  expect(await ui.find({ type: 'Link', text: 'brownm09/dev-env#1463' })).toBeDefined()
+  await ui.unmount()
 })
