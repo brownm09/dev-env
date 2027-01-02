@@ -67,6 +67,7 @@ Standing requests (the user's words, dated):
 | 1 | 3 | Dark mode, web | done | dark-mode-web (local_00000000-0000-0000-0000-000000000002) | none | nothing | none | lifting-logbook#1801 lifting-logbook#1803 |
 | 2 | 2 | Grouping | waiting on you | grouping (local_00000000-0000-0000-0000-000000000003) | lifting-logbook#1847 | your sign-off: https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 | lifting-logbook#1745 | lifting-logbook#1744 lifting-logbook#1745 lifting-logbook#1746 lifting-logbook#1736 lifting-logbook#1847 |
 | 3 | 0 mobile | Body measurements | running | body-meas (local_00000000-0000-0000-0000-000000000004) | none | nothing | lifting-logbook#1866 | lifting-logbook#1853 lifting-logbook#1864 lifting-logbook#1865 lifting-logbook#1866 lifting-logbook#1867 |
+| 4 | 1 | Sleep import | waiting on you | sleep-import (local_00000000-0000-0000-0000-000000000005) | none | your deploy approval: https://github.com/merickvaughn/lifting-logbook/actions/runs/1 | none | lifting-logbook#1878 lifting-logbook#1880 |
 
 ## Queue
 
@@ -366,10 +367,26 @@ the last dev-env#1811):
   unregistered manager says `Priority: not registered (registering at this write)` and registers
   (Step 1); a file `check` refuses says what it refused, and the manager fixes it in this write.
 
-1. **One numbered table**, one row per stream that is not `done`, in file order and keeping file
-   row numbers: `# | Priority | Stream | State | Open PR | Waiting on | Next`. Link each stream to its
-   session as `[Stream](#<session id>)` (the full id, which starts with `local_`) and each PR by its full URL. A wait on CI goes in the
-   table only.
+1. **The streams, grouped by state**, one row per stream that is not `done`, keeping file row
+   numbers: `# | Priority | Stream | State | Open PR | Waiting on | Next`. Each group is its own
+   table under a bold label line, `**Streams: <group>**`, and the groups come in this order
+   (the owner, 2027-01-01, "group work items by status";
+   [dev-env#1869](https://github.com/brownm09/dev-env/issues/1869)). A group with no rows is
+   left out. Within a group, rows keep file order and their permanent numbers, so the numbers
+   skip: never renumber them.
+
+   | # | Group | States |
+   |---|---|---|
+   | 1 | waiting on you | `waiting on you` |
+   | 2 | running | `running` |
+   | 3 | waiting on CI | `waiting on CI` |
+   | 4 | queued or held | `queued`, `held` |
+   | 5 | blocked | `blocked` |
+   | 6 | none: not in the table | `done` (the `Done: rows …` line, item 4) |
+
+   A child's wait for the test slot shows nowhere (Host line above), so no group holds it.
+   Link each stream to its session as `[Stream](#<session id>)` (the full id, which starts with
+   `local_`) and each PR by its full URL. A wait on CI goes in the table only.
 2. **Waiting on you**: a numbered list, one entry per thing only the user can do (a sign-off, a
    deploy approval, a decision, a session in `needs_input` or `failed`, a Switchyard approval or
    escalation), each leading with where the user acts (dev-env#1697, dev-env#1739):
@@ -480,15 +497,23 @@ Throughput: no stalls seen · CPU 45%, memory 81.7% · emulators 5554 1.3 cores,
 Archive check: 5 PRs merged since 2026-12-12 09:00 · due
 Priority: this manager 1 (none ahead)
 
+**Streams: waiting on you**
+
 | # | Priority | Stream | State | Open PR | Waiting on | Next |
 |---|---|---|---|---|---|---|
 | 2 | 2 | [Grouping](#local_00000000-0000-0000-0000-000000000003) | waiting on you | https://github.com/merickvaughn/lifting-logbook/pull/1847 | your sign-off | lifting-logbook#1745 |
+| 4 | 1 | [Sleep import](#local_00000000-0000-0000-0000-000000000005) | waiting on you | none | your deploy approval | none |
+
+**Streams: running**
+
+| # | Priority | Stream | State | Open PR | Waiting on | Next |
+|---|---|---|---|---|---|---|
 | 3 | 0 mobile | [Body measurements](#local_00000000-0000-0000-0000-000000000004) | running | none | nothing | lifting-logbook#1866 |
 
 **Waiting on you**
 1. [Grouping](#local_00000000-0000-0000-0000-000000000003): sign off lifting-logbook#1847, readout https://github.com/merickvaughn/lifting-logbook/pull/1847#issuecomment-1 (asked below).
    <the readout's title, What this PR does and Design decisions, as posted>
-2. Approve the production deploy blocking the queue:
+2. Approve the production deploy blocking the queue (row 4, Sleep import):
    https://github.com/merickvaughn/lifting-logbook/actions/runs/1 (two runs wait behind it; asked below).
 3. Archive check: 5 PRs merged since 2026-12-12 09:00, running now (asked below: which finished sessions to archive).
 
