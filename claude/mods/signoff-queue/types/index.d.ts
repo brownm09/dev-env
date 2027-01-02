@@ -59,9 +59,9 @@ export type WaitingSession = { id: string; link: string; title: string; cwd: str
 export type Sessions = { entries: WaitingSession[]; note: string; readAt?: number }
 
 /** The waiting sessions as `signoff-queue.py --sessions` last printed them for this session, read apart
- * from the queue, whose build can outlast a dialog (dev-env#1821); and the last such read that
- * failed: when it began, and why. */
-export type Asked = { sessions: Sessions | null; failed: { at: number; why: string } | null }
+ * from the queue, whose build can outlast a dialog (dev-env#1821); the last such read that failed:
+ * when it began, and why; and when the newest read still running began. */
+export type Asked = { sessions: Sessions | null; failed: { at: number; why: string } | null; reading: number | null }
 
 /** The queue as last built, shared across sessions through `$.store`. `at`: when it was built;
  * `claimedAt`: when a session claimed its rebuild, so others wait for it. */

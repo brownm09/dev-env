@@ -48,6 +48,7 @@ const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, nul
 // reads every PR from GitHub first, and a dialog may have closed by then. Not written to the shared
 // build, since any write there makes a build in progress in another session drop its result.
 const asked = atom({ plugin: 'signoff-queue', key: 'asked' } as const, null, { shape: 'asked-1' })
+const UNREAD: Asked = { sessions: null, failed: null, reading: null }
 const answers = atom({ plugin: 'signoff-queue', key: 'answers' } as const, {}, { shape: 'answers-1' })
 const IDLE: View = { busy: '', reading: false, flash: null }
 const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE, { shape: 'view-1' })
@@ -60,11 +61,8 @@ const waitCount = (s: Snapshot | null) => s?.switchyard?.entries.length ?? 0
 function sessionsNow(s: Snapshot | null, own: Asked | null): Sessions | undefined {
   const mine = own?.sessions
   const theirs = s?.sessions
-  const theirsAt = theirs?.readAt ?? s?.at ?? 0
-  const isMine = mine && (!theirs || (mine.readAt ?? 0) >= theirsAt)
-  const shown = isMine ? mine : theirs
-  const shownAt = isMine ? (mine.readAt ?? 0) : theirs ? theirsAt : 0
-  if (!own?.failed || own.failed.at <= shownAt) return shown
+  const shown = mine && (mine.readAt ?? 0) >= (theirs?.readAt ?? 0) ? mine : theirs
+  if (!own?.failed || own.failed.at <= (shown?.readAt ?? 0)) return shown
   return { entries: shown?.entries ?? [], note: `The waiting sessions could not be read again: ${own.failed.why}` }
 }
 /** What a build carries besides its PRs: Switchyard's waits and the waiting sessions, when present. */
@@ -116,7 +114,9 @@ function asSnapshot(value: unknown): Snapshot | null {
     at,
     items: items as QueueItem[],
     ...(typeof switchyard === 'object' && switchyard !== null ? { switchyard: switchyard as Switchyard } : {}),
-    ...(typeof sessions === 'object' && sessions !== null ? { sessions: sessions as Sessions } : {}),
+    // An older version of this mod shares no `readAt`. Dated here, once, by its build, so a failed
+    // rebuild that carries the list on can't make it look new.
+    ...(typeof sessions === 'object' && sessions !== null ? { sessions: { readAt: at, ...(sessions as Sessions) } } : {}),
     ...(typeof error === 'string' ? { error } : {}),
     ...(typeof claimedAt === 'number' ? { claimedAt } : {}),
   }
@@ -228,17 +228,20 @@ async function refreshPane($: EngineInterface, maxAgeMs: number): Promise<void> 
  * must not hold this back. So two reads can overlap, and an older one that ends last is dropped. */
 async function readSessions($: EngineInterface): Promise<void> {
   const at = await $.clock.now()
+  await update($, asked, cur => ({ ...(cur ?? UNREAD), reading: at }))
   const out = await run($, ['--sessions'], SESSIONS_MS)
   const sessions = out.ok ? out.sessions : undefined
-  if (sessions) {
-    await update($, asked, cur =>
-      (cur?.sessions?.readAt ?? 0) > (sessions.readAt ?? 0) ? cur : { sessions, failed: cur?.failed ?? null },
-    )
-    return
-  }
   const why = out.error ?? 'the script listed none'
-  log($, `the waiting sessions could not be read: ${why}`)
-  await update($, asked, cur => ({ sessions: cur?.sessions ?? null, failed: { at, why } }))
+  if (!sessions) log($, `the waiting sessions could not be read: ${why}`)
+  await update($, asked, cur => {
+    const was = cur ?? UNREAD
+    const isNewer = sessions && (sessions.readAt ?? 0) >= (was.sessions?.readAt ?? 0)
+    return {
+      sessions: isNewer ? sessions : was.sessions,
+      failed: !sessions && at >= (was.failed?.at ?? 0) ? { at, why } : was.failed,
+      reading: was.reading === at ? null : was.reading,
+    }
+  })
 }
 
 function refreshPaneInBackground($: EngineInterface, maxAgeMs: number): void {
@@ -415,7 +418,9 @@ export const register: Register = on => {
     const waiting = items.filter(it => it.waiting).length
     const waits = snap?.switchyard
     const nWaits = waitCount(snap)
-    const asking = sessionsNow(snap, await read($, asked))
+    const own = await read($, asked)
+    const asking = sessionsNow(snap, own)
+    const checking = own != null && own.reading !== null
     const nSessions = asking?.entries.length ?? 0
     // The desktop app shows a hotkey on its button, but the key doesn't reach the pane (dev-env#1821);
     // if it did, `a` would approve a merge beside a question dialog whose own options are A, B and C.
@@ -439,6 +444,9 @@ export const register: Register = on => {
     const goBack = (x: QueueItem) => setView($, { open: keyOf(x), flash: null })
     const backButton = (x: QueueItem, n: number, label: string) => <Button key={`back-${n}`} label={label} onPress={() => goBack(x)} />
     const answered = items.flatMap((x, n) => (keyOf(x) in done && n !== i ? [{ x, n }] : []))
+    // Never a bare 0 while a read runs: it would say that nothing waits.
+    const counted = checking ? (nSessions > 0 ? `${nSessions} (checking)` : 'checking')
+      : !asking ? 'not read yet' : asking.note ? `${nSessions} (may be wrong)` : `${nSessions}`
     const head = (
       <Box flexDirection="column">
         {it && answered.length > 0 && (
@@ -462,7 +470,7 @@ export const register: Register = on => {
             arrive would push Approve merge down from under the pointer. */}
         {!showSessions && (
           <Box gap={1}>
-            <Text>Claude sessions waiting for you: {asking ? nSessions : 'not read yet'}{asking?.note ? ' (may be wrong)' : ''}</Text>
+            <Text>Claude sessions waiting: {counted}</Text>
             <Button key="sessions" label="Show waiting sessions" {...hotkey('c')} onPress={() => setView($, { sessions: true, switchyard: false, flash: null })} />
           </Box>
         )}
@@ -497,7 +505,9 @@ export const register: Register = on => {
               ))}
             </Box>
           ))}
-          {nSessions === 0 && <Text>No Claude session is waiting for your answer.</Text>}
+          {checking && <Text>Checking for waiting sessions...</Text>}
+          {!checking && !asking && <Text>The waiting sessions have not been read yet.</Text>}
+          {!checking && asking && nSessions === 0 && !asking.note && <Text>No Claude session is waiting for your answer.</Text>}
           {asking?.note && <Text dimColor>Note: {asking.note}</Text>}
           <Box gap={1}>
             <Button key="back-signoff" label="Back to the sign-offs" {...hotkey('q')} variant="primary" onPress={() => setView($, { sessions: false, flash: null })} />

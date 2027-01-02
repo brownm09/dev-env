@@ -568,7 +568,7 @@ for (const surface of SURFACES) {
     const runs = fakeScript(on, THREE.slice(0, 1), undefined, undefined, ASKING)
     await start($, on)
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting for you: 1' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting: 1' })).toBeDefined()
     await ui.press({ key: 'sessions' })
     expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
     // A pane draws only URL links, so the app's session link is shown as text to paste.
@@ -634,7 +634,7 @@ for (const surface of SURFACES) {
     await start($, on)
     await clock.settle()
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting for you: not read yet' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting: not read yet' })).toBeDefined()
 
     open = true
     await ui.press({ key: 'refresh' })
@@ -713,7 +713,7 @@ test('a failed sessions read keeps the sessions last read and says so', async ($
   await ui.press({ key: 'refresh' })
   await clock.settle()
   // Said on the PR's own screen too, before the sessions are opened.
-  expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting for you: 1 (may be wrong)' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting: 1 (may be wrong)' })).toBeDefined()
   await ui.press({ key: 'sessions' })
   expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
   expect((await ui.find({ type: 'Text', text: /^Note: / }))?.text).toBe('Note: The waiting sessions could not be read again: no Python')
@@ -732,7 +732,7 @@ const readsByHand = (on: On) => {
   return pending
 }
 // Anchored: a plain string matches inside a longer text, so "1" would pass for "1 (may be wrong)".
-const count = (n: string) => ({ type: 'Text' as const, text: new RegExp(`^Claude sessions waiting for you: ${n}$`) })
+const count = (n: string) => ({ type: 'Text' as const, text: new RegExp(`^Claude sessions waiting: ${n}$`) })
 
 test('a build that read the sessions after the separate read wins, though both began together', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -792,6 +792,97 @@ test('an older sessions read that ends last does not replace a newer one', async
   older?.done({ ok: true, sessions: { ...NONE, readAt: 1_000_000 } })
   await clock.settle()
   expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('a failed build does not bring back the sessions an older mod shared', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  // No `readAt`: a session still running the mod from before dev-env#1821 wrote this build.
+  mock.store(on, { 'snapshot-4': { at: 900_000, items: THREE, sessions: ASKING } })
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  await clock.advance(1000)
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...NONE, readAt: 1_000_500 } })
+  pending.find(p => p.kind === 'json')?.done({ ok: false, error: 'gh' })
+  await clock.settle()
+  expect(await ui.find(count('0'))).toBeDefined()
+  await clock.advance(5000)
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  for (const p of pending.slice(2)) p.done({ ok: false, error: 'no Python' })
+  await clock.settle()
+  expect(await ui.find(count('0 \\(may be wrong\\)'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('a build an older mod shared after this read is drawn', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, { 'snapshot-4': { at: 999_000, items: THREE, sessions: ASKING } })
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...NONE, readAt: 998_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('an older read that ends last does not clear or replace a newer failure', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (let k = 0; k < 4; k++) {
+    await ui.press({ key: 'refresh' })
+    await clock.settle()
+    await clock.advance(5000)
+  }
+  const [first, second, third, newest] = pending.filter(p => p.kind === 'sessions')
+  second?.done({ ok: true, sessions: { ...ASKING, readAt: 1_005_100 } })
+  newest?.done({ ok: false, error: 'no Python' })
+  await clock.settle()
+  expect(await ui.find(count('1 \\(may be wrong\\)'))).toBeDefined()
+  first?.done({ ok: false, error: 'stopped after 45 seconds' })
+  await clock.settle()
+  expect(await ui.find(count('1 \\(may be wrong\\)'))).toBeDefined()
+  third?.done({ ok: true, sessions: { ...ASKING, readAt: 1_010_100 } })
+  await clock.settle()
+  expect(await ui.find(count('1 \\(may be wrong\\)'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('while the sessions are being read, neither screen says that none waits', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find(count('not read yet'))).toBeDefined()
+  await ui.press({ key: 'sessions' })
+  expect(await ui.find({ type: 'Text', text: /^No Claude session/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'The waiting sessions have not been read yet.' })).toBeDefined()
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /^No Claude session/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Checking for waiting sessions...' })).toBeDefined()
+  await ui.press({ key: 'back-signoff' })
+  expect(await ui.find(count('checking'))).toBeDefined()
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...ASKING, readAt: 1_000_500 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  expect(await ui.find(count('1 \\(checking\\)'))).toBeDefined()
   await ui.unmount()
 })
 

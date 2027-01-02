@@ -628,9 +628,9 @@ def session_entry(record, agent):
 
 def build_sessions(agents, folder=None, log=lambda msg: None):
     """Claude sessions waiting on the user's answer: {"entries": [...], "note": why any may be
-    missing or out of date, "readAt": when they were read, in milliseconds}. A record whose session `claude agents` doesn't list as `waiting` has
-    stopped waiting and is left out; when that can't be checked, a record over a week old is.
-    Never raises."""
+    missing or out of date, "readAt": when they were read, in milliseconds}. A record whose session
+    `claude agents` doesn't list as `waiting` has stopped waiting and is left out; when that can't
+    be checked, a record over a week old is. Never raises."""
     folder = folder or WAITING_DIR
     # Before the read, so of two lists the one with the later `readAt` saw the later state.
     read_at = int(time.time() * 1000)

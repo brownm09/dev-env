@@ -416,8 +416,9 @@ GitHub. The pane runs it when it opens and on Refresh, beside the build and neve
 draws whichever list was read later, that one or the build's own. Each list carries `readAt`, when the
 script read it: a build reads the sessions last, minutes after it began, so the time a read was
 started, or its result arrived, would pick the older list. A failed read keeps the list and marks it
-"(may be wrong)". The row that counts them is always drawn, even at 0: one that appeared when the read
-ended would push Approve merge down from under the pointer. `--json` still carries the sessions, for
+"(may be wrong)", and while a read runs the count says "checking", since a bare 0 told a usability
+tester that nothing waited. The row that counts them is always drawn, even at 0: one that appeared
+when the read ended would push Approve merge down from under the pointer. `--json` still carries the sessions, for
 the row above the prompt and for sessions running the older mod. In the desktop app the pane's buttons
 carry no hotkeys. They didn't register there, and if they did, `a` would approve a merge beside a
 question dialog that labels its own options A, B and C. Other surfaces keep them. An answer pressed
