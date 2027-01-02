@@ -207,8 +207,8 @@ class ReadingSessions(unittest.TestCase):
             rs.read_live({10: proc(10)}, self.root)
         younger = int((time.time() + 60 + 11644473600) * 1e7)
         self.assertEqual(rs.read_live({10: proc(10, created=younger)}, self.root), [])  # the id was reused
-        with mock.patch.object(Path, "read_text", side_effect=FileNotFoundError), mock.patch.object(Path, "stat", side_effect=FileNotFoundError):
-            self.assertEqual(rs.read_live({10: proc(10)}, mock.Mock(glob=lambda _: [self.root / "10.json"])), [])  # it just exited
+        gone = mock.Mock(glob=lambda _: [self.root / "absent" / "10.json"])  # listed, then deleted as its session exited
+        self.assertEqual(rs.read_live({10: dict(proc(10), created=None)}, gone), [])
 
     def test_no_registry_stops_the_sweep(self):
         with self.assertRaises(OSError):
@@ -233,11 +233,11 @@ class Line(unittest.TestCase):
         quiet = dict(self.ROW, idle={"sessions": 6, "mb": 1741}, ended=[{"mb": 80}], kept=[{"mb": 30}, {"mb": 10}])
         line = rs.status_line([quiet, gave])
         self.assertIn("gave back nothing this time (last: 1.5 GB at ", line)
-        self.assertIn("40 MB of archived sessions left running, as it may be in use · 80 MB left running by sessions that ended but aren't archived", line)
-        self.assertTrue(line.endswith(" · for details: py -3 ~/.claude/scripts/_reclaim_sweep.py --dry-run"), line)
+        self.assertIn("40 MB of archived sessions left running, as something may be using it · 80 MB left running by ended sessions not known to be archived", line)
+        self.assertTrue(line.endswith(" · to list what was left running: py -3 ~/.claude/scripts/_reclaim_sweep.py --dry-run"), line)
         stuck = dict(self.ROW, stopped=[{"result": "still exiting", "session": "a"}, {"result": "already gone", "session": "a"}])
-        self.assertIn("gave back nothing this time · 1 process not stopped (still exiting)", rs.status_line([stuck]))
-        self.assertIn("6 open sessions idle 2+ h hold 1.7 GB (archiving needs your yes: /housekeeping --all)", line)
+        self.assertIn("gave back nothing this time · 1 process not stopped (still exiting; see Documents\\LOGS\\reclaim-sweep.jsonl)", rs.status_line([stuck]))
+        self.assertIn("6 open sessions idle 2+ h hold 1.7 GB (archiving needs your yes: /housekeeping sessions --all)", line)
         self.assertIn("could be given back, but stopping is turned off (by the file ", rs.status_line([dict(self.ROW, would_stop_mb=90)]))
 
     def test_a_label_shows_only_a_script_name(self):

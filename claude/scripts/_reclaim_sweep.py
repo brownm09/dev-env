@@ -303,12 +303,11 @@ def read_live(procs, root=None):
         try:
             entry = json.loads(path.read_text(encoding="utf-8"))
             started = int(entry["procStart"])
+        except FileNotFoundError:  # the session exited during the sweep
+            continue
         except (OSError, ValueError, KeyError, TypeError) as exc:
             # A process younger than the entry only reuses the id of the session that wrote it.
-            try:
-                if proc["created"] and proc["created"] / 1e7 - 11644473600 > path.stat().st_mtime:
-                    continue
-            except FileNotFoundError:  # the session exited during the sweep
+            if proc["created"] and proc["created"] / 1e7 - 11644473600 > path.stat().st_mtime:
                 continue
             raise OSError(f"session entry {path.name} unread") from exc
         if proc["created"] is None or proc["created"] == started:
@@ -641,19 +640,19 @@ def status_line(rows):
         parts = ["gave back nothing this time" + (f" (last: {_size(earlier['gave_back_mb'])} at {_at(earlier['ts'])})" if earlier else "")]
     failed = [r["result"] for r in row["stopped"] if r["result"] not in ("stopped", "already gone")]
     if failed:
-        parts.append(f"{len(failed)} process{'es' if len(failed) != 1 else ''} not stopped ({', '.join(sorted(set(failed)))})")
+        parts.append(f"{len(failed)} process{'es' if len(failed) != 1 else ''} not stopped ({', '.join(sorted(set(failed)))}; see Documents\\LOGS\\reclaim-sweep.jsonl)")
     kept, ended = (sum(i["mb"] for i in row.get(k, [])) for k in ("kept", "ended"))
     if kept:
-        parts.append(f"{_size(kept)} of archived sessions left running, as it may be in use")
+        parts.append(f"{_size(kept)} of archived sessions left running, as something may be using it")
     if ended:
-        parts.append(f"{_size(ended)} left running by sessions that ended but aren't archived")
+        parts.append(f"{_size(ended)} left running by ended sessions not known to be archived")
     idle = row.get("idle") or {}
     if idle.get("sessions"):
         n = idle["sessions"]
         parts.append(f"{n} open session{'s' if n != 1 else ''} idle {IDLE_HOURS}+ h hold{'s' if n == 1 else ''} "
-                     f"{_size(idle['mb'])} (archiving needs your yes: /housekeeping --all)")
-    if kept or ended or failed:
-        parts.append("for details: py -3 ~/.claude/scripts/_reclaim_sweep.py --dry-run")
+                     f"{_size(idle['mb'])} (archiving needs your yes: /housekeeping sessions --all)")
+    if kept or ended:
+        parts.append("to list what was left running: py -3 ~/.claude/scripts/_reclaim_sweep.py --dry-run")
     return f"Reclaim (swept {_dt.datetime.fromtimestamp(row['ts']).strftime('%H:%M')}): " + " · ".join(parts)
 
 
@@ -670,7 +669,7 @@ def dry_run_text(groups):
             out.append(f"  {_size(_mb(item['members']))} · {who}" + (f" · {item['why']}" if item["why"] else ""))
             out += [f"      {label(p)} pid {p['pid']}: {p['mb']} MB" for p in item["members"]]
     out += [f"Open sessions: {groups['live']['sessions']}, with {groups['live']['processes']} processes, never touched; "
-            f"{groups['idle']['sessions']} idle {IDLE_HOURS}+ h hold {_size(groups['idle']['mb'])} (archiving needs your yes: /housekeeping --all)",
+            f"{groups['idle']['sessions']} idle {IDLE_HOURS}+ h hold {_size(groups['idle']['mb'])} (archiving needs your yes: /housekeeping sessions --all)",
             f"No owner readable, and in no group above: {groups['unowned']['processes']} development processes, "
             f"{_size(groups['unowned']['mb'])}, never touched"]
     return "\n".join(out)

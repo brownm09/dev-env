@@ -31,7 +31,7 @@ The property measured: this process was started by a session the owner has archi
 
 | # | Corpus | Result |
 |---|---|---|
-| 1 | Known-good, synthetic: open session, owner-started, unreadable owner or record, ended but not archived, emulator, adb, Docker, Gradle, helper, window, fifteen forms of interactive shell, terminal, connected server, shared folder and more | 44 of 44 kept |
+| 1 | Known-good, synthetic: open session, owner-started, unreadable owner or record, ended but not archived, emulator, adb, Docker, Gradle, helper, window, sixteen forms of interactive shell, terminal, connected server, shared folder and more | 44 of 44 kept |
 | 2 | Known-bad, synthetic: orphaned server, job with a dead launcher, shell loop, test runner, headless browser and more | 12 of 12 found |
 | 3 | Known-good, real (ANGSTROM-B, 2027-01-02): 168 processes of 28 open sessions | 168 of 168 untouched |
 | 4 | Known-bad, real: a process the test starts under an archived session's id, beside one of an open and one of an ended session | the one stopped, the two kept |

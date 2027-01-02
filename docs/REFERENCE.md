@@ -2980,7 +2980,7 @@ Adoption issues: [lifting-logbook#1674](https://github.com/merickvaughn/lifting-
 **What it does.** `py -3 ~/.claude/scripts/_reclaim_sweep.py` stops development processes (shells, `node`, `python`, `git` and the like) started by sessions the owner has archived, and prints one line:
 
 ```
-Reclaim (swept 10:05): gave back 1.5 GB from 9 processes of 2 archived sessions · 3 open sessions idle 2+ h hold 900 MB (archiving needs your yes: /housekeeping --all)
+Reclaim (swept 10:05): gave back 1.5 GB from 9 processes of 2 archived sessions · 3 open sessions idle 2+ h hold 900 MB (archiving needs your yes: /housekeeping sessions --all)
 ```
 
 It never touches an open session's processes, emulators, adb, Docker, a process with a window or in a terminal, a shell someone may be typing in, a server something is connected to, or work in a checkout an open session uses. A process whose owner it can't read is left alone too, unless an archived session's process started it. A session that isn't archived is only counted, and whether to archive it is the owner's decision.
@@ -2991,9 +2991,9 @@ It never touches an open session's processes, emulators, adb, Docker, a process 
 
 **Reading the line.**
 - `gave back nothing this time`: no archived session had anything that may be stopped.
-- `<N> processes not stopped (<why>)`: it tried and failed. `still exiting when the sweep ended` usually clears by the next one; `its session was opened again` is a stop it rightly skipped.
-- `<size> of archived sessions left running, as it may be in use`: a guard kept it; the dry run says which one.
-- `<size> left running by sessions that ended but aren't archived`: archive the session to give it back, if its work is done.
+- `<N> processes not stopped (<why>; see ...)`: it tried and failed; the log names each one. `still exiting when the sweep ended` usually clears by the next one; `its session was opened again` is a stop it rightly skipped.
+- `<size> of archived sessions left running, as something may be using it`: a guard kept it; the dry run says which one.
+- `<size> left running by ended sessions not known to be archived`: if the work is done, archive the session to give it back. One that ran in a terminal can't be archived, so close what it left by hand; the dry run says which is which.
 - `not swept (<why>)`: it failed before finishing. `couldn't read which session started each process` means a Windows update may have moved the data it reads: file an issue. `this shell can't see the desktop` is normal over SSH: the scheduled samplers still sweep. Details are in `Documents\LOGS\reclaim-sweep-errors.log`. The memory reading you take next still counts.
 - `could be given back, but stopping is turned off`: the mode below is `report`.
 
