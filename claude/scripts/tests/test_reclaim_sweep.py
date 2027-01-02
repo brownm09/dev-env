@@ -30,7 +30,11 @@ os.environ["CLAUDE_RECLAIM_SWEEP"] = "off"  # a test must never sweep the real m
 SCRIPTS = Path(__file__).resolve().parents[1]
 REPO = SCRIPTS.parents[1]
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(SCRIPTS / "tests"))
 import _reclaim_sweep as rs  # noqa: E402
+from _heartbeat_isolation import isolate_heartbeat  # noqa: E402
+
+isolate_heartbeat()
 
 ARCHIVED = "local_aaaaaaaa-0000-0000-0000-000000000001"
 LIVE = "local_bbbbbbbb-0000-0000-0000-000000000002"
