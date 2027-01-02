@@ -505,7 +505,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
-Reclaim (swept 10:05): gave back 1.5 GB from 9 processes of 2 archived sessions · 3 open sessions idle 2+ h hold 900 MB (archiving needs your yes)
+Reclaim (swept 10:05): gave back 1.5 GB from 9 processes of 2 archived sessions · 3 open sessions idle 2+ h hold 900 MB (archiving needs your yes: /housekeeping --all)
 Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB of 65.1 GB · up 21.0 h · restart not advised (advisory, dev-env#1845)
 Throughput: no stalls seen · CPU 45%, memory 81.7% · emulators 5554 1.3 cores, 5556 0.8 cores (advisory, dev-env#1867)
 Archive check: 5 PRs merged since 2026-12-12 09:00 · due

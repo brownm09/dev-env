@@ -66,6 +66,8 @@ KNOWN_BAD = [
     ("test runner behind cmd, run in band", [proc(10, "cmd.exe", cmd="cmd.exe /d /s /c jest -i"),
                                              proc(11, ppid=10, cmd="node.exe jest.js -i")], {}),
     ("command in a shell at a path with a space", [proc(10, "bash.exe", cmd='"C:\\Program Files\\Git\\bin\\bash.exe" -lc "npm run dev"')], {}),
+    ("under the app's own process", [proc(5, "claude.exe", owner="", cmd="claude.exe"), proc(10, ppid=5)], {}),
+    ("PowerShell script with a policy", [proc(10, "powershell.exe", cmd='powershell.exe -nop -ExecutionPolicy Bypass -File "C:\\a b\\x.ps1"')], {}),
     ("PowerShell command", [proc(10, "pwsh.exe", cmd="pwsh.exe -NoProfile -NonInteractive -Command npm run dev")], {}),
     ("test run that held a test slot", [proc(10, "python.exe", cmd="python.exe C:/Users/x/.claude/scripts/test-slot.py -- npm test")], {}),
     ("server only its own child is connected to", [proc(10), proc(11, ppid=10)], {"connections": SELF_CONNECTED}),
@@ -105,6 +107,12 @@ KNOWN_GOOD = [
     ("cmd kept open, its command has a /c", [proc(10, "cmd.exe", cmd="cmd.exe /k findstr /c:x log.txt")], {}),
     ("interactive shell given a command", [proc(10, "bash.exe", cmd='bash.exe -ic "npm run dev"')], {}),
     ("under a running shell with no readable owner", [proc(5, "bash.exe", owner="", cmd="bash.exe deploy.sh"), proc(10, ppid=5)], {}),
+    ("under a running terminal with no readable owner", [proc(5, "mintty.exe", owner="", cmd="mintty.exe"), proc(10, ppid=5)], {"windows": {5}}),
+    ("on another desktop", [dict(proc(10), elsewhere=True)], {}),
+    ("PowerShell kept open with a slash", [proc(10, "powershell.exe", cmd="powershell.exe /NoExit -Command x")], {}),
+    ("PowerShell with an option not known", [proc(10, "powershell.exe", cmd="powershell.exe -PSConsoleFile x -Command y")], {}),
+    ("PowerShell reading typed commands", [proc(10, "powershell.exe", cmd="powershell.exe -NoProfile -Command -")], {}),
+    ("bash with a plus option", [proc(10, "bash.exe", cmd="bash.exe +O extglob")], {}),
     ("open session with its own id run through node", [
         proc(10, "bash.exe", cmd='bash.exe -c "claude -p x"'), proc(11, ppid=10, cmd="node.exe cli.js -p x")],
      {"live": [{"hostSessionId": None, "sessionId": "other", "pid": 11, "cwd": ""}]}),
@@ -199,6 +207,8 @@ class ReadingSessions(unittest.TestCase):
             rs.read_live({10: proc(10)}, self.root)
         younger = int((time.time() + 60 + 11644473600) * 1e7)
         self.assertEqual(rs.read_live({10: proc(10, created=younger)}, self.root), [])  # the id was reused
+        with mock.patch.object(Path, "read_text", side_effect=FileNotFoundError), mock.patch.object(Path, "stat", side_effect=FileNotFoundError):
+            self.assertEqual(rs.read_live({10: proc(10)}, mock.Mock(glob=lambda _: [self.root / "10.json"])), [])  # it just exited
 
     def test_no_registry_stops_the_sweep(self):
         with self.assertRaises(OSError):
@@ -220,14 +230,15 @@ class Line(unittest.TestCase):
     def test_forms(self):
         gave = dict(self.ROW, gave_back_mb=1500, stopped=[{"result": "stopped", "session": "a"}] * 2 + [{"result": "process id reused", "session": "b"}])
         self.assertIn("gave back 1.5 GB from 2 processes of 1 archived session", rs.status_line([gave]))
-        quiet = dict(self.ROW, idle={"sessions": 6, "mb": 1741}, ended=[{"mb": 80}])
+        quiet = dict(self.ROW, idle={"sessions": 6, "mb": 1741}, ended=[{"mb": 80}], kept=[{"mb": 30}, {"mb": 10}])
         line = rs.status_line([quiet, gave])
         self.assertIn("gave back nothing this time (last: 1.5 GB at ", line)
-        self.assertIn("80 MB left running: its session isn't archived, or it may still be in use", line)
+        self.assertIn("40 MB of archived sessions left running, as it may be in use · 80 MB left running by sessions that ended but aren't archived", line)
+        self.assertTrue(line.endswith(" · for details: py -3 ~/.claude/scripts/_reclaim_sweep.py --dry-run"), line)
         stuck = dict(self.ROW, stopped=[{"result": "still exiting", "session": "a"}, {"result": "already gone", "session": "a"}])
         self.assertIn("gave back nothing this time · 1 process not stopped (still exiting)", rs.status_line([stuck]))
-        self.assertIn("6 open sessions idle 2+ h hold 1.7 GB (archiving needs your yes)", line)
-        self.assertIn("could be given back, but stopping is turned off (to turn it on, delete ", rs.status_line([dict(self.ROW, would_stop_mb=90)]))
+        self.assertIn("6 open sessions idle 2+ h hold 1.7 GB (archiving needs your yes: /housekeeping --all)", line)
+        self.assertIn("could be given back, but stopping is turned off (by the file ", rs.status_line([dict(self.ROW, would_stop_mb=90)]))
 
     def test_a_label_shows_only_a_script_name(self):
         self.assertEqual(rs.label(proc(1, cmd="node.exe C:/x/server.mjs --token=abc")), "node.exe (server.mjs)")
@@ -248,6 +259,7 @@ class Line(unittest.TestCase):
             for ts in (1, 2, 3):
                 rs.append(log, {"ts": ts})
             self.assertEqual([r["ts"] for r in rs.history(log)], [3, 2])
+            self.assertEqual(len(list(log.parent.iterdir())), 3)  # nothing is overwritten
 
     def test_the_skill_shows_the_line(self):
         text = (REPO / "claude" / "skills" / "workstreams" / "SKILL.md").read_text(encoding="utf-8")
@@ -353,6 +365,13 @@ class RealProcesses(unittest.TestCase):
         self.assertIsNone(c.poll())
         other = self.child(ARCHIVED)
         self.assertEqual(self.native.stop([listed, self.native.processes()[other.pid]]), ["stopped", "stopped"])
+
+    def test_a_process_that_exited_by_itself_is_already_gone(self):
+        c = self.child(ARCHIVED)
+        listed = self.native.processes()[c.pid]
+        c.kill()  # `c` keeps a handle, so the id still opens
+        c.wait(10)
+        self.assertEqual(self.native.stop([listed]), ["already gone"])
 
     def test_a_stop_is_logged_when_memory_cannot_be_read_again(self):
         c = self.child(ARCHIVED)
