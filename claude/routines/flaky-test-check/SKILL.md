@@ -154,7 +154,7 @@ row `| # | Card | task_id | Started |` plus its separator row.
      flaky-test issue.
    - Claim it as the claim protocol says, then do its issue:
      - Make a worktree off `origin/main` with
-       `git -C <clone> worktree add <clone>/.claude/worktrees/flaky-<N> -b fix/<N>-flaky origin/main`,
+       `git -C <clone> worktree add --no-track <clone>/.claude/worktrees/flaky-<N> -b fix/<N>-flaky origin/main`,
        and work only there. Install dependencies the project's way.
      - Follow the project's `CLAUDE.md` in full: read the issue and its acceptance criteria, add a
        `## Design record` to the issue, reproduce the flake first (a loop or a loaded run that

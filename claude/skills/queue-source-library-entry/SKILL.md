@@ -113,7 +113,7 @@ tree, isolate into a dedicated worktree instead.
    elif git -C "$DEV_ENV_REPO" show-ref --verify --quiet "refs/remotes/origin/$QUEUE_BRANCH"; then
      git -C "$DEV_ENV_REPO" worktree add "$QUEUE_WORKTREE" -b "$QUEUE_BRANCH" "origin/$QUEUE_BRANCH"
    else
-     git -C "$DEV_ENV_REPO" worktree add "$QUEUE_WORKTREE" -b "$QUEUE_BRANCH" origin/main
+     git -C "$DEV_ENV_REPO" worktree add --no-track "$QUEUE_WORKTREE" -b "$QUEUE_BRANCH" origin/main
    fi
    ```
    A `worktree add` failure here that reports the path or branch as already existing means a

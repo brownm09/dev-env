@@ -6,7 +6,7 @@
 # has been switched onto a fresh `compose/YYYY-MM-DD` branch cut from origin/main:
 #
 #   PREV=$(git -C "$WT" rev-parse HEAD)              # the draft branch's tip
-#   git -C "$WT" checkout -b compose/YYYY-MM-DD origin/main
+#   git -C "$WT" checkout --no-track -b compose/YYYY-MM-DD origin/main
 #   bash journal-compose-replay.sh "$WT" "$PREV" sessions/ README.md
 #
 # WHAT IT REPLAYS.  Everything the draft branch actually added, modified, or

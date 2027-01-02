@@ -2075,7 +2075,7 @@ draft branch as the PR head. Set `PR_HEAD=$SOURCE_BRANCH`, and record it as the 
 PREV=$(git -C "$WT" rev-parse HEAD)
 
 # 1. Move the compose worktree onto a clean branch from origin/main
-git -C "$WT" checkout -b compose/YYYY-MM-DD origin/main
+git -C "$WT" checkout --no-track -b compose/YYYY-MM-DD origin/main
 
 # 2. Diff-and-replay everything the draft branch actually changed — added, modified, OR
 #    deleted — since it diverged from main, plus the open-PR shard-integrity restore
@@ -2182,7 +2182,7 @@ for two composed projects, `lifting-logbook` and `career-playbook`, plus a compo
 
 ```bash
 PREV=$(git -C "$WT" rev-parse HEAD)
-git -C "$WT" checkout -b compose/YYYY-MM-DD origin/main
+git -C "$WT" checkout --no-track -b compose/YYYY-MM-DD origin/main
 
 # Same script, same pathspecs, same exit-code rule as the single-project block above — never
 # narrow them to the composed projects (dev-env#1109). The per-project READMEs and the shared
