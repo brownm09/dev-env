@@ -451,6 +451,13 @@ def hold_slot(label):
         yield None
         return
     slot_dir = Path(os.environ.get(SLOT_DIR_ENV) or DEFAULT_DIR)
+    # Free memory sets the slot count, so this is a memory check and sweeps first (dev-env#1881):
+    # once per run, not on each poll. Imported here because most importers never hold a slot.
+    import _reclaim_sweep
+
+    line = _reclaim_sweep.trigger("test-slot")  # never raises
+    if "not swept" in line or "not stopped" in line or ("gave back" in line and "gave back nothing" not in line):
+        print(line, file=sys.stderr, flush=True)
     try:
         acquired = _acquire(slot_dir, label)
     except OSError as exc:

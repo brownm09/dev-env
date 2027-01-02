@@ -7,7 +7,9 @@ dev-env#1845, ADR-185.
 
     pyw -3 memory-trend.py sample     append one reading (the ClaudeMemoryTrend task, every 10 min)
     py -3 memory-trend.py report      pool growth since boot, leftover processes, restart advice
-    py -3 memory-trend.py status      one live `Kernel:` line for /workstreams (writes nothing)
+    py -3 memory-trend.py status      one live `Kernel:` line for /workstreams (logs no reading)
+
+`sample` and `status` first run the reclaim sweep every memory check triggers (dev-env#1881).
 
 The log is one JSON line per reading in ``Documents\\LOGS\\memory-trend.jsonl``, outside
 ``AppData``; rows older than 30 days are trimmed. Times are stored in UTC. A failed reading
@@ -30,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _winsubp  # noqa: F401,E402  (hides the PowerShell console, decodes its output as UTF-8)
+import _reclaim_sweep  # noqa: E402
 
 # Pools still rise fast just after boot (combined 2.2 GB at 7 minutes to 3.8 GB at 16 minutes,
 # ANGSTROM-B, 2026-12-31), so the baseline is the first reading after this much uptime.
@@ -304,6 +307,7 @@ def main(argv=None) -> int:
     if args.mode == "report":
         print(report(analyze(load(log)), log))
         return 0
+    _reclaim_sweep.trigger(f"memory-trend.py {args.mode}")  # never raises
     if args.mode == "status":
         try:
             # A short timeout: a hung CIM query must not stall every manager report.

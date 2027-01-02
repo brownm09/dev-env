@@ -32,6 +32,7 @@ import time
 import unittest
 from pathlib import Path
 
+os.environ["CLAUDE_RECLAIM_SWEEP"] = "off"  # a test must never sweep the real machine
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import _test_slot as ts  # noqa: E402

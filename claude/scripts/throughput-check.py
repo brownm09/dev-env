@@ -3,6 +3,8 @@
 
 Purpose: read host, emulator, Docker, merge-queue, CI and session data, and report each stall
 with its evidence, likely cause and suggested fix; it never acts on one. dev-env#1867, ADR-187.
+A live reading first runs the reclaim sweep every memory check triggers, which is a separate
+module with its own rules (dev-env#1881, ADR-188).
 
     pyw -3 throughput-check.py sample           take a reading and log it (ClaudeThroughputCheck, every 10 min)
     py -3 throughput-check.py status            one `Throughput:` line: from the logged reading if it
@@ -17,7 +19,7 @@ returned, to find quiet child sessions and to name the session a busy process ru
 `--repo OWNER/NAME` (repeatable) overrides the repos, which otherwise come from the `Repos:`
 lines of the workstream files in `~/.claude/workstreams/`.
 
-Read-only by construction: every command goes through `guarded_run`, which refuses anything
+The check is read-only by construction: every command goes through `guarded_run`, which refuses anything
 outside READ_ONLY_COMMANDS, matched argument by argument. That bounds which commands run, not
 their side effects, so adb is called only while its server already listens (an adb client with
 no server starts one). Each call has a timeout and the whole reading a deadline; a source that
@@ -51,6 +53,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _winsubp  # noqa: F401,E402  (no console flash from the pyw-run sampler)
 import _docker_lifecycle as lifecycle  # noqa: E402  (file-backed runner that survives a hung child)
+import _reclaim_sweep  # noqa: E402
 
 ISSUE = "dev-env#1867"
 
@@ -876,6 +879,7 @@ def main(argv=None, runner=None, now=None, **reading_kw) -> int:
     now = now or _now()
     repos = args.repo if args.repo is not None else workstream_repos(args.workstreams)
     if args.mode == "sample":
+        _reclaim_sweep.trigger("throughput-check.py sample")  # never raises
         try:
             append(log, take_reading(runner or lifecycle.run, repos, now=now, **reading_kw), now)
         except Exception as exc:  # noqa: BLE001 -- pyw has no console: the reason goes to the errors log
@@ -903,6 +907,7 @@ def main(argv=None, runner=None, now=None, **reading_kw) -> int:
             return 0
         reading, prefix, history = logged, f" (as of {_local(logged_t)})", history[:-1]
     else:
+        _reclaim_sweep.trigger(f"throughput-check.py {args.mode}")
         reading, prefix = take_reading(runner or lifecycle.run, repos, now=now, **reading_kw), ""
     verdict = judge(reading, history, sessions, now=_parse(reading["ts"]), sessions_now=now)
     if use_logged:

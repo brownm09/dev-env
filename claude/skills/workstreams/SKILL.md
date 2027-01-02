@@ -253,9 +253,9 @@ reloads the changed files at once (Step 7, *Propagating a change to every manage
 the file has a `Draining:` line, the refresh also runs the drain check (Step 6, *Drain*) and puts
 its line above the table.
 
-Five more lines go above the table, after any of those, on every report
-([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802), the Kernel line dev-env#1845,
-the Throughput line dev-env#1867,
+Six more lines go above the table, after any of those, on every report
+([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802), the Reclaim line dev-env#1881,
+the Kernel line dev-env#1845, the Throughput line dev-env#1867,
 the last dev-env#1811):
 
 - **Host:** memory in use (percent, and GB free of the total), free disk on the drive holding
@@ -271,7 +271,8 @@ the last dev-env#1811):
   unread (below), which holds starts as `· starts held` does until a later read succeeds. An app
   refusal (`5 working`, `10 per message`) never changes the ending: it is not a host reading, and
   it shows in the refused row's Queued cell instead. A child's wait for the test slot happens
-  inside that child and shows nowhere here. Read
+  inside that child and shows nowhere here. Run the next bullet's sweep first, though its
+  line prints second, so the reading already counts what it gave back. Then read
   memory with one command and disk with another. On Windows, memory:
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
@@ -286,7 +287,17 @@ the last dev-env#1811):
   `Host: memory 81.7% used (5.8 GB free of 31.9 GB) · disk unread (Get-PSDrive: drive not found) ·
   hold line 90% memory (interim, dev-env#1794) · starts not held`. Go on with the report: an
   unread figure never blocks it.
-- **Kernel** (on the line under Host): memory a restart gives back, so chronic loss shows before
+- **Reclaim** (on the line under Host): what the sweep before this memory reading gave back
+  ([dev-env#1881](https://github.com/brownm09/dev-env/issues/1881),
+  [ADR-188](../../../docs/adr/188-memory-checks-sweep-finished-work.md)). Print what
+  `py -3 ~/.claude/scripts/_reclaim_sweep.py --caller workstreams` prints, unchanged:
+  `Reclaim (swept 10:05): gave back nothing this time (last: 1.5 GB at 2027-01-02 09:10)`. It stops
+  development processes left by archived sessions, and only reports what a session that isn't
+  archived holds: archiving is the owner's, so an idle session it counts is a candidate for the archive
+  check, never one to archive for its memory. A sweep under 2 minutes old is reused. `not swept
+  (<why>)` or `off` never holds a start, and the memory reading still counts; `not swept` at two reports in a row: read
+  `reclaim-sweep-errors.log` in `Documents\LOGS`.
+- **Kernel** (on the line under Reclaim): memory a restart gives back, so chronic loss shows before
   it throttles starts ([dev-env#1845](https://github.com/brownm09/dev-env/issues/1845),
   [ADR-185](../../../docs/adr/185-track-kernel-memory-and-advise-restarts.md)). Print what
   `py -3 ~/.claude/scripts/memory-trend.py status` prints, unchanged: kernel pool, growth since
@@ -494,6 +505,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
+Reclaim (swept 10:05): gave back 1.5 GB from 9 processes of 2 archived sessions · 3 open sessions idle 2+ h hold 900 MB (archiving needs your yes: /housekeeping sessions --all)
 Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB of 65.1 GB · up 21.0 h · restart not advised (advisory, dev-env#1845)
 Throughput: no stalls seen · CPU 45%, memory 81.7% · emulators 5554 1.3 cores, 5556 0.8 cores (advisory, dev-env#1867)
 Archive check: 5 PRs merged since 2026-12-12 09:00 · due
@@ -703,7 +715,8 @@ above the hold line or unread (Step 4's Host line ends `· starts held` or `· s
 while a row of this manager's Queue holds an app refusal for `5 working` or `10 per message`,
 or `memory hold`, in its Queued cell (a row of a `held` stream, which the start check skips,
 doesn't count). A `memory hold` row means: start one per message, reading
-memory before each. An app refusal means: the start order and the yield check below decide which
+memory before each. Every memory reading in this step runs the sweep first, as Step 4's Reclaim
+line does. An app refusal means: the start order and the yield check below decide which
 item gets the scarce slots, then independent items start together in one message (sub-step 4).
 Nothing
 here needs a prediction: an app limit counts only once the app has refused a start (the refusal
