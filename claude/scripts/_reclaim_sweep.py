@@ -553,8 +553,8 @@ def status_line(rows):
         parts = [f"gave back {_size(row['gave_back_mb'])} from {len(done)} process{'es' if len(done) != 1 else ''} of "
                  f"{sessions} archived session{'s' if sessions != 1 else ''}"]
     elif row.get("would_stop_mb"):
-        parts = [f"{_size(row['would_stop_mb'])} could be given back, but stopping is turned off in "
-                 f"{STATE_DIR / 'config.json'} or {MODE_ENV}"]
+        parts = [f"{_size(row['would_stop_mb'])} could be given back, but stopping is turned off (to turn it "
+                 f"on, delete {STATE_DIR / 'config.json'} and unset the environment variable {MODE_ENV})"]
     else:
         earlier = next((r for r in rows[1:] if r.get("gave_back_mb")), None)
         parts = ["gave back nothing this time" + (f" (last: {_size(earlier['gave_back_mb'])} at {_at(earlier['ts'])})" if earlier else "")]

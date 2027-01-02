@@ -202,7 +202,7 @@ class Line(unittest.TestCase):
         self.assertIn("gave back nothing this time (last: 1.5 GB at ", line)
         self.assertIn("80 MB left running: its session isn't archived, or it may still be in use", line)
         self.assertIn("6 open sessions idle 2+ h hold 1.7 GB (archiving needs your yes)", line)
-        self.assertIn("could be given back, but stopping is turned off in ", rs.status_line([dict(self.ROW, would_stop_mb=90)]))
+        self.assertIn("could be given back, but stopping is turned off (to turn it on, delete ", rs.status_line([dict(self.ROW, would_stop_mb=90)]))
 
     def test_a_label_shows_only_a_script_name(self):
         self.assertEqual(rs.label(proc(1, cmd="node.exe C:/x/server.mjs --token=abc")), "node.exe (server.mjs)")
