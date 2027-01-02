@@ -252,8 +252,9 @@ reloads the changed files at once (Step 7, *Propagating a change to every manage
 the file has a `Draining:` line, the refresh also runs the drain check (Step 6, *Drain*) and puts
 its line above the table.
 
-Four more lines go above the table, after any of those, on every report
+Five more lines go above the table, after any of those, on every report
 ([dev-env#1802](https://github.com/brownm09/dev-env/issues/1802), the Kernel line dev-env#1845,
+the Throughput line dev-env#1867,
 the last dev-env#1811):
 
 - **Host:** memory in use (percent, and GB free of the total), free disk on the drive holding
@@ -294,6 +295,53 @@ the last dev-env#1811):
   advised` or names leftover processes, add one line to *Waiting on you* with the
   `memory-trend.py report` command. Its thresholds are uncalibrated, so the line never holds a
   start: only the Host line's memory reading does.
+- **Throughput** (on the line under Kernel): stalls that slow the children down, each with a cause
+  and a fix ([dev-env#1867](https://github.com/brownm09/dev-env/issues/1867),
+  [ADR-187](../../../docs/adr/187-throughput-watchdog.md)). Write what `list_sessions {"linked":
+  true}` returned to a scratch file and print what
+  `py -3 ~/.claude/scripts/throughput-check.py status --sessions <that file>` prints, unchanged:
+  `Throughput: no stalls seen · CPU 45%, memory 81.2% · emulators 5554 1.3 cores, 5556 0.8 cores
+  (advisory, dev-env#1867)`. It reads host CPU and memory, the emulators and adb, Docker, the
+  merge queues and CI and Deploy runs of the file's repos, and the sessions; the
+  `ClaudeThroughputCheck` task logs a reading every 10 minutes, so a host, emulator or Docker stall
+  counts only once two readings 8 or more minutes apart agree. A reading under 5 minutes old is
+  reused, shown as `Throughput (as of 14:04): …`. A line that opens `STALE:` means the task has
+  logged nothing for 25 minutes: run the register command it names, then `status` for a live
+  reading, even on a report turn. A source it couldn't read shows as `<source> unread (<why>)`, and
+  `host not read, so stalls unknown` means no verdict at all; when the host stays unread at two
+  refreshes in a row, read `throughput-check-errors.log` beside the log and check the host
+  yourself (`Get-Counter '\Processor(_Total)\% Processor Time'` and free memory). A repo's merge
+  queue or runs unread twice in a row: check `gh auth status` and the GraphQL rate limit, and read
+  that repo's queue and runs by hand until it reads again. On a turn a child's report began, run
+  `throughput-check.py latest` instead (no external calls) and act on any stall the last report
+  didn't show. *Advisory* means the line never holds a start; each stall still gets its action.
+  **The manager acts on each stall**, by `py -3 ~/.claude/scripts/throughput-check.py report`
+  (`throughput-check.py report --latest` on a report turn), saying in the Log what it did. Work
+  through them in this order, since the first ones free the most for the rest: emulator and adb,
+  host, Docker, merge queue and CI, quiet sessions, then Deploy gates.
+  - **An emulator spinning:** if no child holds its lane, cold-reboot it (stop it, start it with
+    `-no-snapshot-load`; boot commands in win11-init-tools
+    [`apps/AndroidEmulator/README.md`](https://github.com/brownm09/win11-init-tools/blob/main/apps/AndroidEmulator/README.md));
+    if one does, tell that child and reboot it when the lane is released.
+  - **adb not answering:** when no child is mid-step on a lane, `adb kill-server`, then
+    `adb start-server`, and tell each lane holder to set its port forwards again.
+  - **Host CPU or memory:** ask the named session what the process is, and to stop or cap it if
+    its work can spare it (a full suite through `test-slot.py`, `--concurrency=1`). Stop a process
+    yourself only when it runs from a finished or archived session's worktree.
+  - **A quiet session:** read its `list_events`; message it, or list it under *Waiting on you* if it
+    failed.
+  - **A merge-queue drop or unmergeable entry:** if GitHub's reason says it was removed by hand,
+    ask the owner before re-queueing. Otherwise tell the PR's session (the family session whose
+    `prNumber` in `list_sessions` matches) to merge `origin/main`, fix
+    the conflict or check, and re-queue; with no session, do it yourself. **A stuck head or a long
+    CI run:** read the run's job step statuses and re-run a runner fault.
+  - **A Deploy run at a gate:** a *Waiting on you* entry with its run link, unless the project's
+    rules let the manager approve it. A run marked `(superseded)` has a newer run of the same
+    workflow: never approve it and give it no *Waiting on you* entry; the newer run gets its own
+    finding once it waits.
+  - **Docker not answering:** the global `CLAUDE.md` Docker recovery.
+  A stall the fix can't clear, or one that needs the owner, goes under *Waiting on you*. Like the
+  Kernel line, it never holds a start.
 - **Archive check:** the count from the file's `Archive check:` line (Step 1), after the refresh
   has added each family PR that a report, or `gh pr view <N> --json state` for a family session's
   `prNumber` in `list_sessions`, shows `MERGED` and the Log doesn't yet record as merged (writing
@@ -428,6 +476,7 @@ The Log is not part of the report. Rendered example from the Step 1 file:
 ```markdown
 Host: memory 81.7% used (5.8 GB free of 31.9 GB) · C: 54 GB free · hold line 90% memory (interim, dev-env#1794) · starts not held
 Kernel: pool 1.0 GB nonpaged + 2.6 GB paged (+0.3 GB since the hour-1 baseline) · commit 28.0 GB of 65.1 GB · up 21.0 h · restart not advised (advisory, dev-env#1845)
+Throughput: no stalls seen · CPU 45%, memory 81.7% · emulators 5554 1.3 cores, 5556 0.8 cores (advisory, dev-env#1867)
 Archive check: 5 PRs merged since 2026-12-12 09:00 · due
 Priority: this manager 1 (none ahead)
 

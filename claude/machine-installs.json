@@ -56,6 +56,15 @@
       ],
       "outside_app": false,
       "why": "logs kernel pool and leftover processes so /workstreams can advise a restart (ADR-185)"
+    },
+    {
+      "name": "throughput-check",
+      "register": "register-throughput-check.ps1",
+      "tasks": [
+        {"name": "ClaudeThroughputCheck", "script": "throughput-check.py", "time_limit_minutes": 4}
+      ],
+      "outside_app": false,
+      "why": "logs throughput readings so /workstreams can report sustained stalls (ADR-187)"
     }
   ]
 }
