@@ -568,7 +568,7 @@ for (const surface of SURFACES) {
     const runs = fakeScript(on, THREE.slice(0, 1), undefined, undefined, ASKING)
     await start($, on)
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /Claude session waits/ }))?.text).toContain('for your answer (not sign-offs)')
+    expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting for you: 1' })).toBeDefined()
     await ui.press({ key: 'sessions' })
     expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
     // A pane draws only URL links, so the app's session link is shown as text to paste.
@@ -611,11 +611,14 @@ test('a session that stopped waiting is gone after the next build', async ($, on
 /** The fake script with a GitHub build that never ends; `--sessions` answers what `sessions` returns. */
 function hangingBuild(on: On, sessions: () => object) {
   const runs: Run[] = []
+  let readAt = 1_000_000
   on('session.info', () => ({ value: { platform: 'windows' } as never }))
   on('process.run', (_, e) => {
     runs.push({ argv: e.argv })
-    if (e.argv.includes('--sessions')) return { value: printed(JSON.stringify(sessions()), 0) }
-    return new Promise(() => {})
+    if (!e.argv.includes('--sessions')) return new Promise(() => {})
+    const reply = sessions() as { sessions?: Sessions }
+    const stamped = reply.sessions ? { ...reply, sessions: { ...reply.sessions, readAt: readAt++ } } : reply
+    return { value: printed(JSON.stringify(stamped), 0) }
   })
   return runs
 }
@@ -631,7 +634,7 @@ for (const surface of SURFACES) {
     await start($, on)
     await clock.settle()
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ key: 'sessions' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting for you: not read yet' })).toBeDefined()
 
     open = true
     await ui.press({ key: 'refresh' })
@@ -672,9 +675,12 @@ test('a later build takes over from the sessions read on their own', async ($, o
   const clock = mock.clock(on)
   mock.store(on)
   on('session.info', () => ({ value: { platform: 'windows' } as never }))
-  // The read on its own finds the dialog; every build comes after it was answered.
+  // The read on its own finds the dialog; the build that follows it began before, the next one after it was answered.
+  let builds = 0
   on('process.run', (_, e) => ({
-    value: printed(JSON.stringify({ ok: true, items: THREE, sessions: e.argv.includes('--sessions') ? ASKING : { entries: [], note: '' } }), 0),
+    value: printed(JSON.stringify(e.argv.includes('--sessions')
+      ? { ok: true, sessions: { ...ASKING, readAt: 500 } }
+      : { ok: true, items: THREE, sessions: { entries: [], note: '', readAt: builds++ < 2 ? 400 : 600 } }), 0),
   }))
   await start($, on)
   const counts = async () => {
@@ -703,11 +709,106 @@ test('a failed sessions read keeps the sessions last read and says so', async ($
   await ui.press({ key: 'refresh' })
   await clock.settle()
   reply = { ok: false, error: 'no Python' }
+  await clock.advance(1000)
   await ui.press({ key: 'refresh' })
   await clock.settle()
+  // Said on the PR's own screen too, before the sessions are opened.
+  expect(await ui.find({ type: 'Text', text: 'Claude sessions waiting for you: 1 (may be wrong)' })).toBeDefined()
   await ui.press({ key: 'sessions' })
   expect(await ui.find({ type: 'Text', text: '1. dev-env#1655: waiting sessions' })).toBeDefined()
   expect((await ui.find({ type: 'Text', text: /^Note: / }))?.text).toBe('Note: The waiting sessions could not be read again: no Python')
+  await ui.unmount()
+})
+
+// The two reads end at different times with different lists, so what each saw last decides (review of dev-env#1883).
+const NONE = { entries: [], note: '' }
+const readsByHand = (on: On) => {
+  const pending: { kind: string; done: (reply: object) => void }[] = []
+  on('session.info', () => ({ value: { platform: 'windows' } as never }))
+  on('process.run', (_, e) => new Promise(resolve => {
+    const kind = e.argv.includes('--sessions') ? 'sessions' : 'json'
+    pending.push({ kind, done: reply => resolve({ value: printed(JSON.stringify(reply), 0) }) })
+  }))
+  return pending
+}
+// Anchored: a plain string matches inside a longer text, so "1" would pass for "1 (may be wrong)".
+const count = (n: string) => ({ type: 'Text' as const, text: new RegExp(`^Claude sessions waiting for you: ${n}$`) })
+
+test('a build that read the sessions after the separate read wins, though both began together', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  await clock.advance(1000)
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...NONE, readAt: 1_000_500 } })
+  await clock.settle()
+  expect(await ui.find(count('0'))).toBeDefined()
+  await clock.advance(50_000)
+  pending.find(p => p.kind === 'json')?.done({ ok: true, items: THREE, sessions: { ...ASKING, readAt: 1_050_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('a failed sessions read does not hide the list a later build brings', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  pending.find(p => p.kind === 'sessions')?.done({ ok: false, error: 'no Python' })
+  await clock.settle()
+  expect(await ui.find(count('0 \\(may be wrong\\)'))).toBeDefined()
+  await clock.advance(50_000)
+  pending.find(p => p.kind === 'json')?.done({ ok: true, items: THREE, sessions: { ...ASKING, readAt: 1_050_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('an older sessions read that ends last does not replace a newer one', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, STORED)
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  await clock.advance(5000)
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  const [older, newer] = pending.filter(p => p.kind === 'sessions')
+  newer?.done({ ok: true, sessions: { ...ASKING, readAt: 1_005_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  older?.done({ ok: true, sessions: { ...NONE, readAt: 1_000_000 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
+  await ui.unmount()
+})
+
+test('the waiting-sessions row is there before they are read, so Approve merge does not move when they are', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.store(on, { 'snapshot-4': { at: 1_000_000, items: THREE } })
+  const pending = readsByHand(on)
+  await start($, on)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find(count('not read yet'))).toBeDefined()
+  expect(await ui.find({ key: 'sessions' })).toBeDefined()
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  pending.find(p => p.kind === 'sessions')?.done({ ok: true, sessions: { ...ASKING, readAt: 1_000_500 } })
+  await clock.settle()
+  expect(await ui.find(count('1'))).toBeDefined()
   await ui.unmount()
 })
 

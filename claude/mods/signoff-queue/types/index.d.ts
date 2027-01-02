@@ -1,4 +1,4 @@
-// The sign-off queue mod's state, and the JSON it reads from `signoff-queue.py --json` (dev-env#1477).
+// The sign-off queue mod's state, and the JSON it reads from `signoff-queue.py`'s `--json` and `--sessions` (dev-env#1477).
 
 /** A readout comment, as `signoff-queue.py`'s `as_json` writes it. */
 export type Readout = { url: string; body: string; digest: string }
@@ -53,12 +53,15 @@ export type AskedQuestion = {
  * `link` is the app's own session link, `#local_<id>`. */
 export type WaitingSession = { id: string; link: string; title: string; cwd: string; askedAt: string; questions: AskedQuestion[] }
 
-/** The waiting sessions, and `note`: why any may be missing or out of date (empty when none are). */
-export type Sessions = { entries: WaitingSession[]; note: string }
+/** The waiting sessions, and `note`: why any may be missing or out of date (empty when none are).
+ * `readAt`: when the script read them, which for a build is minutes after it began; absent in a
+ * build shared by a session still running an older version of this mod. */
+export type Sessions = { entries: WaitingSession[]; note: string; readAt?: number }
 
-/** The waiting sessions as `signoff-queue.py --sessions` printed them for this session, and when: read
- * apart from the queue, whose build can outlast a dialog (dev-env#1821). */
-export type Asked = { at: number; sessions: Sessions }
+/** The waiting sessions as `signoff-queue.py --sessions` last printed them for this session, read apart
+ * from the queue, whose build can outlast a dialog (dev-env#1821); and the last such read that
+ * failed: when it began, and why. */
+export type Asked = { sessions: Sessions | null; failed: { at: number; why: string } | null }
 
 /** The queue as last built, shared across sessions through `$.store`. `at`: when it was built;
  * `claimedAt`: when a session claimed its rebuild, so others wait for it. */

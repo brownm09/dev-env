@@ -3,7 +3,7 @@
 // A row above the prompt counts the PRs waiting for the user's sign-off; `/signoff-queue` or its
 // Open button opens a pane showing one PR at a time, its readout and three answers: Approve merge,
 // Request changes, Hold. The mod holds no queue or approval logic: it draws what
-// `claude/scripts/signoff-queue.py --json` prints and calls that script's `--approve` and
+// `claude/scripts/signoff-queue.py` prints for `--json` and `--sessions`, and calls its `--approve` and
 // `--request-changes` modes, the same code the queue's page runs, so the mod, the page and the
 // merge gate read and write approvals one way. It writes only when the user presses a button.
 //
@@ -55,9 +55,18 @@ const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE, { sha
 type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem[]; item?: QueueItem | null; switchyard?: Switchyard; sessions?: Sessions } & Partial<Answer>
 
 const waitCount = (s: Snapshot | null) => s?.switchyard?.entries.length ?? 0
-/** The waiting sessions to draw: this session's own read, until a build that began after it. */
-const sessionsNow = (s: Snapshot | null, own: Asked | null): Sessions | undefined =>
-  own && own.at >= (s?.at ?? 0) ? own.sessions : s?.sessions
+/** The waiting sessions to draw: of this session's own read and the build's, the one read later. A
+ * later read that failed keeps them, and says so. */
+function sessionsNow(s: Snapshot | null, own: Asked | null): Sessions | undefined {
+  const mine = own?.sessions
+  const theirs = s?.sessions
+  const theirsAt = theirs?.readAt ?? s?.at ?? 0
+  const isMine = mine && (!theirs || (mine.readAt ?? 0) >= theirsAt)
+  const shown = isMine ? mine : theirs
+  const shownAt = isMine ? (mine.readAt ?? 0) : theirs ? theirsAt : 0
+  if (!own?.failed || own.failed.at <= shownAt) return shown
+  return { entries: shown?.entries ?? [], note: `The waiting sessions could not be read again: ${own.failed.why}` }
+}
 /** What a build carries besides its PRs: Switchyard's waits and the waiting sessions, when present. */
 const extras = (s: Pick<Snapshot, 'switchyard' | 'sessions'> | null | undefined) => ({
   ...(s?.switchyard ? { switchyard: s.switchyard } : {}),
@@ -216,19 +225,20 @@ async function refreshPane($: EngineInterface, maxAgeMs: number): Promise<void> 
 }
 
 /** Reads the waiting sessions alone. Never waits on `claimView`: a GitHub build running in the pane
- * must not hold this back. A failed read keeps the sessions last read, and says so. */
+ * must not hold this back. So two reads can overlap, and an older one that ends last is dropped. */
 async function readSessions($: EngineInterface): Promise<void> {
-  const out = await run($, ['--sessions'], SESSIONS_MS)
   const at = await $.clock.now()
-  if (out.ok && out.sessions) {
-    const sessions = out.sessions
-    await update($, asked, () => ({ at, sessions }))
+  const out = await run($, ['--sessions'], SESSIONS_MS)
+  const sessions = out.ok ? out.sessions : undefined
+  if (sessions) {
+    await update($, asked, cur =>
+      (cur?.sessions?.readAt ?? 0) > (sessions.readAt ?? 0) ? cur : { sessions, failed: cur?.failed ?? null },
+    )
     return
   }
   const why = out.error ?? 'the script listed none'
   log($, `the waiting sessions could not be read: ${why}`)
-  const entries = sessionsNow(await read($, snapshot), await read($, asked))?.entries ?? []
-  await update($, asked, () => ({ at, sessions: { entries, note: `The waiting sessions could not be read again: ${why}` } }))
+  await update($, asked, cur => ({ sessions: cur?.sessions ?? null, failed: { at, why } }))
 }
 
 function refreshPaneInBackground($: EngineInterface, maxAgeMs: number): void {
@@ -448,13 +458,14 @@ export const register: Register = on => {
           </Box>
         )}
         {!showWaits && nWaits === 0 && waits?.note && <Text dimColor>Switchyard: {waits.note}</Text>}
-        {!showSessions && nSessions > 0 && (
+        {/* Drawn even for none: these are read apart from the queue, and a row that appeared when they
+            arrive would push Approve merge down from under the pointer. */}
+        {!showSessions && (
           <Box gap={1}>
-            <Text>{nSessions === 1 ? 'A Claude session waits' : `${nSessions} Claude sessions wait`} for your answer (not sign-offs)</Text>
+            <Text>Claude sessions waiting for you: {asking ? nSessions : 'not read yet'}{asking?.note ? ' (may be wrong)' : ''}</Text>
             <Button key="sessions" label="Show waiting sessions" {...hotkey('c')} onPress={() => setView($, { sessions: true, switchyard: false, flash: null })} />
           </Box>
         )}
-        {!showSessions && nSessions === 0 && asking?.note && <Text dimColor>Sessions: {asking.note}</Text>}
       </Box>
     )
     const refreshButton = <Button key="refresh" label="Refresh" {...hotkey('r')} onPress={() => refreshPaneInBackground($, 0)} />

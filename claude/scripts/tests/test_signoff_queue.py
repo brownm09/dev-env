@@ -1643,7 +1643,7 @@ class WaitingSessions(unittest.TestCase):
     def test_no_records_does_not_run_claude(self):
         agents = FakeAgents([agent(SID_A)])
         out = self.json_for(agents)
-        self.assertEqual((out["sessions"], agents.calls), ({"entries": [], "note": ""}, 0))
+        self.assertEqual((out["sessions"]["entries"], out["sessions"]["note"], agents.calls), ([], "", 0))
 
     def test_sessions_mode_prints_what_json_does_without_reading_github(self):
         # A GitHub build can outlast the dialog, so the mod reads the sessions alone (dev-env#1821).
@@ -1657,8 +1657,11 @@ class WaitingSessions(unittest.TestCase):
         with redirect_stdout(out), mock.patch.object(sq, "WAITING_DIR", self.dir):
             code = sq.main(["--sessions"], gh=no_github, sy=no_github, agents=agents)
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out.getvalue()), {"ok": True, "sessions": self.json_for(agents)["sessions"]})
-        self.assertEqual(len(json.loads(out.getvalue())["sessions"]["entries"]), 1)
+        alone, built = json.loads(out.getvalue()), self.json_for(agents)["sessions"]
+        self.assertEqual(len(alone["sessions"]["entries"]), 1)
+        # The mod draws whichever list was read later, so each says when (review of dev-env#1883).
+        self.assertLessEqual(alone["sessions"].pop("readAt"), built.pop("readAt"))
+        self.assertEqual(alone, {"ok": True, "sessions": built})
 
     def test_claude_missing_lists_the_records_and_says_they_were_not_checked(self):
         write_record(self.dir, SID_A, HOST_A, asked_at=time.time(), cwd="C:/Git/lifting-logbook")

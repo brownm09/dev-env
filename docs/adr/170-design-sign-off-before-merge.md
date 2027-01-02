@@ -413,7 +413,11 @@ and close unseen.
 
 **Decision.** `signoff-queue.py --sessions` prints only the waiting sessions and reads nothing from
 GitHub. The pane runs it when it opens and on Refresh, beside the build and never waiting for it, and
-draws whichever is newer, that read or the build's own list. `--json` still carries the sessions, for
+draws whichever list was read later, that one or the build's own. Each list carries `readAt`, when the
+script read it: a build reads the sessions last, minutes after it began, so the time a read was
+started, or its result arrived, would pick the older list. A failed read keeps the list and marks it
+"(may be wrong)". The row that counts them is always drawn, even at 0: one that appeared when the read
+ended would push Approve merge down from under the pointer. `--json` still carries the sessions, for
 the row above the prompt and for sessions running the older mod. In the desktop app the pane's buttons
 carry no hotkeys. They didn't register there, and if they did, `a` would approve a merge beside a
 question dialog that labels its own options A, B and C. Other surfaces keep them. An answer pressed
@@ -426,7 +430,7 @@ build in progress elsewhere drop its result); reading the sessions on the one-mi
 a minute, in the background, for a count); trying harder to get the keyboard focus (the pane already
 asks for it, and whether the app grants it isn't the mod's to decide).
 
-**Consequences.** A dialog that opens while the pane is already up still needs a Refresh, since the
+**Consequences.** The pane always spends one row on a count that is usually 0. A dialog that opens while the pane is already up still needs a Refresh, since the
 pane never changes under the user's finger (Amendment 2). The row above the prompt can lag by a build
 (10 minutes) in sessions whose pane wasn't opened.
 
