@@ -362,6 +362,47 @@ the question text in the scratch folder for as long as the dialog is open; writi
 older than a week. The desktop mod draws the link as text to paste, because its `Link` refuses a
 non-URL href.
 
+## Amendment 8 (2027-01-01): an Approve merge button on the sign-off notification
+
+[dev-env#1863](https://github.com/brownm09/dev-env/issues/1863). The owner's rule, typed
+2027-01-01 in the dev-env workstream manager: "signoff notification should have an approve button
+like deploy notifications." Until now the notification only opened the session or the readout, and
+approving meant answering there.
+
+**Decision.** `signoff-notify.py` stays the one entry point (dev-env#1854). When its watcher
+starts (not `--once`, not `--coordinator`) it reads the PR once. If the PR is open and the readout for
+its head commit has an unticked box, it records the head commit, the readout's fingerprint and a
+one-time nonce in `~/.claude/signoff-notify/state/` (one file per PR), and the notification carries **Approve
+merge** and **Review** buttons, in the deploy notification's order
+([ADR-163](163-production-deploy-approval-notifications.md)). Approve merge opens
+`signoff-approve:<owner>/<repo>/<N>/<head>/<nonce>`, a URL scheme that
+`register-deploy-approval-notifier.ps1` now registers beside `deploy-approve:`. Its handler,
+`signoff-notify.py --approve`, ticks the box only when the nonce and head match the record, the PR is
+still open at that commit, the box is unticked and the readout is unchanged. It ticks through
+`signoff-queue.py`'s guarded tick (Amendment 1), which re-reads the head and the readout just before
+it writes. Anything else writes nothing and shows "Merge not approved" with the reason. An approval
+spends the nonce and stops the watcher, as answering the dialog's `--stop` does. The merge gate is
+unchanged: the box ticked this way is the same box.
+
+On the phone, where the deploy notifier's `ntfy` block is set up
+([dev-env#1511](https://github.com/brownm09/dev-env/issues/1511)), the first notification is pushed
+with the same two buttons. Approve merge publishes `signoff-approve <path>` to the shared reply topic,
+and the watcher reads it about every 30 seconds while it runs, through the same checks. Each notifier
+matches only its own message prefix.
+
+**Rejected:** a scheduled task polling sign-offs like the deploy notifier's `--tick` (a second poller
+and install, for waits the watcher already covers); a separate register script for the scheme (the
+machine-installs manifest requires every register script to own a task); a fresh `gh` edit in the
+handler (it would duplicate the queue's guarded tick, which the gate and queue already trust); a
+button without a nonce (any web page could open the link). The design record is on the issue.
+
+**Consequences.** Request changes and Hold still go through the session. The session's dialog stays
+open after a button approval; its Step 6 re-reads the box and finds it ticked. A phone tap works only
+while the watcher runs (30 minutes, or until the dialog is answered). The scheme reaches a machine only
+when `register-deploy-approval-notifier.ps1` is run there, from outside the Claude app. As before
+(Decision, Limit), a process running as the user could tick the box; the button adds no authority
+that `gh` doesn't already have.
+
 ## References
 
 - Bacchelli, A. and Bird, C., [Expectations, Outcomes, and Challenges of Modern Code Review](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/), ICSE 2013 (read from a search summary only).

@@ -717,9 +717,15 @@ def test_register_script_parses_and_keeps_its_settings():
                    "-AtLogOn", "-RepetitionInterval (New-TimeSpan -Minutes 2)", "-Priority 4 `",
                    "$task.Settings.Priority -ne 4",
                    "Get-Command pyw.exe", "$taskArgs = '-3 \"{0}\" --tick' -f $ScriptPath",
-                   "-Execute $pyw -Argument $taskArgs", "--approve \"%1\"' -f $pyw, $ScriptPath",
+                   "-Execute $pyw -Argument $taskArgs", "--approve \"%1\"' -f $Pyw, $S.Script",
                    "-Name 'URL Protocol'", "Export-ScheduledTask", "& reg.exe export",
-                   "$task.Actions[0].Arguments -ne $taskArgs", "if (-not (Test-OurKey))"):
+                   "$task.Actions[0].Arguments -ne $taskArgs", "if (-not (Test-OurKey $S))",
+                   # dev-env#1863: the sign-off notification's Approve merge button has its own scheme,
+                   # registered and removed with the same backups as deploy-approve.
+                   "Name = 'deploy-approve'; Owner = 'deploy-approval-notifier'; Script = $ScriptPath",
+                   "Name = 'signoff-approve'; Owner = 'signoff-notify'; Script = $SignoffScriptPath",
+                   "BackupStem = 'DeployApprove'", "foreach ($s in $Schemes) { Register-Scheme $s $pyw }",
+                   "foreach ($s in $Schemes) { Remove-Scheme $s }"):
         assert needle in text, f"missing {needle}"
     for banned in ("-Verb RunAs", "-NoExit", "Start-Process"):
         assert banned not in text, f"ADR-041: {banned}"

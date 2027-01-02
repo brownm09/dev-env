@@ -319,6 +319,19 @@ Everything else is attended, and continues to Step 5. In particular:
    desktop app, just the app); its Read on GitHub button opens the readout. Each repeat replaces the
    last.
 
+   **Approve merge button** (the owner's rule, 2027-01-01: "signoff notification should have an
+   approve button like deploy notifications"; dev-env#1863, ADR-170 Amendment 8). While the PR is
+   open and the readout's box is unticked, the notification carries **Approve merge** and **Review**
+   (the readout) instead of Read on GitHub, and so does the phone push where ntfy is set up.
+   Approve merge ticks the readout's box for HEAD, exactly as this skill's Step 6 does, after
+   checking a one-time nonce, the head commit, that the PR is still open, that the box is still
+   unticked and that the readout hasn't changed. Otherwise it writes nothing and a second
+   notification says why. Request changes and Hold still go through the dialog. A box ticked this
+   way is the same record as one ticked on GitHub, and the merge gate takes it with no extra step.
+   To check the button on a machine: `py -3 ~/.claude/scripts/signoff-notify.py --test-toast --url
+   "<READOUT_URL>"`, press Approve merge, and see "Merge not approved". The button needs the
+   `signoff-approve:` URL scheme, which `register-deploy-approval-notifier.ps1` registers.
+
    ```bash
    py -3 ~/.claude/scripts/signoff-notify.py --url "<READOUT_URL>" --title "<owner/repo>#<N>: <title>"
    ```
@@ -368,8 +381,9 @@ Everything else is attended, and continues to Step 5. In particular:
 - **Hold:** record nothing. Tell the user the PR stays open, the merge gate will block it, and they
   can approve later by ticking the box on GitHub.
 
-If the user ticked the box on GitHub while the dialog was open, their dialog answer still applies;
-re-read the comment before writing so you don't untick or double-tick it.
+If the user ticked the box on GitHub, or with the notification's Approve merge button, while the
+dialog was open, their dialog answer still applies; re-read the comment before writing so you don't
+untick or double-tick it.
 
 ## Step 7 — Unattended: merge, then flag
 
