@@ -2983,19 +2983,21 @@ Adoption issues: [lifting-logbook#1674](https://github.com/merickvaughn/lifting-
 Reclaim (swept 10:05): gave back 1.5 GB from 9 processes of 2 archived sessions · 3 open sessions idle 2+ h hold 900 MB (archiving needs your yes)
 ```
 
-It never touches an open session's processes, anything whose owner it can't read, emulators, adb, Docker, a process with a window, a server something is connected to, or work in a checkout an open session uses. A session that ended or sits idle without being archived is only counted: whether to archive it is the owner's decision.
+It never touches an open session's processes, anything whose owner it can't read, emulators, adb, Docker, a process with a window, a server something is connected to, or work in a checkout an open session uses. A session that isn't archived is only counted, and whether to archive it is the owner's decision.
+
+**The words it uses.** *Archived*: the owner archived the session in the app. *Open*: its `claude.exe` is running; *idle* is an open session with no activity for 2 hours. *Ended*: its `claude.exe` has exited, but it isn't archived, so it can be resumed.
 
 **Seeing what it would do.** `py -3 ~/.claude/scripts/_reclaim_sweep.py --dry-run` lists every candidate with its memory, its session and the reason it is stopped or kept, and stops nothing.
 
 **Reading the line.**
-- `nothing to give back`: no archived session has anything left running.
-- `<size> left by ended sessions but not stopped`: a guard kept it, or its session isn't archived; the dry run says which.
-- `not swept (<why>)`: it failed safely and stopped nothing. Details are in `Documents\LOGS\reclaim-sweep-errors.log`. Your memory reading is still good.
-- `could be given back, but stopping is off`: the mode below is `report`.
+- `gave back nothing this time`: no archived session had anything that may be stopped.
+- `<size> left running`: an ended session's processes, or an archived one's that may still be in use; the dry run says which and why.
+- `not swept (<why>)`: it failed before finishing. `couldn't read which session started each process` means a Windows update may have moved the data it reads: file an issue. Details are in `Documents\LOGS\reclaim-sweep-errors.log`. The memory reading you take next still counts.
+- `could be given back, but stopping is turned off`: the mode below is `report`.
 
-**Turning it down.** Write `{"mode": "report"}` (measure, stop nothing) or `{"mode": "off"}` to `~/.claude/reclaim-sweep/config.json`; it applies from the next sweep. Delete the file to go back to stopping. The `CLAUDE_RECLAIM_SWEEP` environment variable takes the same three values and wins; tests set it to `off`.
+**Turning stopping off.** Write `{"mode": "report"}` (measure, stop nothing) or `{"mode": "off"}` to `~/.claude/reclaim-sweep/config.json`; it applies from the next sweep. Delete the file to go back to stopping. The `CLAUDE_RECLAIM_SWEEP` environment variable takes the same three values and wins; tests set it to `off`.
 
-**If it stopped something it shouldn't have,** set `{"mode": "report"}`, find the process in `Documents\LOGS\reclaim-sweep.jsonl` (each line has what was stopped, its session and memory before and after), and add the case to the known-good corpus in `test_reclaim_sweep.py`.
+**If it stopped something it shouldn't have,** start that again if it's still needed, set `{"mode": "report"}`, find the process in `Documents\LOGS\reclaim-sweep.jsonl` (each line has what was stopped, its session and memory before and after), and add the case to the known-good corpus in `test_reclaim_sweep.py`.
 
 **A new memory check in `claude/`** calls `_reclaim_sweep.trigger("<name>")` before it reads, and joins `CALLERS` in `test_reclaim_sweep.py`, which fails until it does. A check in another repo runs the command.
 

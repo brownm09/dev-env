@@ -24,7 +24,7 @@ stops through that handle. Windows can't reuse an id while a handle to it is ope
 
 An environment block holds tokens, so only OWNER_VARS are kept from one, and no command line is
 printed or logged. The offsets in ``_Native`` are not documented by Microsoft; if they ever change,
-no owner is readable, nothing is stopped and the line says ``owners unread``.
+no owner is readable, nothing is stopped and the line says so.
 
 Settings: ``{"mode": "stop" | "report" | "off"}`` in ``~/.claude/reclaim-sweep/config.json``, or the
 CLAUDE_RECLAIM_SWEEP environment variable, which wins (tests set it to ``off``). Each sweep appends
@@ -445,7 +445,7 @@ def scan(native, now=None, sessions_dir=None, app_root=None):
     groups = judge(procs, read_live(procs, sessions_dir), lambda h: read_record(h, app_root),
                    native.connections(), native.windows(), now or time.time())
     if groups["live"]["sessions"] and not groups["live"]["processes"]:
-        raise OSError("owners unread: no process of an open session names it")
+        raise OSError("couldn't read which session started each process")
     return groups
 
 
@@ -528,7 +528,11 @@ def sweep(caller, native=None, log=None, now=None, run_mode=None, memory=read_me
            "kept": [{"session": i["session"], "mb": _mb(i["members"]), "why": i["why"]} for i in groups["kept"]],
            "ended": [{"session": i["session"], "mb": _mb(i["members"]), "why": i["why"]} for i in groups["ended"]],
            "idle": groups["idle"]}
-    append(log or default_log(), row)
+    log = log or default_log()
+    try:
+        append(log, row)
+    except OSError as exc:  # the stops happened, so the line must still say so
+        _record_error(log, f"{caller}: sweep not logged: {exc}; {json.dumps(row)}")
     return row, groups
 
 
@@ -549,13 +553,15 @@ def status_line(rows):
         parts = [f"gave back {_size(row['gave_back_mb'])} from {len(done)} process{'es' if len(done) != 1 else ''} of "
                  f"{sessions} archived session{'s' if sessions != 1 else ''}"]
     elif row.get("would_stop_mb"):
-        parts = [f"{_size(row['would_stop_mb'])} could be given back, but stopping is off ({STATE_DIR / 'config.json'})"]
+        parts = [f"{_size(row['would_stop_mb'])} could be given back, but stopping is turned off in "
+                 f"{STATE_DIR / 'config.json'} or {MODE_ENV}"]
     else:
         earlier = next((r for r in rows[1:] if r.get("gave_back_mb")), None)
-        parts = ["nothing to give back" + (f" (last: {_size(earlier['gave_back_mb'])} at {_at(earlier['ts'])})" if earlier else "")]
+        parts = ["gave back nothing this time" + (f" (last: {_size(earlier['gave_back_mb'])} at {_at(earlier['ts'])})" if earlier else "")]
     left = [i["mb"] for i in row.get("kept", []) + row.get("ended", [])]
     if left:
-        parts.append(f"{_size(sum(left))} left by ended sessions but not stopped (why: py -3 ~/.claude/scripts/_reclaim_sweep.py --dry-run)")
+        parts.append(f"{_size(sum(left))} left running: its session isn't archived, or it may still be in use "
+                     "(to see which, run py -3 ~/.claude/scripts/_reclaim_sweep.py --dry-run)")
     idle = row.get("idle") or {}
     if idle.get("sessions"):
         n = idle["sessions"]
@@ -567,10 +573,11 @@ def status_line(rows):
 def dry_run_text(groups):
     """Every candidate with its memory, owner and the reason, then the totals of what isn't one."""
     out = []
-    for key, title in (("stop", "Would stop (its session is archived)"),
-                       ("kept", "Archived session, kept"),
-                       ("ended", "Reported only")):
-        out.append(f"{title}: {len(groups[key]) or 'none'}")
+    for key, title in (("stop", "Would stop, as its session is archived"),
+                       ("kept", "Kept, though its session is archived"),
+                       ("ended", "Kept, as its session isn't known to be archived")):
+        n = len(groups[key])
+        out.append(f"{title}: {n} group{'s' if n != 1 else ''} of processes" if n else f"{title}: none")
         for item in groups[key]:
             who = f"{item['title'] or 'untitled'} ({item['session'] or 'no id'})"
             out.append(f"  {_size(_mb(item['members']))} · {who}" + (f" · {item['why']}" if item["why"] else ""))
@@ -610,12 +617,12 @@ def trigger(caller, log=None, now=None, **kw):
         row, _ = sweep(caller, log=log, now=now, run_mode=run_mode, **kw)
         return status_line([row] + past)
     except Exception as exc:  # noqa: BLE001 -- see the docstring
-        why = f"{type(exc).__name__}: {exc}"
+        why = str(exc) if type(exc) is OSError else f"{type(exc).__name__}: {exc}"
         try:
             _record_error(log or default_log(), f"{caller}: {why}")
         except Exception:  # noqa: BLE001
             pass
-        return f"Reclaim: not swept ({why})"
+        return f"Reclaim: not swept ({why}); the memory reading still counts"
 
 
 def main(argv=None):

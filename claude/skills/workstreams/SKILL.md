@@ -271,8 +271,8 @@ the last dev-env#1811):
   unread (below), which holds starts as `· starts held` does until a later read succeeds. An app
   refusal (`5 working`, `10 per message`) never changes the ending: it is not a host reading, and
   it shows in the refused row's Queued cell instead. A child's wait for the test slot happens
-  inside that child and shows nowhere here. Run the Reclaim line's command first, so the reading
-  already counts what it gave back. Then read
+  inside that child and shows nowhere here. Run the next bullet's sweep first, though its
+  line prints second, so the reading already counts what it gave back. Then read
   memory with one command and disk with another. On Windows, memory:
   `powershell -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% used, {1:N1} GB free of {2:N1} GB" -f (100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB)'`;
   disk: `powershell -NoProfile -Command '$d=Get-PSDrive ($HOME.Substring(0,1)); "{0}: {1:N0} GB free" -f $d.Name, ($d.Free/1GB)'`.
@@ -291,11 +291,11 @@ the last dev-env#1811):
   ([dev-env#1881](https://github.com/brownm09/dev-env/issues/1881),
   [ADR-188](../../../docs/adr/188-memory-checks-sweep-finished-work.md)). Print what
   `py -3 ~/.claude/scripts/_reclaim_sweep.py --caller workstreams` prints, unchanged:
-  `Reclaim (swept 10:05): nothing to give back (last: 1.5 GB at 2027-01-02 09:10)`. It stops
-  development processes left by archived sessions, and only reports what an ended or idle session
-  holds: archiving is the owner's, so an idle session it counts is a candidate for the archive
+  `Reclaim (swept 10:05): gave back nothing this time (last: 1.5 GB at 2027-01-02 09:10)`. It stops
+  development processes left by archived sessions, and only reports what a session that isn't
+  archived holds: archiving is the owner's, so an idle session it counts is a candidate for the archive
   check, never one to archive for its memory. A sweep under 2 minutes old is reused. `not swept
-  (<why>)` or `off` never holds a start; `not swept` at two reports in a row: read
+  (<why>)` or `off` never holds a start, and the memory reading still counts; `not swept` at two reports in a row: read
   `reclaim-sweep-errors.log` in `Documents\LOGS`.
 - **Kernel** (on the line under Reclaim): memory a restart gives back, so chronic loss shows before
   it throttles starts ([dev-env#1845](https://github.com/brownm09/dev-env/issues/1845),

@@ -199,10 +199,10 @@ class Line(unittest.TestCase):
         self.assertIn("gave back 1.5 GB from 2 processes of 1 archived session", rs.status_line([gave]))
         quiet = dict(self.ROW, idle={"sessions": 6, "mb": 1741}, ended=[{"mb": 80}])
         line = rs.status_line([quiet, gave])
-        self.assertIn("nothing to give back (last: 1.5 GB at ", line)
-        self.assertIn("80 MB left by ended sessions but not stopped", line)
+        self.assertIn("gave back nothing this time (last: 1.5 GB at ", line)
+        self.assertIn("80 MB left running: its session isn't archived, or it may still be in use", line)
         self.assertIn("6 open sessions idle 2+ h hold 1.7 GB (archiving needs your yes)", line)
-        self.assertIn("could be given back, but stopping is off", rs.status_line([dict(self.ROW, would_stop_mb=90)]))
+        self.assertIn("could be given back, but stopping is turned off in ", rs.status_line([dict(self.ROW, would_stop_mb=90)]))
 
     def test_a_label_shows_only_a_script_name(self):
         self.assertEqual(rs.label(proc(1, cmd="node.exe C:/x/server.mjs --token=abc")), "node.exe (server.mjs)")
@@ -331,7 +331,7 @@ class RealProcesses(unittest.TestCase):
         self.assertIsNotNone(c.poll())
 
     def test_unreadable_owners_stop_the_sweep(self):
-        with mock.patch.object(rs, "OWNER_VARS", ()), self.assertRaisesRegex(OSError, "owners unread"):
+        with mock.patch.object(rs, "OWNER_VARS", ()), self.assertRaisesRegex(OSError, "couldn't read which session started each process"):
             rs.scan(self.native, **self.roots)
 
     def trigger(self, **kw):
@@ -346,9 +346,16 @@ class RealProcesses(unittest.TestCase):
         self.trigger(now=now + rs.REPEAT_SECONDS + 1)
         self.assertEqual(len(rs.history(self.log)), 2)
 
+    def test_a_stop_that_cannot_be_logged_still_shows_on_the_line(self):
+        c = self.child(ARCHIVED)
+        with mock.patch.object(rs, "append", side_effect=OSError("disk full")):
+            self.assertIn("gave back", self.trigger())
+        c.wait(10)
+        self.assertIn(f'"pid": {c.pid}', self.log.with_name("reclaim-sweep-errors.log").read_text(encoding="utf-8"))
+
     def test_a_fault_never_reaches_the_memory_check(self):
         with mock.patch.object(self.native, "processes", side_effect=OSError("boom")):
-            self.assertEqual(self.trigger(), "Reclaim: not swept (OSError: boom)")
+            self.assertEqual(self.trigger(), "Reclaim: not swept (boom); the memory reading still counts")
         self.assertIn("boom", self.log.with_name("reclaim-sweep-errors.log").read_text(encoding="utf-8"))
 
 
