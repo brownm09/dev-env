@@ -47,7 +47,7 @@ const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, nul
 // The waiting sessions, read on their own when the pane opens and on Refresh (dev-env#1821): a build
 // reads every PR from GitHub first, and a dialog may have closed by then. Not written to the shared
 // build, since any write there makes a build in progress in another session drop its result.
-const asked = atom({ plugin: 'signoff-queue', key: 'asked' } as const, null, { shape: 'asked-1' })
+const asked = atom({ plugin: 'signoff-queue', key: 'asked' } as const, null, { shape: 'asked-2' })
 const UNREAD: Asked = { sessions: null, failed: null, reading: null }
 const answers = atom({ plugin: 'signoff-queue', key: 'answers' } as const, {}, { shape: 'answers-1' })
 const IDLE: View = { busy: '', reading: false, flash: null }
@@ -377,6 +377,8 @@ export const register: Register = on => {
     await $.command.register({ name: 'signoff-queue', description: 'Read and answer the design sign-offs waiting for you' })
     // A `-p` run, a routine or a worker has no one to show the queue to: no reads, no timer.
     if (e.isInteractive) {
+      // A reload of the mod runs this again, and the read it cut off would say "checking" for good.
+      await update($, asked, cur => cur && { ...cur, reading: null })
       pollInBackground($)
       $.clock.every(POLL_MS, () => pollInBackground($))
     }
@@ -466,11 +468,11 @@ export const register: Register = on => {
           </Box>
         )}
         {!showWaits && nWaits === 0 && waits?.note && <Text dimColor>Switchyard: {waits.note}</Text>}
-        {/* Drawn even for none: these are read apart from the queue, and a row that appeared when they
-            arrive would push Approve merge down from under the pointer. */}
+        {/* Drawn even for none, and never wrapped: these are read apart from the queue, and a row that
+            appeared or grew when they arrive would push Approve merge down from under the pointer. */}
         {!showSessions && (
           <Box gap={1}>
-            <Text>Claude sessions waiting: {counted}</Text>
+            <Text wrap="truncate-end">Claude sessions waiting: {counted}</Text>
             <Button key="sessions" label="Show waiting sessions" {...hotkey('c')} onPress={() => setView($, { sessions: true, switchyard: false, flash: null })} />
           </Box>
         )}
