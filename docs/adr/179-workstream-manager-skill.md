@@ -891,3 +891,37 @@ goes around the manager's relay.
 such signal exists. The dialog appears well within it, and the reminder repeats every 2 minutes
 while the owner is at the computer. `test_signoff_notify.py` pins both flags.
 
+## Amendment 22 (2027-01-02): the status table is grouped by state
+
+[dev-env#1869](https://github.com/brownm09/dev-env/issues/1869). On 2027-01-01 the owner typed in
+the lifting-logbook-lg manager: "Can you update the /workstreams status skill to group work items
+by status? (send to dev-env manager)". Until then Step 4 printed one table in file order, so with
+ten or more streams the owner read every row to find the ones waiting on them. Since Amendment 20
+the report opens every reply to a typed message, which makes it the text the owner reads most.
+
+**Decision.**
+1. The Step 4 table is one table per state group, each under a bold `**Streams: <group>**` line,
+   with the same columns. The groups, in order: waiting on you, running, waiting on CI, queued or
+   held, blocked. A group with no rows is left out. Rows keep file order and their permanent
+   numbers within a group, so the numbers skip and are never renumbered.
+2. Step 4 names the group of every Step 1 State in a mapping table. `done` is in no group: done
+   streams stay out of the table, as before, on the `Done: rows …` line.
+3. The issue proposed "waiting on CI or a test slot" and a "done or idle" group. Neither is a
+   State: a child's test-slot wait shows nowhere in the report, and there is no idle State. The
+   owner confirms or changes the order at sign-off.
+4. `test_workstreams_status_groups.py` fails when a State maps to no group or to two, or when the
+   rendered example loses its order or its skipping numbers.
+
+**Alternatives rejected.**
+
+| # | Alternative | Why it lost |
+|---|---|---|
+| 1 | One table sorted by group, with a Group column | No break between groups: the owner still reads row by row |
+| 2 | One table with a separator row per group | Markdown has no spanning cell; a separator renders as empty cells and needs a `#` of its own |
+| 3 | Renumbering rows within each group | Breaks the permanent numbers the owner rules on by position |
+| 4 | Done streams collapsed into a group in the table | The `Done: rows …` line already lists them; two places would drift |
+
+**Consequences.** The header row repeats once per group, up to five times; a report rarely shows
+more than three groups. A manager that hasn't reloaded prints the flat table, with the same rows
+and numbers, until its Step 7 reload.
+
