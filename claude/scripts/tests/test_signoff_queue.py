@@ -1645,6 +1645,21 @@ class WaitingSessions(unittest.TestCase):
         out = self.json_for(agents)
         self.assertEqual((out["sessions"], agents.calls), ({"entries": [], "note": ""}, 0))
 
+    def test_sessions_mode_prints_what_json_does_without_reading_github(self):
+        # A GitHub build can outlast the dialog, so the mod reads the sessions alone (dev-env#1821).
+        write_record(self.dir, SID_A, HOST_A)
+        agents = FakeAgents([agent(SID_A)])
+
+        def no_github(*args, **kwargs):
+            raise AssertionError(f"--sessions called gh: {args}")
+
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(sq, "WAITING_DIR", self.dir):
+            code = sq.main(["--sessions"], gh=no_github, sy=no_github, agents=agents)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue()), {"ok": True, "sessions": self.json_for(agents)["sessions"]})
+        self.assertEqual(len(json.loads(out.getvalue())["sessions"]["entries"]), 1)
+
     def test_claude_missing_lists_the_records_and_says_they_were_not_checked(self):
         write_record(self.dir, SID_A, HOST_A, asked_at=time.time(), cwd="C:/Git/lifting-logbook")
         write_record(self.dir, SID_B, HOST_B, asked_at=time.time() - 8 * 24 * 3600)  # a week gone

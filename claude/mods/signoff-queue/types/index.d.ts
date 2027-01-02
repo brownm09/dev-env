@@ -56,6 +56,10 @@ export type WaitingSession = { id: string; link: string; title: string; cwd: str
 /** The waiting sessions, and `note`: why any may be missing or out of date (empty when none are). */
 export type Sessions = { entries: WaitingSession[]; note: string }
 
+/** The waiting sessions as `signoff-queue.py --sessions` printed them for this session, and when: read
+ * apart from the queue, whose build can outlast a dialog (dev-env#1821). */
+export type Asked = { at: number; sessions: Sessions }
+
 /** The queue as last built, shared across sessions through `$.store`. `at`: when it was built;
  * `claimedAt`: when a session claimed its rebuild, so others wait for it. */
 export type Snapshot = { at: number; items: QueueItem[]; switchyard?: Switchyard; sessions?: Sessions; error?: string; claimedAt?: number }
@@ -83,6 +87,7 @@ declare module 'claude-code' {
     'signoff-queue': {
       latest: Shaped<Snapshot | null>
       snapshot: Shaped<Snapshot | null>
+      asked: Shaped<Asked | null>
       answers: Shaped<Record<string, Answer>>
       view: Shaped<View>
     }

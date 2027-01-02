@@ -17,7 +17,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Answer, QueueItem, Sessions, Snapshot, Switchyard, View } from '../types'
+import type { Answer, Asked, QueueItem, Sessions, Snapshot, Switchyard, View } from '../types'
 
 const PANE = 'signoff-queue'
 const TITLE = 'Sign-off queue'
@@ -35,6 +35,8 @@ const OPEN_FRESH_MS = 60 * 1000
 // A build is a few dozen `gh` calls; an action up to 9, each allowed 60 seconds by the script.
 const BUILD_MS = 3 * 60 * 1000
 const ACT_MS = 10 * 60 * 1000
+// The waiting sessions alone are local files and one `claude agents`, which the script stops at 30 seconds.
+const SESSIONS_MS = 45 * 1000
 const PENDING_LABEL = 'signoff-pending'
 
 // `latest`: the newest build this session has seen, for the row above the prompt. `snapshot`: the
@@ -42,6 +44,10 @@ const PENDING_LABEL = 'signoff-pending'
 // answer, never under the user's finger from a background read.
 const latest = atom({ plugin: 'signoff-queue', key: 'latest' } as const, null, { shape: 'snapshot-4' })
 const snapshot = atom({ plugin: 'signoff-queue', key: 'snapshot' } as const, null, { shape: 'snapshot-4' })
+// The waiting sessions, read on their own when the pane opens and on Refresh (dev-env#1821): a build
+// reads every PR from GitHub first, and a dialog may have closed by then. Not written to the shared
+// build, since any write there makes a build in progress in another session drop its result.
+const asked = atom({ plugin: 'signoff-queue', key: 'asked' } as const, null, { shape: 'asked-1' })
 const answers = atom({ plugin: 'signoff-queue', key: 'answers' } as const, {}, { shape: 'answers-1' })
 const IDLE: View = { busy: '', reading: false, flash: null }
 const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE, { shape: 'view-1' })
@@ -49,7 +55,9 @@ const view = atom({ plugin: 'signoff-queue', key: 'view' } as const, IDLE, { sha
 type Reply = { ok: boolean; error?: string; written?: boolean; items?: QueueItem[]; item?: QueueItem | null; switchyard?: Switchyard; sessions?: Sessions } & Partial<Answer>
 
 const waitCount = (s: Snapshot | null) => s?.switchyard?.entries.length ?? 0
-const sessionCount = (s: Snapshot | null) => s?.sessions?.entries.length ?? 0
+/** The waiting sessions to draw: this session's own read, until a build that began after it. */
+const sessionsNow = (s: Snapshot | null, own: Asked | null): Sessions | undefined =>
+  own && own.at >= (s?.at ?? 0) ? own.sessions : s?.sessions
 /** What a build carries besides its PRs: Switchyard's waits and the waiting sessions, when present. */
 const extras = (s: Pick<Snapshot, 'switchyard' | 'sessions'> | null | undefined) => ({
   ...(s?.switchyard ? { switchyard: s.switchyard } : {}),
@@ -207,7 +215,24 @@ async function refreshPane($: EngineInterface, maxAgeMs: number): Promise<void> 
   }
 }
 
+/** Reads the waiting sessions alone. Never waits on `claimView`: a GitHub build running in the pane
+ * must not hold this back. A failed read keeps the sessions last read, and says so. */
+async function readSessions($: EngineInterface): Promise<void> {
+  const out = await run($, ['--sessions'], SESSIONS_MS)
+  const at = await $.clock.now()
+  if (out.ok && out.sessions) {
+    const sessions = out.sessions
+    await update($, asked, () => ({ at, sessions }))
+    return
+  }
+  const why = out.error ?? 'the script listed none'
+  log($, `the waiting sessions could not be read: ${why}`)
+  const entries = sessionsNow(await read($, snapshot), await read($, asked))?.entries ?? []
+  await update($, asked, () => ({ at, sessions: { entries, note: `The waiting sessions could not be read again: ${why}` } }))
+}
+
 function refreshPaneInBackground($: EngineInterface, maxAgeMs: number): void {
+  readSessions($).catch(err => log($, `the waiting sessions were not read: ${String(err)}`))
   refreshPane($, maxAgeMs).catch(err => log($, `refresh failed: ${String(err)}`))
 }
 
@@ -348,7 +373,7 @@ export const register: Register = on => {
     const snap = await read($, latest)
     const count = snap?.items.filter(it => it.waiting).length ?? 0
     const sy = waitCount(snap)
-    const se = sessionCount(snap)
+    const se = sessionsNow(snap, await read($, asked))?.entries.length ?? 0
     if (e.props.hasSurvey || count + sy + se === 0) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const parts = [
@@ -374,8 +399,11 @@ export const register: Register = on => {
     const waiting = items.filter(it => it.waiting).length
     const waits = snap?.switchyard
     const nWaits = waitCount(snap)
-    const asking = snap?.sessions
-    const nSessions = sessionCount(snap)
+    const asking = sessionsNow(snap, await read($, asked))
+    const nSessions = asking?.entries.length ?? 0
+    // The desktop app shows a hotkey on its button, but the key doesn't reach the pane (dev-env#1821);
+    // if it did, `a` would approve a merge beside a question dialog whose own options are A, B and C.
+    const hotkey = (key: string) => (e.surface === 'desktop' ? {} : { hotkey: key })
 
     if (e.props.placement === 'widget') {
       return <Text>{snap ? `Sign-off: ${waiting} waiting${nWaits ? ` · Switchyard: ${nWaits}` : ''}${nSessions ? ` · Sessions: ${nSessions}` : ''}` : 'Sign-off: reading...'}</Text>
@@ -385,16 +413,21 @@ export const register: Register = on => {
     const opened = open ? items.findIndex(x => keyOf(x) === open && keyOf(x) in done) : -1
     const i = opened !== -1 ? opened : items.findIndex(x => !(keyOf(x) in done))
     const it = i === -1 ? null : items[i]
-    const nav = items.map((x, n) => `${n + 1}. ${x.repo.split('/')[1]}#${x.number} (${done[keyOf(x)]?.decision ?? (n === i ? 'current' : 'waiting')})`)
+    const list = (
+      <Box flexDirection="column">
+        {items.map((x, n) => (
+          <Text key={`pr-${n}`} dimColor={n !== i}>{`${n + 1}. ${x.repo.split('/')[1]}#${x.number} (${done[keyOf(x)]?.decision ?? (n === i ? 'current' : 'waiting')})`}</Text>
+        ))}
+      </Box>
+    )
     const goBack = (x: QueueItem) => setView($, { open: keyOf(x), flash: null })
     const backButton = (x: QueueItem, n: number, label: string) => <Button key={`back-${n}`} label={label} onPress={() => goBack(x)} />
     const answered = items.flatMap((x, n) => (keyOf(x) in done && n !== i ? [{ x, n }] : []))
     const head = (
       <Box flexDirection="column">
-        {nav.length > 0 && <Text dimColor>{nav.join('  ')}</Text>}
         {it && answered.length > 0 && (
-          <Box>
-            <Text dimColor>Go back to: </Text>
+          <Box gap={1} flexWrap="wrap">
+            <Text dimColor>Go back to:</Text>
             {answered.map(({ x, n }) => backButton(x, n, `${n + 1}. ${x.repo.split('/')[1]}#${x.number} (${done[keyOf(x)]?.decision})`))}
           </Box>
         )}
@@ -403,32 +436,28 @@ export const register: Register = on => {
         {snap?.error && <Text color="red">The queue could not be read: {snap.error}</Text>}
         {snap && newest && newest.at > snap.at && <Text dimColor>The queue has been read again since this was drawn: press Refresh to see it.</Text>}
         {!showWaits && nWaits > 0 && (
-          <Box>
-            <Text>Switchyard also waits on you {nWaits === 1 ? 'once' : `${nWaits} times`} (not sign-offs) </Text>
-            <Button key="switchyard" label="Show Switchyard waits" hotkey="w" onPress={() => setView($, { switchyard: true, sessions: false, flash: null })} />
+          <Box gap={1}>
+            <Text>Switchyard also waits on you {nWaits === 1 ? 'once' : `${nWaits} times`} (not sign-offs)</Text>
+            <Button key="switchyard" label="Show Switchyard waits" {...hotkey('w')} onPress={() => setView($, { switchyard: true, sessions: false, flash: null })} />
           </Box>
         )}
         {!showWaits && nWaits === 0 && waits?.note && <Text dimColor>Switchyard: {waits.note}</Text>}
         {!showSessions && nSessions > 0 && (
-          <Box>
-            <Text>{nSessions === 1 ? 'A Claude session waits' : `${nSessions} Claude sessions wait`} for your answer (not sign-offs) </Text>
-            <Button key="sessions" label="Show waiting sessions" hotkey="c" onPress={() => setView($, { sessions: true, switchyard: false, flash: null })} />
+          <Box gap={1}>
+            <Text>{nSessions === 1 ? 'A Claude session waits' : `${nSessions} Claude sessions wait`} for your answer (not sign-offs)</Text>
+            <Button key="sessions" label="Show waiting sessions" {...hotkey('c')} onPress={() => setView($, { sessions: true, switchyard: false, flash: null })} />
           </Box>
         )}
         {!showSessions && nSessions === 0 && asking?.note && <Text dimColor>Sessions: {asking.note}</Text>}
       </Box>
     )
-    const refreshButton = <Button key="refresh" label="Refresh" hotkey="r" dimColor onPress={() => refreshPaneInBackground($, 0)} />
-
-    if (!snap) {
-      return <Box flexDirection="column">{head}<Text>Reading the queue from GitHub...</Text></Box>
-    }
+    const refreshButton = <Button key="refresh" label="Refresh" {...hotkey('r')} dimColor onPress={() => refreshPaneInBackground($, 0)} />
 
     // The Claude sessions waiting on the user's answer: each one's link, then its questions and
     // options as asked, drawn as plain text, never Markdown, since a session wrote them.
     if (showSessions) {
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" gap={1}>
           {head}
           <Text bold>Claude sessions waiting on you</Text>
           <Text>Not sign-offs: each session waits on a question it asked you. Answer it in that session: find it by name in the sidebar. Its questions and options are the session's own words. This pane answers nothing.</Text>
@@ -437,32 +466,39 @@ export const register: Register = on => {
               <Text bold>{n + 1}. {s.title}</Text>
               {/* A pane draws only URL links, and `#local_<id>` is the app's own: shown as text to find
                   the session by, and to paste into a message, where the app links it. */}
-              <Text dimColor>Session link: [{s.title}]({s.link}) · asked {s.askedAt} · {s.cwd}</Text>
+              <Text dimColor>Asked {s.askedAt} in {s.cwd}</Text>
+              <Text dimColor>Session link: [{s.title}]({s.link})</Text>
               {s.questions.map((q, k) => (
                 <Box key={`q-${n}-${k}`} flexDirection="column">
                   <Text>{q.header ? `${q.header}: ` : ''}{q.question}{q.multiSelect ? ' (choose one or more)' : ''}</Text>
-                  {q.options.map((o, j) => (
-                    <Text key={`o-${n}-${k}-${j}`}>  - {o.label}{o.description ? `: ${o.description}` : ''}</Text>
-                  ))}
+                  <Box flexDirection="column" paddingLeft={2}>
+                    {q.options.map((o, j) => (
+                      <Text key={`o-${n}-${k}-${j}`}>- {o.label}{o.description ? `: ${o.description}` : ''}</Text>
+                    ))}
+                  </Box>
                 </Box>
               ))}
             </Box>
           ))}
           {nSessions === 0 && <Text>No Claude session is waiting for your answer.</Text>}
           {asking?.note && <Text dimColor>Note: {asking.note}</Text>}
-          <Box>
-            <Button key="back-signoff" label="Back to the sign-offs" hotkey="q" variant="primary" onPress={() => setView($, { sessions: false, flash: null })} />
+          <Box gap={1}>
+            <Button key="back-signoff" label="Back to the sign-offs" {...hotkey('q')} variant="primary" onPress={() => setView($, { sessions: false, flash: null })} />
             {refreshButton}
           </Box>
         </Box>
       )
     }
 
+    if (!snap) {
+      return <Box flexDirection="column" gap={1}>{head}{!reading && <Text>Reading the queue from GitHub...</Text>}{refreshButton}</Box>
+    }
+
     // Switchyard's waits: text and links only. Its question comes from a worker or an issue, so it
     // is drawn as plain text, never Markdown.
     if (showWaits) {
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" gap={1}>
           {head}
           <Text bold>Switchyard waits on you</Text>
           <Text>Not sign-offs: answer each in a terminal with a command below, or review and merge the PR on GitHub. This pane runs no Switchyard command.</Text>
@@ -483,8 +519,8 @@ export const register: Register = on => {
           ))}
           {nWaits === 0 && <Text>Nothing from Switchyard waits on you.</Text>}
           {waits?.note && <Text dimColor>Note: {waits.note}</Text>}
-          <Box>
-            <Button key="back-signoff" label="Back to the sign-offs" hotkey="q" variant="primary" onPress={() => setView($, { switchyard: false, flash: null })} />
+          <Box gap={1}>
+            <Button key="back-signoff" label="Back to the sign-offs" {...hotkey('q')} variant="primary" onPress={() => setView($, { switchyard: false, flash: null })} />
             {refreshButton}
           </Box>
         </Box>
@@ -494,22 +530,23 @@ export const register: Register = on => {
     if (!it) {
       const rows = Object.entries(done)
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" gap={1}>
           {head}
           <Text bold>{items.length === 0 ? 'Nothing awaits your sign-off.' : 'End of the queue.'}</Text>
           {rows.length > 0 && <Text>{tally(rows.map(([, a]) => a))}</Text>}
           {rows.map(([key, a], n) => {
             const x = items.find(y => keyOf(y) === key)
             return (
-              <Box key={`row-${n}`}>
-                <Text>{n + 1}. {a.name}: {a.decision} ({a.notes.join('; ')}) </Text>
-                <Link href={a.link} label="on GitHub" />
-                {x && <Text> </Text>}
-                {x && backButton(x, items.indexOf(x), 'Go back')}
+              <Box key={`row-${n}`} flexDirection="column">
+                <Text>{n + 1}. {a.name}: {a.decision} ({a.notes.join('; ')})</Text>
+                <Box gap={1}>
+                  <Link href={a.link} label="on GitHub" />
+                  {x && backButton(x, items.indexOf(x), 'Go back')}
+                </Box>
               </Box>
             )
           })}
-          <Box>
+          <Box gap={1}>
             {refreshButton}
             {rows.length > 0 && <Button key="again" label="Start over" onPress={() => update($, answers, () => ({}))} />}
           </Box>
@@ -517,42 +554,41 @@ export const register: Register = on => {
       )
     }
 
-    const facts = (
-      <Box>
-        <Text dimColor>{it.stateLine}{it.head ? ` · head commit ${it.head.slice(0, 7)} · ` : ' · '}</Text>
-        <Link href={it.readout?.url ?? it.url} label={it.readout ? 'readout on GitHub' : 'PR on GitHub'} />
-      </Box>
-    )
+    // Texts and links that wrap don't share a row: the desktop app lays a row out as columns, so a
+    // long title broke into three of them (dev-env#1821).
     const title = (
-      <Box>
-        <Text bold>{i + 1} of {items.length}: </Text>
-        <Link href={it.url} label={nameOf(it)} />
-        <Text bold> {it.title}</Text>
+      <Box flexDirection="column">
+        <Text bold>{i + 1} of {items.length}: {it.title}</Text>
+        <Box columnGap={2} flexWrap="wrap">
+          <Link href={it.url} label={nameOf(it)} />
+          {it.readout && <Link href={it.readout.url} label="readout on GitHub" />}
+        </Box>
+        <Text dimColor>{it.stateLine}{it.head ? ` · head commit ${it.head.slice(0, 7)}` : ''}</Text>
       </Box>
     )
 
     const prior = done[keyOf(it)]
-    const backToQueue = <Button key="queue" label="Back to the queue" hotkey="q" onPress={() => setView($, { open: null, flash: null })} />
+    const backToQueue = <Button key="queue" label="Back to the queue" {...hotkey('q')} onPress={() => setView($, { open: null, flash: null })} />
 
     // An approval or a change request is on GitHub: reopened, the pane shows what was written.
     if (prior && !unwritten(prior)) {
       // From the decision, as the page does: an answer stored before `text` existed has none.
       const replied = prior.decision === 'Changes requested'
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" gap={1}>
           {head}
           {title}
-          {facts}
-          <Box>
-            <Text>{prior.decision} ({prior.notes.join('; ')}). See </Text>
+          <Box flexDirection="column">
+            <Text>{prior.decision} ({prior.notes.join('; ')}). See:</Text>
             {/* Named for what it opens: the readout link above may sit beside it (a tester mixed them up). */}
             <Link href={prior.link} label={replied ? 'your reply on GitHub' : 'your approved readout on GitHub'} />
           </Box>
           <Text>This pane writes nothing more for this PR. To change your answer, edit or reply on GitHub.</Text>
-          <Box>
+          <Box gap={1}>
             {backToQueue}
             {refreshButton}
           </Box>
+          {list}
           {replied ? (
             <Box flexDirection="column">
               <Text dimColor>What you posted:</Text>
@@ -589,17 +625,17 @@ export const register: Register = on => {
             ? 'The readout for the head commit has no unticked Approve merge box.'
             : `There is no readout for the head commit ${it.head.slice(0, 7)} yet.`
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" gap={1}>
           {head}
           {title}
-          {facts}
           <Text>{why} Run /signoff {it.url} in a session to post one; it will be in the queue next time.</Text>
           {movesOn}
-          <Box>
-            <Button key="skip" label="Skip" hotkey="s" variant="primary" onPress={() => act($, it, 'hold')} />
+          <Box gap={1}>
+            <Button key="skip" label="Skip" {...hotkey('s')} variant="primary" onPress={() => act($, it, 'hold')} />
             {prior && backToQueue}
             {refreshButton}
           </Box>
+          {list}
         </Box>
       )
     }
@@ -607,33 +643,35 @@ export const register: Register = on => {
     // What each control writes is said beside it, not in one line below them all (dev-env#1493).
     const [approveLabel, approveWhat] = approveWording(it)
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" gap={1}>
         {head}
         {title}
-        {facts}
         {movesOn}
-        <Box>
-          <Button key="approve" label={approveLabel} hotkey="a" variant="primary" onPress={() => act($, it, 'approve')} />
-          <Text> {approveWhat}</Text>
+        <Box gap={1}>
+          <Button key="approve" label={approveLabel} {...hotkey('a')} variant="primary" onPress={() => act($, it, 'approve')} />
+          <Text>{approveWhat}</Text>
         </Box>
-        <Box>
-          <Button key="hold" label="Hold" hotkey="h" onPress={() => act($, it, 'hold')} />
-          <Text> Writes nothing: the PR stays in the queue, and you can go back to it from the top of the pane.</Text>
+        <Box gap={1}>
+          <Button key="hold" label="Hold" {...hotkey('h')} onPress={() => act($, it, 'hold')} />
+          <Text>Writes nothing: the PR stays in the queue, and you can go back to it from the top of the pane.</Text>
         </Box>
-        <Input
-          key={`changes-${keyOf(it)}`}
-          label="Request changes: "
-          placeholder="What should change? Enter posts it on the PR as your reply."
-          submitLabel="post request"
-          onSubmit={text => act($, it, 'changes', text)}
-        />
-        <Text>{it.state === 'merged'
-          ? "Posts your words as a reply on the PR. The PR has already merged, so this can't stop or undo the merge: the reply asks for a follow-up issue."
-          : 'Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.'}</Text>
-        <Box>
+        <Box flexDirection="column">
+          <Input
+            key={`changes-${keyOf(it)}`}
+            label="Request changes: "
+            placeholder="What should change? Enter posts it on the PR as your reply."
+            submitLabel="post request"
+            onSubmit={text => act($, it, 'changes', text)}
+          />
+          <Text>{it.state === 'merged'
+            ? "Posts your words as a reply on the PR. The PR has already merged, so this can't stop or undo the merge: the reply asks for a follow-up issue."
+            : 'Posts your words as a reply on the PR. Once it is changed, its new readout brings it back here.'}</Text>
+        </Box>
+        <Box gap={1}>
           {prior && backToQueue}
           {refreshButton}
         </Box>
+        {list}
         <Text dimColor>
           Below is the readout as posted on GitHub. Its Approve merge checkbox is left out here:{' '}
           {it.status === 'approved' ? 'it is already ticked.' : 'the Approve button above ticks it.'}

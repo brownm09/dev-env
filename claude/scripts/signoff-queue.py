@@ -13,6 +13,7 @@ Usage:
 The sign-off queue mod (`claude/mods/signoff-queue/`, dev-env#1477) draws the same queue beside the
 chat and calls these modes, each printing one JSON object on stdout (exit 1 when refused or failed):
     --json                                       the queue, with each readout and its fingerprint
+    --sessions                                   only the waiting Claude sessions, without GitHub
     --approve OWNER/REPO#N --head SHA --shown FINGERPRINT
                                                  Approve merge, as the page's button
     --request-changes OWNER/REPO#N --head SHA    posts the text on stdin as the user's reply
@@ -1354,6 +1355,8 @@ def main(argv=None, gh=run_gh, sy=None, agents=None):
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="print the queue and exit")
     mode.add_argument("--json", action="store_true", help="print the queue as JSON, for the sign-off queue mod")
+    mode.add_argument("--sessions", action="store_true",
+                      help="print only the waiting Claude sessions as JSON, for the mod; reads nothing from GitHub")
     mode.add_argument("--approve", metavar="OWNER/REPO#N",
                       help="the mod's Approve merge, on the user's press; needs --head and --shown")
     mode.add_argument("--request-changes", metavar="OWNER/REPO#N",
@@ -1369,6 +1372,10 @@ def main(argv=None, gh=run_gh, sy=None, agents=None):
 
     def reply(obj):
         print(json.dumps(obj))  # ASCII only, so no locale can garble it on the way to the mod
+
+    if args.sessions:
+        reply({"ok": True, "sessions": build_sessions(agents or run_agents, log=log)})
+        return 0
 
     ref = args.approve or args.request_changes
     if ref:
