@@ -151,7 +151,9 @@ class Watch(unittest.TestCase):
 
     def test_once_never_records_an_approve_button(self):
         # --once is the notice for a merged PR: no merge is left to approve, so no read of GitHub.
+        # A record a past watcher left behind is spent, so the notice can't show a stale button.
         calls = []
+        self.assertTrue(sn.save_record(READOUT, {"nonce": "left-behind"}))
         orig = (sn.sys.platform, sn.watch, sn.prepare)
         sn.sys.platform = "win32"
         sn.watch = lambda url, title, **k: 1
@@ -161,6 +163,7 @@ class Watch(unittest.TestCase):
         finally:
             sn.sys.platform, sn.watch, sn.prepare = orig
         self.assertEqual(calls, [])
+        self.assertIsNone(sn.load_record(READOUT))
 
     def test_replies_are_read_on_their_own_cadence_and_an_approval_ends_the_watch(self):
         reads = []
@@ -329,14 +332,14 @@ class ApproveButton(unittest.TestCase):
                          ("o/r", 7, HEAD, READOUT_URL))
         self.assertEqual(record["digest"], sn._queue().digest(UNTICKED))
         self.assertGreaterEqual(len(record["nonce"]), 16)
-        self.assertEqual(sn.load_state()["prs"][sn.pr_key(URL)], record)
+        self.assertEqual(sn.load_record(URL), record)
         self.assertNotEqual(self.record()["nonce"], record["nonce"], "each notification gets a fresh nonce")
 
     def test_no_button_for_a_merged_pr_a_ticked_box_or_an_unreadable_pr(self):
         for gh in (FakeGh(state="closed", merged=True), FakeGh(state="closed"), FakeGh(body=TICKED),
                    FakeGh(head=NEW_HEAD), FakeGh(fail=True)):
             self.assertIsNone(sn.prepare(READOUT_URL, gh=gh))
-        self.assertEqual(sn.load_state()["prs"], {})
+        self.assertFalse(sn.state_dir().exists() and any(sn.state_dir().iterdir()))
 
     def test_toast_has_approve_merge_and_review_buttons_with_the_pr_and_nonce(self):
         record = self.record()
@@ -436,7 +439,7 @@ class ApproveButton(unittest.TestCase):
                                        "--input", "-"], {"body": TICKED})])
         self.assertIn("Sign-off approved", self.toasts[-1])
         # The nonce is spent, the watcher is told to stop and the reminder is cleared.
-        self.assertNotIn(sn.pr_key(URL), sn.load_state()["prs"])
+        self.assertIsNone(sn.load_record(URL))
         self.assertTrue(sn.stop_file(URL).exists())
         self.assertEqual(self.cleared, [sn.tag_for(URL)])
         # pre-merge-findings-gate.py decides sign-off with _signoff_gate.decide on the PR it reads.
@@ -528,6 +531,99 @@ class ApproveButton(unittest.TestCase):
         fetch, _ = self.replies(*[f"signoff-approve o/r/7/{HEAD}/n{i}" for i in range(sn.REPLY_LIMIT + 5)])
         handled = []
         self.assertEqual(sn.reply_reader(NTFY, handled.append, fetch=fetch)(), sn.REPLY_LIMIT)
+
+    def test_each_watcher_handles_only_its_own_prs_taps(self):
+        # Two watchers read the one reply topic: a tap is answered once, by its own PR's watcher.
+        other = f"signoff-approve o/r/8/{HEAD}/n8"
+        mine = f"signoff-approve o/r/7/{HEAD}/n7"
+        fetch, _ = self.replies(other, mine)
+        seven, eight = [], []
+        self.assertEqual(sn.reply_reader(NTFY, seven.append, fetch=fetch, only=READOUT_URL)(), 1)
+        self.assertEqual(sn.reply_reader(NTFY, eight.append, fetch=fetch, only="https://github.com/o/r/pull/8")(), 1)
+        self.assertEqual((seven, eight), ([f"signoff-approve:o/r/7/{HEAD}/n7"], [f"signoff-approve:o/r/8/{HEAD}/n8"]))
+
+    def test_a_read_over_its_time_budget_leaves_the_rest_for_next_time(self):
+        fetch, polls = self.replies(*[f"signoff-approve o/r/7/{HEAD}/n{i}" for i in range(3)])
+        t = [0.0]
+
+        def slow(uri):  # Each tap takes 40 seconds of GitHub calls.
+            handled.append(uri)
+            t[0] += 40
+        handled = []
+        read = sn.reply_reader(NTFY, slow, fetch=fetch, since="1", clock=lambda: t[0], budget=60)
+        self.assertEqual(read(), 2)
+        # The third tap wasn't passed over: the next poll starts just after the second.
+        read()
+        self.assertTrue(polls[1].endswith("since=m0002"), polls[1])
+
+    def test_a_stop_while_the_pr_is_read_leaves_no_live_nonce(self):
+        class StopMidRead(FakeGh):
+            def __call__(self, args, payload=None):
+                sn.stop_dir().mkdir(parents=True, exist_ok=True)
+                sn.stop_file(URL).write_text("stop", encoding="utf-8")
+                return super().__call__(args, payload)
+        self.assertIsNone(sn.prepare(READOUT_URL, gh=StopMidRead()))
+        self.assertIsNone(sn.load_record(URL))
+
+    def test_the_handler_uses_the_viewer_recorded_with_the_notification(self):
+        record = self.record()
+        self.assertEqual(record["viewer"], "me")
+        gh = FakeGh()
+        self.assertEqual(sn.approve(sn.approve_uri(record), gh=gh, toaster=self.toaster), 0)
+        self.assertNotIn(["api", "user"], gh.calls)
+
+    def run_main(self, prepare, watch, pushes, reads=()):
+        """main() with GitHub, the phone and the watch loop replaced."""
+        dn = sn._deploy()
+        orig = (sn.sys.platform, sn.prepare, sn.watch, dn.ntfy_config, dn.push, sn.reply_reader)
+        sn.sys.platform = "win32"
+        sn.prepare = prepare
+        sn.watch = watch
+        dn.ntfy_config = lambda: NTFY
+        dn.push = lambda cfg, title, body, url, actions=(), fetch=None: pushes.append(title) or self.push_ok.pop(0)
+        sn.reply_reader = lambda cfg, handle, only=None, **k: (lambda: reads.append(only) or 0)
+        try:
+            return sn.main(["--url", READOUT_URL, "--title", "o/r#7: t"])
+        finally:
+            sn.sys.platform, sn.prepare, sn.watch, dn.ntfy_config, dn.push, sn.reply_reader = orig
+
+    def test_a_failed_phone_push_is_retried_on_the_reply_beat(self):
+        record = self.record()
+        pushes, reads = [], []
+        self.push_ok = [False, True, True]
+
+        def watch(url, title, toaster, replies, **k):
+            toaster(title, url)  # The first push fails ...
+            replies()            # ... and the next beat retries it.
+            replies()            # Once one lands, no more.
+            sn.stop(url)
+            return 1
+        self.assertEqual(self.run_main(lambda url, gh=None: record, watch, pushes, reads), 0)
+        self.assertEqual(pushes, ["Sign-off waiting: o/r#7: t"] * 2)
+        self.assertEqual(reads, [READOUT_URL] * 2, "the reader is bound to this PR")
+
+    def test_a_timed_out_watch_spends_the_nonce_and_tells_the_phone(self):
+        record = self.record()
+        pushes = []
+        self.push_ok = [True, True]
+
+        def watch(url, title, toaster, replies, **k):
+            toaster(title, url)
+            return 1  # The reminders ran out with no answer.
+        self.assertEqual(self.run_main(lambda url, gh=None: record, watch, pushes), 0)
+        self.assertIsNone(sn.load_record(URL))
+        self.assertEqual(pushes, ["Sign-off waiting: o/r#7: t", "Sign-off still waiting: o/r#7: t"])
+        gh = FakeGh()
+        self.assert_refused(sn.approve(sn.approve_uri(record), gh=gh, toaster=self.toaster), gh, "timed out")
+
+    def test_the_test_modes_need_only_the_prs_head(self):
+        # The usability check runs before /signoff, so no readout exists yet.
+        item = sn.read_pr(URL, gh=FakeGh(body="no readout yet"))
+        self.assertEqual((item["head"], item["status"]), (HEAD, "no-readout"))
+        uri = sn.approve_uri(item, sn.TEST_NONCE)
+        self.assertEqual(uri, f"signoff-approve:o/r/7/{HEAD}/{sn.TEST_NONCE}")
+        gh = FakeGh()
+        self.assert_refused(sn.approve(uri, gh=gh, toaster=self.toaster), gh, "match a sign-off notification")
 
 
 class RegisterScript(unittest.TestCase):

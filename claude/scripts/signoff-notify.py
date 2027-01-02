@@ -54,7 +54,7 @@ notifier ignores these replies, and this script ignores its replies.
 
 Not Windows: prints a line and exits 0. Toasts go through `_toast.py`; a failed one, and every
 approval or refusal, is logged in `~/.claude/scratch/signoff-notify/notify.log`. The nonces live in
-`~/.claude/signoff-notify/state.json`, outside scratch.
+`~/.claude/signoff-notify/state/<owner>_<repo>_<N>.json`, one file per PR, outside scratch.
 """
 import argparse
 import contextlib
@@ -94,9 +94,11 @@ REPLY_LIMIT = 10         # Replies handled per read; more than one person taps i
 PUSH_ATTEMPTS = 3        # Phone pushes tried, one per notification shown, before giving up.
 TEST_LISTEN = 180        # Seconds --test-push listens for the tap.
 TEST_NONCE = "test-nonce-matches-nothing"
-_PATH = r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(\d{1,10})/([0-9a-f]{40})/([A-Za-z0-9_-]{1,64})"
+REPLY_BUDGET = 60        # Seconds of tap handling per read; the rest wait for the next read.
+_PATH = (r"(?P<path>(?P<owner>[A-Za-z0-9_.-]+)/(?P<name>[A-Za-z0-9_.-]+)/(?P<number>\d{1,10})"
+         r"/(?P<head>[0-9a-f]{40})/(?P<nonce>[A-Za-z0-9_-]{1,64}))")
 _URI_RE = re.compile(r"^" + SCHEME + ":" + _PATH + r"/?$")
-_REPLY_RE = re.compile(r"^" + REPLY_PREFIX + r"(" + _PATH.replace("(", "(?:") + r")$")
+_REPLY_RE = re.compile(r"^" + REPLY_PREFIX + _PATH + r"$")
 _MESSAGE_ID = re.compile(r"^[A-Za-z0-9]{1,32}$")
 
 
@@ -151,64 +153,80 @@ def _deploy():
     return _module("deploy_approval_notifier", "deploy-approval-notifier.py")
 
 
-def state_path() -> Path:
+def state_dir() -> Path:
     """Outside scratch, as ADR-163 keeps the deploy nonces; the test override keeps both together."""
     override = os.environ.get(DIR_OVERRIDE_ENV)
-    return (Path(override) if override else Path.home() / ".claude" / "signoff-notify") / "state.json"
+    return (Path(override) if override else Path.home() / ".claude" / "signoff-notify") / "state"
 
 
-def load_state() -> dict:
+def record_path(url: str) -> Path:
+    # One file per PR: the watchers, --stop and --approve for different PRs never write the same file.
+    return state_dir() / (pr_key(url) + ".json")
+
+
+def load_record(url: str) -> "dict | None":
     try:
-        data = json.loads(state_path().read_text(encoding="utf-8"))
+        data = json.loads(record_path(url).read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return {"prs": {}}
+        return None
     except (OSError, ValueError) as exc:
-        log(f"state.json unreadable ({exc}); open Approve merge buttons will be refused")
-        return {"prs": {}}
-    return data if isinstance(data, dict) and isinstance(data.get("prs"), dict) else {"prs": {}}
+        log(f"{record_path(url).name} unreadable ({exc}); its Approve merge button will be refused")
+        return None
+    return data if isinstance(data, dict) else None
 
 
-def save_state(state: dict) -> bool:
+def save_record(url: str, record: dict) -> bool:
     try:
-        state_path().parent.mkdir(parents=True, exist_ok=True)
-        tmp = state_path().with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-        os.replace(tmp, state_path())
+        state_dir().mkdir(parents=True, exist_ok=True)
+        tmp = record_path(url).with_name(f"{record_path(url).stem}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        os.replace(tmp, record_path(url))
     except OSError as exc:
-        log(f"could not save state.json: {exc}")
+        log(f"could not save {record_path(url).name}: {exc}")
         return False
     return True
 
 
 def forget(url: str) -> None:
     """Spend the PR's nonce, so its Approve merge button stops working."""
-    state = load_state()
-    if state["prs"].pop(pr_key(url), None) is not None:
-        save_state(state)
+    try:
+        record_path(url).unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log(f"could not spend the nonce in {record_path(url).name}: {exc}")
 
 
-def read_readout(url: str, gh=None) -> "dict | None":
-    """The PR's head and readout, when it is open and the readout for its head has an unticked box."""
+def read_pr(url: str, gh=None) -> "dict | None":
+    """The PR as signoff-queue.py reads it, with the viewer's login, or None (logged) when unreadable."""
     m = _PR_RE.search(url or "")
     if not m:
         log(f"no Approve merge button for {url}: not a PR URL")
         return None
     sq = _queue()
     gh = gh or sq.run_gh
-    repo, number = f"{m.group(1)}/{m.group(2)}", int(m.group(3))
     try:
         viewer = (gh(["api", "user"]) or {}).get("login")
         if not viewer:
             raise sq.GhError("GitHub did not say which account gh runs as")
-        item = sq.load(gh, viewer, repo, number)
+        item = sq.load(gh, viewer, f"{m.group(1)}/{m.group(2)}", int(m.group(3)))
     except sq.READ_ERRORS as exc:
         log(f"no Approve merge button for {url}: could not read the PR ({exc})")
+        return None
+    item["viewer"] = viewer
+    return item
+
+
+def read_readout(url: str, gh=None) -> "dict | None":
+    """The PR's head and readout, when it is open and the readout for its head has an unticked box."""
+    item = read_pr(url, gh)
+    if item is None:
         return None
     if item["state"] != "open" or item["status"] != "ready":
         log(f"no Approve merge button for {url}: the PR is {item['state']}, readout {item['status']}")
         return None
-    return {"repo": repo, "number": number, "head": item["head"],
-            "digest": sq.digest(item["readout"]["body"]), "readout": item["readout"]["url"] or url}
+    return {"repo": item["repo"], "number": item["number"], "head": item["head"], "viewer": item["viewer"],
+            "digest": _queue().digest(item["readout"]["body"]), "readout": item["readout"]["url"] or url}
 
 
 def prepare(url: str, gh=None) -> "dict | None":
@@ -217,9 +235,13 @@ def prepare(url: str, gh=None) -> "dict | None":
     if record is None:
         return None
     record.update(nonce=secrets.token_urlsafe(16), notified_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
-    state = load_state()
-    state["prs"][pr_key(url)] = record
-    return record if save_state(state) else None
+    if not save_record(url, record):
+        return None
+    if stop_file(url).exists():
+        # The dialog was answered while the PR was being read: the button must not outlive it.
+        forget(url)
+        return None
+    return record
 
 
 def approve_path(record: dict, nonce: "str | None" = None) -> str:
@@ -270,7 +292,7 @@ def toast_for(title: str, url: str, environ=None, approve: "str | None" = None) 
 def default_toaster(title: str, url: str) -> bool:
     # The button appears only while the PR's nonce is on record, so a repeat after --stop or an
     # approval has none.
-    record = load_state()["prs"].get(pr_key(url))
+    record = load_record(url)
     xml = toast_for(title, url, approve=approve_uri(record) if record else None)
     ok, err = _toast.show(xml, tag=tag_for(url), group=GROUP)
     if not ok:
@@ -367,13 +389,13 @@ def approve(uri: str, gh=None, toaster=show_outcome, pusher=None) -> int:
     m = _URI_RE.match((uri or "").strip())
     if not m:
         return refuse("The Approve merge link was malformed.", None, toaster, pusher)
-    owner, name, number, head, nonce = m.groups()
-    url = f"https://github.com/{owner}/{name}/pull/{number}"
-    record = load_state()["prs"].get(pr_key(url))
+    number, head, nonce = m.group("number"), m.group("head"), m.group("nonce")
+    url = f"https://github.com/{m.group('owner')}/{m.group('name')}/pull/{number}"
+    record = load_record(url)
     if (not isinstance(record, dict) or not hmac.compare_digest(str(record.get("nonce", "")), nonce)
             or record.get("head") != head):
         return refuse("This button doesn't match a sign-off notification on record: it was answered, "
-                      "stopped or replaced. Open the readout to approve.", url, toaster, pusher)
+                      "stopped, replaced or timed out. Open the readout to approve.", url, toaster, pusher)
     link = record.get("readout") or url
     sq = _queue()
     gh = gh or sq.run_gh
@@ -385,7 +407,7 @@ def approve(uri: str, gh=None, toaster=show_outcome, pusher=None) -> int:
         return gh(cmd, payload=payload)
 
     try:
-        viewer = (tracked(["api", "user"]) or {}).get("login")
+        viewer = record.get("viewer") or (tracked(["api", "user"]) or {}).get("login")
         if not viewer:
             raise sq.GhError("GitHub did not say which account gh runs as")
         item = sq.load(tracked, viewer, record["repo"], int(number))
@@ -432,7 +454,8 @@ def push_waiting(cfg: dict, title: str, url: str, record: dict, fetch=None, test
     review_action = {"action": "view", "label": "Review", "url": url}
     after = ("This is a test: Approve merge here approves nothing, and a \"Merge not approved\" "
              "notification follows." if test else
-             "Approve merge takes effect within about 30 seconds, and a second notification confirms it.")
+             f"Approve merge works while the reminders run (up to {MAX_MINUTES} minutes) and takes effect "
+             "within about 30 seconds; a second notification confirms it.")
     ok = dn.push(cfg, ("Test: " if test else "") + f"Sign-off waiting: {title}", after, url,
                  actions=[approve_action, review_action], fetch=fetch or dn.http_request)
     if not ok:
@@ -440,14 +463,19 @@ def push_waiting(cfg: dict, title: str, url: str, record: dict, fetch=None, test
     return ok
 
 
-def reply_reader(cfg: dict, handle, fetch=None, since: "str | None" = None):
+def reply_reader(cfg: dict, handle, fetch=None, since: "str | None" = None, only: "str | None" = None,
+                 clock=time.monotonic, budget: float = REPLY_BUDGET):
     """A function that passes each Approve merge tap published since the last call to `handle`.
-    Other messages on the shared reply topic (the deploy notifier's) are skipped."""
+    Other messages on the shared reply topic (the deploy notifier's) are skipped, and with `only`
+    (a PR URL) so are other PRs' taps: each PR's own watcher answers them. Handling stops once
+    `budget` seconds are spent, leaving the rest for the next read."""
     dn = _deploy()
     fetch = fetch or dn.http_request
     cursor = {"since": since or str(int(time.time()))}
+    own = pr_key(only) if only else None
 
     def read() -> int:
+        begin = clock()
         status, text = fetch("GET", f"{cfg['server']}/{cfg['reply_topic']}/json?poll=1&since={cursor['since']}")
         if status != 200:
             log(f"phone reply poll failed: HTTP {status} {text.strip()[:200]}")
@@ -461,16 +489,20 @@ def reply_reader(cfg: dict, handle, fetch=None, since: "str | None" = None):
             if not (isinstance(message, dict) and message.get("event") == "message"
                     and isinstance(message.get("id"), str) and _MESSAGE_ID.match(message["id"])):
                 continue
-            cursor["since"] = message["id"]  # First, so a reply that crashes the handler isn't retried.
             match = _REPLY_RE.match(str(message.get("message", "")).strip())
-            if not match:
+            url = (f"https://github.com/{match.group('owner')}/{match.group('name')}/pull/{match.group('number')}"
+                   if match else None)
+            if match and (own is None or pr_key(url) == own) and clock() - begin >= budget:
+                break  # Before the cursor moves, so this tap is read again next time.
+            cursor["since"] = message["id"]  # Before handling, so a reply that crashes the handler isn't retried.
+            if not match or (own is not None and pr_key(url) != own):
                 continue
             if handled >= REPLY_LIMIT:
                 log("skipped a phone reply over the per-read limit")
                 continue
             handled += 1
-            log(f"phone reply {message['id']}: {match.group(1).rsplit('/', 2)[0]}")
-            handle(f"{SCHEME}:{match.group(1)}")
+            log(f"phone reply {message['id']}: {match.group('owner')}/{match.group('name')}#{match.group('number')}")
+            handle(f"{SCHEME}:{match.group('path')}")
         return handled
     return read
 
@@ -486,10 +518,10 @@ def phone_approver(cfg: dict, fetch=None):
 
 
 def test_toast(url: str, title: str) -> int:
-    record = read_readout(url)
+    # The PR's head is enough: the test nonce matches nothing, so no readout is needed yet.
+    record = read_pr(url)
     if record is None:
-        print(f"No Approve merge button for {url}: the PR must be open with an unticked readout box "
-              f"for its head commit (see {stop_dir() / 'notify.log'}).")
+        print(f"Could not read {url} (see {stop_dir() / 'notify.log'}).")
         return 1
     ok = show_outcome(toast_for("Test: " + title, url, approve=approve_uri(record, TEST_NONCE)))
     print(f"Test notification for {url}: {'shown' if ok else 'FAILED (see notify.log)'}. Press Approve merge: "
@@ -502,9 +534,9 @@ def test_push(url: str, title: str, sleep=time.sleep, clock=time.monotonic) -> i
     if not cfg:
         print("Phone pushes are off. Run: py -3 ~/.claude/scripts/deploy-approval-notifier.py --ntfy-setup")
         return 1
-    record = read_readout(url)
+    record = read_pr(url)
     if record is None:
-        print(f"No Approve merge button for {url}: the PR must be open with an unticked readout box.")
+        print(f"Could not read {url} (see {stop_dir() / 'notify.log'}).")
         return 1
     since = str(int(time.time()))
     if not push_waiting(cfg, title, url, record, test=True, nonce=TEST_NONCE):
@@ -512,7 +544,7 @@ def test_push(url: str, title: str, sleep=time.sleep, clock=time.monotonic) -> i
         return 1
     print(f"Test push sent to topic {cfg['topic']}. Tap Approve merge on the phone within "
           f"{TEST_LISTEN // 60} minutes: a \"Merge not approved\" push should follow.", flush=True)
-    read = reply_reader(cfg, phone_approver(cfg), since=since)
+    read = reply_reader(cfg, phone_approver(cfg), since=since, only=url)
     begin = clock()
     while clock() - begin < TEST_LISTEN:
         sleep(10)
@@ -557,20 +589,39 @@ def main(argv=None) -> int:
         return test_push(a.url, a.title)
     with contextlib.suppress(OSError):
         stop_file(a.url).unlink()
-    # --once is the after-the-fact notice for a merged PR, which has no merge left to approve.
-    record = None if a.once else prepare(a.url)
+    if a.once:
+        # The after-the-fact notice for a merged PR has no merge left to approve, so no record a
+        # past watcher left may put an Approve merge button on it.
+        forget(a.url)
+        record = None
+    else:
+        record = prepare(a.url)
     cfg = _deploy().ntfy_config() if record else None
-    toaster, replies = default_toaster, None
+    toaster, replies, pushes = default_toaster, None, []
     if cfg:
-        pushes = []
+        def push() -> None:
+            # Tried with the first notification, then on each reply beat until one lands, so a
+            # failed push is retried while the owner is away and no reminder repeats.
+            if not any(pushes) and len(pushes) < PUSH_ATTEMPTS and load_record(a.url):
+                pushes.append(push_waiting(cfg, a.title, record["readout"], record))
 
-        def toaster(title, url):  # noqa: F811 -- the default, plus one phone push with the first notification
+        def toaster(title, url):  # noqa: F811 -- the default, plus the phone push
             ok = default_toaster(title, url)
-            if not any(pushes) and len(pushes) < PUSH_ATTEMPTS and load_state()["prs"].get(pr_key(url)):
-                pushes.append(push_waiting(cfg, title, record["readout"], record))
+            push()
             return ok
-        replies = reply_reader(cfg, phone_approver(cfg))
+        read = reply_reader(cfg, phone_approver(cfg), only=a.url)
+
+        def replies():
+            push()
+            return read()
     shown = watch(a.url, a.title, toaster=toaster, once=a.once, delay=max(a.delay, 0), replies=replies)
+    if record is not None and not stop_file(a.url).exists():
+        # The reminders timed out unanswered: spend the nonce, as nothing reads the phone now.
+        forget(a.url)
+        if any(pushes):
+            _deploy().push(cfg, f"Sign-off still waiting: {a.title}",
+                           "The reminders stopped, so the Approve merge button no longer works. "
+                           "Tick the box in the readout or answer the Claude session.", record["readout"])
     print(f"[signoff-notify] {shown} notification(s) shown for {a.url}")
     return 0
 

@@ -372,7 +372,7 @@ approving meant answering there.
 **Decision.** `signoff-notify.py` stays the one entry point (dev-env#1854). When its watcher
 starts (not `--once`, not `--coordinator`) it reads the PR once. If the PR is open and the readout for
 its head commit has an unticked box, it records the head commit, the readout's fingerprint and a
-one-time nonce in `~/.claude/signoff-notify/state.json`, and the notification carries **Approve
+one-time nonce in `~/.claude/signoff-notify/state/` (one file per PR), and the notification carries **Approve
 merge** and **Review** buttons, in the deploy notification's order
 ([ADR-163](163-production-deploy-approval-notifications.md)). Approve merge opens
 `signoff-approve:<owner>/<repo>/<N>/<head>/<nonce>`, a URL scheme that
