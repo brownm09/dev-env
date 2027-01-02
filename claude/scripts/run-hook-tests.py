@@ -415,6 +415,7 @@ def _run_one(path: Path, bash_bin, timeout: int):
 def _run_in(cmd, timeout: int, temp_dir):
     env = dict(os.environ)
     env.update({name: temp_dir for name in _TEMP_VARS})
+    env["CLAUDE_RECLAIM_SWEEP"] = "off"  # no test may sweep the real machine (dev-env#1881)
     start = time.monotonic()
     try:
         # Deliberate encoding tradeoff: capture as utf-8/replace so a chatty test

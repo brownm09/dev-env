@@ -28,6 +28,8 @@ The owner asked for managers to detect and fix such stalls from session and host
 4. **The manager acts.** `/workstreams` Step 4 prints the line under Kernel on every report, runs `latest` on a child's report turn, and lists what the manager does for each kind of stall: cold-reboot a spinning emulator whose lane is free, restart a hung adb server when no child is mid-step, message the session that owns a busy process, tell a dropped PR's session to update and re-queue, put a gated deploy under *Waiting on you*, and follow the global Docker recovery. The script never does any of these.
 5. **Advisory.** The line never holds a start; only the Host line's memory reading does.
 
+**Amendment 1 (2027-01-02, [ADR-188](188-memory-checks-sweep-finished-work.md)).** Before a live host reading, `throughput-check.py` now runs the reclaim sweep, which stops processes left by archived sessions. The check's own commands stay read-only: the sweep is a separate module with its own guards and calibration, and `guarded_run` is unchanged.
+
 | # | Threshold | Value | Where it came from (ANGSTROM-B, 2027-01-01) |
 |---|---|---|---|
 | 1 | Emulator spin | qemu at 2.5 or more host cores and guest 5-minute load 6 or more, in two readings | Known-bad: about 4 cores with guest load 10 to 15 (12:00), 11 to 18 (07:30), 16 to 21 (07:10). Known-good: 0.8 and 1.3 cores, load 1.0 to 2.3, after the reboot (21:22). |

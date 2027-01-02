@@ -18,11 +18,13 @@ import datetime as dt
 import importlib.util
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+os.environ["CLAUDE_RECLAIM_SWEEP"] = "off"  # a test must never sweep the real machine
 _SCRIPTS = Path(__file__).resolve().parent.parent
 _SPEC = importlib.util.spec_from_file_location("throughput_check", _SCRIPTS / "throughput-check.py")
 tc = importlib.util.module_from_spec(_SPEC)
