@@ -171,12 +171,11 @@ EOF
 
 # The filesystem of the volume holding $1 (NTFS, ReFS, ext4, ...) -- diagnostics only.
 volume_fs() {
-  case "$(uname -s)" in
-    MINGW*|CYGWIN*|MSYS*)
-      powershell.exe -NoProfile -Command "[System.IO.DriveInfo]::new('$(cygpath -w "$1" | cut -c1-2)\\').DriveFormat" 2>/dev/null | tr -d '\r' ;;
-    *)
-      df -T "$1" 2>/dev/null | awk 'NR==2 {print $2}' ;;
-  esac
+  if is_windows; then
+    powershell.exe -NoProfile -Command "[System.IO.DriveInfo]::new('$(cygpath -w "$1" | cut -c1-2)\\').DriveFormat" 2>/dev/null | tr -d '\r'
+  else
+    df -T "$1" 2>/dev/null | awk 'NR==2 {print $2}'
+  fi
 }
 
 # A directory link without needing privilege: a junction on Windows, a symlink elsewhere.

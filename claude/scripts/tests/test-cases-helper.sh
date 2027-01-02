@@ -4,7 +4,7 @@
 # Required when changing claude/scripts/tests/_cases.sh.
 # Run: bash claude/scripts/tests/test-cases-helper.sh
 #
-# Six self-tests count their results through run_cases, so a case it dropped would turn
+# Several self-tests count their results through run_cases, so a case it dropped would turn
 # them green. Each check runs it in a subshell, with cases that pass, fail, die or collide
 # with its variable names, and reads back the counts and the printed report.
 set -u
