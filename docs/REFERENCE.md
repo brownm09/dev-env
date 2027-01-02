@@ -2983,7 +2983,7 @@ Adoption issues: [lifting-logbook#1674](https://github.com/merickvaughn/lifting-
 Reclaim (swept 10:05): gave back 1.5 GB from 9 processes of 2 archived sessions · 3 open sessions idle 2+ h hold 900 MB (archiving needs your yes)
 ```
 
-It never touches an open session's processes, anything whose owner it can't read, emulators, adb, Docker, a process with a window, a server something is connected to, or work in a checkout an open session uses. A session that isn't archived is only counted, and whether to archive it is the owner's decision.
+It never touches an open session's processes, emulators, adb, Docker, a process with a window or in a terminal, a shell someone may be typing in, a server something is connected to, or work in a checkout an open session uses. A process whose owner it can't read is left alone too, unless an archived session's process started it. A session that isn't archived is only counted, and whether to archive it is the owner's decision.
 
 **The words it uses.** *Archived*: the owner archived the session in the app. *Open*: its `claude.exe` is running; *idle* is an open session with no activity for 2 hours. *Ended*: its `claude.exe` has exited, but it isn't archived, so it can be resumed.
 
@@ -2991,8 +2991,9 @@ It never touches an open session's processes, anything whose owner it can't read
 
 **Reading the line.**
 - `gave back nothing this time`: no archived session had anything that may be stopped.
+- `<N> processes not stopped (<why>)`: it tried and failed. `still exiting` usually clears by the next sweep; `its session was opened again` is a stop it rightly skipped.
 - `<size> left running`: an ended session's processes, or an archived one's that may still be in use; the dry run says which and why.
-- `not swept (<why>)`: it failed before finishing. `couldn't read which session started each process` means a Windows update may have moved the data it reads: file an issue. Details are in `Documents\LOGS\reclaim-sweep-errors.log`. The memory reading you take next still counts.
+- `not swept (<why>)`: it failed before finishing. `couldn't read which session started each process` means a Windows update may have moved the data it reads: file an issue. `this shell can't see which windows are open on the desktop` is normal over SSH: the scheduled samplers still sweep. Details are in `Documents\LOGS\reclaim-sweep-errors.log`. The memory reading you take next still counts.
 - `could be given back, but stopping is turned off`: the mode below is `report`.
 
 **Turning stopping off.** Write `{"mode": "report"}` (measure, stop nothing) or `{"mode": "off"}` to `~/.claude/reclaim-sweep/config.json`; it applies from the next sweep. Delete the file to go back to stopping. The `CLAUDE_RECLAIM_SWEEP` environment variable takes the same three values and wins; tests set it to `off`.

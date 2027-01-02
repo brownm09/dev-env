@@ -21,6 +21,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -64,7 +65,8 @@ KNOWN_BAD = [
                     proc(11, "sleep.exe", ppid=10, cmd="sleep.exe 60")], {}),
     ("test runner behind cmd, run in band", [proc(10, "cmd.exe", cmd="cmd.exe /d /s /c jest -i"),
                                              proc(11, ppid=10, cmd="node.exe jest.js -i")], {}),
-    ("under a parent with no readable owner", [proc(5, "bash.exe", owner="", cmd="bash.exe npx"), proc(10, ppid=5)], {}),
+    ("command in a shell at a path with a space", [proc(10, "bash.exe", cmd='"C:\\Program Files\\Git\\bin\\bash.exe" -lc "npm run dev"')], {}),
+    ("PowerShell command", [proc(10, "pwsh.exe", cmd="pwsh.exe -NoProfile -NonInteractive -Command npm run dev")], {}),
     ("test run that held a test slot", [proc(10, "python.exe", cmd="python.exe C:/Users/x/.claude/scripts/test-slot.py -- npm test")], {}),
     ("server only its own child is connected to", [proc(10), proc(11, ppid=10)], {"connections": SELF_CONNECTED}),
     ("child with no owner of its own, known by its parent", [
@@ -93,6 +95,21 @@ KNOWN_GOOD = [
     ("interactive shell", [proc(10, "powershell.exe", cmd="powershell.exe -NoProfile -NoExit -Command x")], {}),
     ("bare shell", [proc(10, "powershell.exe", cmd="powershell.exe")], {}),
     ("login shell", [proc(10, "bash.exe", cmd="bash.exe --login -i")], {}),
+    ("bare shell at a path with a space", [proc(10, "bash.exe", cmd='"C:\\Program Files\\Git\\bin\\bash.exe"')], {}),
+    ("bare PowerShell 7", [proc(10, "pwsh.exe", cmd='"C:\\Program Files\\PowerShell\\7\\pwsh.exe"')], {}),
+    ("PowerShell with options only", [proc(10, "powershell.exe", cmd="powershell.exe -NoLogo")], {}),
+    ("PowerShell with a policy only", [proc(10, "powershell.exe", cmd="powershell.exe -ExecutionPolicy Bypass")], {}),
+    ("login shell, options joined", [proc(10, "bash.exe", cmd="bash.exe -li")], {}),
+    ("login shell, options joined the other way", [proc(10, "bash.exe", cmd="bash.exe -il")], {}),
+    ("cmd kept open", [proc(10, "cmd.exe", cmd="cmd.exe /d /k npm run dev")], {}),
+    ("cmd kept open, its command has a /c", [proc(10, "cmd.exe", cmd="cmd.exe /k findstr /c:x log.txt")], {}),
+    ("interactive shell given a command", [proc(10, "bash.exe", cmd='bash.exe -ic "npm run dev"')], {}),
+    ("under a running shell with no readable owner", [proc(5, "bash.exe", owner="", cmd="bash.exe deploy.sh"), proc(10, ppid=5)], {}),
+    ("open session with its own id run through node", [
+        proc(10, "bash.exe", cmd='bash.exe -c "claude -p x"'), proc(11, ppid=10, cmd="node.exe cli.js -p x")],
+     {"live": [{"hostSessionId": None, "sessionId": "other", "pid": 11, "cwd": ""}]}),
+    ("leftover test run doing this sweep", [proc(10, "bash.exe", cmd='bash.exe -c "test-slot.py -- npm test"'),
+                                            proc(os.getpid(), "python.exe", ppid=10, cmd="python.exe test-slot.py")], {}),
     ("server something is connected to", [proc(10)], {"connections": CONNECTED}),
     ("folder an open session works in", [proc(10, cwd="<checkout>\\apps\\mobile")], {"live_cwd": "<checkout>"}),
     ("folder an open session's process works in", [proc(10, cwd="<checkout>"), proc(20, owner=LIVE, cwd="<checkout>\\x")], {}),
@@ -133,9 +150,9 @@ class Corpus(unittest.TestCase):
         print(f"calibration: known-bad found {len(KNOWN_BAD) - len(missed)}/{len(KNOWN_BAD)}")
         self.assertEqual(missed, [])
 
-    def test_a_parent_with_no_readable_owner_is_left_alone(self):
-        name, procs, extra = KNOWN_BAD[4]
-        self.assertEqual(stopped(self.run_case(procs, extra)), {10}, name)
+    def test_an_unowned_member_of_a_group_is_not_also_counted_as_unowned(self):
+        groups = judge([proc(10), proc(11, "esbuild.exe", owner="", ppid=10, cmd="esbuild.exe --service"), proc(12, owner="")])
+        self.assertEqual((stopped(groups), groups["unowned"]["processes"]), ({10, 11}, 1))
 
     def test_an_ended_session_is_reported_with_its_reason(self):
         for owner, why in ((ENDED, "isn't archived"), (MISSING, "can't be read")):
@@ -178,8 +195,10 @@ class ReadingSessions(unittest.TestCase):
         self.entry(10, "{")
         with self.assertRaises(OSError):
             rs.read_live({10: proc(10, "claude.exe")}, self.root)
-        self.entry(11, json.dumps({"procStart": "1011"}))
-        self.assertEqual(len(rs.read_live({11: proc(11)}, self.root)), 1)  # a stale empty file is fine
+        with self.assertRaises(OSError):  # whatever the process is called
+            rs.read_live({10: proc(10)}, self.root)
+        younger = int((time.time() + 60 + 11644473600) * 1e7)
+        self.assertEqual(rs.read_live({10: proc(10, created=younger)}, self.root), [])  # the id was reused
 
     def test_no_registry_stops_the_sweep(self):
         with self.assertRaises(OSError):
@@ -205,6 +224,8 @@ class Line(unittest.TestCase):
         line = rs.status_line([quiet, gave])
         self.assertIn("gave back nothing this time (last: 1.5 GB at ", line)
         self.assertIn("80 MB left running: its session isn't archived, or it may still be in use", line)
+        stuck = dict(self.ROW, stopped=[{"result": "still exiting", "session": "a"}, {"result": "already gone", "session": "a"}])
+        self.assertIn("gave back nothing this time · 1 process not stopped (still exiting)", rs.status_line([stuck]))
         self.assertIn("6 open sessions idle 2+ h hold 1.7 GB (archiving needs your yes)", line)
         self.assertIn("could be given back, but stopping is turned off (to turn it on, delete ", rs.status_line([dict(self.ROW, would_stop_mb=90)]))
 
@@ -220,6 +241,13 @@ class Line(unittest.TestCase):
                 (state / "config.json").write_text(text, encoding="utf-8")
                 self.assertEqual(rs.mode({}, state), want, text)
             self.assertEqual(rs.mode({rs.MODE_ENV: "off"}, state), "off")
+
+    def test_a_full_log_is_renamed_and_still_read(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, "LOG_CAP_BYTES", 10):
+            log = Path(tmp) / "reclaim-sweep.jsonl"
+            for ts in (1, 2, 3):
+                rs.append(log, {"ts": ts})
+            self.assertEqual([r["ts"] for r in rs.history(log)], [3, 2])
 
     def test_the_skill_shows_the_line(self):
         text = (REPO / "claude" / "skills" / "workstreams" / "SKILL.md").read_text(encoding="utf-8")
@@ -239,17 +267,23 @@ class RealProcesses(unittest.TestCase):
         self.children = children = []
 
         class OwnChildren(rs._Native):
+            def sees_desktop(self):
+                return True  # a CI runner may be a service; these children open no window
+
             def processes(self):
                 everything, mine = super().processes(), {c.pid for c in children}
                 # This process stands in for an open session's claude.exe; its real owner is hidden.
-                return {os.getpid(): dict(everything[os.getpid()], owner={}),
+                return {os.getpid(): dict(everything[os.getpid()], owner={}, name="claude.exe"),
                         **{pid: p for pid, p in everything.items() if pid in mine}}
 
-            def stop(self, p):
-                assert p["pid"] in {c.pid for c in children}, "the test may stop only its own children"
-                return super().stop(p)
+            def stop(self, procs):
+                assert {p["pid"] for p in procs} <= {c.pid for c in children}, "the test may stop only its own children"
+                return super().stop(procs)
 
         self.native = OwnChildren()
+        patience = mock.patch.object(rs, "EXIT_WAIT_MS", 30_000)  # a loaded CI runner is slow
+        patience.start()
+        self.addCleanup(patience.stop)
         sessions, records = self.root / "sessions", self.root / "app" / "pkg" / "claude-code-sessions" / "a" / "o"
         sessions.mkdir()
         records.mkdir(parents=True)
@@ -273,17 +307,21 @@ class RealProcesses(unittest.TestCase):
                 if stream:
                     stream.close()
 
-    def child(self, owner, code="", exe=None):
+    def child(self, owner, code=""):
         env = dict(os.environ, CLAUDE_CODE_HOST_SESSION_ID=owner, CLAUDE_CODE_SESSION_ID="s-" + owner[6:14])
-        c = subprocess.Popen([exe or sys.executable, "-c", code + "\nprint('up', flush=True)\nimport time; time.sleep(120)"],
+        c = subprocess.Popen([sys.executable, "-c", code + "\nprint('up', flush=True)\nimport time; time.sleep(120)"],
                              env=env, cwd=self.root, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
         self.children.append(c)
-        c.stdout.readline()
+        limit = threading.Timer(60, c.kill)
+        limit.start()
+        up = c.stdout.readline()
+        limit.cancel()
+        self.assertEqual(up.strip(), b"up")
         return c
 
     def sweep(self, **kw):
         kw.setdefault("run_mode", "stop")
-        return rs.sweep("test", native=self.native, log=self.log, **self.roots, **kw)
+        return rs.sweep("test", self.log, now=time.time(), native=self.native, **self.roots, **kw)
 
     def test_only_the_archived_sessions_process_is_stopped_and_it_is_logged(self):
         self.child(ENDED)
@@ -311,9 +349,48 @@ class RealProcesses(unittest.TestCase):
     def test_a_reused_process_id_is_left_alone(self):
         c = self.child(ARCHIVED)
         listed = self.native.processes()[c.pid]
-        self.assertEqual(self.native.stop(dict(listed, created=listed["created"] - 1)), "process id reused")
+        self.assertEqual(self.native.stop([dict(listed, created=listed["created"] - 1)]), ["process id reused"])
         self.assertIsNone(c.poll())
-        self.assertEqual(self.native.stop(listed), "stopped")
+        other = self.child(ARCHIVED)
+        self.assertEqual(self.native.stop([listed, self.native.processes()[other.pid]]), ["stopped", "stopped"])
+
+    def test_a_stop_is_logged_when_memory_cannot_be_read_again(self):
+        c = self.child(ARCHIVED)
+        readings = iter([(8000, 32000)])
+
+        def memory():
+            try:
+                return next(readings)
+            except StopIteration:
+                raise OSError("memory unread") from None
+        self.assertIn("gave back", self.trigger(memory=memory))
+        logged = json.loads(self.log.read_text(encoding="utf-8"))
+        self.assertEqual(([r["pid"] for r in logged["stopped"]], logged["used_pct_after"]), ([c.pid], None))
+
+    def test_a_shell_that_cannot_see_the_desktop_stops_nothing(self):
+        c = self.child(ARCHIVED)
+        with mock.patch.object(self.native, "sees_desktop", return_value=False):
+            self.assertIn("not swept (this shell can't see", self.trigger())
+        self.assertIsNone(c.poll())
+
+    def test_a_program_in_windows_terminal_counts_as_having_a_window(self):
+        kinds = {1: ("CASCADIA_HOSTING_WINDOW_CLASS", True, 501), 2: ("PseudoConsoleWindow", False, 502), 3: ("Other", False, 503)}
+
+        class User32:
+            def EnumWindows(self, each, _):
+                return all(each(h, 0) for h in kinds)
+
+            def GetClassNameW(self, hwnd, buf, _):
+                buf.value = kinds[hwnd][0]
+
+            def IsWindowVisible(self, hwnd):
+                return kinds[hwnd][1]
+
+            def GetWindowThreadProcessId(self, hwnd, pid):
+                pid._obj.value = kinds[hwnd][2]
+        native = rs._Native()
+        native.u = User32()
+        self.assertEqual(native.windows(), {501, 502})
 
     def test_a_session_opened_again_since_the_scan_is_left_alone(self):
         c = self.child(ARCHIVED)
@@ -346,9 +423,9 @@ class RealProcesses(unittest.TestCase):
         now = time.time()
         first = self.trigger(now=now)
         self.assertEqual(self.trigger(now=now + rs.REPEAT_SECONDS - 1), first)
-        self.assertEqual(len(rs.history(self.log)), 1)
+        self.assertEqual(len(list(rs.history(self.log))), 1)
         self.trigger(now=now + rs.REPEAT_SECONDS + 1)
-        self.assertEqual(len(rs.history(self.log)), 2)
+        self.assertEqual(len(list(rs.history(self.log))), 2)
 
     def test_a_stop_that_cannot_be_logged_still_shows_on_the_line(self):
         c = self.child(ARCHIVED)
@@ -364,11 +441,17 @@ class RealProcesses(unittest.TestCase):
 
 
 # Every file under claude/ that reads the machine's memory: how it triggers the sweep, or why not.
-READS_MEMORY = re.compile(r"GlobalMemoryStatusEx\(|FreePhysicalMemory|\bavailable_memory_gb\(|\bfree_memory_mb\(|virtual_memory\(|free -b")
+# It matches spellings, so a new way to read memory, or a second read in a wired file, can pass it.
+READS_MEMORY = re.compile(r"GlobalMemoryStatusEx|FreePhysicalMemory|\bavailable_memory_gb\b|\bfree_memory_mb\b|virtual_memory"
+                          r"|Available MBytes|PerfOS_Memory|/proc/meminfo|\bfreemem\(|\bsysteminfo\b|\bfree -[bkmgh]\b")
+SPELLINGS = ("k.GlobalMemoryStatusEx(x)", "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory", "READ = _test_slot.available_memory_gb",
+             "from psutil import virtual_memory as vm", r"Get-Counter '\Memory\Available MBytes'", "Win32_PerfFormattedData_PerfOS_Memory",
+             "open('/proc/meminfo')", "os.freemem()", "systeminfo | findstr Memory", "free -m", "free -h")
 CALLERS = {"scripts/memory-trend.py", "scripts/throughput-check.py", "scripts/_test_slot.py", "skills/workstreams/SKILL.md"}
 EXEMPT = {
     "scripts/_docker_lifecycle.py": "writes free memory into a repair's log line while Docker hangs; decides nothing",
     "scripts/_reclaim_sweep.py": "the sweep itself",
+    "scripts/run-hook-tests.py": "decides how many files to run at once, inside a test slot that has just swept",
 }
 
 
@@ -380,11 +463,14 @@ def _load(name):
 
 
 class EveryMemoryCheckSweeps(unittest.TestCase):
+    def test_every_known_spelling_is_matched(self):
+        self.assertEqual([s for s in SPELLINGS if not READS_MEMORY.search(s)], [])
+
     def test_no_memory_check_is_missing(self):
         found = set()
         for path in (REPO / "claude").rglob("*"):
             rel = path.relative_to(REPO / "claude").as_posix()
-            if path.suffix in (".py", ".ps1", ".sh", ".md") and "/tests/" not in rel and \
+            if path.is_file() and path.suffix in ("", ".py", ".ps1", ".sh", ".md", ".js", ".mjs", ".ts") and "/tests/" not in rel and \
                     READS_MEMORY.search(path.read_text(encoding="utf-8", errors="replace")):
                 found.add(rel)
         self.assertEqual(found, CALLERS | set(EXEMPT), "wire a new memory check to _reclaim_sweep.trigger, or exempt it with a reason")
@@ -410,14 +496,17 @@ class EveryMemoryCheckSweeps(unittest.TestCase):
                for argv in (["sample"], ["status"], ["report"], ["latest"])]
         self.assertEqual(got, [1, 1, 1, 0])
 
-    def test_a_test_slot_sweeps_once_per_run(self):
+    def test_a_test_slot_sweeps_once_per_run_and_shows_a_stop(self):
         ts = _load("_test_slot")
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, "trigger") as trigger, \
-                mock.patch.dict(os.environ, {ts.SLOT_DIR_ENV: tmp, ts.SLOTS_ENV: "1"}), contextlib.redirect_stderr(io.StringIO()):
-            os.environ.pop(ts.HELD_ENV, None)
-            with ts.hold_slot("outer"), ts.hold_slot("nested"):
-                pass
-        self.assertEqual(trigger.call_count, 1)
+        for line, shown in (("Reclaim (swept 10:05): gave back 1.5 GB from 9 processes", True), ("Reclaim: not swept (x)", True),
+                            ("Reclaim (swept 10:05): gave back nothing this time", False), ("Reclaim: off", False)):
+            err = io.StringIO()
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, "trigger", return_value=line) as trigger, \
+                    mock.patch.dict(os.environ, {ts.SLOT_DIR_ENV: tmp, ts.SLOTS_ENV: "1"}), contextlib.redirect_stderr(err):
+                os.environ.pop(ts.HELD_ENV, None)
+                with ts.hold_slot("outer"), ts.hold_slot("nested"):
+                    pass
+            self.assertEqual((trigger.call_count, line in err.getvalue()), (1, shown), line)
 
 
 if __name__ == "__main__":

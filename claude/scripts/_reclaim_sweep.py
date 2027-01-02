@@ -16,8 +16,10 @@ agreed to that) and no live session has the same id. A folder or a dead parent i
 sessions reuse each other's worktrees, and a live session's detached jobs have dead parents too.
 
 **What is stopped.** Only programs in STOPPABLE, only when every guard in ``_guard`` passes for the
-whole process family. Anything whose owner, record or connections can't be read is kept. A process
-of a session that ended without being archived is reported, never stopped.
+whole process family. Anything whose record, command line or connections can't be read is kept, and so
+is a process whose owner can't be read, unless it descends from an archived session's process: then
+it is part of that family. A process of a session that ended without being archived is reported, never
+stopped.
 
 **Process id reuse.** ``stop`` opens a handle, compares the creation time with the one listed and
 stops through that handle. Windows can't reuse an id while a handle to it is open.
@@ -35,6 +37,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import datetime as _dt
+import itertools
 import json
 import os
 import re
@@ -43,7 +46,6 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-ISSUE = "dev-env#1881"
 MODE_ENV = "CLAUDE_RECLAIM_SWEEP"
 MODES = ("stop", "report", "off")
 STATE_DIR = Path.home() / ".claude" / "reclaim-sweep"
@@ -53,7 +55,7 @@ REPEAT_SECONDS = 120
 # An open session counts as idle after this long with no activity. It only decides what the line
 # mentions, never what is stopped.
 IDLE_HOURS = 2
-EXIT_WAIT_MS = 3000
+EXIT_WAIT_MS = 3000  # for all the stopped processes together: callers run under a task time limit
 LOG_CAP_BYTES = 2 * 1024 * 1024
 
 OWNER_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID")
@@ -74,9 +76,7 @@ IGNORED = {"conhost.exe"}  # a console's host: it exits with its program
 _SHARED = re.compile(r"(?:^|[\\/\s\"'])(?:\.claude|claude)[\\/](?:scripts|hooks)[\\/]"
                      r"(?!test-slot\.py|run-hook-tests\.py|tests[\\/])"
                      r"|[\\/]\.claude[\\/]hook-launch\.py|switchyard", re.IGNORECASE)
-# A shell's own options end where its command starts: `cmd /c npx jest -i` isn't interactive.
-_COMMAND_ARG = re.compile(r"\s(?:-c|/c|-command|-file)\s", re.IGNORECASE)
-_INTERACTIVE = re.compile(r"(?:^|\s)(?:-noexit|/k|-i|-l|--login)(?:\s|$)", re.IGNORECASE)
+_ARGUMENT = re.compile(r'(?:"[^"]*"|[^\s"])+')
 _SCRIPT = re.compile(r"([\w.-]+\.(?:py|pyw|js|mjs|cjs|ts|sh|ps1|cmd|bat))(?=[\"'\s]|$)", re.IGNORECASE)
 
 
@@ -106,6 +106,8 @@ class _Native:
         k.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
         k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
         k.Process32FirstW.argtypes = k.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.c_void_p)
+        k.ProcessIdToSessionId.argtypes = (wintypes.DWORD, ctypes.c_void_p)
+        k.WTSGetActiveConsoleSessionId.restype = wintypes.DWORD
         self.nt.NtQueryInformationProcess.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
                                                       wintypes.ULONG, ctypes.c_void_p)
 
@@ -220,13 +222,22 @@ class _Native:
                     established.append((local, remote, pid))
         return listening, established
 
+    def sees_desktop(self):
+        """False in an SSH shell or a service, which can't see the windows the owner has open."""
+        mine = wintypes.DWORD()
+        return bool(self.k.ProcessIdToSessionId(os.getpid(), ctypes.byref(mine))) and \
+            mine.value == self.k.WTSGetActiveConsoleSessionId()
+
     def windows(self):
-        """Process ids that own a visible window."""
+        """Process ids that own a visible window, or run in a terminal: Windows Terminal owns the
+        visible window, and the program in it owns only a hidden PseudoConsoleWindow."""
         pids = set()
 
         @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         def each(hwnd, _):
-            if self.u.IsWindowVisible(hwnd):
+            kind = ctypes.create_unicode_buffer(64)
+            self.u.GetClassNameW(hwnd, kind, 64)
+            if self.u.IsWindowVisible(hwnd) or kind.value == "PseudoConsoleWindow":
                 pid = wintypes.DWORD()
                 self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
                 pids.add(pid.value)
@@ -236,19 +247,30 @@ class _Native:
             raise OSError("windows unread")
         return pids
 
-    def stop(self, proc):
-        """End `proc` if it is still the process that was listed. Returns what happened."""
-        handle = self.k.OpenProcess(self.TERMINATE_WAIT, False, proc["pid"])
-        if not handle:
-            return "already gone or not permitted"
+    def stop(self, procs):
+        """End each of `procs` that is still the process that was listed, then wait for them all
+        against one deadline. Returns what happened to each, in order."""
+        results, handles = [], {}
         try:
-            if self.created(handle) != proc["created"]:
-                return "process id reused"
-            if not self.k.TerminateProcess(handle, 1):
-                return "already gone or not permitted"
-            return "stopped" if self.k.WaitForSingleObject(handle, EXIT_WAIT_MS) == 0 else "still exiting"
+            for i, proc in enumerate(procs):
+                handle = self.k.OpenProcess(self.TERMINATE_WAIT, False, proc["pid"])
+                if not handle:  # ERROR_INVALID_PARAMETER: no process has this id
+                    results.append("already gone" if ctypes.get_last_error() == 87 else "not permitted")
+                    continue
+                handles[i] = handle
+                if self.created(handle) != proc["created"]:
+                    results.append("process id reused")
+                else:
+                    results.append("still exiting" if self.k.TerminateProcess(handle, 1) else "not permitted")
+            deadline = time.monotonic() + EXIT_WAIT_MS / 1000
+            for i, handle in handles.items():
+                left = max(0, int((deadline - time.monotonic()) * 1000))
+                if results[i] == "still exiting" and self.k.WaitForSingleObject(handle, left) == 0:
+                    results[i] = "stopped"
+            return results
         finally:
-            self.k.CloseHandle(handle)
+            for handle in handles.values():
+                self.k.CloseHandle(handle)
 
 
 def read_memory():
@@ -278,11 +300,12 @@ def read_live(procs, root=None):
             entry = json.loads(path.read_text(encoding="utf-8"))
             started = int(entry["procStart"])
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            if proc["name"].lower() == "claude.exe":
-                raise OSError(f"session entry {path.name} unread") from exc
-            continue
+            # A process younger than the entry only reuses the id of the session that wrote it.
+            if proc["created"] and proc["created"] / 1e7 - 11644473600 > path.stat().st_mtime:
+                continue
+            raise OSError(f"session entry {path.name} unread") from exc
         if proc["created"] is None or proc["created"] == started:
-            live.append(entry)
+            live.append(dict(entry, pid=proc["pid"]))
     return live
 
 
@@ -361,9 +384,45 @@ def _outside_connection(members, connections):
                for local, remote, pid in established)
 
 
-def _guard(members, owner, live_folders, connections, windows):
-    """Why this family must be kept, or "" when it may be stopped."""
+def _runs_a_command(proc):
+    """True when a shell was started to run one command or script, so nobody is typing in it. Any
+    form not recognised counts as somebody's shell."""
+    name, args = proc["name"].lower(), [a.replace('"', "").lower() for a in _ARGUMENT.findall(proc["cmd"])[1:]]
+    for arg in args:
+        if name == "cmd.exe":
+            if not arg.startswith("/") or arg.startswith("/k"):
+                return False
+            if arg.startswith("/c"):
+                return True
+        elif name in ("bash.exe", "sh.exe"):
+            if not arg.startswith("-"):
+                return True  # a script
+            if arg.startswith("--"):
+                if arg not in ("--login", "--norc", "--noprofile"):
+                    return False
+            elif set(arg) & set("iso"):  # interactive, commands from stdin, an option with a value
+                return False
+            elif "c" in arg:
+                return True
+        elif "-noexit".startswith(arg) and len(arg) > 3:
+            return False
+        elif arg in ("-c", "-f", "-e", "-ec") or len(arg) > 2 and any(
+                o.startswith(arg) for o in ("-command", "-file", "-encodedcommand")):
+            return True
+    return False
+
+
+def _guard(members, owner, parent, is_live, live_folders, connections, windows):
+    """Why this family must be kept, or "" when it may be stopped. `parent` is the process that
+    started the family, when it is still running."""
     own = [p for p in members if p["name"].lower() not in IGNORED]
+    if parent and parent["name"].lower() in STOPPABLE:
+        # A shell that runs on would start its next command after this one was cut short.
+        return "the program that started it is running and isn't known to be this session's"
+    if any(p["pid"] == os.getpid() for p in own):
+        return "it is running this sweep"
+    if any(is_live(p) for p in own):
+        return "an open session's process is in the same family"
     for p in own:
         name = p["name"].lower()
         if name not in STOPPABLE:
@@ -376,7 +435,7 @@ def _guard(members, owner, live_folders, connections, windows):
             return "a helper that outlives its session"
         if p["pid"] in windows:
             return "it has a window open"
-        if name in SHELLS and (len(p["cmd"].split()) < 2 or _INTERACTIVE.search(_COMMAND_ARG.split(p["cmd"])[0])):
+        if name in SHELLS and not _runs_a_command(p):
             return "an interactive shell"
         if checkout_of(p["cwd"]) in live_folders:
             return "an open session works in its folder"
@@ -390,9 +449,10 @@ def judge(procs, live, record_of, connections, windows, now):
     from `record_of`, which reads one session's app record."""
     live_ids = {e.get("hostSessionId") for e in live} | {e.get("sessionId") for e in live}
     live_ids.discard(None)
+    live_pids = {e.get("pid") for e in live}
 
     def is_live(p):
-        return any(v in live_ids for v in p["owner"].values())
+        return p["pid"] in live_pids or any(v in live_ids for v in p["owner"].values())
 
     live_folders = {checkout_of(e.get("cwd")) for e in live}
     live_folders |= {checkout_of(p["cwd"]) for p in procs.values() if p["owner"] and is_live(p)}
@@ -415,14 +475,14 @@ def judge(procs, live, record_of, connections, windows, now):
                            "its session's app record can't be read" if owner else "its terminal session ended")
             groups["ended"].append(item)
             continue
-        item["why"] = _guard(members, owner, live_folders, connections, windows)
+        item["why"] = _guard(members, owner, _parent(members[0], procs), is_live, live_folders, connections, windows)
         groups["kept" if item["why"] else "stop"].append(item)
     idle = [e for e in live if e.get("status") == "idle"
             and now * 1000 - (e.get("updatedAt") or now * 1000) >= IDLE_HOURS * 3600_000]
     idle_hosts = {e.get("hostSessionId") for e in idle} - {None}
     groups["idle"] = {"sessions": len(idle),
                       "mb": sum(p["mb"] for p in procs.values() if _host(p) in idle_hosts)}
-    unowned = [p for p in procs.values() if not p["owner"] and p["name"].lower() in STOPPABLE]
+    unowned = [p for p in procs.values() if not p["owner"] and p["name"].lower() in STOPPABLE and p["pid"] not in done]
     groups["unowned"] = {"processes": len(unowned), "mb": sum(p["mb"] for p in unowned)}
     groups["live"] = {"sessions": len(live), "processes": sum(1 for p in procs.values() if p["owner"] and is_live(p))}
     return groups
@@ -441,6 +501,8 @@ def label(proc):
 
 
 def scan(native, now=None, sessions_dir=None, app_root=None):
+    if not native.sees_desktop():
+        raise OSError("this shell can't see which windows are open on the desktop")
     procs = native.processes()
     groups = judge(procs, read_live(procs, sessions_dir), lambda h: read_record(h, app_root),
                    native.connections(), native.windows(), now or time.time())
@@ -452,16 +514,19 @@ def scan(native, now=None, sessions_dir=None, app_root=None):
 def stop_all(native, items, sessions_dir=None, app_root=None):
     """Stop each family, after reading its session's record once more: the owner may have opened it
     again since the scan. Returns one row per process."""
-    rows = []
+    rows, going = [], []
     for item in items:
         record = read_record(item["session"], app_root)
         still = bool(record) and record.get("isArchived") is True
         for p in item["members"]:
             if p["name"].lower() in IGNORED:
                 continue
-            result = native.stop(p) if still else "its session was opened again"
             rows.append({"name": label(p), "pid": p["pid"], "mb": p["mb"], "session": item["session"],
-                         "why": "its session is archived", "result": result})
+                         "why": "its session is archived", "result": "its session was opened again"})
+            if still:
+                going.append((rows[-1], p))
+    for (row, _), result in zip(going, native.stop([p for _, p in going])):
+        row["result"] = result
     return rows
 
 
@@ -486,49 +551,55 @@ def default_log():
 def append(log, row):
     log.parent.mkdir(parents=True, exist_ok=True)
     if log.exists() and log.stat().st_size > LOG_CAP_BYTES:
-        lines = log.read_text(encoding="utf-8").splitlines(keepends=True)
-        log.write_text("".join(lines[len(lines) // 2:]), encoding="utf-8")
+        try:  # several sessions write here, so a full log is renamed, never rewritten
+            os.replace(log, _older(log))
+        except OSError:
+            pass  # another session has it open: the next sweep renames it
     with open(log, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row) + "\n")
 
 
+def _older(log):
+    return log.with_name(log.stem + ".old" + log.suffix)
+
+
 def history(log):
-    """Logged sweeps, newest first."""
-    try:
-        lines = log.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    rows = []
-    for text in reversed(lines):
+    """Logged sweeps, newest first, each parsed only when asked for."""
+    for path in (log, _older(log)):
         try:
-            row = json.loads(text)
-        except ValueError:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
             continue
-        if isinstance(row, dict) and isinstance(row.get("ts"), (int, float)):
-            rows.append(row)
-    return rows
+        for text in reversed(lines):
+            try:
+                row = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and isinstance(row.get("ts"), (int, float)):
+                yield row
 
 
-def sweep(caller, native=None, log=None, now=None, run_mode=None, memory=read_memory, **roots):
+def sweep(caller, log, run_mode, now, native=None, memory=read_memory, **roots):
     """One sweep: scan, stop what may be stopped, log. Returns (row, groups)."""
-    now = now or time.time()
     native = native or _Native()
     groups = scan(native, now, **roots)
     free, total = memory()
-    rows = stop_all(native, groups["stop"], **roots) if (run_mode or mode()) == "stop" else []
-    after = memory()[0] if rows else free
+    rows = stop_all(native, groups["stop"], **roots) if run_mode == "stop" else []
+    try:
+        after = memory()[0] if rows else free
+    except OSError:  # the stops happened, so they must still be logged
+        after = None
 
     def used(mb):
-        return round(100 - 100 * mb / total, 1)
+        return None if mb is None else round(100 - 100 * mb / total, 1)
 
-    row = {"ts": now, "caller": caller, "mode": run_mode or mode(), "stopped": rows,
+    row = {"ts": now, "caller": caller, "mode": run_mode, "stopped": rows,
            "gave_back_mb": sum(r["mb"] for r in rows if r["result"] == "stopped"),
            "used_pct_before": used(free), "used_pct_after": used(after),
            "would_stop_mb": 0 if rows else sum(_mb(i["members"]) for i in groups["stop"]),
            "kept": [{"session": i["session"], "mb": _mb(i["members"]), "why": i["why"]} for i in groups["kept"]],
            "ended": [{"session": i["session"], "mb": _mb(i["members"]), "why": i["why"]} for i in groups["ended"]],
            "idle": groups["idle"]}
-    log = log or default_log()
     try:
         append(log, row)
     except OSError as exc:  # the stops happened, so the line must still say so
@@ -546,7 +617,8 @@ def _at(ts):
 
 def status_line(rows):
     """The `Reclaim:` line for the newest sweep in `rows` (newest first)."""
-    row = rows[0]
+    rows = iter(rows)
+    row = next(rows)
     done = [r for r in row["stopped"] if r["result"] == "stopped"]
     if done:
         sessions = len({r["session"] for r in done})
@@ -556,8 +628,11 @@ def status_line(rows):
         parts = [f"{_size(row['would_stop_mb'])} could be given back, but stopping is turned off (to turn it "
                  f"on, delete {STATE_DIR / 'config.json'} and unset the environment variable {MODE_ENV})"]
     else:
-        earlier = next((r for r in rows[1:] if r.get("gave_back_mb")), None)
+        earlier = next((r for r in rows if r.get("gave_back_mb")), None)
         parts = ["gave back nothing this time" + (f" (last: {_size(earlier['gave_back_mb'])} at {_at(earlier['ts'])})" if earlier else "")]
+    failed = [r["result"] for r in row["stopped"] if r["result"] not in ("stopped", "already gone")]
+    if failed:
+        parts.append(f"{len(failed)} process{'es' if len(failed) != 1 else ''} not stopped ({', '.join(sorted(set(failed)))})")
     left = [i["mb"] for i in row.get("kept", []) + row.get("ended", [])]
     if left:
         parts.append(f"{_size(sum(left))} left running: its session isn't archived, or it may still be in use "
@@ -584,7 +659,7 @@ def dry_run_text(groups):
             out += [f"      {label(p)} pid {p['pid']}: {p['mb']} MB" for p in item["members"]]
     out += [f"Open sessions: {groups['live']['sessions']}, with {groups['live']['processes']} processes, never touched; "
             f"{groups['idle']['sessions']} idle {IDLE_HOURS}+ h hold {_size(groups['idle']['mb'])} (archiving needs your yes)",
-            f"No owner readable: {groups['unowned']['processes']} development processes, "
+            f"No owner readable, and in no group above: {groups['unowned']['processes']} development processes, "
             f"{_size(groups['unowned']['mb'])}, never touched"]
     return "\n".join(out)
 
@@ -612,10 +687,11 @@ def trigger(caller, log=None, now=None, **kw):
             return "Reclaim: off"
         now, log = now or time.time(), log or default_log()
         past = history(log)
-        if past and 0 <= now - past[0]["ts"] < REPEAT_SECONDS:
-            return status_line(past)
-        row, _ = sweep(caller, log=log, now=now, run_mode=run_mode, **kw)
-        return status_line([row] + past)
+        newest = [row for row in (next(past, None),) if row]
+        if newest and 0 <= now - newest[0]["ts"] < REPEAT_SECONDS:
+            return status_line(itertools.chain(newest, past))
+        row, _ = sweep(caller, log, run_mode, now, **kw)
+        return status_line(itertools.chain([row], newest, past))
     except Exception as exc:  # noqa: BLE001 -- see the docstring
         why = str(exc) if type(exc) is OSError else f"{type(exc).__name__}: {exc}"
         try:

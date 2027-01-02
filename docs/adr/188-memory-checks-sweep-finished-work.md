@@ -16,13 +16,13 @@ Stopping processes on a machine where about 26 sessions work at once is destruct
 
 ## Decision
 
-1. **One sweep, called by every memory check.** `claude/scripts/_reclaim_sweep.py` runs before the reading in `/workstreams` Steps 4 and 6, `memory-trend.py sample` and `status`, `throughput-check.py sample` and live `status` and `report`, and the test slot. A test scans `claude/` for memory reads and fails on one that is neither wired nor exempt with a reason. `_docker_lifecycle.py` is exempt: it writes free memory into a repair's log line and decides nothing.
+1. **One sweep, called by every memory check.** `claude/scripts/_reclaim_sweep.py` runs before the reading in `/workstreams` Steps 4 and 6, `memory-trend.py sample` and `status`, `throughput-check.py sample` and live `status` and `report`, and the test slot. A test scans `claude/` for the known ways to read memory and fails on a file that is neither wired nor exempt with a reason. It matches spellings, so a new way to read memory, or a second read in a wired file, can pass it. Two files are exempt: `_docker_lifecycle.py` writes free memory into a repair's log line and decides nothing, and `run-hook-tests.py` reads it inside a test slot that has just swept.
 2. **Finished means the owner archived the session.** Claude Code gives the processes a session starts its id (`CLAUDE_CODE_HOST_SESSION_ID`), which a child inherits. A process is a candidate only when that session's app record says `isArchived` and no running session has the id. Archiving already needs the owner's yes, so the sweep acts on a decision the owner made.
-3. **A family is stopped whole or kept whole.** It is every process under the topmost one with the same owner. It is kept if any member is not on a short list of development programs (shells, `node`, `python`, `git`, `gh`, a headless test browser and a few more), belongs to another session, has an unreadable command line, is a machine-wide helper or a Switchyard run, has a window, is an interactive shell, works in a git checkout an open session uses, or listens on a port something outside the family is connected to. Emulators, adb, Docker, Java and `claude` are not on the list.
-4. **When in doubt, keep.** An unreadable owner, record, session registry or connection table stops nothing. If no process of an open session can be read as its own, the sweep stops nothing and says so.
+3. **A family is stopped whole or kept whole.** It is every process under the topmost one with the same owner, including a child with no readable owner of its own. It is kept if any member is not on a short list of development programs (shells, `node`, `python`, `git`, `gh`, a headless test browser and a few more), belongs to another session, is an open session, has an unreadable command line, is a machine-wide helper or a Switchyard run, has a window or runs in a terminal, is a shell not plainly started to run one command or script, works in a git checkout an open session uses, or listens on a port something outside the family is connected to. It is also kept when the program that started it is a running development program of unknown or different owner, since a shell there would go on to its next command, and when it is running the sweep itself. Emulators, adb, Docker, Java and `claude` are not on the list.
+4. **When in doubt, keep.** An unreadable owner (outside an archived session's family), record, session registry or connection table stops nothing. A sweep from an SSH shell or a service stops nothing either, because it can't see which windows are open. If no process of an open session can be read as its own, the sweep stops nothing and says so.
 5. **Process id reuse.** `stop` opens a handle, compares the process's creation time with the one listed, and ends it through that handle; Windows does not reuse an id while a handle to the process is open. The session's record is read again just before.
 6. **Ended and idle sessions are only reported.** A session that ended without being archived, and the memory held by open sessions idle for 2 hours or more, show on the `Reclaim:` line. Archiving stays with the owner.
-7. **Cheap enough to run every time.** A sweep takes under a second, and one under 120 seconds old is reused, which covers the three memory readings of one status report.
+7. **Cheap enough to run every time.** A sweep takes under a second, and one under 120 seconds old is reused, which covers the three memory readings of one status report. Everything it stops shares one 3-second wait, since the samplers run under a task time limit.
 8. **It can't break its caller.** `trigger` never raises; a fault prints `Reclaim: not swept (<why>); the memory reading still counts` and goes to `reclaim-sweep-errors.log`. Each sweep appends one line to `Documents\LOGS\reclaim-sweep.jsonl`: what it stopped and why, and memory before and after. Environment values and command lines are never logged, only a script's file name.
 
 ### Calibration (ADR-144)
@@ -31,19 +31,19 @@ The property measured: this process was started by a session the owner has archi
 
 | # | Corpus | Result |
 |---|---|---|
-| 1 | Known-good, synthetic: open session, owner-started, unreadable owner or record, ended but not archived, emulator, adb, Docker, Gradle, helper, window, connected server, shared folder and more | 26 of 26 kept |
-| 2 | Known-bad, synthetic: orphaned server, job with a dead launcher, shell loop, test runner, headless browser and more | 9 of 9 found |
-| 3 | Known-good, real (ANGSTROM-B, 2027-01-02): 180 processes of 26 open sessions | 180 of 180 untouched |
+| 1 | Known-good, synthetic: open session, owner-started, unreadable owner or record, ended but not archived, emulator, adb, Docker, Gradle, helper, window, eleven forms of interactive shell, connected server, shared folder and more | 38 of 38 kept |
+| 2 | Known-bad, synthetic: orphaned server, job with a dead launcher, shell loop, test runner, headless browser and more | 10 of 10 found |
+| 3 | Known-good, real (ANGSTROM-B, 2027-01-02): 193 processes of 28 open sessions | 193 of 193 untouched |
 | 4 | Known-bad, real: a process the test starts under an archived session's id, beside one of an open and one of an ended session | the one stopped, the two kept |
-| 5 | What-if, real: each open session in turn judged as if it had been archived | of 32 process families, 18 would stop and 14 stay (4 in a folder another session uses, 3 connected to, 6 emulator or adb, 1 helper); no stopped family held another session's process |
+| 5 | What-if, real: each open session in turn judged as if it had been archived | of 24 process families, 12 would stop and 12 stay (5 emulator or adb, 2 under a running program of unknown owner, and one each: in a folder another session uses, connected to, a helper, a `git` transfer, running the sweep); no stopped family held another session's process |
 
-Each of 23 deliberate breaks to the guards turned a test red. **Not shown:** the sweep finding a real leftover of a really archived session, because none was running on the day.
+Each of 36 deliberate breaks to the guards turned a named test red, and an unbroken copy passed. The review of the PR found four states the first corpus lacked (a shell at a path with a space, a program in Windows Terminal, an open session run through `node`, a shell of unknown owner above the family); the corpus or a test now holds each. **Not shown:** the sweep finding a real leftover of a really archived session, because none was running on the day.
 
 | # | Constant | Value | Where it came from |
 |---|---|---|---|
 | 1 | Reuse a sweep | 120 s | One status report reads memory three times within seconds; the sampler tasks run every 10 minutes. |
 | 2 | Idle session | 2 hours | Chosen, not measured. It decides only what the line mentions. |
-| 3 | Wait for an exit | 3 s | Chosen, not measured. Past it the log says `still exiting`. |
+| 3 | Wait for every exit together | 3 s | Chosen, not measured. Past it the log says `still exiting`. |
 
 ## Alternatives rejected
 
@@ -58,7 +58,7 @@ Each of 23 deliberate breaks to the guards turned a test red. **Not shown:** the
 
 - Archiving a session now also ends its leftover development processes, within about 10 minutes.
 - The owner variables are read from a process's environment block at offsets Microsoft doesn't document. If a Windows update moves them, the sweep stops working and says so; it doesn't misfire.
-- MSYS shells often expose no environment, so some leftovers have no readable owner and stay.
+- MSYS shells often expose no environment, so some leftovers have no readable owner and stay, along with what they started while they run.
 - Undo: `{"mode": "report"}` or `{"mode": "off"}` in `~/.claude/reclaim-sweep/config.json`, at once and with no deploy. A process it stopped can't be brought back, only started again.
 - Windows only. Elsewhere it prints `Reclaim: not run (Windows only)`.
 

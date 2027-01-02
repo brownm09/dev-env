@@ -455,7 +455,9 @@ def hold_slot(label):
     # once per run, not on each poll. Imported here because most importers never hold a slot.
     import _reclaim_sweep
 
-    _reclaim_sweep.trigger("test-slot")  # never raises
+    line = _reclaim_sweep.trigger("test-slot")  # never raises
+    if "not swept" in line or "not stopped" in line or ("gave back" in line and "gave back nothing" not in line):
+        print(line, file=sys.stderr, flush=True)
     try:
         acquired = _acquire(slot_dir, label)
     except OSError as exc:
