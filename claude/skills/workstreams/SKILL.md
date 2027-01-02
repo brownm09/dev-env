@@ -590,7 +590,7 @@ When it refuses:
    (`2026-12-28 10:05, 10 per message`), for the next message. A `memory hold` row is not an app
    refusal and gets no card (*Priority when resources are short* below). A card can't carry a folder: it opens in this
    manager's project, so a card for work in another repo has a brief that first runs
-   `git worktree add <path> -b <branch> origin/<default branch>` against that repo's clone (named
+   `git worktree add --no-track <path> -b <branch> origin/<default branch>` against that repo's clone (named
    by its path) and works only there.
 3. Say, with no question, one line for each wording below that applies this turn, each naming
    only its own titles: "Queued to start at your next message, or click its card: <titles>." A

@@ -4123,7 +4123,7 @@ entry), following the post-compose correction pattern of
    `compose/YYYY-MM-DD-late-meta`, cut from `origin/main`:
    ```bash
    git -C C:/Users/brown/Git/engineering-journal fetch origin
-   git -C C:/Users/brown/Git/engineering-journal worktree add -b compose/YYYY-MM-DD-late-meta C:/Users/brown/Git/engineering-journal/.claude/worktrees/late-meta-YYYY-MM-DD origin/main
+   git -C C:/Users/brown/Git/engineering-journal worktree add --no-track -b compose/YYYY-MM-DD-late-meta C:/Users/brown/Git/engineering-journal/.claude/worktrees/late-meta-YYYY-MM-DD origin/main
    ```
    Confirm the new branch sits on the tip of `origin/main` (its `merge-base` with `origin/main` equals
    `rev-parse origin/main`) before editing anything. Then write and edit its files directly with Write
@@ -4201,7 +4201,7 @@ If `draft/YYYY-MM-DD` was merged or deleted before end of day (e.g., an accident
 1. Create a fresh recovery branch from `origin/main`:
    ```bash
    git -C C:/Users/brown/Git/engineering-journal fetch origin
-   git -C C:/Users/brown/Git/engineering-journal checkout -b draft/YYYY-MM-DD-recovery origin/main
+   git -C C:/Users/brown/Git/engineering-journal checkout --no-track -b draft/YYYY-MM-DD-recovery origin/main
    ```
 2. Copy all session files from the stale local branch onto the recovery branch (this also removes
    from `main` any stubs that were accidentally merged):

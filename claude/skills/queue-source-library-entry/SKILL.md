@@ -73,15 +73,16 @@ tree, isolate into a dedicated worktree instead.
    ```bash
    if git -C "$DEV_ENV_REPO" show-ref --verify --quiet "refs/heads/$QUEUE_BRANCH"; then
      UPSTREAM=$(git -C "$DEV_ENV_REPO" for-each-ref --format='%(upstream:short)' "refs/heads/$QUEUE_BRANCH")
-     if [ -n "$UPSTREAM" ] && ! git -C "$DEV_ENV_REPO" show-ref --verify --quiet "refs/remotes/origin/$QUEUE_BRANCH"; then
+     if [ "$UPSTREAM" = "origin/$QUEUE_BRANCH" ] && ! git -C "$DEV_ENV_REPO" show-ref --verify --quiet "refs/remotes/origin/$QUEUE_BRANCH"; then
        git -C "$DEV_ENV_REPO" worktree remove --force "$QUEUE_WORKTREE" 2>/dev/null
        git -C "$DEV_ENV_REPO" branch -D "$QUEUE_BRANCH"
      fi
    fi
    ```
-   A local branch with **no** upstream configured was never successfully pushed at all (Step 10's
-   best-effort push failed every time) — leave it alone; deleting it here would destroy the only
-   copy of not-yet-durable queued entries.
+   A local branch whose upstream is not `origin/$QUEUE_BRANCH` was never successfully pushed at all
+   (Step 10's best-effort push failed every time): it has no upstream, or, if Step 5 cut it before
+   it passed `--no-track` (dev-env#1856), `origin/main`. Leave it alone; deleting it here would
+   destroy the only copy of not-yet-durable queued entries.
 
 4. **Check whether the queue worktree is live** — both conditions, not just the first (Step 3
    above may have just removed it, in which case this is trivially "not live"):
@@ -113,7 +114,7 @@ tree, isolate into a dedicated worktree instead.
    elif git -C "$DEV_ENV_REPO" show-ref --verify --quiet "refs/remotes/origin/$QUEUE_BRANCH"; then
      git -C "$DEV_ENV_REPO" worktree add "$QUEUE_WORKTREE" -b "$QUEUE_BRANCH" "origin/$QUEUE_BRANCH"
    else
-     git -C "$DEV_ENV_REPO" worktree add "$QUEUE_WORKTREE" -b "$QUEUE_BRANCH" origin/main
+     git -C "$DEV_ENV_REPO" worktree add --no-track "$QUEUE_WORKTREE" -b "$QUEUE_BRANCH" origin/main
    fi
    ```
    A `worktree add` failure here that reports the path or branch as already existing means a
