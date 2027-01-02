@@ -1412,7 +1412,8 @@ For a one-line navigational map of the older tests, see
     multiple orphaned drafts across different directories are all included in one commit (guards the
     `"${DRAFT_FILES[@]}"` array handling); and that a missing composed-journal file plus a declined prompt
     aborts before any mutation. Rebase and push (Step 5) run for real against the fixture remote; only
-    `gh pr view` (Step 1) and `gh pr merge` (Step 6) are stubbed.
+    `gh pr view` (Step 1) and `gh pr merge` (Step 6) are stubbed. The fixture repos are built once and
+    copied, and scenarios run four at a time through `_cases.sh` (dev-env#1685).
 
     ```bash
     bash claude/scripts/tests/test-merge-stale-pr.sh
@@ -2318,7 +2319,8 @@ For a one-line navigational map of the older tests, see
     `symlink_probe`, `cmd_safe_path`), `win_cmd`, or its dispatch guard.
     Sources `setup.sh` unmodified — the dispatch at the bottom runs only when the file is
     executed, never when it's sourced (scenario 11), so sourcing only defines functions/arrays.
-    Nothing touches a real `~/.claude` or the real global git config.
+    Nothing touches a real `~/.claude` or the real global git config. Scenarios run four at a
+    time through `_cases.sh` (dev-env#1664).
 
     Scenarios 1–3 exercise the extracted link functions with `win_link`/`ln` stubbed to a call
     log, so they need no Administrator/Developer Mode privilege: they pin the four link arrays
